@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/bloodpipe-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/bloodpipe-light.svg">
+    <img src="docs/brand/bloodpipe-light.svg" alt="Bloodpipe: where your Spark run spent its time. A stage timeline in which one long crimson task bar outlasts the rest while a heartbeat trace flatlines." width="1280">
+  </picture>
+</p>
+
 # Bloodpipe
 
 Bloodpipe is a native, offline command-line tool, written in

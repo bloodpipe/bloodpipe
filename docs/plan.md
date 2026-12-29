@@ -21,7 +21,7 @@ verified it and committed it.
 | R1 | A good README: cover art, a short pitch, a real `analyse` and `diff` example on the section 12 vectors with actual output, install steps for both platforms, the JSON and exit-code contract, the agent workflow (section 7), honest limits, and benchmark results measured under section 14 with the method linked. A first version ships with M1; the benchmark section waits for S004. | BR1, S001; S004 for benchmarks. | todo |
 | U0 | Prototype utility gate: a throwaway Python prototype of `analyse` and `diff` (plain single-file logs only) run against `jq`/`grep` and the History Server on U1's tasks, by script and by a coding agent, scored against `docs/utility-gate.md`. Gates S001's implement step. | U1 first part; OR1 vectors. | running |
 | U1 | Utility evaluation on public data (accepted change, replacing interviews): a task set with ground truth fixed in advance, run with Bloodpipe and with `jq`/`grep` and the History Server REST API as baselines, by a person-style script and by a coding agent; measure correctness, steps, wall time and agent input tokens. Inputs: public corpora (SparkDoctor, Sync Computing, Apache spark-events) and FX1 captures with injected causes (skew, spill, extra shuffle, a slowdown outside any stage). Task set and baselines start now; Bloodpipe runs join after S001. | FX1; S001 for the Bloodpipe runs. | running |
-| U2 | Log availability survey from public vendor docs: how to obtain a Spark event log on Databricks (classic, serverless, SQL), EMR, Dataproc, Glue, Synapse, Fabric and Kubernetes. | K1. | running |
+| U2 | Log availability survey from public vendor docs: how to obtain a Spark event log on Databricks (classic, serverless, SQL), EMR, Dataproc, Glue, Synapse, Fabric and Kubernetes. | K1. | done |
 | S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). | S001. | todo |
 | S003 | Slice 003 (M2): findings and comparison (T15 to T18). | S001. | todo |
 | S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | todo |
@@ -39,3 +39,5 @@ before slice 001's plan:
 * Exit codes for `--help` and `--version` (section 5).
 * Whether an unknown task-end reason should make the report partial and so block `check` (section 11).
 * The 14 further questions in `oracle/OPEN-QUESTIONS.md`, including how identifiers are typed, plus signs on deltas, and a killed task with no `Task Metrics`.
+* ZIP input: History Server `/logs` downloads and Fabric deliver event logs as ZIP, which the brief allows only as a fixture format (U2).
+* `spark.eventLog.excludedPatterns` (Spark 4.1) can drop `SparkListenerTaskEnd`; such a log needs a clear partial or no-usable-events outcome (U2).

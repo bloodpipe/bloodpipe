@@ -1,0 +1,2 @@
+{"Event": "SparkListenerApplicationStart", "App ID": "idle", "Timestamp": 1000}
+{"Event": "SparkListenerApplicationEnd", "Timestamp": 2000}

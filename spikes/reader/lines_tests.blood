@@ -1,0 +1,94 @@
+namespace spike_reader
+
+@derive(Eq)
+priv struct Seen {
+    item: LineItem
+    body: Vec<u8>
+}
+
+priv fn read_chunks(max_line: u64, chunks: Vec<Vec<u8>>) -> Vec<Seen> {
+    let r = LineReader.new(max_line)
+    let out: Vec<Seen> = []
+    for c in chunks {
+        r.feed(c.view_of(), { item, body => out.push(Seen { item, body: body.to_vec() }) })
+    }
+    r.finish({ item, body => out.push(Seen { item, body: body.to_vec() }) })
+    out
+}
+
+priv fn bytes(s: str) -> Vec<u8> { std.bytes.of_str(s) }
+
+priv fn line(no: u64, offset: u64, body: str) -> Seen {
+    Seen { item: .Line { no, offset }, body: bytes(body) }
+}
+
+test "LF, CRLF, blank lines and a final line without LF" {
+    let got = read_chunks(64, [bytes("a\r\n\n  \t\r\nb\nc")])
+    assert got == [line(1, 0, "a"), line(4, 9, "b"), line(5, 11, "c")]
+}
+
+test "a mid-line CR stays and only one CR before LF is dropped" {
+    let got = read_chunks(64, [bytes("a\rb\r\r\n")])
+    assert got == [line(1, 0, "a\rb\r")]
+}
+
+test "a BOM is stripped at file start only" {
+    let input: Vec<u8> = [0xEF, 0xBB, 0xBF, 'x', '\n', 0xEF, 0xBB, 0xBF, 'y']
+    let got = read_chunks(64, [input])
+    let second: Vec<u8> = [0xEF, 0xBB, 0xBF, 'y']
+    assert got == [line(1, 3, "x"), Seen { item: .Line { no: 2, offset: 5 }, body: second }]
+}
+
+test "a BOM split across chunks is still stripped" {
+    let got = read_chunks(64, [[0xEF], [0xBB], [0xBF, 'x']])
+    assert got == [line(1, 3, "x")]
+}
+
+test "a partial BOM is content, and invalid UTF-8 is reported not coerced" {
+    let got = read_chunks(64, [[0xEF, 0xBB, 'x', '\n', 'o', 'k']])
+    assert got == [Seen { item: .InvalidUtf8 { no: 1, offset: 0, at: 2 }, body: [] }, line(2, 4, "ok")]
+}
+
+test "invalid UTF-8 mid-line names the first bad byte" {
+    let got = read_chunks(64, [[ 'a', 'b', 0xC3, 0x28, '\n']])
+    assert got == [Seen { item: .InvalidUtf8 { no: 1, offset: 0, at: 3 }, body: [] }]
+}
+
+test "the ceiling is exact: max bytes pass, max + 1 is oversized" {
+    let got = read_chunks(4, [bytes("abcd\nabcde\nabcd\r\nabcde\r\nz")])
+    assert got == [
+        line(1, 0, "abcd"),
+        Seen { item: .Oversized { no: 2, offset: 5, len: 5 }, body: [] },
+        line(3, 11, "abcd"),
+        Seen { item: .Oversized { no: 4, offset: 17, len: 6 }, body: [] },
+        line(5, 24, "z"),
+    ]
+}
+
+test "an oversized line is discarded as it streams and the reader recovers" {
+    let r = LineReader.new(8)
+    let seen: Vec<LineItem> = []
+    r.feed(std.bytes.of_str("{\"a\":1}\n").view_of(), { item, _ => seen.push(item) })
+    let big = Vec.filled<u8>(4096, 'x')
+    for _ in 0..256 {
+        r.feed(big.view_of(), { item, _ => seen.push(item) })
+        assert r.buffer_capacity() <= 8 * 1024
+    }
+    r.feed(std.bytes.of_str("\n{}").view_of(), { item, _ => seen.push(item) })
+    r.finish({ item, _ => seen.push(item) })
+    assert seen == [
+        LineItem.Line { no: 1, offset: 0 },
+        LineItem.Oversized { no: 2, offset: 8, len: 1_048_576 },
+        LineItem.Line { no: 3, offset: 1_048_585 },
+    ]
+}
+
+test "an oversized final line without LF is reported" {
+    let got = read_chunks(2, [bytes("abc")])
+    assert got == [Seen { item: .Oversized { no: 1, offset: 0, len: 3 }, body: [] }]
+}
+
+test "empty input and a lone LF give nothing" {
+    assert read_chunks(8, []) == []
+    assert read_chunks(8, [bytes("\n")]) == []
+}

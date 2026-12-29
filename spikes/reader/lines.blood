@@ -1,0 +1,165 @@
+namespace spike_reader
+
+/// The brief's decoded line ceiling (section 13): 16 MiB.
+pub const MAX_LINE_BYTES: u64 = 16_777_216
+
+/// What the reader found at the end of one physical line. Line numbers are
+/// one-based and relative to the segment the reader was created for.
+@derive(Copy, Eq, std.Show)
+pub enum LineItem {
+    /// A complete, valid UTF-8, non-blank line. Its bytes (terminator and one
+    /// trailing CR removed) are passed alongside.
+    Line { no: u64, offset: u64 }
+    /// A line whose decoded body exceeded the ceiling. It was discarded while
+    /// it streamed past and never held whole; `len` is its raw body length.
+    Oversized { no: u64, offset: u64, len: u64 }
+    /// A line within the ceiling that is not well-formed UTF-8. `at` is the
+    /// line-relative offset where `std.bytes.validate_utf8` detected it: the
+    /// first byte that cannot continue the sequence.
+    InvalidUtf8 { no: u64, offset: u64, at: u64 }
+}
+
+/// A bounded, push-driven UTF-8 line reader. Callers feed it chunks of any
+/// size, including one byte, and it calls back once per finished line. It
+/// holds at most `max_line + 1` bytes of the current line: the extra byte is a
+/// possible CR before LF. Bytes past that are counted and discarded.
+pub struct LineReader {
+    priv max_line: u64
+    priv line: std.bytes.Bytes
+    priv line_len: u64
+    priv line_no: u64
+    priv line_off: u64
+    priv consumed: u64
+    priv oversized: bool
+    priv bom_matched: u64
+    priv bom_done: bool
+    priv blank: u64
+}
+
+pub fn LineReader.new(max_line: u64) -> LineReader {
+    LineReader {
+        max_line,
+        // One block for the whole ceiling, never regrown. Pages are touched only
+        // as a long line fills them, so short-line logs stay small in RSS.
+        line: std.bytes.Bytes.with_capacity(max_line + 1),
+        line_len: 0,
+        line_no: 1,
+        line_off: 0,
+        consumed: 0,
+        oversized: false,
+        bom_matched: 0,
+        bom_done: false,
+        blank: 0,
+    }
+}
+
+/// Whitespace-only lines skipped so far.
+pub fn LineReader.blank_lines(r: LineReader) -> u64 { r.blank }
+
+/// Bytes the line buffer has reserved: the reader's whole variable footprint.
+pub fn LineReader.buffer_capacity(r: LineReader) -> u64 { r.line.cap() }
+
+priv fn bom_byte(i: u64) -> u8 {
+    if i == 0 { 0xEF } else if i == 1 { 0xBB } else { 0xBF }
+}
+
+priv fn LineReader.append(mut r: LineReader, seg: [u8]) {
+    let n = seg.len()
+    if n == 0 { return }
+    if r.oversized {
+        r.line_len += n
+        return
+    }
+    let want = r.line_len + n
+    if want > r.max_line + 1 {
+        r.oversized = true
+        r.line_len = want
+        r.line.clear()
+        return
+    }
+    r.line.push_bytes(seg)
+    r.line_len = want
+}
+
+/// Gives up on a partial BOM: the bytes matched so far were line content.
+priv fn LineReader.flush_bom(mut r: LineReader) {
+    let k = r.bom_matched
+    r.bom_done = true
+    r.bom_matched = 0
+    let bom: [u8; 3] = [0xEF, 0xBB, 0xBF]
+    r.append(bom[0..k])
+}
+
+priv fn is_blank(b: [u8]) -> bool {
+    for c in b {
+        if c != ' ' && c != '\t' && c != '\r' { return false }
+    }
+    true
+}
+
+priv fn LineReader.end_line(mut r: LineReader, on: (LineItem, [u8]) -> () fails E) fails E {
+    let no = r.line_no
+    let offset = r.line_off
+    let raw_len = r.line_len
+    let over = r.oversized
+    r.line_no += 1
+    r.line_off = r.consumed
+    r.line_len = 0
+    r.oversized = false
+    if over {
+        r.line.clear()
+        on(.Oversized { no, offset, len: raw_len }, [])?
+        return
+    }
+    let body_len = if raw_len > 0 && r.line.view_of()[raw_len - 1] == '\r' { raw_len - 1 } else { raw_len }
+    if body_len > r.max_line {
+        r.line.clear()
+        on(.Oversized { no, offset, len: body_len }, [])?
+        return
+    }
+    let body: view [u8] = r.line.view_of()[0..body_len]
+    if is_blank(body) {
+        r.blank += 1
+    } else if (try std.bytes.validate_utf8(body)) is .Err(std.Malformed { at }) {
+        on(.InvalidUtf8 { no, offset, at }, [])?
+    } else {
+        on(.Line { no, offset }, body)?
+    }
+    r.line.clear()
+}
+
+/// Consumes one chunk, calling `on` for every line the chunk completes.
+pub fn LineReader.feed(mut r: LineReader, chunk: [u8], on: (LineItem, [u8]) -> () fails E) fails E {
+    let n = chunk.len()
+    let i: u64 = 0
+    while !r.bom_done && i < n {
+        if chunk[i] == bom_byte(r.bom_matched) {
+            r.bom_matched += 1
+            i += 1
+            r.consumed += 1
+            if r.bom_matched == 3 {
+                r.bom_done = true
+                r.line_off = 3
+            }
+        } else {
+            r.flush_bom()
+        }
+    }
+    while i < n {
+        let j = std.bytes.find_byte(chunk, i, n, '\n')
+        r.append(chunk[i..j])
+        r.consumed += j - i
+        if j == n { break }
+        r.consumed += 1
+        r.end_line(on)?
+        i = j + 1
+    }
+}
+
+/// Ends the stream: a final line without LF is still reported.
+pub fn LineReader.finish(mut r: LineReader, on: (LineItem, [u8]) -> () fails E) fails E {
+    if !r.bom_done { r.flush_bom() }
+    if r.line_len > 0 || r.oversized {
+        r.end_line(on)?
+    }
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "spike_reader"
+    version: "0.0.0"
+    entry: "spike_reader.main"
+    deps: [Dep { name: "uint", source: .Blood }]
+}

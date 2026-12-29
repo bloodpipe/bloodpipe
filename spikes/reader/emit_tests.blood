@@ -1,0 +1,160 @@
+namespace spike_reader
+
+// End to end on brief section 12 vector B: generated lines, the line reader,
+// the projection, a throwaway reduction, and the serialiser. The expected bytes
+// are written by hand from the brief, not taken from this code.
+
+priv fn vector_b() -> str {
+    let s = ""
+    s.push(r#"{"Event":"SparkListenerApplicationStart","App Name":"b","Timestamp":100000}"#)
+    s.push("\n")
+    s.push(r#"{"Event":"SparkListenerStageSubmitted","Stage Info":{"Stage ID":7,"Stage Attempt ID":0,"Submission Time":101000}}"#)
+    s.push("\n")
+    for i in 0..8 {
+        let dur: u64 = if i == 7 { 8000 } else { 1000 }
+        let spill: u64 = if i == 7 { 4096 } else { 0 }
+        let finish = 101000 + dur
+        s.push("{\"Event\":\"SparkListenerTaskEnd\",\"Stage ID\":7,\"Stage Attempt ID\":0,")
+        s.push("\"Task End Reason\":{\"Reason\":\"Success\"},")
+        s.push("\"Task Info\":{\"Task ID\":$i,\"Index\":$i,\"Attempt\":0,\"Launch Time\":101000,\"Finish Time\":$finish,\"Speculative\":false},")
+        s.push("\"Task Metrics\":{\"Executor Run Time\":$dur,\"Disk Bytes Spilled\":$spill,")
+        s.push("\"Shuffle Read Metrics\":{\"Local Bytes Read\":60,\"Remote Bytes Read\":40,\"Remote Bytes Read To Disk\":10}}}\r\n")
+    }
+    s.push(r#"{"Event":"SparkListenerStageCompleted","Stage Info":{"Stage ID":7,"Stage Attempt ID":0,"Submission Time":101000,"Completion Time":110000}}"#)
+    s.push("\n")
+    s.push(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":112000}"#)
+    s
+}
+
+priv struct Reduced {
+    app_start: u64 = 0
+    app_end: u64 = 0
+    stage_start: u64 = 0
+    stage_end: u64 = 0
+    exec: Sum = Sum.zero()
+    shuffle: Sum = Sum.zero()
+    spill: Sum = Sum.zero()
+    durations: Vec<u64> = []
+}
+
+priv fn reduce(mut r: Reduced, p: Projection) fails { ArithOverflow } {
+    match p.event {
+        .ApplicationStart => r.app_start = p.timestamp ?? 0,
+        .ApplicationEnd => r.app_end = p.timestamp ?? 0,
+        .StageSubmitted | .StageCompleted => {
+            if p.stage_info is .Some(si) {
+                if si.submission_time is .Some(t) { r.stage_start = t }
+                if si.completion_time is .Some(t) { r.stage_end = t }
+            }
+        },
+        .TaskEnd => {
+            if p.task_info is .Some(ti) {
+                if ti.launch_time is .Some(a) && ti.finish_time is .Some(b) {
+                    r.durations.push(elapsed(a, b)?)
+                }
+            }
+            if p.metrics is .Some(m) {
+                r.exec.add(m.executor_run_time ?? 0)?
+                r.shuffle.add(m.local_bytes_read ?? 0)?
+                r.shuffle.add(m.remote_bytes_read ?? 0)?
+                r.spill.add(m.disk_bytes_spilled ?? 0)?
+            }
+        },
+        _ => {},
+    }
+}
+
+test "vector B serialises to the hand-checked bytes" {
+    let input = std.bytes.of_str(vector_b())
+    let reader = LineReader.new(MAX_LINE_BYTES)
+    let red = Reduced {}
+    let bad: u64 = 0
+    reader.feed(input.view_of(), { item, body =>
+        if item is .Line { .. } {
+            let r = try project(body)
+            match r {
+                .Ok(p) => reduce(mut red, p) ?? (),
+                .Err(_) => bad += 1,
+            }
+        }
+    })
+    reader.finish({ item, body =>
+        if item is .Line { .. } {
+            let r = try project(body)
+            if r is .Ok(p) { reduce(mut red, p) ?? () }
+        }
+    })
+    assert bad == 0
+    red.durations.sort()
+    let n = red.durations.len()
+    let twice_median = Sum.of(red.durations[n / 2 - 1]).plus(Sum.of(red.durations[n / 2]))?
+    let max = red.durations[n - 1]
+    let o = JsonOut.new()
+    o.open()
+    o.key("runtime_ms")
+    o.exact(elapsed(red.app_start, red.app_end)?)
+    o.key("stage")
+    o.open()
+    o.key("stage_id")
+    o.exact(7)
+    o.key("attempt_id")
+    o.exact(0)
+    o.key("duration_ms")
+    o.exact(elapsed(red.stage_start, red.stage_end)?)
+    o.key("duration_samples")
+    o.count(n)
+    o.key("median_ms")
+    o.text(half_ms(twice_median))
+    o.key("max_ms")
+    o.exact(max)
+    o.key("ratio")
+    o.text(ratio_2dp(Sum.of(max).plus(Sum.of(max))?, twice_median, false)?)
+    o.close()
+    o.key("metrics")
+    o.open()
+    o.key("executor_run_ms")
+    o.text(red.exec.to_dec())
+    o.key("shuffle_read_bytes")
+    o.text(red.shuffle.to_dec())
+    o.key("disk_spill_bytes")
+    o.text(red.spill.to_dec())
+    o.key("input_bytes")
+    o.opt_exact(.None)
+    o.close()
+    o.close()
+    let want = r#"{"runtime_ms":"12000","stage":{"stage_id":"7","attempt_id":"0","duration_ms":"9000","duration_samples":8,"median_ms":"1000","max_ms":"8000","ratio":"8.00"},"metrics":{"executor_run_ms":"15000","shuffle_read_bytes":"800","disk_spill_bytes":"4096","input_bytes":null}}"#
+    assert o.into_str() == want
+}
+
+test "big values, half-millisecond medians, signed deltas and escapes serialise exactly" {
+    let o = JsonOut.new()
+    o.open()
+    o.key("max")
+    o.exact(std.u64.MAX)
+    o.key("total")
+    let t = Sum.of(std.u64.MAX).plus(Sum.of(std.u64.MAX))?
+    o.text(t.to_dec())
+    o.key("median_ms")
+    o.text(half_ms(Sum.of(2001)))
+    o.key("delta")
+    o.open()
+    o.key("before")
+    o.exact(12000)
+    o.key("after")
+    o.exact(15000)
+    o.key("absolute")
+    o.text(signed_delta(12000, 15000))
+    o.key("percent")
+    o.text(ratio_2dp(Sum.of(300000), Sum.of(12000), false)?)
+    o.close()
+    o.key("shrink")
+    o.text(signed_delta(15000, 12000))
+    o.key("note")
+    o.text("a\"b\\c\u{1b}[31m\u{7f}")
+    o.key("empty")
+    o.open()
+    o.close()
+    o.close()
+    let want = r#"{"max":"18446744073709551615","total":"36893488147419103230","median_ms":"1000.5","delta":{"before":"12000","after":"15000","absolute":"3000","percent":"25.00"},"shrink":"-3000","note":"a\"b\\c\u001b[31m\u007f","empty":{}}"#
+    assert o.into_str() == want
+}

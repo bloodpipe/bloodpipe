@@ -1,0 +1,83 @@
+namespace spike_reader
+
+priv fn counter(text: str) -> u64 fails { NumError } {
+    parse_counter(std.bytes.of_str(text).view_of())?
+}
+
+priv fn counter_issue(text: str) -> Option<NumIssue> {
+    let r = try counter(text)
+    if r is .Err(NumError { why }) { .Some(why) } else { .None }
+}
+
+test "counters parse exactly up to u64 max" {
+    assert counter("0")? == 0
+    assert counter("9007199254740993")? == 9_007_199_254_740_993
+    assert counter("18446744073709551615")? == std.u64.MAX
+}
+
+test "lossy or negative counters are refused with a reason" {
+    assert counter_issue("18446744073709551616") == .Some(.OutOfRange)
+    assert counter_issue("99999999999999999999999") == .Some(.OutOfRange)
+    assert counter_issue("-1") == .Some(.Negative)
+    assert counter_issue("-0") == .Some(.Negative)
+    assert counter_issue("1.5") == .Some(.Fraction)
+    assert counter_issue("1.0") == .Some(.Fraction)
+    assert counter_issue("1e3") == .Some(.Exponent)
+    assert counter_issue("1E+3") == .Some(.Exponent)
+    assert counter_issue("01") == .Some(.NotNumber)
+}
+
+test "sums of u64 values are exact past u64 max" {
+    let s = Sum.zero()
+    s.add(std.u64.MAX)?
+    s.add(std.u64.MAX)?
+    s.add(2)?
+    assert s.to_dec() == "36893488147419103232"
+    assert Sum.zero().to_dec() == "0"
+}
+
+test "the 128-bit accumulator reports overflow instead of wrapping" {
+    let s = Sum.zero()
+    // Reaching 2^128 needs 2^64 additions of u64 max, so build it by doubling.
+    let big = Sum.of(std.u64.MAX)
+    for _ in 0..63 { big = big.plus(big)? }
+    let near = big.plus(big)?
+    let again = try near.plus(near)
+    assert again.is_err()
+    s.add(1)?
+    assert s.to_dec() == "1"
+}
+
+test "elapsed time refuses an end before its start" {
+    assert elapsed(101000, 110000)? == 9000
+    let r = try elapsed(110000, 101000)
+    assert r.is_err()
+}
+
+test "signed deltas are exact text" {
+    assert signed_delta(12000, 15000) == "3000"
+    assert signed_delta(15000, 12000) == "-3000"
+    assert signed_delta(0, std.u64.MAX) == "18446744073709551615"
+}
+
+test "ratios round half away from zero to two places" {
+    assert ratio_2dp(Sum.of(8000), Sum.of(1000), false)? == "8.00"
+    // 3000 / 12000 * 100 = 25 exactly: the +25.00% wall time of vector C.
+    assert ratio_2dp(Sum.of(300000), Sum.of(12000), false)? == "25.00"
+    assert ratio_2dp(Sum.of(1), Sum.of(8), false)? == "0.13"
+    assert ratio_2dp(Sum.of(1), Sum.of(8), true)? == "-0.13"
+    assert ratio_2dp(Sum.of(1), Sum.of(400), false)? == "0.00"
+    assert ratio_2dp(Sum.of(1), Sum.of(200), false)? == "0.01"
+    assert ratio_2dp(Sum.of(0), Sum.of(5), true)? == "0.00"
+    assert ratio_2dp(Sum.of(2), Sum.of(3), false)? == "0.67"
+    assert ratio_2dp(Sum.of(std.u64.MAX), Sum.of(1), false)? == "18446744073709551615.00"
+    let r: Option<str> = try ratio_2dp(Sum.of(1), Sum.zero(), false)
+    assert r.is_none()
+}
+
+test "an even-count median can end in half a millisecond" {
+    assert half_ms(Sum.of(2001)) == "1000.5"
+    assert half_ms(Sum.of(2000)) == "1000"
+    let big = Sum.of(std.u64.MAX).plus(Sum.of(std.u64.MAX))?
+    assert half_ms(big) == "18446744073709551615"
+}

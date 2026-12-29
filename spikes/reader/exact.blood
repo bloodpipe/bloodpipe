@@ -1,0 +1,131 @@
+namespace spike_reader
+
+/// Why a JSON number token was refused as a counter. Nothing is coerced.
+@derive(Copy, Eq, std.Show)
+pub enum NumIssue {
+    Negative
+    Fraction
+    Exponent
+    OutOfRange
+    NotNumber
+}
+
+@derive(Copy)
+pub struct NumError {
+    pub why: NumIssue
+}
+
+/// Reads an already RFC 8259-validated number token as an exact u64.
+/// Negative values (including `-0`), fractions, exponents and values above
+/// `std.u64.MAX` are refused, never rounded or clamped.
+pub fn parse_counter(raw: [u8]) -> u64 fails { NumError } {
+    let n = raw.len()
+    if n == 0 { fail NumError { why: .NotNumber } }
+    if raw[0] == '-' { fail NumError { why: .Negative } }
+    for c in raw {
+        if c == '.' { fail NumError { why: .Fraction } }
+        if c == 'e' || c == 'E' { fail NumError { why: .Exponent } }
+        if c < '0' || c > '9' { fail NumError { why: .NotNumber } }
+    }
+    if n > 1 && raw[0] == '0' { fail NumError { why: .NotNumber } }
+    let v: u64 = 0
+    for c in raw {
+        let d = (c - '0').to_u64()
+        let times = try std.u64.checked_mul(v, 10)
+        let .Ok(t) = times else { fail NumError { why: .OutOfRange } }
+        let plus = try std.u64.checked_add(t, d)
+        let .Ok(x) = plus else { fail NumError { why: .OutOfRange } }
+        v = x
+    }
+    v
+}
+
+/// The checked overflow outcome; exit code 6 in the product (brief section 11).
+@derive(Copy)
+pub struct ArithOverflow {}
+
+/// An exact non-negative accumulator, 128 bits wide, for sums of u64 inputs.
+@derive(Copy, Eq)
+pub struct Sum {
+    priv v: uint.U128
+}
+
+pub fn Sum.zero() -> Sum { Sum { v: uint.U128.ZERO } }
+
+pub fn Sum.of(x: u64) -> Sum { Sum { v: uint.U128.from_halves(0, x) } }
+
+/// Adds a u64 observation; fails rather than wrapping.
+pub fn Sum.add(mut s: Sum, x: u64) fails { ArithOverflow } {
+    let r = try uint.U128.checked_add(s.v, uint.U128.from_halves(0, x))
+    let .Ok(v) = r else { fail ArithOverflow {} }
+    s.v = v
+}
+
+pub fn Sum.plus(a: Sum, b: Sum) -> Sum fails { ArithOverflow } {
+    let r = try uint.U128.checked_add(a.v, b.v)
+    let .Ok(v) = r else { fail ArithOverflow {} }
+    Sum { v }
+}
+
+/// Exact base-10 text.
+pub fn Sum.to_dec(s: Sum) -> str {
+    let buf: [u8; 40] = [0; 40]
+    let n = uint.U128.format_dec_into(s.v, mut buf) ?? 0
+    std.text.from_utf8_slice(buf[0..n]) ?? ""
+}
+
+/// Elapsed time from two epoch-millisecond stamps. An end before its start is
+/// refused, never clamped to zero.
+pub fn elapsed(start: u64, end: u64) -> u64 fails { ArithOverflow } {
+    let r = try std.u64.checked_sub(end, start)
+    let .Ok(d) = r else { fail ArithOverflow {} }
+    d
+}
+
+/// Signed difference `after - before` as exact base-10 text.
+priv fn signed_delta(before: u64, after: u64) -> str {
+    let s = ""
+    if after >= before {
+        std.text.push_u64(mut s, after - before)
+    } else {
+        s.push("-")
+        std.text.push_u64(mut s, before - after)
+    }
+    s
+}
+
+priv fn wide(r: Result<uint.U128, std.Overflow>) -> uint.U128 fails { ArithOverflow } {
+    let .Ok(v) = r else { fail ArithOverflow {} }
+    v
+}
+
+/// `num / den` rounded half away from zero to two places, as text such as
+/// "8.00". Exact: all arithmetic is integer, in 128 bits.
+pub fn ratio_2dp(num: Sum, den: Sum, negative: bool) -> str fails { std.DivByZero, ArithOverflow } {
+    if den.v == uint.U128.ZERO { fail std.DivByZero {} }
+    // round(num * 100 / den) = floor((200 * num + den) / (2 * den)) for num >= 0.
+    let two_hundred = uint.U128.from_halves(0, 200)
+    let two = uint.U128.from_halves(0, 2)
+    let scaled_num = wide(try uint.U128.checked_mul(num.v, two_hundred))?
+    let wide_num = wide(try uint.U128.checked_add(scaled_num, den.v))?
+    let wide_den = wide(try uint.U128.checked_mul(den.v, two))?
+    let q = uint.U128.div(wide_num, wide_den)?
+    let (whole, cents) = uint.U128.div_rem_u64(q, 100)?
+    let s = ""
+    if negative && q != uint.U128.ZERO { s.push("-") }
+    s.push(Sum { v: whole }.to_dec())
+    s.push(".")
+    if cents < 10 { s.push("0") }
+    std.text.push_u64(mut s, cents)
+    s
+}
+
+/// A median of an even count is the mean of the two middle values; it can end
+/// in .5 ms. `twice` is the sum of the two middle values (or twice the single
+/// middle value), kept exact.
+priv fn half_ms(twice: Sum) -> str {
+    let (whole, rem) = uint.U128.div_rem_u64(twice.v, 2) ?? (uint.U128.ZERO, 0)
+    let s = Sum { v: whole }.to_dec()
+    if rem == 1 { s.push(".5") }
+    s
+}

@@ -1,0 +1,195 @@
+namespace spike_reader
+
+// Spike CLI.
+//   spike_reader scan PATH [CHUNK_BYTES]   stream a file through the reader and projection
+//   spike_reader overflow                  u64 max + 1 with default arithmetic
+//   spike_reader wrap                      u64 max + 1 under @overflow(wrap)
+
+priv struct Stats {
+    chunks: u64 = 0
+    bytes: u64 = 0
+    max_read: u64 = 0
+    lines: u64 = 0
+    projected: u64 = 0
+    rejected: u64 = 0
+    oversized: u64 = 0
+    invalid_utf8: u64 = 0
+    max_line_cap: u64 = 0
+    first_issues: str = ""
+    issue_rows: u64 = 0
+    task_ends: u64 = 0
+    task_ms: Sum = Sum.zero()
+    shuffle_read: Sum = Sum.zero()
+    shuffle_samples: u64 = 0
+    peak_max: Option<u64> = .None
+    arith_overflow: bool = false
+}
+
+priv fn absorb(mut st: Stats, p: Projection) fails { ArithOverflow } {
+    if !(p.event is .TaskEnd) { return }
+    st.task_ends += 1
+    if p.task_info is .Some(ti) {
+        if ti.launch_time is .Some(a) && ti.finish_time is .Some(b) {
+            st.task_ms.add(elapsed(a, b)?)?
+        }
+    }
+    if p.metrics is .Some(m) {
+        // Section 11: shuffle_read_bytes needs both counters on the attempt.
+        if m.local_bytes_read is .Some(l) && m.remote_bytes_read is .Some(r) {
+            st.shuffle_read = st.shuffle_read.plus(Sum.of(l).plus(Sum.of(r))?)?
+            st.shuffle_samples += 1
+        }
+        if m.peak_execution_memory is .Some(v) {
+            st.peak_max = .Some(std.num.max(st.peak_max ?? 0, v))
+        }
+    }
+}
+
+priv fn note(mut st: Stats, row: str) {
+    if st.issue_rows < 10 {
+        st.first_issues.push(row)
+        st.first_issues.push("\n")
+    }
+    st.issue_rows += 1
+}
+
+priv fn on_item(mut st: Stats, item: LineItem, body: [u8]) {
+    match item {
+        .Line { no, .. } => {
+            st.lines += 1
+            let r = try project(body)
+            match r {
+                .Ok(p) => {
+                    st.projected += 1
+                    if (try absorb(mut st, p)).is_err() { st.arith_overflow = true }
+                },
+                .Err(ProjectError { issue }) => {
+                    st.rejected += 1
+                    note(mut st, "line $no rejected: ${issue}")
+                },
+            }
+        },
+        .Oversized { no, offset, len } => {
+            st.lines += 1
+            st.oversized += 1
+            note(mut st, "line $no at byte $offset oversized: $len bytes discarded")
+        },
+        .InvalidUtf8 { no, at, .. } => {
+            st.lines += 1
+            st.invalid_utf8 += 1
+            note(mut st, "line $no invalid UTF-8 at line byte $at")
+        },
+    }
+}
+
+priv fn scan(path: str, chunk: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    let buf = std.bytes.Bytes.with_capacity(chunk)
+    let reader = LineReader.new(MAX_LINE_BYTES)
+    let st = Stats {}
+    let failed: Option<std.sys.IoError> = .None
+    loop {
+        buf.clear()
+        let r = try std.sys.Fs.read_some_max(fd, mut buf, chunk)
+        let n = match r {
+            .Ok(n) => n,
+            .Err(e) => {
+                failed = .Some(e)
+                0
+            },
+        }
+        if n == 0 { break }
+        st.chunks += 1
+        st.bytes += n
+        st.max_read = std.num.max(st.max_read, n)
+        reader.feed(buf.view_of(), { item, body => on_item(mut st, item, body) })
+        st.max_line_cap = std.num.max(st.max_line_cap, reader.buffer_capacity())
+    }
+    std.sys.Fs.close_quiet(move fd)
+    if failed is .Some(e) { fail e }
+    reader.finish({ item, body => on_item(mut st, item, body) })
+    let o = JsonOut.new()
+    o.open()
+    o.key("bytes")
+    o.exact(st.bytes)
+    o.key("chunks")
+    o.count(st.chunks)
+    o.key("max_read")
+    o.count(st.max_read)
+    o.key("chunk_cap")
+    o.count(buf.cap())
+    o.key("max_line_buffer_cap")
+    o.count(st.max_line_cap)
+    o.key("lines")
+    o.count(st.lines)
+    o.key("blank")
+    o.count(reader.blank_lines())
+    o.key("projected")
+    o.count(st.projected)
+    o.key("rejected")
+    o.count(st.rejected)
+    o.key("oversized")
+    o.count(st.oversized)
+    o.key("invalid_utf8")
+    o.count(st.invalid_utf8)
+    o.key("projected_ratio")
+    let pct: Option<str> = try ratio_2dp(Sum.of(st.projected), Sum.of(st.lines), false)
+    match pct {
+        .Some(t) => o.text(t),
+        .None => o.null(),
+    }
+    o.key("task_ends")
+    o.count(st.task_ends)
+    o.key("task_ms")
+    o.text(st.task_ms.to_dec())
+    o.key("shuffle_read_bytes")
+    o.text(st.shuffle_read.to_dec())
+    o.key("shuffle_read_samples")
+    o.count(st.shuffle_samples)
+    o.key("max_peak_execution_bytes")
+    o.opt_exact(st.peak_max)
+    o.key("arith_overflow")
+    o.count(if st.arith_overflow { 1 } else { 0 })
+    o.close()
+    let out = o.into_str()
+    out.push("\n")
+    out.push(st.first_issues)
+    out
+}
+
+priv fn overflow_default() -> u64 {
+    std.u64.MAX + std.u64.black_box(1)
+}
+
+@overflow(wrap)
+priv fn overflow_wrapped() -> u64 {
+    std.u64.MAX + std.u64.black_box(1)
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    let cmd = args.get_cloned(0) ?? ""
+    let r: Result<u8, std.sys.IoError> = try {
+        if cmd == "scan" && args.len() >= 2 {
+            let chunk: u64 = if args.len() >= 3 { std.num.parse_u64(args[2]) ?? 65_536 } else { 65_536 }
+            std.sys.Stdio.write_out(std.bytes.of_str(scan(args[1], chunk)?).view_of())?
+            0
+        } else if cmd == "overflow" {
+            std.sys.Stdio.write_out(std.bytes.of_str("result=${overflow_default()}\n").view_of())?
+            0
+        } else if cmd == "wrap" {
+            std.sys.Stdio.write_out(std.bytes.of_str("result=${overflow_wrapped()}\n").view_of())?
+            0
+        } else {
+            std.sys.Stdio.eprintln("usage: spike_reader scan PATH [CHUNK_BYTES] | overflow | wrap")
+            2
+        }
+    }
+    match r {
+        .Ok(code) => code,
+        .Err(std.sys.IoError { path, kind, .. }) => {
+            std.sys.Stdio.eprintln("io error: $kind at $path")
+            1
+        },
+    }
+}

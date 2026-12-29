@@ -1,0 +1,71 @@
+namespace spike_reader
+
+/// A compact JSON writer: no insignificant whitespace, and fields appear in
+/// the order the caller writes them, so output order is fixed by code. Exact
+/// values go out as base-10 strings, counts as bare integers. Nothing passes
+/// through a float.
+pub struct JsonOut {
+    priv b: std.bytes.Bytes
+    priv comma: bool
+}
+
+pub fn JsonOut.new() -> JsonOut { JsonOut { b: std.bytes.Bytes.new(), comma: false } }
+
+priv fn JsonOut.sep(mut o: JsonOut) {
+    if o.comma { o.b.push_byte(',') }
+    o.comma = true
+}
+
+pub fn JsonOut.open(mut o: JsonOut) {
+    o.sep()
+    o.b.push_byte('{')
+    o.comma = false
+}
+
+pub fn JsonOut.close(mut o: JsonOut) {
+    o.b.push_byte('}')
+    o.comma = true
+}
+
+pub fn JsonOut.key(mut o: JsonOut, k: str) {
+    o.sep()
+    std.json.push_str_with(mut o.b, k, std.json.PutStrOptions { escape_del: true })
+    o.b.push_byte(':')
+    o.comma = false
+}
+
+pub fn JsonOut.text(mut o: JsonOut, v: str) {
+    o.sep()
+    std.json.push_str_with(mut o.b, v, std.json.PutStrOptions { escape_del: true })
+}
+
+/// An exact u64 as a base-10 string, as section 6 requires for durations and bytes.
+pub fn JsonOut.exact(mut o: JsonOut, v: u64) {
+    o.sep()
+    o.b.push_byte('"')
+    o.b.push_u64(v)
+    o.b.push_byte('"')
+}
+
+/// A bounded count as a bare JSON integer.
+pub fn JsonOut.count(mut o: JsonOut, v: u64) {
+    o.sep()
+    o.b.push_u64(v)
+}
+
+pub fn JsonOut.null(mut o: JsonOut) {
+    o.sep()
+    o.b.push_str("null")
+}
+
+pub fn JsonOut.opt_exact(mut o: JsonOut, v: Option<u64>) {
+    match v {
+        .Some(x) => o.exact(x),
+        .None => o.null(),
+    }
+}
+
+pub fn JsonOut.into_str(move o: JsonOut) -> str {
+    let JsonOut { b, .. } = o
+    b.to_str() ?? ""
+}

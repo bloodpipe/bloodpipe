@@ -1,0 +1,100 @@
+namespace spike_reader
+
+// Evidence for the std.json evaluation in FINDINGS.md. Each test pins one
+// behaviour of std.json under Blood 0.0.26.
+
+priv fn pull_u64(text: str) -> u64 fails { std.json.Bad } {
+    let p = std.json.Pull.new(std.bytes.of_str(text).view_of())
+    p.read_u64()?
+}
+
+priv fn pull_u64_rejects(text: str) -> bool {
+    let r = try pull_u64(text)
+    r.is_err()
+}
+
+test "std.json Pull.read_u64 keeps u64 exactly, including above 2^53" {
+    assert pull_u64("9007199254740993")? == 9_007_199_254_740_993
+    assert pull_u64("18446744073709551615")? == std.u64.MAX
+    assert pull_u64("0")? == 0
+}
+
+test "std.json Pull.read_u64 rejects lossy or invalid numbers" {
+    assert pull_u64_rejects("18446744073709551616")
+    assert pull_u64_rejects("-1")
+    assert pull_u64_rejects("-0")
+    assert pull_u64_rejects("1.0")
+    assert pull_u64_rejects("1e3")
+    assert pull_u64_rejects("1E3")
+    assert pull_u64_rejects("01")
+    assert pull_u64_rejects("\"1\"")
+    assert pull_u64_rejects("null")
+    assert pull_u64_rejects("99999999999999999999999")
+}
+
+test "std.json decode<u64> is exact and refuses overflow" {
+    assert std.json.decode<u64>("18446744073709551615")? == std.u64.MAX
+    let r = try std.json.decode<u64>("18446744073709551616")
+    assert r.is_err()
+    let n = try std.json.decode<u64>("-5")
+    assert n.is_err()
+}
+
+test "std.json Value keeps number text exactly but allocates a tree" {
+    let v = std.json.Value.parse("{\"a\":18446744073709551615,\"a\":1}")?
+    let .Some(a) = v.get_view("a") else {
+        assert false
+        return
+    }
+    // Duplicate keys are kept, not rejected; get_view answers the last.
+    assert a.as_u64() == .Some(1)
+    let w = std.json.Value.parse("{\"b\":18446744073709551615}")?
+    let .Some(b) = w.get_view("b") else {
+        assert false
+        return
+    }
+    assert b.as_u64() == .Some(std.u64.MAX)
+}
+
+test "std.json encode<u64> writes exact base-10" {
+    assert std.json.encode(std.u64.MAX) == "18446744073709551615"
+}
+
+test "std.json MAX_DEPTH is 128" {
+    assert std.json.MAX_DEPTH == 128
+}
+
+priv fn nested_arrays(depth: u64) -> str {
+    let s = ""
+    for _ in 0..depth { s.push("[") }
+    for _ in 0..depth { s.push("]") }
+    s
+}
+
+priv fn skip_ok(text: str) -> bool {
+    let p = std.json.Pull.new(std.bytes.of_str(text).view_of())
+    let r = try p.skip_value()
+    r.is_ok()
+}
+
+test "std.json Pull.skip_value enforces the depth limit" {
+    assert skip_ok(nested_arrays(128))
+    assert !skip_ok(nested_arrays(129))
+}
+
+test "std.json Pull rejects invalid UTF-8 inside a string" {
+    let b: Vec<u8> = [34, 0xC3, 0x28, 34]
+    let p = std.json.Pull.new(b.view_of())
+    let r = try p.skip_value()
+    assert r.is_err()
+}
+
+test "std.json Pull rejects lone surrogates only when asked" {
+    let text = "\"\\uD800\""
+    let p = std.json.Pull.with_surrogates(std.bytes.of_str(text).view_of(), .Reject)
+    let r = try p.skip_value()
+    assert r.is_err()
+    let q = std.json.Pull.new(std.bytes.of_str(text).view_of())
+    let s = try q.skip_value()
+    assert s.is_ok()
+}

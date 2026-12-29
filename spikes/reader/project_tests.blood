@@ -1,0 +1,151 @@
+namespace spike_reader
+
+priv fn proj(text: str) -> Projection fails { ProjectError } {
+    project(std.bytes.of_str(text).view_of())?
+}
+
+priv fn issue_of(text: str) -> Option<ProjectIssue> {
+    let r = try proj(text)
+    if r is .Err(ProjectError { issue }) { .Some(issue) } else { .None }
+}
+
+const TASK_END: str = r#"{"Event":"SparkListenerTaskEnd","Stage ID":7,"Stage Attempt ID":0,"Task Type":"ResultTask","Task End Reason":{"Reason":"Success"},"Task Info":{"Task ID":7,"Index":7,"Attempt":0,"Partition ID":7,"Launch Time":101000,"Executor ID":"driver","Host":"localhost","Locality":"PROCESS_LOCAL","Speculative":false,"Getting Result Time":0,"Finish Time":109000,"Failed":false,"Killed":false,"Accumulables":[{"ID":1,"Name":"x","Update":"1","Value":"2","Internal":true,"Count Failed Values":true}]},"Task Executor Metrics":{"JVMHeapMemory":0},"Task Metrics":{"Executor Deserialize Time":1,"Executor Run Time":8000,"Result Size":10,"JVM GC Time":3,"Memory Bytes Spilled":0,"Disk Bytes Spilled":4096,"Peak Execution Memory":18446744073709551615,"Input Metrics":{"Bytes Read":0,"Records Read":0},"Output Metrics":{"Bytes Written":0,"Records Written":0},"Shuffle Read Metrics":{"Remote Blocks Fetched":1,"Local Blocks Fetched":1,"Fetch Wait Time":0,"Remote Bytes Read":40,"Remote Bytes Read To Disk":10,"Local Bytes Read":60,"Total Records Read":1,"Push Based Shuffle":{"Corrupt Merged Block Chunks":0}},"Shuffle Write Metrics":{"Shuffle Bytes Written":9007199254740993,"Shuffle Write Time":1,"Shuffle Records Written":1},"Updated Blocks":[]}}"#
+
+priv fn expected_task_end() -> Projection {
+    Projection {
+        event: .TaskEnd,
+        stage_id: .Some(7),
+        stage_attempt_id: .Some(0),
+        reason: .Some(.Success),
+        task_info: .Some(TaskInfo {
+            task_id: .Some(7), index: .Some(7), attempt: .Some(0),
+            launch_time: .Some(101000), finish_time: .Some(109000), speculative: .Some(false),
+        }),
+        metrics: .Some(TaskMetrics {
+            executor_run_time: .Some(8000), jvm_gc_time: .Some(3),
+            disk_bytes_spilled: .Some(4096), memory_bytes_spilled: .Some(0),
+            peak_execution_memory: .Some(std.u64.MAX), input_bytes_read: .Some(0),
+            local_bytes_read: .Some(60), remote_bytes_read: .Some(40),
+            remote_bytes_read_to_disk: .Some(10), shuffle_bytes_written: .Some(9_007_199_254_740_993),
+        }),
+        ..Projection {}
+    }
+}
+
+test "a Spark 3.5-shaped TaskEnd projects only approved keys, exactly" {
+    assert proj(TASK_END)? == expected_task_end()
+}
+
+test "field order is irrelevant, including Event last" {
+    let text = r#"{"Task Metrics":{"Shuffle Read Metrics":{"Local Bytes Read":60,"Remote Bytes Read":40}},"Stage ID":7,"Event":"SparkListenerTaskEnd"}"#
+    let got = proj(text)?
+    assert got.event == .TaskEnd
+    assert got.stage_id == .Some(7)
+    let .Some(m) = got.metrics else {
+        assert false
+        return
+    }
+    assert m.remote_bytes_read == .Some(40)
+    assert m.local_bytes_read == .Some(60)
+}
+
+test "approved keys count only inside their correct parent" {
+    // "Stage ID" inside Task Info and "Remote Bytes Read" at top level are not projected.
+    let text = r#"{"Event":"SparkListenerTaskEnd","Task Info":{"Stage ID":99},"Remote Bytes Read":5}"#
+    let got = proj(text)?
+    assert got.stage_id == .None
+    assert got.metrics == .None
+    let .Some(t) = got.task_info else {
+        assert false
+        return
+    }
+    assert t.task_id == .None
+}
+
+test "escaped keys and values are decoded before matching" {
+    let text = r#"{"\u0045vent":"SparkListener\u0054askEnd","Stage\u0020ID":3,"Note":"a\"b\\c\n\ud83d\ude00"}"#
+    let got = proj(text)?
+    assert got.event == .TaskEnd
+    assert got.stage_id == .Some(3)
+}
+
+test "stage records read Stage Info and note a failure reason without keeping it" {
+    let text = r#"{"Event":"SparkListenerStageCompleted","Stage Info":{"Stage ID":7,"Stage Attempt ID":1,"Stage Name":"secret","Submission Time":101000,"Completion Time":110000,"Failure Reason":"boom","RDD Info":[{"a":[1,2,{"b":null}]}]}}"#
+    let got = proj(text)?
+    assert got.event == .StageCompleted
+    assert got.stage_info == .Some(StageInfo {
+        stage_id: .Some(7), attempt_id: .Some(1), submission_time: .Some(101000),
+        completion_time: .Some(110000), has_failure_reason: true,
+    })
+}
+
+test "unknown events and Spark 4-style extra fields are skipped" {
+    let a = proj(r#"{"Event":"com.vendor.Something","Payload":{"x":[[[1]]]}}"#)?
+    assert a.event == .Unknown
+    let b = proj(r#"{"Event":"SparkListenerEnvironmentUpdate","Spark Properties":{"k":"v"}}"#)?
+    assert b.event == .RecognisedUnused
+}
+
+test "a null Task Metrics is absent, not zero" {
+    let got = proj(r#"{"Event":"SparkListenerTaskEnd","Task Metrics":null}"#)?
+    assert got.metrics == .None
+}
+
+test "duplicate approved keys are refused at every level" {
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Event":"SparkListenerTaskEnd"}"#) == .Some(.DuplicateKey { key: .Event })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Stage ID":1,"\u0053tage ID":2}"#) == .Some(.DuplicateKey { key: .StageId })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Task Metrics":{"Shuffle Read Metrics":{"Remote Bytes Read":1,"Remote Bytes Read":2}}}"#) == .Some(.DuplicateKey { key: .RemoteBytesRead })
+    // Unknown keys may repeat: they are never read.
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","x":1,"x":2}"#) == .None
+}
+
+test "lossy numbers are refused with the key and the reason" {
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Stage ID":-1}"#) == .Some(.BadNumber { key: .StageId, why: .Negative })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Task Metrics":{"Disk Bytes Spilled":1.5}}"#) == .Some(.BadNumber { key: .DiskBytesSpilled, why: .Fraction })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Task Info":{"Launch Time":1e3}}"#) == .Some(.BadNumber { key: .LaunchTime, why: .Exponent })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Task Metrics":{"Peak Execution Memory":18446744073709551616}}"#) == .Some(.BadNumber { key: .PeakExecutionMemory, why: .OutOfRange })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Stage ID":"7"}"#) == .Some(.WrongType { key: .StageId })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Stage ID":null}"#) == .Some(.WrongType { key: .StageId })
+    assert issue_of(r#"{"Event":7}"#) == .Some(.WrongType { key: .Event })
+}
+
+test "structural problems are refused" {
+    assert issue_of(r#"{"Stage ID":1}"#) == .Some(.MissingEvent)
+    assert issue_of(r#"[{"Event":"SparkListenerTaskEnd"}]"#) == .Some(.NotObject)
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd"} {"Event":"x"}"#) == .Some(.TrailingData)
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd""#) is .Some(.Json { .. })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","a":"\ud800"}"#) is .Some(.Json { .. })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd",}"#) is .Some(.Json { .. })
+    assert issue_of("{\"Event\":\"SparkListenerTaskEnd\"} \r") == .None
+}
+
+priv fn nested(depth: u64) -> str {
+    let s = "{\"Event\":\"x\",\"deep\":"
+    for _ in 0..depth { s.push("[") }
+    for _ in 0..depth { s.push("]") }
+    s.push("}")
+    s
+}
+
+test "nesting is bounded at 128 levels, counting the record itself" {
+    assert issue_of(nested(127)) == .None
+    assert issue_of(nested(128)) is .Some(.Json { .. })
+    assert issue_of(nested(100_000)) is .Some(.Json { .. })
+}
+
+@budget(max_heap_allocs: 0)
+priv fn project_no_alloc(line: [u8]) -> u64 {
+    let n: u64 = 0
+    for _ in 0..100 {
+        let r = try project(line)
+        if r is .Ok(_) { n += 1 }
+    }
+    n
+}
+
+test "projection does not touch the heap" {
+    let line = std.bytes.of_str(TASK_END)
+    let before = std.perf.heap_allocs()
+    assert project_no_alloc(line.view_of()) == 100
+    assert std.perf.heap_allocs() == before
+}

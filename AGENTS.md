@@ -1,0 +1,62 @@
+# Bloodpipe: agent instructions
+
+Bloodpipe is a native, offline CLI written in Blood. It reads Spark event logs
+and reports where a run spent its time and what changed between two runs. Read
+`docs/brief.md`, the master brief, before anything else. It is the
+specification; when this file and the brief disagree, the brief wins.
+
+## Workflow: GitHub Spec Kit
+
+The project uses Spec Kit 1.5.1 with the opencode integration. The commands
+are in `.opencode/commands/speckit.*.md`, and the constitution is in
+`.specify/memory/constitution.md`.
+
+- Slice 000 (M0) is a feasibility spike and does not go through Spec Kit. Its
+  evidence goes under `spikes/` and its decisions under `docs/decisions/`.
+- Every later slice is a Spec Kit feature under `specs/NNN-name/`, run in order:
+  `/speckit.specify`, `/speckit.clarify`, `/speckit.plan`, `/speckit.tasks`,
+  `/speckit.analyze`, and `/speckit.implement`. Brief section 17 gives the
+  prompts.
+- A feature spec names the brief revision it follows and keeps the brief's
+  requirement IDs (FR, AC, SC, V, T).
+- Never change behaviour away from the brief without first recording an
+  accepted change at the top of `docs/brief.md`.
+
+`docs/plan.md` tracks every task, its dependencies, and its status.
+
+## Blood
+
+Blood is newer than most models' training data, so write it from the docs, not
+from memory:
+
+- Read `~/.blood/toolchains/v0.0.26/share/skill/SKILL.md` and its
+  `references/` (`language.md`, `traps.md`, `errors.md`, `packages.md`) before
+  writing Blood.
+- Run `blood guide` for syntax, `blood guide std` for typed stdlib signatures,
+  and `blood guide list` for all topics.
+- Before writing a helper, search for an existing one with `blood pkg search
+  <kw>` and `blood map --sig 'std.*<kw>*'`.
+- Inner loop: edit, then `blood test`. Finish gate: `blood check`, `blood lint`,
+  and `blood build`.
+- The pinned toolchain is in `BLOOD_VERSION`. Put `~/.blood/bin` on `PATH`.
+
+## Testing
+
+- Expected outputs never come from Bloodpipe itself. They come from hand-checked
+  vectors (brief section 12) and an independent reference reducer that is not
+  written in Blood.
+- Tests run offline. Fetching public fixtures is an opt-in script, separate
+  from the test run.
+- Spark captures are generated in pinned containers, never on the host JVM.
+
+## Public repository rules
+
+This repository is public, and event logs can be confidential. Never commit:
+
+- A real event log that has not been reviewed and listed in
+  `fixtures/MANIFEST`, with its source, licence, and SHA-256.
+- Host names, user names, paths, application names, SQL text, or environment
+  values from any log that is not synthetic.
+- Credentials of any kind.
+
+Before each commit, run `git diff --cached` and check for any of the above.

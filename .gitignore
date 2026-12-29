@@ -1,0 +1,19 @@
+# Blood
+.blood/
+*.o
+/bloodpipe
+/build/
+/out/
+
+node_modules/
+.venv/
+__pycache__/
+.DS_Store
+*.log
+
+# Real or unreviewed event logs. Only reviewed fixtures listed in
+# fixtures/MANIFEST are committed.
+/logs/
+/fixtures/fetched/
+/bench/.out/
+/spikes/*/.out/

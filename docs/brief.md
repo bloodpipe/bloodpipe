@@ -8,6 +8,22 @@
 > library. The command is `bloodpipe`. The project lives at
 > `github.com/bloodpipe/bloodpipe` under the MIT licence. Nothing else in
 > revision 1.0 changed.
+>
+> **Accepted change, 29 December 2026:** there are no practitioner interviews or
+> pilot users. Section 1's five interviews, SC-01, SC-06 and T22 are replaced
+> by a utility evaluation on public data only:
+>
+> * **SC-01 (replaced):** on a task set built from public and generated logs,
+>   each task with a ground truth recorded before any tool runs, Bloodpipe
+>   answers at least as correctly as the baselines and needs fewer steps,
+>   less wall time, and, for a coding agent, fewer input tokens. Baselines are
+>   `jq` or `grep` over the raw log and the Spark History Server REST API.
+> * **SC-06 (replaced):** the same tasks repeated on a second, independent
+>   workload give the same verdict.
+> * **Log availability:** a desk survey of public vendor documentation records
+>   how a user obtains an event log on each platform, and where none exists.
+> * **T22 (replaced):** run the utility evaluation and publish every result,
+>   including the tasks where Bloodpipe does no better.
 
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 

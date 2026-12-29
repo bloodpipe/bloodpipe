@@ -1,0 +1,48 @@
+{
+  "vector": "seven-tasks",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief AC-05 and section 11.",
+  "brief_states": [
+    "AC-05: given only seven tasks, suppress the ratio finding (LONG_TASK_TAIL needs at least eight eligible samples)."
+  ],
+  "hand_derived": [
+    "B's shape with seven tasks: indices and IDs 0 to 6, task 6 is the 8000 ms task and carries the 4096-byte spill.",
+    "executor_run_ms 14000 (6 x 1000 + 8000); shuffle_read_bytes 700 (7 x 100); all sample counts 7.",
+    "Median of seven sorted values is the fourth: 1000; max 8000. The row keeps them; only the finding is suppressed.",
+    "DISK_SPILL still fires, with measured_attempts 7.",
+    "slowest_tasks: task 6, then tasks 0, 1, 2, 3.",
+    "coverage.records 20: six lifecycle records plus 7 task starts and 7 task ends."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 20,
+    "result.tasks.success": 7,
+    "result.metrics.executor_run_ms": "14000",
+    "result.metrics.shuffle_read_bytes": "700",
+    "result.samples": {
+      "executor_run_ms": 7, "jvm_gc_ms": 7, "input_bytes": 7,
+      "shuffle_read_bytes": 7, "shuffle_write_bytes": 7,
+      "disk_spill_bytes": 7, "memory_spill_bytes": 7, "max_task_peak_execution_bytes": 7
+    },
+    "result.stages.0.tasks.success": 7,
+    "result.stages.0.metrics.executor_run_ms": "14000",
+    "result.stages.0.metrics.shuffle_read_bytes": "700",
+    "result.stages.0.samples": {
+      "executor_run_ms": 7, "jvm_gc_ms": 7, "input_bytes": 7,
+      "shuffle_read_bytes": 7, "shuffle_write_bytes": 7,
+      "disk_spill_bytes": 7, "memory_spill_bytes": 7, "max_task_peak_execution_bytes": 7
+    },
+    "result.stages.0.duration_samples": 7,
+    "result.stages.0.slowest_tasks": [
+      {"task_id": "6", "index": "6", "attempt": "0", "duration_ms": "8000", "speculative": false},
+      {"task_id": "0", "index": "0", "attempt": "0", "duration_ms": "1000", "speculative": false},
+      {"task_id": "1", "index": "1", "attempt": "0", "duration_ms": "1000", "speculative": false},
+      {"task_id": "2", "index": "2", "attempt": "0", "duration_ms": "1000", "speculative": false},
+      {"task_id": "3", "index": "3", "attempt": "0", "duration_ms": "1000", "speculative": false}
+    ],
+    "result.findings": [
+      {"code": "DISK_SPILL", "stage_id": "7", "attempt_id": "0",
+       "evidence": {"disk_spill_bytes": "4096", "measured_attempts": 7}}
+    ]
+  }
+}

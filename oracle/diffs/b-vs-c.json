@@ -1,0 +1,32 @@
+{
+  "name": "b-vs-c",
+  "baseline": "baseline-b",
+  "candidate": "candidate-c",
+  "oracle": "Hand calculation from brief AC-06 and sections 7 and 12.",
+  "brief_states": [
+    "AC-06 and section 12: runtime +3000 ms and +25.00% (3000 / 12000 x 100).",
+    "Stage and application metrics unchanged.",
+    "Section 7: a zero baseline keeps the absolute difference, a null percent and reason ZERO_BASELINE.",
+    "Section 7: an ordinary diff emits WORKLOAD_UNVERIFIED; VERSION_UNKNOWN when either Spark version is missing."
+  ],
+  "hand_derived": [
+    "Both input_bytes totals are a measured \"0\" and equal, so neither INPUT_UNKNOWN nor INPUT_BYTES_CHANGED applies.",
+    "absolute is written without a leading plus sign (OQ-3)."
+  ],
+  "expect": {
+    "status": "complete",
+    "comparability": "unverified",
+    "reasons": ["VERSION_UNKNOWN", "WORKLOAD_UNVERIFIED"],
+    "deltas": {
+      "runtime_ms": {"before": "12000", "after": "15000", "absolute": "3000", "percent": "25.00", "reason": null},
+      "executor_run_ms": {"before": "15000", "after": "15000", "absolute": "0", "percent": "0.00", "reason": null},
+      "jvm_gc_ms": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
+      "input_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
+      "shuffle_read_bytes": {"before": "800", "after": "800", "absolute": "0", "percent": "0.00", "reason": null},
+      "shuffle_write_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
+      "disk_spill_bytes": {"before": "4096", "after": "4096", "absolute": "0", "percent": "0.00", "reason": null},
+      "memory_spill_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
+      "max_task_peak_execution_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"}
+    }
+  }
+}

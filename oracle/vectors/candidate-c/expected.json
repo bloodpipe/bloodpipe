@@ -1,0 +1,16 @@
+{
+  "vector": "candidate-c",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief section 12, candidate C.",
+  "brief_states": [
+    "C changes only application end to 115000, so runtime_ms is 15000.",
+    "Stage metrics are unchanged from B; the extra 3000 ms falls outside the measured stage."
+  ],
+  "hand_derived": [
+    "Everything else equals baseline-b's hand-written expectation."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.runtime_ms": "15000"
+  }
+}

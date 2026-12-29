@@ -1,0 +1,38 @@
+{
+  "vector": "variant-r",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief section 12, variant R.",
+  "brief_states": [
+    "Nine terminal attempts: 8 successful plus 1 killed speculative attempt with a distinct task ID.",
+    "Eight eligible durations and an unchanged median (1000).",
+    "shuffle_read_bytes 900 (800 + another 100)."
+  ],
+  "hand_derived": [
+    "The killed attempt (task 8, index 7, attempt 1) runs 105000 to 109000 with Executor Run Time 4000, so executor_run_ms is 15000 + 4000 = 19000.",
+    "Every counter is present on all nine attempts, so every sample count is 9.",
+    "DISK_SPILL measured_attempts 9; disk_spill_bytes stays 4096 because the killed attempt spills 0.",
+    "The killed attempt is not successful, so slowest_tasks, max and LONG_TASK_TAIL are as in B.",
+    "coverage.records 24: B's 22 plus one task start and one task end."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 24,
+    "result.tasks.killed": 1,
+    "result.metrics.executor_run_ms": "19000",
+    "result.metrics.shuffle_read_bytes": "900",
+    "result.samples": {
+      "executor_run_ms": 9, "jvm_gc_ms": 9, "input_bytes": 9,
+      "shuffle_read_bytes": 9, "shuffle_write_bytes": 9,
+      "disk_spill_bytes": 9, "memory_spill_bytes": 9, "max_task_peak_execution_bytes": 9
+    },
+    "result.stages.0.tasks.killed": 1,
+    "result.stages.0.metrics.executor_run_ms": "19000",
+    "result.stages.0.metrics.shuffle_read_bytes": "900",
+    "result.stages.0.samples": {
+      "executor_run_ms": 9, "jvm_gc_ms": 9, "input_bytes": 9,
+      "shuffle_read_bytes": 9, "shuffle_write_bytes": 9,
+      "disk_spill_bytes": 9, "memory_spill_bytes": 9, "max_task_peak_execution_bytes": 9
+    },
+    "result.findings.0.evidence.measured_attempts": 9
+  }
+}

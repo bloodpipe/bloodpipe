@@ -16,7 +16,7 @@ verified it and committed it.
 | FX1 | Fixture capture: pinned Spark 3.5.x and 4.1.x containers producing plain, Zstandard, and rolling event logs (brief section 15); corpus manifest and an opt-in fetch script for the public fixtures. | K1. | running |
 | M0 | Record the M0 decisions under `docs/decisions/` and close slice 000. | T01, T02, T03, T04. | todo |
 | S001 | Slice 001 (M1) through Spec Kit: specify, clarify, plan, tasks, analyse, implement (T05 to T10). | M0, K2; U0 passing before implement. | todo |
-| OR1 | Independent reference reducer for the test oracle, not written in Blood (brief section 15). First part now: hand-written section 6 and 12 vectors and a Python reducer that matches them. The rest follows slice 001's spec. | K1; S001 spec for the rest. | running |
+| OR1 | Independent reference reducer for the test oracle, not written in Blood (brief section 15). First part (done): 9 vectors, 2 diffs, 12 rounding cases, all passing. First part now: hand-written section 6 and 12 vectors and a Python reducer that matches them. The rest follows slice 001's spec. | K1; S001 spec for the rest. | running |
 | BR1 | Cover art: a striking banner for the top of the README, in light and dark variants, plus a GitHub social preview image (1280 × 640). Kept in `docs/brand/` with its source (an SVG or the generation prompt), so it can be rebuilt. No Spark logo or other trademarks. | K1. | done |
 | R1 | A good README: cover art, a short pitch, a real `analyse` and `diff` example on the section 12 vectors with actual output, install steps for both platforms, the JSON and exit-code contract, the agent workflow (section 7), honest limits, and benchmark results measured under section 14 with the method linked. A first version ships with M1; the benchmark section waits for S004. | BR1, S001; S004 for benchmarks. | todo |
 | U0 | Prototype utility gate: a throwaway Python prototype of `analyse` and `diff` (plain single-file logs only) run against `jq`/`grep` and the History Server on U1's tasks, by script and by a coding agent, scored against `docs/utility-gate.md`. Gates S001's implement step. | U1 first part; OR1 vectors. | running |
@@ -38,3 +38,4 @@ before slice 001's plan:
 * The error code for arithmetic overflow, which exits 6 like a resource ceiling (sections 5 and 11).
 * Exit codes for `--help` and `--version` (section 5).
 * Whether an unknown task-end reason should make the report partial and so block `check` (section 11).
+* The 14 further questions in `oracle/OPEN-QUESTIONS.md`, including how identifiers are typed, plus signs on deltas, and a killed task with no `Task Metrics`.

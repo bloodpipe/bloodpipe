@@ -1,0 +1,71 @@
+{
+  "vector": "overlapping-jobs",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief AC-02 and sections 10 and 11.",
+  "brief_states": [
+    "AC-02: two overlapping jobs reference one stage attempt; the application counts its task metrics once.",
+    "Runtime is application end minus start, never a sum of stage durations."
+  ],
+  "hand_derived": [
+    "Jobs 0 (11000 to 13000) and 1 (11500 to 13500) both list stage 3; stage 3 attempt 0 runs 11000 to 13000.",
+    "Two tasks: 1000 ms and 1500 ms, Executor Run Time equal to duration, 1000 input bytes and 50 shuffle bytes written each.",
+    "Counted once: executor_run_ms 2500, input_bytes 2000, shuffle_write_bytes 100 (not 5000, 4000 and 200).",
+    "shuffle_read_bytes 0: both shuffle read counters are present with value 0, a measured zero.",
+    "runtime_ms 5000 (15000 - 10000), not 4000 (two job-linked copies of the 2000 ms stage).",
+    "Median of 1000 and 1500 is 1250; max 1500; fewer than eight samples and no spill or failure, so no findings.",
+    "coverage.records 12."
+  ],
+  "expect": {
+    "schema_version": "1.0",
+    "tool_version": "0.1.0",
+    "command": "analyse",
+    "status": "complete",
+    "result": {
+      "source": {"family": "spark", "spark_version": null, "segments": 1, "compacted": false},
+      "coverage": {"records": 12, "ignored": 0, "invalid": 0, "unknown": 0},
+      "runtime_ms": "5000",
+      "jobs": {"succeeded": 2, "failed": 0, "unresolved": 0},
+      "tasks": {"success": 2, "failed": 0, "killed": 0, "other": 0},
+      "metrics": {
+        "executor_run_ms": "2500", "jvm_gc_ms": "0", "input_bytes": "2000",
+        "shuffle_read_bytes": "0", "shuffle_write_bytes": "100",
+        "disk_spill_bytes": "0", "memory_spill_bytes": "0", "max_task_peak_execution_bytes": "0"
+      },
+      "samples": {
+        "executor_run_ms": 2, "jvm_gc_ms": 2, "input_bytes": 2,
+        "shuffle_read_bytes": 2, "shuffle_write_bytes": 2,
+        "disk_spill_bytes": 2, "memory_spill_bytes": 2, "max_task_peak_execution_bytes": 2
+      },
+      "stage_count": 1,
+      "stages_omitted": 0,
+      "stages": [
+        {
+          "stage_id": "3", "attempt_id": "0", "outcome": "succeeded", "duration_ms": "2000",
+          "tasks": {"success": 2, "failed": 0, "killed": 0, "other": 0},
+          "metrics": {
+            "executor_run_ms": "2500", "jvm_gc_ms": "0", "input_bytes": "2000",
+            "shuffle_read_bytes": "0", "shuffle_write_bytes": "100",
+            "disk_spill_bytes": "0", "memory_spill_bytes": "0", "max_task_peak_execution_bytes": "0"
+          },
+          "samples": {
+            "executor_run_ms": 2, "jvm_gc_ms": 2, "input_bytes": 2,
+            "shuffle_read_bytes": 2, "shuffle_write_bytes": 2,
+            "disk_spill_bytes": 2, "memory_spill_bytes": 2, "max_task_peak_execution_bytes": 2
+          },
+          "duration_samples": 2,
+          "median_ms": "1250",
+          "max_ms": "1500",
+          "slowest_tasks": [
+            {"task_id": "1", "index": "1", "attempt": "0", "duration_ms": "1500", "speculative": false},
+            {"task_id": "0", "index": "0", "attempt": "0", "duration_ms": "1000", "speculative": false}
+          ]
+        }
+      ],
+      "findings_omitted": 0,
+      "findings": []
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  }
+}

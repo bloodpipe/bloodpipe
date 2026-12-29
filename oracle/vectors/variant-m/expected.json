@@ -1,0 +1,21 @@
+{
+  "vector": "variant-m",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief section 12, variant M.",
+  "brief_states": [
+    "M removes one Remote Bytes Read value from B (task 0 here): seven shuffle samples and a null shuffle total.",
+    "The application duration remains usable: runtime_ms 12000.",
+    "Section 11 applies the same rules to stage scope, so the stage row is null with 7 samples too."
+  ],
+  "hand_derived": [
+    "A missing counter does not make the report partial and raises no warning (OQ-5).",
+    "Task 0 keeps its duration, so median, max, slowest_tasks and both findings are as in B."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.metrics.shuffle_read_bytes": null,
+    "result.samples.shuffle_read_bytes": 7,
+    "result.stages.0.metrics.shuffle_read_bytes": null,
+    "result.stages.0.samples.shuffle_read_bytes": 7
+  }
+}

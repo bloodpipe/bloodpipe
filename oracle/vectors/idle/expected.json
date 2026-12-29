@@ -1,0 +1,39 @@
+{
+  "vector": "idle",
+  "events": "events.jsonl",
+  "oracle": "Copied by hand from brief section 6, the complete minimal synthetic report.",
+  "brief_states": [
+    "Section 6: the whole envelope below, for an application with start and end records only."
+  ],
+  "hand_derived": [
+    "Timestamps 1000 and 2000 are this vector's choice; the brief fixes only runtime_ms 1000."
+  ],
+  "expect": {
+    "schema_version": "1.0",
+    "tool_version": "0.1.0",
+    "command": "analyse",
+    "status": "complete",
+    "result": {
+      "source": {"family": "spark", "spark_version": null, "segments": 1, "compacted": false},
+      "coverage": {"records": 2, "ignored": 0, "invalid": 0, "unknown": 0},
+      "runtime_ms": "1000",
+      "jobs": {"succeeded": 0, "failed": 0, "unresolved": 0},
+      "tasks": {"success": 0, "failed": 0, "killed": 0, "other": 0},
+      "metrics": {
+        "executor_run_ms": null, "jvm_gc_ms": null, "input_bytes": null,
+        "shuffle_read_bytes": null, "shuffle_write_bytes": null,
+        "disk_spill_bytes": null, "memory_spill_bytes": null, "max_task_peak_execution_bytes": null
+      },
+      "samples": {
+        "executor_run_ms": 0, "jvm_gc_ms": 0, "input_bytes": 0,
+        "shuffle_read_bytes": 0, "shuffle_write_bytes": 0,
+        "disk_spill_bytes": 0, "memory_spill_bytes": 0, "max_task_peak_execution_bytes": 0
+      },
+      "stage_count": 0, "stages_omitted": 0, "stages": [],
+      "findings_omitted": 0, "findings": []
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  }
+}

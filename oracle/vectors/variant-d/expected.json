@@ -1,0 +1,20 @@
+{
+  "vector": "variant-d",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief section 12, variant D.",
+  "brief_states": [
+    "D repeats the killed task end exactly: the same results as R plus one duplicate warning.",
+    "Section 10: exact repeated terminal records count once and emit DUPLICATE_EVENT; only conflicting records mark partial, so status stays complete (OPEN-QUESTIONS.md OQ-2)."
+  ],
+  "hand_derived": [
+    "coverage.records 25, not R's 24: records counts physical records, and the repeat is one (OQ-4).",
+    "The repeat is physical line 22 of segment 1, so the warning's first location is segment 1, line 22."
+  ],
+  "same_as": "variant-r",
+  "set": {
+    "result.coverage.records": 25,
+    "warnings": [
+      {"code": "DUPLICATE_EVENT", "side": "input", "segment": 1, "line": 22, "count": 1}
+    ]
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "vector": "baseline-b",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief section 12, baseline B.",
+  "brief_states": [
+    "runtime_ms 12000 (112000 - 100000).",
+    "One successful job; one successful stage 7 attempt 0; eight successful tasks.",
+    "Stage duration 9000 ms (110000 - 101000).",
+    "executor_run_ms 15000 (7 x 1000 + 8000).",
+    "shuffle_read_bytes 800 (8 x (60 + 40)); Remote Bytes Read To Disk is a subset and not added.",
+    "disk_spill_bytes 4096 (task 7 only).",
+    "Median 1000 ms, max 8000 ms, ratio 8.00.",
+    "Findings LONG_TASK_TAIL and DISK_SPILL only."
+  ],
+  "hand_derived": [
+    "jvm_gc_ms, input_bytes, shuffle_write_bytes, memory_spill_bytes and max_task_peak_execution_bytes are 0: the vector writes 0 for counters the brief does not mention, as a measured zero.",
+    "Every metric has 8 samples, because all eight task ends carry every counter.",
+    "coverage.records 22: application start and end, job start and end, stage submitted and completed, 8 task starts, 8 task ends.",
+    "slowest_tasks: task 7 (8000), then tasks 0, 1, 2, 3 (1000 each, ascending task ID).",
+    "Findings sort by stage, attempt, then code, so DISK_SPILL precedes LONG_TASK_TAIL.",
+    "DISK_SPILL measured_attempts 8, the disk spill sample count.",
+    "slowest_task_id 7, the slowest winner.",
+    "spark_version null: the vector has no SparkListenerLogStart, as the brief gives no version."
+  ],
+  "expect": {
+    "schema_version": "1.0",
+    "tool_version": "0.1.0",
+    "command": "analyse",
+    "status": "complete",
+    "result": {
+      "source": {"family": "spark", "spark_version": null, "segments": 1, "compacted": false},
+      "coverage": {"records": 22, "ignored": 0, "invalid": 0, "unknown": 0},
+      "runtime_ms": "12000",
+      "jobs": {"succeeded": 1, "failed": 0, "unresolved": 0},
+      "tasks": {"success": 8, "failed": 0, "killed": 0, "other": 0},
+      "metrics": {
+        "executor_run_ms": "15000", "jvm_gc_ms": "0", "input_bytes": "0",
+        "shuffle_read_bytes": "800", "shuffle_write_bytes": "0",
+        "disk_spill_bytes": "4096", "memory_spill_bytes": "0", "max_task_peak_execution_bytes": "0"
+      },
+      "samples": {
+        "executor_run_ms": 8, "jvm_gc_ms": 8, "input_bytes": 8,
+        "shuffle_read_bytes": 8, "shuffle_write_bytes": 8,
+        "disk_spill_bytes": 8, "memory_spill_bytes": 8, "max_task_peak_execution_bytes": 8
+      },
+      "stage_count": 1,
+      "stages_omitted": 0,
+      "stages": [
+        {
+          "stage_id": "7", "attempt_id": "0", "outcome": "succeeded", "duration_ms": "9000",
+          "tasks": {"success": 8, "failed": 0, "killed": 0, "other": 0},
+          "metrics": {
+            "executor_run_ms": "15000", "jvm_gc_ms": "0", "input_bytes": "0",
+            "shuffle_read_bytes": "800", "shuffle_write_bytes": "0",
+            "disk_spill_bytes": "4096", "memory_spill_bytes": "0", "max_task_peak_execution_bytes": "0"
+          },
+          "samples": {
+            "executor_run_ms": 8, "jvm_gc_ms": 8, "input_bytes": 8,
+            "shuffle_read_bytes": 8, "shuffle_write_bytes": 8,
+            "disk_spill_bytes": 8, "memory_spill_bytes": 8, "max_task_peak_execution_bytes": 8
+          },
+          "duration_samples": 8,
+          "median_ms": "1000",
+          "max_ms": "8000",
+          "slowest_tasks": [
+            {"task_id": "7", "index": "7", "attempt": "0", "duration_ms": "8000", "speculative": false},
+            {"task_id": "0", "index": "0", "attempt": "0", "duration_ms": "1000", "speculative": false},
+            {"task_id": "1", "index": "1", "attempt": "0", "duration_ms": "1000", "speculative": false},
+            {"task_id": "2", "index": "2", "attempt": "0", "duration_ms": "1000", "speculative": false},
+            {"task_id": "3", "index": "3", "attempt": "0", "duration_ms": "1000", "speculative": false}
+          ]
+        }
+      ],
+      "findings_omitted": 0,
+      "findings": [
+        {"code": "DISK_SPILL", "stage_id": "7", "attempt_id": "0",
+         "evidence": {"disk_spill_bytes": "4096", "measured_attempts": 8}},
+        {"code": "LONG_TASK_TAIL", "stage_id": "7", "attempt_id": "0",
+         "evidence": {"duration_samples": 8, "median_ms": "1000", "max_ms": "8000", "ratio": "8.00", "slowest_task_id": "7"}}
+      ]
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  }
+}

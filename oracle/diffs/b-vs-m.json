@@ -1,0 +1,31 @@
+{
+  "name": "b-vs-m",
+  "baseline": "baseline-b",
+  "candidate": "variant-m",
+  "oracle": "Hand calculation from brief sections 7 and 12, variant M.",
+  "brief_states": [
+    "Section 12: variant M gives a null shuffle delta.",
+    "Section 7: with an operand unavailable, keep the available operand, null differences and reason MISSING_METRIC.",
+    "M is complete (a missing counter is not an integrity defect), so other deltas are defined."
+  ],
+  "hand_derived": [
+    "runtime_ms is 12000 on both sides: absolute 0, percent 0.00.",
+    "Reasons as in b-vs-c."
+  ],
+  "expect": {
+    "status": "complete",
+    "comparability": "unverified",
+    "reasons": ["VERSION_UNKNOWN", "WORKLOAD_UNVERIFIED"],
+    "deltas": {
+      "runtime_ms": {"before": "12000", "after": "12000", "absolute": "0", "percent": "0.00", "reason": null},
+      "executor_run_ms": {"before": "15000", "after": "15000", "absolute": "0", "percent": "0.00", "reason": null},
+      "jvm_gc_ms": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
+      "input_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
+      "shuffle_read_bytes": {"before": "800", "after": null, "absolute": null, "percent": null, "reason": "MISSING_METRIC"},
+      "shuffle_write_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
+      "disk_spill_bytes": {"before": "4096", "after": "4096", "absolute": "0", "percent": "0.00", "reason": null},
+      "memory_spill_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
+      "max_task_peak_execution_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"}
+    }
+  }
+}

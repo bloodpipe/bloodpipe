@@ -24,6 +24,13 @@
 >   how a user obtains an event log on each platform, and where none exists.
 > * **T22 (replaced):** run the utility evaluation and publish every result,
 >   including the tasks where Bloodpipe does no better.
+>
+> **Accepted change, 29 December 2026:** a prototype utility gate (U0) runs
+> before slice 001's `/speckit.implement`. A throwaway Python prototype emits
+> the section 6 report for plain single-file logs, and is compared with `jq`
+> and the History Server on the U1 task set. Its pass and fail criteria are
+> fixed in `docs/utility-gate.md` before any run. Slice 001's specify, clarify,
+> plan and tasks steps may proceed meanwhile.
 
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 

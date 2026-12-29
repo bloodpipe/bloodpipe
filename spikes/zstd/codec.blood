@@ -1,0 +1,355 @@
+namespace zspike
+
+// A bounded streaming Zstandard reader over std.compress.zstd.Decoder.
+//
+// The std decoder already streams, handles concatenated and skippable frames,
+// checks content checksums and caps the window. Two things it does not expose
+// are added here:
+//
+// * Which structural point a truncated stream stopped at. std raises one
+//   `Error.Truncated` for every kind of short input; `Tracker` walks the
+//   compressed framing (headers only, no decoding) so a cut inside a block, a
+//   stream that ends after a non-final block, and a missing checksum get
+//   distinct faults.
+// * The decoded byte count at the end of the last complete frame. Bytes of a
+//   frame reach the sink before its checksum is verified, so a replay that
+//   stops on a fault needs both counts.
+
+/// Brief section 13: 64 MiB decoder window ceiling.
+pub const WINDOW_CEILING: u64 = 67_108_864
+
+/// Brief section 13: 64 GiB decoded per application.
+pub const DECODED_CEILING: u64 = 68_719_476_736
+
+/// Why a compressed stream was refused. Every variant except `Io` is a
+/// property of the bytes, never of how they were split into reads.
+@derive(Eq, Show, Copy)
+pub enum Fault {
+    /// Zero bytes of input.
+    Empty
+    /// The first frame does not start with a Zstandard or skippable magic.
+    NotZstd
+    /// Bytes after the last complete frame are not a frame (includes a partial magic).
+    TrailingGarbage
+    /// The stream ends inside a frame header.
+    TruncatedFrameHeader
+    /// The stream ends inside a block header or block payload.
+    TruncatedBlock
+    /// The stream ends cleanly after a block that is not marked last: no end of frame.
+    MissingFrameEnd
+    /// The last block arrived but the 4-byte content checksum did not.
+    MissingChecksum
+    /// The stream ends inside a skippable frame.
+    TruncatedSkippable
+    /// A frame's content checksum does not match its decoded bytes.
+    ChecksumMismatch
+    /// The decoder rejected the compressed data itself.
+    Corrupt
+    /// A frame declares a window above the configured ceiling (checked before allocation).
+    WindowTooLarge
+    /// Decoding would pass the decoded-bytes ceiling.
+    OutputLimit
+    /// A frame needs a dictionary; event logs never use one.
+    NeedsDictionary
+    /// Reading the input failed.
+    Io
+}
+
+/// The outcome of reading one compressed stream.
+@derive(Eq, Show)
+pub struct Report {
+    pub fault: Option<Fault>
+    /// Bytes handed to the sink, including any from a frame that later failed.
+    pub decoded: u64
+    /// Bytes handed to the sink up to the end of the last complete frame.
+    pub verified: u64
+    /// Complete standard frames.
+    pub frames: u64
+    /// Complete skippable frames.
+    pub skippable: u64
+    /// Frames that carried a content checksum.
+    pub checksummed: u64
+    /// Largest declared window among started frames.
+    pub max_window: u64
+    /// Compressed bytes read when the stream ended or failed.
+    pub consumed: u64
+    /// Compressed offset of the end of the last complete frame.
+    pub verified_offset: u64
+}
+
+@derive(Eq, Show, Copy)
+pub enum Phase { Magic, SkipSize, SkipBody, FrameHeader, BlockHeader, BlockData, Checksum }
+
+/// Header-only walker over the compressed framing (RFC 8878 section 3.1).
+pub struct Tracker {
+    priv phase: Phase = .Magic
+    priv hdr: [u8; 18] = [0u8; 18]
+    priv have: u64 = 0
+    priv need: u64 = 4
+    priv rem: u64 = 0
+    priv has_ck: bool = false
+    priv last_block: bool = false
+    pub offset: u64 = 0
+    pub frames: u64 = 0
+    pub skippable: u64 = 0
+    pub checksummed: u64 = 0
+    pub max_window: u64 = 0
+    pub blocks: u64 = 0
+    pub frame_end: u64 = 0
+}
+
+pub fn Tracker.new() -> Tracker { Tracker {} }
+
+priv fn tracker_take(mut t: Tracker, chunk: [u8], at: u64) -> u64 {
+    let n: u64 = std.num.min(t.need - t.have, chunk.len() - at)
+    for i in 0..n {
+        t.hdr[t.have + i] = chunk[at + i]
+    }
+    t.have += n
+    at + n
+}
+
+priv fn tracker_enter(mut t: Tracker, phase: Phase, need: u64) {
+    t.phase = phase
+    t.have = 0
+    t.need = need
+}
+
+priv fn tracker_frame_done(mut t: Tracker, at_abs: u64) {
+    t.frames += 1
+    if t.has_ck { t.checksummed += 1 }
+    t.frame_end = at_abs
+    tracker_enter(mut t, .Magic, 4)
+}
+
+priv fn tracker_block_done(mut t: Tracker, at_abs: u64) {
+    if !t.last_block {
+        tracker_enter(mut t, .BlockHeader, 3)
+    } else if t.has_ck {
+        tracker_enter(mut t, .Checksum, 4)
+    } else {
+        tracker_frame_done(mut t, at_abs)
+    }
+}
+
+/// Advances over `chunk`. Fails only on framing the decoder also rejects.
+pub fn Tracker.feed(mut t: Tracker, chunk: [u8]) fails { std.compress.zstd.Error } {
+    let at: u64 = 0
+    let base: u64 = t.offset
+    while at < chunk.len() {
+        match t.phase {
+            .Magic => {
+                at = tracker_take(mut t, chunk, at)
+                if t.have == 4 {
+                    let magic: u64 = std.bytes.load_u32_le(t.hdr, 0).to_u64()
+                    if magic == std.compress.zstd.FRAME_MAGIC {
+                        t.phase = .FrameHeader
+                        t.need = 5
+                    } else if std.compress.zstd.is_skippable_magic(magic) {
+                        tracker_enter(mut t, .SkipSize, 4)
+                    } else {
+                        fail std.compress.zstd.Error.BadMagic
+                    }
+                }
+            },
+            .SkipSize => {
+                at = tracker_take(mut t, chunk, at)
+                if t.have == 4 {
+                    t.rem = std.bytes.load_u32_le(t.hdr, 0).to_u64()
+                    if t.rem == 0 {
+                        t.skippable += 1
+                        tracker_enter(mut t, .Magic, 4)
+                    } else {
+                        tracker_enter(mut t, .SkipBody, 0)
+                    }
+                }
+            },
+            .SkipBody => {
+                let n: u64 = std.num.min(t.rem, chunk.len() - at)
+                t.rem -= n
+                at += n
+                if t.rem == 0 {
+                    t.skippable += 1
+                    tracker_enter(mut t, .Magic, 4)
+                }
+            },
+            .FrameHeader => {
+                at = tracker_take(mut t, chunk, at)
+                if t.have == 5 && t.need == 5 {
+                    t.need = 4 + std.compress.zstd.frame_header_len(t.hdr[4])?
+                }
+                if t.have == t.need {
+                    let info: std.compress.zstd.FrameHeaderInfo = std.compress.zstd.inspect_frame_header(t.hdr[0..t.have])?
+                    t.has_ck = info.has_checksum
+                    t.max_window = std.num.max(t.max_window, info.window)
+                    tracker_enter(mut t, .BlockHeader, 3)
+                }
+            },
+            .BlockHeader => {
+                at = tracker_take(mut t, chunk, at)
+                if t.have == 3 {
+                    let bh: std.compress.zstd.BlockHeader = std.compress.zstd.parse_block_header(t.hdr[0..3], std.u64.MAX)?
+                    t.blocks += 1
+                    t.last_block = bh.last
+                    t.rem = bh.wire_len()
+                    tracker_enter(mut t, .BlockData, 0)
+                    if t.rem == 0 { tracker_block_done(mut t, base + at) }
+                }
+            },
+            .BlockData => {
+                let n: u64 = std.num.min(t.rem, chunk.len() - at)
+                t.rem -= n
+                at += n
+                if t.rem == 0 { tracker_block_done(mut t, base + at) }
+            },
+            .Checksum => {
+                at = tracker_take(mut t, chunk, at)
+                if t.have == 4 { tracker_frame_done(mut t, base + at) }
+            },
+        }
+    }
+    t.offset = base + chunk.len()
+}
+
+/// Classifies a stream that ended where the tracker now stands.
+pub fn Tracker.end_fault(t: Tracker) -> Option<Fault> {
+    let seen: bool = t.frames > 0 || t.skippable > 0
+    match t.phase {
+        .Magic => {
+            if t.have == 0 {
+                if seen { .None } else { .Some(.Empty) }
+            } else if seen {
+                .Some(.TrailingGarbage)
+            } else {
+                .Some(.NotZstd)
+            }
+        },
+        .SkipSize => .Some(.TruncatedSkippable),
+        .SkipBody => .Some(.TruncatedSkippable),
+        .FrameHeader => .Some(.TruncatedFrameHeader),
+        .BlockHeader => if t.have == 0 { .Some(.MissingFrameEnd) } else { .Some(.TruncatedBlock) },
+        .BlockData => .Some(.TruncatedBlock),
+        .Checksum => .Some(.MissingChecksum),
+    }
+}
+
+/// Maps a std decoder error to a fault, using the tracker for context.
+pub fn fault_of(e: std.compress.zstd.Error, t: Tracker) -> Fault {
+    match e {
+        .BadMagic => if t.frames > 0 || t.skippable > 0 { .TrailingGarbage } else { .NotZstd },
+        .Corrupt => .Corrupt,
+        .OutputTooLarge => .OutputLimit,
+        .UnsupportedDict => .NeedsDictionary,
+        .DictMismatch => .NeedsDictionary,
+        .WindowTooLarge => .WindowTooLarge,
+        .ChecksumMismatch => .ChecksumMismatch,
+        .Truncated => t.end_fault() ?? .TruncatedBlock,
+    }
+}
+
+/// Decoder options for event logs: hard window ceiling, refused rather than clamped.
+pub fn strict_options(max_out: u64, max_window: u64) -> std.compress.zstd.DecodeOptions {
+    std.compress.zstd.DecodeOptions.strict_window(max_out, max_window)
+}
+
+/// Streaming state for one compressed stream.
+pub struct Stream {
+    priv dec: std.compress.zstd.Decoder
+    pub track: Tracker
+    pub decoded: u64 = 0
+    pub verified: u64 = 0
+    pub verified_offset: u64 = 0
+    priv frames_seen: u64 = 0
+}
+
+pub fn Stream.new(opts: std.compress.zstd.DecodeOptions) -> Stream {
+    Stream { dec: std.compress.zstd.Decoder.with_options(opts), track: Tracker.new() }
+}
+
+priv fn stream_note_frames(mut s: Stream) {
+    let f: u64 = s.dec.frames()
+    if f != s.frames_seen {
+        s.frames_seen = f
+        s.verified = s.dec.bytes_out()
+    }
+}
+
+/// Feeds one chunk, lending every decoded piece to `sink` as soon as it is ready.
+/// Each lent piece is at most one block (128 KiB) and is valid only during the call.
+pub fn Stream.push(mut s: Stream, chunk: [u8], sink: [u8] -> () from { sink }) fails { std.compress.zstd.Error } {
+    // The tracker goes first: on bad framing it stops at the exact failing byte with
+    // its frame counts intact, while the decoder below still emits every byte before it.
+    let framing: Result<(), std.compress.zstd.Error> = try s.track.feed(chunk)
+    let at: u64 = 0
+    loop {
+        if at < chunk.len() {
+            // A frame can complete inside the same `step` call that then fails on the
+            // next frame, so record the frame count before propagating the failure.
+            let stepped: Result<u64, std.compress.zstd.Error> = try s.dec.step(chunk[at..chunk.len()])
+            stream_note_frames(mut s)
+            match stepped {
+                .Ok(n) => { at += n },
+                .Err(e) => fail e,
+            }
+        }
+        let piece: [u8] = s.dec.take_pending(0)?
+        let n: u64 = piece.len()
+        if n > 0 {
+            s.decoded += n
+            sink(piece)
+        }
+        stream_note_frames(mut s)
+        if n == 0 && at >= chunk.len() { break }
+    }
+    if framing is .Err(e) { fail e }
+    if s.track.frames > 0 && s.dec.frames() == s.track.frames {
+        s.verified_offset = s.track.frame_end
+    }
+}
+
+/// Ends the stream. `.None` means every byte belonged to a complete frame.
+pub fn Stream.finish(mut s: Stream, sink: [u8] -> () from { sink }) -> Option<Fault> {
+    let extra: u64 = 0
+    let r: Result<u64, std.compress.zstd.Error> = try s.dec.finish_with_reuse { piece =>
+        extra += piece.len()
+        sink(piece)
+    }
+    s.decoded += extra
+    stream_note_frames(mut s)
+    match r {
+        .Ok(_) => s.track.end_fault(),
+        .Err(e) => .Some(fault_of(e, s.track)),
+    }
+}
+
+pub fn Stream.report(s: Stream, fault: Option<Fault>) -> Report {
+    Report {
+        fault,
+        decoded: s.decoded,
+        verified: s.verified,
+        frames: s.dec.frames(),
+        skippable: s.track.skippable,
+        checksummed: s.track.checksummed,
+        max_window: s.track.max_window,
+        consumed: s.track.offset,
+        verified_offset: s.verified_offset,
+    }
+}
+
+/// Decodes an in-memory stream fed in `chunk`-sized pieces (tests and fuzzing).
+priv fn decode_bytes(data: [u8], chunk: u64, opts: std.compress.zstd.DecodeOptions, mut out: std.bytes.Bytes) -> Report {
+    let s: Stream = Stream.new(opts)
+    let at: u64 = 0
+    let step: u64 = std.num.max(chunk, 1)
+    while at < data.len() {
+        let end: u64 = std.num.min(at + step, data.len())
+        let r: Result<(), std.compress.zstd.Error> = try s.push(data[at..end]) { piece => out.push_bytes(piece) }
+        if r is .Err(e) {
+            s.track.offset = at
+            return s.report(.Some(fault_of(e, s.track)))
+        }
+        at = end
+    }
+    let fault: Option<Fault> = s.finish() { piece => out.push_bytes(piece) }
+    s.report(fault)
+}

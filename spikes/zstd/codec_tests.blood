@@ -1,0 +1,95 @@
+namespace zspike
+
+// Unit tests over the committed vectors (vectors/expected.tsv). Expected values
+// come from the zstd reference tool and tools/zframes.py, never from this spike.
+
+priv fn vector(name: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read("vectors/$name.zst")?
+}
+
+priv fn run_vec(name: str, chunk: u64) -> (Report, std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let data: Vec<u8> = vector(name)?
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let r: Report = decode_bytes(data, chunk, strict_options(DECODED_CEILING, WINDOW_CEILING), mut out)
+    (r, out)
+}
+
+test "spark-shaped stream decodes whole, frame by frame" {
+    provide { std.sys.Host } {
+        let (r, out) = run_vec("jni-tiny", 65_536)?
+        assert r.fault == .None
+        assert r.frames == 7
+        assert r.decoded == 35_382 && r.verified == 35_382
+        assert out.len() == 35_382
+        assert r.checksummed == 0 && r.max_window == 524_288
+    }
+}
+
+test "every split of a small multi-frame stream gives the same report" {
+    provide { std.sys.Host } {
+        let data: Vec<u8> = vector("jni-tiny")?
+        let want: Report = decode_bytes(data, data.len(), strict_options(DECODED_CEILING, WINDOW_CEILING), mut std.bytes.Bytes.new())
+        for chunk in 1..200 {
+            let out: std.bytes.Bytes = std.bytes.Bytes.new()
+            let r: Report = decode_bytes(data, chunk, strict_options(DECODED_CEILING, WINDOW_CEILING), mut out)
+            assert r == want
+        }
+    }
+}
+
+test "concatenated and skippable frames" {
+    provide { std.sys.Host } {
+        let (multi, _) = run_vec("cli-multi", 4096)?
+        assert multi.fault == .None && multi.frames == 10 && multi.decoded == 782_962
+        let (mid, _) = run_vec("skip-mid", 4096)?
+        assert mid.fault == .None && mid.skippable == 1 && mid.frames == 8 && mid.decoded == 409_172
+        let (only, _) = run_vec("skip-only", 4096)?
+        assert only.fault == .None && only.frames == 0 && only.decoded == 0
+    }
+}
+
+test "truncation faults are distinct and keep the verified prefix" {
+    provide { std.sys.Host } {
+        let (a, _) = run_vec("cut-mid-block", 7)?
+        assert a.fault == .Some(.TruncatedBlock) && a.verified == 0 && a.decoded == 262_144
+        let (b, _) = run_vec("cut-no-last-block", 7)?
+        assert b.fault == .Some(.MissingFrameEnd) && b.decoded == 262_144
+        let (c, _) = run_vec("cut-no-checksum", 7)?
+        assert c.fault == .Some(.MissingChecksum) && c.decoded == 373_790 && c.verified == 0
+        let (d, _) = run_vec("cut-mid-frame-header", 7)?
+        assert d.fault == .Some(.TruncatedFrameHeader) && d.verified == 35_316 && d.frames == 6
+        let (e, _) = run_vec("cut-skippable", 7)?
+        assert e.fault == .Some(.TruncatedSkippable)
+    }
+}
+
+test "checksum, garbage and corruption faults" {
+    provide { std.sys.Host } {
+        let (a, _) = run_vec("multi-bad-checksum", 4096)?
+        assert a.fault == .Some(.ChecksumMismatch) && a.verified == 35_382 && a.decoded == 409_172
+        let (b, _) = run_vec("garbage-tail", 4096)?
+        assert b.fault == .Some(.TrailingGarbage) && b.verified == 35_382
+        let (c, _) = run_vec("short-garbage-tail", 4096)?
+        assert c.fault == .Some(.TrailingGarbage)
+        let (d, _) = run_vec("plain-json", 4096)?
+        assert d.fault == .Some(.NotZstd)
+        let (e, _) = run_vec("empty-file", 4096)?
+        assert e.fault == .Some(.Empty)
+        let (f, _) = run_vec("corrupt-block-spark", 4096)?
+        assert f.fault == .Some(.Corrupt)
+        // Regression: frame 1 completes inside the same decoder step that fails on frame 2.
+        let (g, _) = run_vec("corrupt-second-frame", 65_536)?
+        assert g.fault == .Some(.Corrupt) && g.frames == 1 && g.verified == 373_790
+    }
+}
+
+test "windows above the ceiling are refused before decoding" {
+    provide { std.sys.Host } {
+        let (a, _) = run_vec("window-128mib", 4096)?
+        assert a.fault == .Some(.WindowTooLarge) && a.decoded == 0
+        let (b, _) = run_vec("single-segment-1gib", 4096)?
+        assert b.fault == .Some(.WindowTooLarge)
+        let (c, _) = run_vec("window-64mib", 4096)?
+        assert c.fault == .None && c.max_window == 67_108_864
+    }
+}

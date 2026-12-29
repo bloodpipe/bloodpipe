@@ -1,0 +1,159 @@
+namespace zspike
+
+// zspike decode PATH [--chunk BYTES] [--sha256] [--lines] [--window BYTES] [--max-out BYTES]
+//                    [--out FILE] [--clamp-window BYTES]
+//
+// Streams PATH through the bounded decoder and prints one JSON object with the
+// report. Exit 0 for a clean stream, 4 for a fault, 2 for bad usage, 3 for I/O.
+
+priv struct Args {
+    path: str = ""
+    chunk: u64 = 65_536
+    sha: bool = false
+    lines: bool = false
+    window: u64 = WINDOW_CEILING
+    max_out: u64 = DECODED_CEILING
+    out: str = ""
+    clamp: u64 = 0
+}
+
+priv fn parse_args(a: Vec<str>) -> Option<Args> {
+    if a.len() < 2 { return .None }
+    if a[0] != "decode" { return .None }
+    let out: Args = Args { path: a[1].clone() }
+    let i: u64 = 2
+    while i < a.len() {
+        let flag: str = a[i].clone()
+        if flag == "--sha256" {
+            out.sha = true
+            i += 1
+        } else if flag == "--lines" {
+            out.lines = true
+            i += 1
+        } else if flag == "--out" && i + 1 < a.len() {
+            out.out = a[i + 1].clone()
+            i += 2
+        } else if i + 1 < a.len() {
+            let v: u64 = std.num.parse_u64(a[i + 1]) ?? 0
+            if v == 0 { return .None }
+            if flag == "--chunk" { out.chunk = v }
+            else if flag == "--window" { out.window = v }
+            else if flag == "--max-out" { out.max_out = v }
+            else if flag == "--clamp-window" { out.clamp = v }
+            else { return .None }
+            i += 2
+        } else {
+            return .None
+        }
+    }
+    .Some(out)
+}
+
+priv fn hex(d: [u8]) -> str {
+    let digits: [u8; 16] = b"0123456789abcdef"
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(d.len() * 2)
+    for x in d {
+        b.push_byte(digits[(x >> 4).to_u64()])
+        b.push_byte(digits[(x & 15).to_u64()])
+    }
+    b.to_str() ?? ""
+}
+
+priv fn fault_name(f: Option<Fault>) -> str {
+    match f {
+        .None => "null",
+        .Some(v) => {
+            // `std.text.show` writes `Fault.Corrupt`; keep the variant only.
+            let full: str = std.text.show(v)
+            let dot: u64 = full.find(".") ?? 0
+            let name: view str = full[dot + 1..]
+            "\"$name\""
+        },
+    }
+}
+
+pub fn report_json(r: Report, lines: u64, sha: str) -> str {
+    let s: str = "{\"fault\":${fault_name(r.fault)},\"decoded\":${r.decoded},\"verified\":${r.verified}"
+    s.push(",\"frames\":${r.frames},\"skippable\":${r.skippable},\"checksummed\":${r.checksummed}")
+    s.push(",\"max_window\":${r.max_window},\"consumed\":${r.consumed},\"verified_offset\":${r.verified_offset}")
+    s.push(",\"lines\":$lines,\"sha256\":\"$sha\"}\n")
+    s
+}
+
+priv fn run(args: Args) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let fd: std.os.Fd = std.sys.Fs.open(args.path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    // --clamp-window N reproduces std's non-strict default (clamp history, no refusal).
+    let opts: std.compress.zstd.DecodeOptions = if args.clamp > 0 {
+        std.compress.zstd.DecodeOptions { max_out: args.max_out, max_window: args.clamp, reject_large_window: false }
+    } else {
+        strict_options(args.max_out, args.window)
+    }
+    let s: Stream = Stream.new(opts)
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(args.chunk)
+    let h: std.crypto.Sha256 = std.crypto.Sha256.new()
+    let lines: u64 = 0
+    let want_sha: bool = args.sha
+    let want_lines: bool = args.lines
+    let fault: Option<Fault> = .None
+    let io_failed: bool = false
+    let want_out: bool = args.out.len() > 0
+    let ofd: std.os.Fd = std.sys.Fs.open(if want_out { args.out.clone() } else { "/dev/null" }, .Truncate)?
+    defer std.sys.Fs.close_quiet(move ofd)
+    let write_failed: bool = false
+    while true {
+        buf.clear()
+        let got: Result<u64, std.sys.IoError> = try std.sys.Fs.read_some_max(fd, mut buf, args.chunk)
+        let n: u64 = match got {
+            .Ok(v) => v,
+            .Err(_) => {
+                io_failed = true
+                0
+            },
+        }
+        if n == 0 { break }
+        let r: Result<(), std.compress.zstd.Error> = try s.push(buf.view_of()) { piece =>
+            if want_sha { h.update(piece) }
+            if want_lines { lines += std.bytes.count_byte(piece, '\n') }
+            if want_out && !write_failed {
+                let w: Result<(), std.sys.IoError> = try std.sys.Fs.write_all(ofd, piece)
+                if w is .Err(_) { write_failed = true }
+            }
+        }
+        if r is .Err(e) {
+            fault = .Some(fault_of(e, s.track))
+            break
+        }
+    }
+    if io_failed { fault = .Some(.Io) }
+    if fault is .None {
+        fault = s.finish() { piece =>
+            if want_sha { h.update(piece) }
+            if want_lines { lines += std.bytes.count_byte(piece, '\n') }
+            if want_out && !write_failed {
+                let w: Result<(), std.sys.IoError> = try std.sys.Fs.write_all(ofd, piece)
+                if w is .Err(_) { write_failed = true }
+            }
+        }
+    }
+    if write_failed { fault = .Some(.Io) }
+    let digest: str = if want_sha { hex(h.finish()) } else { "" }
+    std.sys.Stdio.write_out(report_json(s.report(fault), lines, digest))?
+    if fault is .Some(_) { 4 } else { 0 }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let a: Vec<str> = std.os.args()
+    let .Some(args) = parse_args(a) else {
+        std.sys.Stdio.eprintln("usage: zspike decode PATH [--chunk N] [--sha256] [--lines] [--window N] [--max-out N] [--out FILE] [--clamp-window N]")
+        return 2
+    }
+    let r: Result<u8, std.sys.IoError> = try run(args)
+    match r {
+        .Ok(code) => code,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("io error: ${std.text.show(e.kind)}")
+            3
+        },
+    }
+}

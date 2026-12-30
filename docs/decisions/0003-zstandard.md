@@ -1,6 +1,6 @@
 # ADR 0003: Zstandard decoding with Blood's standard library
 
-- **Status:** Proposed (draft from task T03; the M0 close-out accepts it).
+- **Status:** accepted at the M0 close-out, 30 December 2026.
 - **Date:** 29 December 2026.
 - **Brief:** Revision 1.0, sections 9 (M0 item 3), 10 (inventory) and 13
   (limits).

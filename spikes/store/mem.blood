@@ -1,0 +1,88 @@
+namespace store_spike
+
+// Option 1: an in-memory compact typed table with a hard cap, sorted in
+// place three times at EOF.
+//
+// Space: 128 bytes per buffered task end (allocated up front to the cap) plus
+// the sort's u32 index plane, 4 bytes per record. Time: O(1) per insert, then
+// three O(n log n) sorts and three linear passes.
+
+pub struct MemStore {
+    priv v: Vec<Attempt>
+    priv cap: u64
+}
+
+pub fn MemStore.new(cap: u64) -> MemStore {
+    MemStore { v: Vec.with_capacity(cap), cap }
+}
+
+pub fn MemStore.push(mut s: MemStore, a: Attempt) fails { StoreError } {
+    if s.v.len() >= s.cap { fail StoreError.Limit }
+    s.v.push(a)
+}
+
+pub fn MemStore.len(s: MemStore) -> u64 { s.v.len() }
+
+pub fn MemStore.finalise(move s: MemStore) -> Vec<StageSum> fails { StoreError } {
+    let v = s.v
+    v.sort_by { a, b => cmp_identity(a, b) }
+    let p1 = IdentityPass {}
+    let w: u64 = 0
+    for r in 0..v.len() {
+        let a = v[r]
+        if p1.feed(a)? {
+            v[w] = a
+            w += 1
+        }
+    }
+    v.truncate(w)
+    let stages = p1.stages
+    v.sort_by { a, b => cmp_winner(a, b) }
+    let p2 = WinnerPass {}
+    w = 0
+    for r in 0..v.len() {
+        let a = v[r]
+        if p2.feed(mut stages, a) {
+            v[w] = a
+            w += 1
+        }
+    }
+    v.truncate(w)
+    v.sort_by { a, b => cmp_duration(a, b) }
+    let p3 = RankPass {}
+    for r in 0..v.len() {
+        p3.feed(mut stages, v[r])
+    }
+    stages
+}
+
+test "worked vector: eight tasks, one slow, plus a killed speculative copy and a duplicate" {
+    let st = MemStore.new(100)
+    let k = stage_key(7, 0)
+    for i in 0u64..8 {
+        let a = Attempt { stage: k, task: i, seq: i, index: i.to_u32(), launch: 101_000, finish: if i == 7 { 109_000 } else { 102_000 }, flags: F_HAS_INDEX | F_HAS_LAUNCH | F_HAS_FINISH, present: 0x18 }
+        a.m[M_SHUFFLE_LOCAL] = 60
+        a.m[M_SHUFFLE_REMOTE] = 40
+        st.push(a)?
+    }
+    let spec = Attempt { stage: k, task: 8, seq: 8, index: 3, attempt: 1, launch: 101_500, finish: 102_500, outcome: OUT_KILLED, flags: F_SPECULATIVE | F_HAS_INDEX | F_HAS_LAUNCH | F_HAS_FINISH, present: 0x18 }
+    spec.m[M_SHUFFLE_LOCAL] = 50
+    spec.m[M_SHUFFLE_REMOTE] = 50
+    st.push(spec)?
+    spec.seq = 9
+    st.push(spec)?
+    let stages = st.finalise()?
+    assert stages.len() == 1
+    let s = stages[0]
+    assert s.attempts == 9 && s.dups == 1 && s.winners == 8
+    assert s.med_lo == 1000 && s.med_hi == 1000 && s.max == 8000
+    assert s.sums[3] == 900 && s.samples[3] == 9
+    assert s.top_task[0] == 7
+}
+
+test "cap is enforced" {
+    let st = MemStore.new(1)
+    st.push(Attempt {})?
+    let r = try st.push(Attempt {})
+    assert r.is_err()
+}

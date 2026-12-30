@@ -25,7 +25,7 @@ env:
   # Never let blood fetch a compiler other than the one installed.
   BLOOD_TOOLCHAIN_AUTO: "0"
   # Each directory holds its own package.blood. Space-separated.
-  PACKAGES: ". spikes/file-summary spikes/reader spikes/zstd"
+  PACKAGES: ". spikes/file-summary spikes/reader spikes/zstd spikes/store"
 
 jobs:
   blood:

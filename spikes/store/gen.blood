@@ -1,0 +1,262 @@
+namespace store_spike
+
+// Deterministic synthetic task-end stream.
+//
+// Shape: 100 stages per million task indices (or one hot stage), about 5% of
+// stages with a failed first stage attempt, about 2% of tasks retried after a
+// failure, about 1% with a speculative copy (some killed, some both
+// successful, some finishing at the same millisecond), 0.5% exact duplicate
+// task ends delivered later, 0.02% conflicting duplicates, and rare missing
+// metrics, missing launch times and values above 2^53. Arrival order is
+// shuffled through a 1,024-record window so stages interleave at boundaries.
+
+pub struct Rng { s: u64 }
+
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> u64 {
+    r.s = r.s + 0x9e37_79b9_7f4a_7c15
+    let z = r.s
+    z = (z ^ (z >> 30)) * 0xbf58_476d_1ce4_e5b9
+    z = (z ^ (z >> 27)) * 0x94d0_49bb_1331_11eb
+    z ^ (z >> 31)
+}
+
+pub fn Rng.below(mut r: Rng, n: u64) -> u64 { r.next() % n }
+
+priv struct Delayed {
+    due: u64
+    a: Attempt
+}
+
+pub struct Gen {
+    priv rng: Rng
+    priv stages: u64
+    priv per_stage: u64
+    priv stage: u64 = 0
+    priv sattempt: u32 = 0
+    priv indices: u64 = 0
+    priv retry_stage: bool = false
+    priv index: u64 = 0
+    priv next_task: u64 = 0
+    priv produced: u64 = 0
+    priv emitted: u64 = 0
+    priv done: bool = false
+    pub flat: bool = false
+    priv window: Vec<Attempt> = []
+    priv delayed: Vec<Delayed> = []
+    priv out: Vec<Attempt> = []
+}
+
+pub const WINDOW: u64 = 1024
+
+pub fn Gen.new(n: u64, hot: bool, seed: u64) -> Gen {
+    let stages: u64 = if hot { 1 } else { std.num.max(1, n / 10_000) }
+    let g = Gen { rng: Rng { s: seed }, stages, per_stage: std.num.max(1, n / stages) }
+    g.start_stage()
+    g
+}
+
+priv fn Gen.start_stage(mut g: Gen) {
+    g.sattempt = 0
+    g.index = 0
+    g.retry_stage = g.stages > 1 && g.rng.below(20) == 0
+    g.indices = if g.retry_stage { std.num.max(1, g.per_stage / 10) } else { g.per_stage }
+}
+
+priv fn Gen.metrics(mut g: Gen, mut a: Attempt) {
+    let d = a.finish - a.launch
+    a.present = 0x1ff
+    a.m[M_EXEC_RUN] = if d > 5 { d - g.rng.below(5) } else { d }
+    a.m[M_GC] = g.rng.below(200)
+    a.m[M_INPUT] = g.rng.below(1 << 30)
+    a.m[M_SHUFFLE_LOCAL] = g.rng.below(1 << 24)
+    a.m[M_SHUFFLE_REMOTE] = g.rng.below(1 << 24)
+    a.m[M_SHUFFLE_WRITE] = g.rng.below(1 << 24)
+    a.m[M_DISK_SPILL] = if g.rng.below(20) == 0 { g.rng.below(1 << 28) } else { 0 }
+    a.m[M_MEM_SPILL] = if g.rng.below(20) == 0 { g.rng.below(1 << 29) } else { 0 }
+    a.m[M_PEAK_EXEC] = g.rng.below(1 << 31)
+    let r = g.rng.below(100_000)
+    if r == 0 {
+        // Above 2^53: a lossy double would round this.
+        a.m[M_INPUT] = 9_007_199_254_740_993 + g.rng.below(1000)
+    } else if r < 100 {
+        a.present = a.present & 0x1ef
+        a.m[M_SHUFFLE_REMOTE] = 0
+    }
+}
+
+priv fn Gen.attempt(mut g: Gen, index: u64, attempt: u32, launch: u64, dur: u64, outcome: u8, spec: bool) -> Attempt {
+    let a = Attempt {
+        stage: stage_key(g.stage.to_u32(), g.sattempt)
+        task: g.next_task
+        index: index.to_u32()
+        attempt
+        launch
+        finish: launch + dur
+        outcome
+        flags: F_HAS_INDEX | F_HAS_LAUNCH | F_HAS_FINISH
+    }
+    if spec { a.flags = a.flags | F_SPECULATIVE }
+    g.next_task += 1
+    g.metrics(mut a)
+    a
+}
+
+priv fn Gen.duration(mut g: Gen) -> u64 {
+    if g.flat { return 1000 }
+    let d = 50 + g.rng.below(1500)
+    if g.rng.below(100) == 0 { d * (5 + g.rng.below(16)) } else { d }
+}
+
+/// Produces the task ends of the current task index into `g.out`.
+priv fn Gen.produce_index(mut g: Gen) {
+    let i = g.index
+    let base: u64 = 1_700_000_000_000 + g.stage * 1_000_000 + g.sattempt.to_u64() * 500_000
+    let launch = base + (i % 64) * 37 + g.rng.below(1000)
+    let dur = g.duration()
+    if g.retry_stage && g.sattempt == 0 {
+        // The failed first stage attempt: a slice of tasks, some failed.
+        let outcome = if g.rng.below(10) < 3 { OUT_FAILED } else { OUT_SUCCESS }
+        let a = g.attempt(i, 0, launch, dur, outcome, false)
+        g.out.push(a)
+        return
+    }
+    let r = g.rng.below(10_000)
+    if r < 200 {
+        // Failed, then retried with a new task ID.
+        let a = g.attempt(i, 0, launch, dur / 2, OUT_FAILED, false)
+        g.out.push(a)
+        let b = g.attempt(i, 1, launch + dur, dur, OUT_SUCCESS, false)
+        g.out.push(b)
+    } else if r < 300 {
+        // Speculative copy.
+        let a = g.attempt(i, 0, launch, dur, OUT_SUCCESS, false)
+        let k = g.rng.below(10)
+        let sl = launch + dur / 2
+        if k < 5 {
+            // The copy wins; the original is killed.
+            let b = g.attempt(i, 1, sl, dur / 4, OUT_SUCCESS, true)
+            a.outcome = OUT_KILLED
+            a.finish = b.finish + 3
+            g.out.push(a)
+            g.out.push(b)
+        } else if k < 8 {
+            // The original wins; the copy is killed.
+            let b = g.attempt(i, 1, sl, dur, OUT_KILLED, true)
+            g.out.push(a)
+            g.out.push(b)
+        } else if k < 9 {
+            // Both succeed; the earliest finish wins.
+            let b = g.attempt(i, 1, sl, dur, OUT_SUCCESS, true)
+            g.out.push(a)
+            g.out.push(b)
+        } else {
+            // Both succeed at the same millisecond; the lower task ID wins.
+            let b = g.attempt(i, 1, sl, a.finish - sl, OUT_SUCCESS, true)
+            g.out.push(b)
+            g.out.push(a)
+        }
+    } else if r < 320 {
+        let a = g.attempt(i, 0, launch, dur, OUT_KILLED, false)
+        g.out.push(a)
+        let b = g.attempt(i, 1, launch + dur, dur, OUT_SUCCESS, false)
+        g.out.push(b)
+    } else if r < 330 {
+        let a = g.attempt(i, 0, launch, dur, OUT_OTHER, false)
+        g.out.push(a)
+        let b = g.attempt(i, 1, launch + dur, dur, OUT_SUCCESS, false)
+        g.out.push(b)
+    } else if r < 331 {
+        // A successful task end with no launch time: untimed.
+        let a = g.attempt(i, 0, launch, dur, OUT_SUCCESS, false)
+        a.flags = a.flags & (255 - F_HAS_LAUNCH)
+        a.launch = 0
+        g.out.push(a)
+    } else {
+        let a = g.attempt(i, 0, launch, dur, OUT_SUCCESS, false)
+        g.out.push(a)
+    }
+    let d = g.rng.below(10_000)
+    if d < 52 && !g.out.is_empty() {
+        let pick = g.out[g.rng.below(g.out.len())]
+        if d >= 50 {
+            pick.m[M_GC] = pick.m[M_GC] + 1
+        }
+        let due = g.produced + 500 + g.rng.below(5000)
+        g.delayed.push(Delayed { due, a: pick })
+    }
+}
+
+priv fn Gen.advance(mut g: Gen) {
+    g.index += 1
+    if g.index < g.indices { return }
+    if g.retry_stage && g.sattempt == 0 {
+        g.sattempt = 1
+        g.index = 0
+        g.indices = g.per_stage
+        return
+    }
+    g.stage += 1
+    if g.stage >= g.stages {
+        g.done = true
+        return
+    }
+    g.start_stage()
+}
+
+/// Fills the window, moving due duplicates in, and keeps producing.
+priv fn Gen.fill(mut g: Gen) {
+    while g.window.len() < WINDOW {
+        if g.out.is_empty() {
+            if g.done {
+                if g.delayed.is_empty() { return }
+                let last = g.delayed.pop() catch { NotFound {} => return }
+                g.window.push(last.a)
+                continue
+            }
+            g.produce_index()
+            g.advance()
+        }
+        while (try g.out.pop()).ok() is .Some(a) {
+            g.window.push(a)
+            g.produced += 1
+        }
+        let j: u64 = 0
+        while j < g.delayed.len() {
+            if g.delayed[j].due <= g.produced {
+                let d = g.delayed.swap_remove(j) catch { NotFound {} => return }
+                g.window.push(d.a)
+            } else {
+                j += 1
+            }
+        }
+    }
+}
+
+/// The next task end in arrival order, with its arrival ordinal set.
+pub fn Gen.next(mut g: Gen) -> Option<Attempt> {
+    g.fill()
+    if g.window.is_empty() { return .None }
+    let j = g.rng.below(g.window.len())
+    let a = g.window.swap_remove(j) catch { NotFound {} => return .None }
+    a.seq = g.emitted
+    g.emitted += 1
+    .Some(a)
+}
+
+test "generator is deterministic and shaped" {
+    let g = Gen.new(20_000, false, 42)
+    let n: u64 = 0
+    let first: u64 = 0
+    let spec: u64 = 0
+    while g.next() is .Some(a) {
+        if n == 0 { first = a.task }
+        if (a.flags & F_SPECULATIVE) != 0 { spec += 1 }
+        n += 1
+    }
+    let h = Gen.new(20_000, false, 42)
+    let a0 = h.next() ?? Attempt {}
+    assert a0.task == first
+    assert n > 20_000 && n < 22_000
+    assert spec > 50
+}

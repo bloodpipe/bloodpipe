@@ -1,0 +1,153 @@
+namespace store_spike
+
+// Per-stage-attempt accounting shared by every store option, and the
+// canonical text report the independent oracle reproduces.
+
+@derive(Copy, Eq, Show)
+pub enum StoreError {
+    Io
+    Limit
+    Overflow
+    Sql
+}
+
+/// Aggregate slots: executor run, GC, input, shuffle read (local plus
+/// remote, both required), shuffle write, disk spill, memory spill, and the
+/// peak execution memory maximum.
+pub const A_PEAK: u64 = 7
+pub const N_AGG: u64 = 8
+
+@derive(Copy, Eq)
+pub struct StageSum {
+    pub key: u64 = 0
+    pub attempts: u64 = 0
+    pub success: u64 = 0
+    pub failed: u64 = 0
+    pub killed: u64 = 0
+    pub other: u64 = 0
+    pub dups: u64 = 0
+    pub conflicts: u64 = 0
+    pub untimed: u64 = 0
+    pub winners: u64 = 0
+    pub seen: u64 = 0
+    pub med_lo: u64 = 0
+    pub med_hi: u64 = 0
+    pub max: u64 = 0
+    pub top: u64 = 0
+    pub top_task: [u64; 5] = [0, 0, 0, 0, 0]
+    pub top_dur: [u64; 5] = [0, 0, 0, 0, 0]
+    pub sums: [u64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    pub samples: [u64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+}
+
+@inline
+pub fn add(a: u64, b: u64) -> u64 fails { StoreError } {
+    std.u64.checked_add(a, b) catch { _ => fail StoreError.Overflow }
+}
+
+priv fn add_metric(mut s: StageSum, slot: u64, v: u64) fails { StoreError } {
+    s.sums[slot] = add(s.sums[slot], v)?
+    s.samples[slot] += 1
+}
+
+/// Counts one distinct terminal attempt into its stage attempt.
+pub fn account_attempt(mut s: StageSum, a: Attempt) fails { StoreError } {
+    s.attempts += 1
+    if a.outcome == OUT_SUCCESS {
+        s.success += 1
+        if !a.is_timed_success() { s.untimed += 1 }
+    } else if a.outcome == OUT_FAILED {
+        s.failed += 1
+    } else if a.outcome == OUT_KILLED {
+        s.killed += 1
+    } else {
+        s.other += 1
+    }
+    if a.has(M_EXEC_RUN) { add_metric(mut s, 0, a.m[M_EXEC_RUN])? }
+    if a.has(M_GC) { add_metric(mut s, 1, a.m[M_GC])? }
+    if a.has(M_INPUT) { add_metric(mut s, 2, a.m[M_INPUT])? }
+    if a.has(M_SHUFFLE_LOCAL) && a.has(M_SHUFFLE_REMOTE) {
+        add_metric(mut s, 3, add(a.m[M_SHUFFLE_LOCAL], a.m[M_SHUFFLE_REMOTE])?)?
+    }
+    if a.has(M_SHUFFLE_WRITE) { add_metric(mut s, 4, a.m[M_SHUFFLE_WRITE])? }
+    if a.has(M_DISK_SPILL) { add_metric(mut s, 5, a.m[M_DISK_SPILL])? }
+    if a.has(M_MEM_SPILL) { add_metric(mut s, 6, a.m[M_MEM_SPILL])? }
+    if a.has(M_PEAK_EXEC) {
+        if s.samples[A_PEAK] == 0 || a.m[M_PEAK_EXEC] > s.sums[A_PEAK] { s.sums[A_PEAK] = a.m[M_PEAK_EXEC] }
+        s.samples[A_PEAK] += 1
+    }
+}
+
+/// Feeds one winner, in duration order (slowest first), to its stage
+/// attempt. `s.winners` must already hold the stage attempt's winner count.
+pub fn account_ranked(mut s: StageSum, task: u64, dur: u64) {
+    let p = s.seen
+    if p == 0 { s.max = dur }
+    if p < 5 {
+        s.top_task[p] = task
+        s.top_dur[p] = dur
+        s.top = p + 1
+    }
+    // Descending order: position p holds the (n - 1 - p)th smallest.
+    let n = s.winners
+    let asc = n - 1 - p
+    if asc == (n - 1) / 2 { s.med_lo = dur }
+    if asc == n / 2 { s.med_hi = dur }
+    s.seen = p + 1
+}
+
+priv fn push_median(mut out: std.bytes.Bytes, lo: u64, hi: u64) {
+    // (lo + hi) / 2 exactly, without overflow, with a .5 for odd sums.
+    let whole = lo / 2 + hi / 2 + ((lo % 2) + (hi % 2)) / 2
+    out.push_u64(whole)
+    if ((lo % 2) + (hi % 2)) % 2 == 1 { out.push_str(".5") }
+}
+
+pub const REPORT_HEADER: str = "stage,stage_attempt,attempts,success,failed,killed,other,duplicates,conflicts,untimed_success,duration_samples,median_ms,max_ms,slowest,executor_run_ms,n,jvm_gc_ms,n,input_bytes,n,shuffle_read_bytes,n,shuffle_write_bytes,n,disk_spill_bytes,n,memory_spill_bytes,n,max_peak_execution_bytes,n\n"
+
+/// Appends one canonical report line.
+pub fn push_line(mut out: std.bytes.Bytes, s: StageSum) {
+    out.push_u64(s.key >> 32)
+    out.push_byte(',')
+    out.push_u64(s.key & 0xffff_ffff)
+    let counts: [u64; 9] = [s.attempts, s.success, s.failed, s.killed, s.other, s.dups, s.conflicts, s.untimed, s.winners]
+    for c in counts {
+        out.push_byte(',')
+        out.push_u64(c)
+    }
+    out.push_byte(',')
+    if s.winners > 0 { push_median(mut out, s.med_lo, s.med_hi) }
+    out.push_byte(',')
+    if s.winners > 0 { out.push_u64(s.max) }
+    out.push_byte(',')
+    for i in 0..s.top {
+        if i > 0 { out.push_byte(';') }
+        out.push_u64(s.top_task[i])
+        out.push_byte(':')
+        out.push_u64(s.top_dur[i])
+    }
+    for k in 0u64..N_AGG {
+        out.push_byte(',')
+        if s.samples[k] > 0 { out.push_u64(s.sums[k]) }
+        out.push_byte(',')
+        out.push_u64(s.samples[k])
+    }
+    out.push_byte('\n')
+}
+
+test "median of even and odd populations" {
+    let s = StageSum { winners: 4 }
+    account_ranked(mut s, 1, 9)
+    account_ranked(mut s, 2, 4)
+    account_ranked(mut s, 3, 3)
+    account_ranked(mut s, 4, 1)
+    let b = std.bytes.Bytes.new()
+    push_median(mut b, s.med_lo, s.med_hi)
+    assert b.to_str()? == "3.5"
+    assert s.max == 9 && s.top == 4 && s.top_task[0] == 1
+    let t = StageSum { winners: 3 }
+    account_ranked(mut t, 1, 9)
+    account_ranked(mut t, 2, 4)
+    account_ranked(mut t, 3, 3)
+    assert t.med_lo == 4 && t.med_hi == 4
+}

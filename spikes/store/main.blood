@@ -1,0 +1,229 @@
+namespace store_spike
+
+// Benchmark driver. Arguments are key=value words:
+//
+//   mode=gen|csv|mem|ext|sql  n=TASKS  hot=0|1  seed=N  out=PATH
+//   cap=RECORDS  dir=BASE  budget=BYTES  journal=delete|wal
+//   cache_kib=N  batch=N  rowid=0|1  flat=0|1 (every duration 1,000 ms)
+//
+// `gen` only runs the generator (its cost is included in every insert
+// figure, so it is measured separately). `csv` writes the arrival stream for
+// the independent oracle. The others build the store, finalise it, write the
+// canonical report to `out`, and print one line of measurements.
+
+pub struct Args {
+    pub mode: str = "mem"
+    pub n: u64 = 100_000
+    pub hot: bool = false
+    pub seed: u64 = 1
+    pub out: str = ""
+    pub cap: u64 = 2_000_000
+    pub dir: str = ""
+    pub budget: u64 = 4_294_967_296
+    pub journal: str = "delete"
+    pub cache_kib: u64 = 65_536
+    pub batch: u64 = 10_000
+    pub rowid: bool = true
+    pub flat: bool = false
+}
+
+pub fn parse_args(words: Vec<str>) -> Args {
+    let a = Args {}
+    for w in words {
+        let eq = w.find("=") ?? w.len()
+        if eq >= w.len() { continue }
+        let k: view str = w[0..eq]
+        let v: view str = w[eq + 1..]
+        let num = std.num.parse_u64(v) ?? 0
+        if k == "mode" { a.mode = v.to_owned() }
+        else if k == "n" { a.n = num }
+        else if k == "hot" { a.hot = num == 1 }
+        else if k == "seed" { a.seed = num }
+        else if k == "out" { a.out = v.to_owned() }
+        else if k == "cap" { a.cap = num }
+        else if k == "dir" { a.dir = v.to_owned() }
+        else if k == "budget" { a.budget = num }
+        else if k == "journal" { a.journal = v.to_owned() }
+        else if k == "cache_kib" { a.cache_kib = num }
+        else if k == "batch" { a.batch = num }
+        else if k == "rowid" { a.rowid = num == 1 }
+        else if k == "flat" { a.flat = num == 1 }
+    }
+    a
+}
+
+/// Creates a private scratch directory: random name, mode 0700, and
+/// exclusive creation (mkdir fails if the name exists).
+priv fn private_dir(base: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { StoreError } {
+    let root = if base.is_empty() { std.sys.temp_dir() } else { base.clone() }
+    let rnd = std.sys.Random.bytes(8) catch { _ => fail StoreError.Io }
+    let name = "bloodpipe-store-"
+    let digits = "0123456789abcdef"
+    for b in rnd {
+        let hi = (b >> 4).to_u64()
+        let lo = (b & 15).to_u64()
+        name.push(digits[hi..hi + 1])
+        name.push(digits[lo..lo + 1])
+    }
+    let p = std.path.join(root, name)
+    std.sys.Fs.create_dir_mode(p, 0o700) catch { _ => fail StoreError.Io }
+    p
+}
+
+priv fn ms(ns: u64) -> u64 { ns / 1_000_000 }
+
+priv fn write_report(path: str, stages: Vec<StageSum>) needs { std.sys.Fs } fails { StoreError } {
+    if path.is_empty() { return }
+    let b = render_report(stages)
+    std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move b)) catch { _ => fail StoreError.Io }
+}
+
+priv fn csv_line(mut out: std.bytes.Bytes, a: Attempt) {
+    out.push_u64(a.seq)
+    out.push_byte(',')
+    out.push_u64(a.stage >> 32)
+    out.push_byte(',')
+    out.push_u64(a.stage & 0xffff_ffff)
+    out.push_byte(',')
+    out.push_u64(a.task)
+    out.push_byte(',')
+    out.push_u64(a.index.to_u64())
+    out.push_byte(',')
+    out.push_u64(a.attempt.to_u64())
+    out.push_byte(',')
+    out.push_u64(a.flags.to_u64())
+    out.push_byte(',')
+    out.push_u64(a.outcome.to_u64())
+    out.push_byte(',')
+    out.push_u64(a.launch)
+    out.push_byte(',')
+    out.push_u64(a.finish)
+    out.push_byte(',')
+    out.push_u64(a.present.to_u64())
+    for i in 0u64..N_METRICS {
+        out.push_byte(',')
+        out.push_u64(a.m[i])
+    }
+    out.push_byte('\n')
+}
+
+priv fn run_csv(args: Args) -> u64 needs { std.sys.Fs } fails { StoreError } {
+    let fd = std.sys.Fs.open(args.out, .Truncate) catch { _ => fail StoreError.Io }
+    let g = Gen.new(args.n, args.hot, args.seed)
+    g.flat = args.flat
+    let buf = std.bytes.Bytes.with_capacity(1 << 20)
+    let n: u64 = 0
+    let failed = false
+    while g.next() is .Some(a) {
+        csv_line(mut buf, a)
+        n += 1
+        if buf.len() >= 1 << 20 {
+            if (try std.sys.Fs.write_all(fd, buf.view_of())).is_err() { failed = true }
+            buf.clear()
+        }
+    }
+    if (try std.sys.Fs.write_all(fd, buf.view_of())).is_err() { failed = true }
+    let closed = try std.sys.Fs.close(move fd)
+    if failed || closed.is_err() { fail StoreError.Io }
+    n
+}
+
+priv fn run_mode(args: Args) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Stdio } fails { StoreError } {
+    let g = Gen.new(args.n, args.hot, args.seed)
+    g.flat = args.flat
+    if args.mode == "gen" {
+        let t0 = std.perf.now_ns()
+        let n: u64 = 0
+        let x: u64 = 0
+        while g.next() is .Some(a) {
+            n += 1
+            x = x ^ a.task
+        }
+        return "mode=gen pushed=$n gen_ms=${ms(std.perf.now_ns() - t0)} check=$x"
+    }
+    if args.mode == "csv" {
+        let t0 = std.perf.now_ns()
+        let n = run_csv(args)?
+        return "mode=csv pushed=$n csv_ms=${ms(std.perf.now_ns() - t0)}"
+    }
+    if args.mode == "mem" {
+        let t0 = std.perf.now_ns()
+        let st = MemStore.new(args.cap)
+        while g.next() is .Some(a) {
+            st.push(a)?
+        }
+        let pushed = st.len()
+        let t1 = std.perf.now_ns()
+        let stages = st.finalise()?
+        let t2 = std.perf.now_ns()
+        write_report(args.out, stages)?
+        return "mode=mem pushed=$pushed stages=${stages.len()} insert_ms=${ms(t1 - t0)} finalise_ms=${ms(t2 - t1)} scratch_high=0"
+    }
+    let dir = private_dir(args.dir)?
+    let r = try run_disk(args, dir, mut g)
+    let _ = try std.sys.Fs.remove_tree(dir)
+    r?
+}
+
+priv fn run_disk(args: Args, dir: str, mut g: Gen) -> str needs { std.sys.Fs, std.sys.Stdio } fails { StoreError } {
+    if args.mode == "ext" {
+        let sc = Scratch { dir: dir.clone(), budget: args.budget }
+        let t0 = std.perf.now_ns()
+        let s1 = Sorter.new(K_IDENTITY, args.cap)
+        let pushed: u64 = 0
+        while g.next() is .Some(a) {
+            if pushed >= 10_000_000 { fail StoreError.Limit }
+            s1.push(a, mut sc)?
+            pushed += 1
+        }
+        let runs = s1.runs.len()
+        let t1 = std.perf.now_ns()
+        let stages = ext_finalise(s1, args.cap, mut sc)?
+        let t2 = std.perf.now_ns()
+        write_report(args.out, stages)?
+        return "mode=ext pushed=$pushed stages=${stages.len()} runs=$runs insert_ms=${ms(t1 - t0)} finalise_ms=${ms(t2 - t1)} scratch_high=${sc.high} scratch_written=${sc.written}"
+    }
+    if args.mode == "sql" {
+        let cfg = SqlConfig {
+            path: std.path.join(dir, "tasks.db")
+            scratch: dir.clone()
+            journal: args.journal.clone()
+            cache_kib: args.cache_kib
+            batch: args.batch
+            rowid: args.rowid
+        }
+        let t = SqlTimes {}
+        let res = try sql_run(mut g, cfg, mut t)
+        let stages = match move res {
+            .Ok(s) => s
+            .Err(e) => {
+                std.sys.Stdio.eprintln("sql: ${bsqlite.error_text(e)} in ${t.phase} after ${t.pushed} records")
+                fail StoreError.Sql
+            }
+        }
+        write_report(args.out, stages)?
+        return "mode=sql pushed=${t.pushed} inserted=${t.inserted} stages=${stages.len()} insert_ms=${ms(t.insert_ns)} finalise_ms=${ms(t.finalise_ns)} db_after_insert=${t.db_after_insert} db_after_final=${t.db_after_final}"
+    }
+    fail StoreError.Io
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Random } {
+    let args = parse_args(std.os.args())
+    let r = try run_mode(args)
+    match r {
+        .Ok(line) => {
+            std.sys.Stdio.write_out("$line exit=0\n") catch { std.sys.IoError { .. } => return 1 }
+            0
+        }
+        .Err(e) => {
+            let code: u8 = if e == StoreError.Limit { 6 } else { 1 }
+            std.sys.Stdio.write_out("mode=${args.mode} error=$e exit=$code\n") catch { std.sys.IoError { .. } => return 1 }
+            code
+        }
+    }
+}
+
+test "parses key=value arguments" {
+    let a = parse_args(["mode=ext", "n=5000000", "hot=1", "cap=262144", "junk"])
+    assert a.mode == "ext" && a.n == 5_000_000 && a.hot && a.cap == 262_144
+}

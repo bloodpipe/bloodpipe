@@ -32,6 +32,14 @@
 > fixed in `docs/utility-gate.md` before any run. Slice 001's specify, clarify,
 > plan and tasks steps may proceed meanwhile.
 
+> **Accepted change, 30 December 2026 (M0 close-out):** the task store is
+> sorted spill runs with a k-way merge (ADR 0004), not a temporary database.
+> Section 13's "temporary database" and "ordered duration index" read as
+> "private spill-run files" and "sorted runs merged at EOF". The privacy,
+> budget and exactness rules in section 13 apply unchanged. SQLite remains a
+> recorded fallback. M0's other decisions are ADRs 0001 to 0003 under
+> `docs/decisions/`.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

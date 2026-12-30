@@ -1,6 +1,6 @@
 # 0001: Pin the Blood toolchain and the CI targets
 
-- **Status:** proposed (slice 000, task T01).
+- **Status:** accepted at the M0 close-out, 30 December 2026.
 - **Date:** 2026-12-30.
 - **Brief:** section 9 ("M0 decisions and exit conditions", item 1) and section 18 (T01).
 

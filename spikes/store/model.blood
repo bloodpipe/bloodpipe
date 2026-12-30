@@ -1,0 +1,178 @@
+namespace store_spike
+
+// One terminal task attempt, projected from a SparkListenerTaskEnd record.
+//
+// `stage` packs the stage ID (high 32 bits) and the stage attempt ID (low 32
+// bits), so sorting on it groups each stage attempt. `seq` is the arrival
+// ordinal; it is not part of the projection and only orders duplicates.
+
+pub const OUT_SUCCESS: u8 = 0
+pub const OUT_FAILED: u8 = 1
+pub const OUT_KILLED: u8 = 2
+pub const OUT_OTHER: u8 = 3
+
+pub const F_SPECULATIVE: u8 = 1
+pub const F_HAS_INDEX: u8 = 2
+pub const F_HAS_LAUNCH: u8 = 4
+pub const F_HAS_FINISH: u8 = 8
+
+// Metric slots, in `Attempt.m` order.
+pub const M_EXEC_RUN: u64 = 0
+pub const M_GC: u64 = 1
+pub const M_INPUT: u64 = 2
+pub const M_SHUFFLE_LOCAL: u64 = 3
+pub const M_SHUFFLE_REMOTE: u64 = 4
+pub const M_SHUFFLE_WRITE: u64 = 5
+pub const M_DISK_SPILL: u64 = 6
+pub const M_MEM_SPILL: u64 = 7
+pub const M_PEAK_EXEC: u64 = 8
+pub const N_METRICS: u64 = 9
+
+@derive(Copy, Eq)
+pub struct Attempt {
+    pub stage: u64 = 0
+    pub task: u64 = 0
+    pub seq: u64 = 0
+    pub index: u32 = 0
+    pub attempt: u32 = 0
+    pub launch: u64 = 0
+    pub finish: u64 = 0
+    pub outcome: u8 = 0
+    pub flags: u8 = 0
+    pub present: u16 = 0
+    pub m: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+}
+
+pub fn stage_key(stage_id: u32, stage_attempt: u32) -> u64 {
+    (stage_id.to_u64() << 32) | stage_attempt.to_u64()
+}
+
+pub fn Attempt.has(a: Attempt, slot: u64) -> bool {
+    (a.present.to_u64() >> slot) & 1 == 1
+}
+
+/// A successful attempt with an index and a usable duration.
+pub fn Attempt.is_timed_success(a: Attempt) -> bool {
+    a.outcome == OUT_SUCCESS && (a.flags & F_HAS_INDEX) != 0 &&
+        (a.flags & F_HAS_LAUNCH) != 0 && (a.flags & F_HAS_FINISH) != 0 &&
+        a.finish >= a.launch
+}
+
+pub fn Attempt.duration(a: Attempt) -> u64 { a.finish - a.launch }
+
+/// Exact projection equality: every field except the arrival ordinal.
+pub fn same_projection(a: Attempt, b: Attempt) -> bool {
+    if a.stage != b.stage || a.task != b.task || a.index != b.index || a.attempt != b.attempt { return false }
+    if a.launch != b.launch || a.finish != b.finish || a.outcome != b.outcome { return false }
+    if a.flags != b.flags || a.present != b.present { return false }
+    for i in 0u64..N_METRICS {
+        if a.m[i] != b.m[i] { return false }
+    }
+    true
+}
+
+@inline
+pub fn cmp_u64(a: u64, b: u64) -> Ordering {
+    if a < b { .Less } else if a > b { .Greater } else { .Equal }
+}
+
+// The three sort orders the finaliser needs.
+pub const K_IDENTITY: u8 = 1
+pub const K_WINNER: u8 = 2
+pub const K_DURATION: u8 = 3
+
+/// Identity order: (stage attempt, task ID, arrival).
+pub fn cmp_identity(a: Attempt, b: Attempt) -> Ordering {
+    if a.stage != b.stage { return cmp_u64(a.stage, b.stage) }
+    if a.task != b.task { return cmp_u64(a.task, b.task) }
+    cmp_u64(a.seq, b.seq)
+}
+
+/// Winner order: (stage attempt, task index, finish, task ID).
+pub fn cmp_winner(a: Attempt, b: Attempt) -> Ordering {
+    if a.stage != b.stage { return cmp_u64(a.stage, b.stage) }
+    if a.index != b.index { return cmp_u64(a.index.to_u64(), b.index.to_u64()) }
+    if a.finish != b.finish { return cmp_u64(a.finish, b.finish) }
+    cmp_u64(a.task, b.task)
+}
+
+/// Duration order: (stage attempt, duration descending, task ID ascending),
+/// so the slowest retained tasks come first in each stage attempt.
+pub fn cmp_duration(a: Attempt, b: Attempt) -> Ordering {
+    if a.stage != b.stage { return cmp_u64(a.stage, b.stage) }
+    let da = a.duration()
+    let db = b.duration()
+    if da != db { return cmp_u64(db, da) }
+    cmp_u64(a.task, b.task)
+}
+
+pub fn cmp_kind(kind: u8, a: Attempt, b: Attempt) -> Ordering {
+    if kind == K_IDENTITY { cmp_identity(a, b) } else if kind == K_WINNER { cmp_winner(a, b) } else { cmp_duration(a, b) }
+}
+
+/// Bytes per record on disk for each sort order.
+pub fn record_bytes(kind: u8) -> u64 {
+    if kind == K_IDENTITY { 128 } else { 48 }
+}
+
+/// Appends the record in the compact encoding for `kind`.
+pub fn encode(kind: u8, a: Attempt, mut out: std.bytes.Bytes) {
+    out.push_u64_le(a.stage)
+    out.push_u64_le(a.task)
+    out.push_u64_le(a.index.to_u64() | (a.attempt.to_u64() << 32))
+    out.push_u64_le(a.launch)
+    out.push_u64_le(a.finish)
+    out.push_u64_le(a.outcome.to_u64() | (a.flags.to_u64() << 8) | (a.present.to_u64() << 16))
+    if kind == K_IDENTITY {
+        out.push_u64_le(a.seq)
+        for i in 0u64..N_METRICS {
+            out.push_u64_le(a.m[i])
+        }
+    }
+}
+
+pub fn decode(kind: u8, b: [u8], at: u64) -> Attempt {
+    let a = Attempt {
+        stage: std.bytes.load_u64_le(b, at)
+        task: std.bytes.load_u64_le(b, at + 8)
+    }
+    let ia = std.bytes.load_u64_le(b, at + 16)
+    a.index = (ia & 0xffff_ffff).to_u32()
+    a.attempt = (ia >> 32).to_u32()
+    a.launch = std.bytes.load_u64_le(b, at + 24)
+    a.finish = std.bytes.load_u64_le(b, at + 32)
+    let w = std.bytes.load_u64_le(b, at + 40)
+    a.outcome = (w & 0xff).to_u8()
+    a.flags = ((w >> 8) & 0xff).to_u8()
+    a.present = ((w >> 16) & 0xffff).to_u16()
+    if kind == K_IDENTITY {
+        a.seq = std.bytes.load_u64_le(b, at + 48)
+        for i in 0u64..N_METRICS {
+            a.m[i] = std.bytes.load_u64_le(b, at + 56 + i * 8)
+        }
+    }
+    a
+}
+
+test "encode and decode round-trip" {
+    let a = Attempt { stage: stage_key(7, 1), task: 99, seq: 5, index: 3, attempt: 2, launch: 10, finish: 25, outcome: OUT_KILLED, flags: F_SPECULATIVE | F_HAS_INDEX, present: 0x1ff }
+    a.m[8] = 9_007_199_254_740_993
+    let b = std.bytes.Bytes.new()
+    encode(K_IDENTITY, a, mut b)
+    assert b.len() == record_bytes(K_IDENTITY)
+    let c = decode(K_IDENTITY, b.view_of(), 0)
+    assert c == a
+    let d = std.bytes.Bytes.new()
+    encode(K_WINNER, a, mut d)
+    assert d.len() == record_bytes(K_WINNER)
+    let e = decode(K_WINNER, d.view_of(), 0)
+    assert e.task == 99 && e.index == 3 && e.attempt == 2 && e.duration() == 15 && e.seq == 0
+}
+
+test "duration order puts the slowest first and breaks ties by task ID" {
+    let a = Attempt { stage: 1, task: 5, launch: 0, finish: 100 }
+    let b = Attempt { stage: 1, task: 3, launch: 0, finish: 100 }
+    let c = Attempt { stage: 1, task: 1, launch: 0, finish: 50 }
+    assert cmp_duration(b, a) is .Less
+    assert cmp_duration(a, c) is .Less
+}

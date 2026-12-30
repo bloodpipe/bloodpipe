@@ -1,6 +1,6 @@
 # 0002: Bounded reader, JSON projection and exact numbers
 
-- **Status:** proposed (draft from task T02; the M0 close-out accepts or amends it).
+- **Status:** accepted at the M0 close-out, 30 December 2026.
 - **Date:** 2026-12-29.
 - **Brief:** section 9, M0 item 2; sections 10, 11 and 13; verification row V02.
 - **Evidence:** [`spikes/reader/FINDINGS.md`](../../spikes/reader/FINDINGS.md) and the 46 tests beside it.

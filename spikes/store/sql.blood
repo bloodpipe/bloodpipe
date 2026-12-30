@@ -1,0 +1,386 @@
+namespace store_spike
+
+// Option 2: SQLite through bsqlite (pure Blood) in a private directory.
+//
+// Each distinct task end is one row, keyed by a unique (stage attempt, task
+// ID) constraint, inserted with INSERT OR IGNORE in batched transactions. A
+// row the constraint refuses is read back and compared field by field to tell
+// an exact duplicate from a conflicting one. Winners are kept incrementally in
+// a second table keyed by (stage attempt, task index) through an upsert that
+// keeps the earliest finish, then the lowest task ID. At EOF an ordered index
+// on (stage attempt, negated duration, task ID) gives the exact median, the
+// maximum and the slowest five in one ordered scan.
+
+pub struct SqlConfig {
+    pub path: str
+    pub scratch: str
+    pub journal: str = "delete"
+    pub cache_kib: u64 = 65_536
+    pub batch: u64 = 10_000
+    pub rowid: bool = true
+    pub cap: u64 = 10_000_000
+}
+
+pub struct SqlTimes {
+    pub insert_ns: u64 = 0
+    pub finalise_ns: u64 = 0
+    pub pushed: u64 = 0
+    pub inserted: u64 = 0
+    pub db_after_insert: u64 = 0
+    pub db_after_final: u64 = 0
+    pub phase: str = "open"
+}
+
+priv fn schema(cfg: SqlConfig) -> str {
+    let cols = "stage INTEGER NOT NULL, task INTEGER NOT NULL, idx INTEGER NOT NULL, att INTEGER NOT NULL, launch INTEGER NOT NULL, finish INTEGER NOT NULL, outcome INTEGER NOT NULL, flags INTEGER NOT NULL, present INTEGER NOT NULL, m0 INTEGER NOT NULL, m1 INTEGER NOT NULL, m2 INTEGER NOT NULL, m3 INTEGER NOT NULL, m4 INTEGER NOT NULL, m5 INTEGER NOT NULL, m6 INTEGER NOT NULL, m7 INTEGER NOT NULL, m8 INTEGER NOT NULL"
+    let attempt = if cfg.rowid {
+        "CREATE TABLE attempt(seq INTEGER PRIMARY KEY, $cols, UNIQUE(stage, task));"
+    } else {
+        "CREATE TABLE attempt(seq INTEGER NOT NULL, $cols, PRIMARY KEY(stage, task)) WITHOUT ROWID;"
+    }
+    let s = "PRAGMA journal_mode=${cfg.journal}; PRAGMA synchronous=OFF; PRAGMA cache_size=-${cfg.cache_kib}; "
+    s.push(attempt)
+    s.push(" CREATE TABLE winner(stage INTEGER NOT NULL, idx INTEGER NOT NULL, finish INTEGER NOT NULL, task INTEGER NOT NULL, ndur INTEGER NOT NULL, PRIMARY KEY(stage, idx)) WITHOUT ROWID;")
+    s
+}
+
+pub const INSERT_SQL: str = "INSERT OR IGNORE INTO attempt(seq, stage, task, idx, att, launch, finish, outcome, flags, present, m0, m1, m2, m3, m4, m5, m6, m7, m8) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)"
+pub const SELECT_SQL: str = "SELECT idx, att, launch, finish, outcome, flags, present, m0, m1, m2, m3, m4, m5, m6, m7, m8 FROM attempt WHERE stage = ?1 AND task = ?2"
+pub const UPSERT_SQL: str = "INSERT INTO winner(stage, idx, finish, task, ndur) VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(stage, idx) DO UPDATE SET finish = excluded.finish, task = excluded.task, ndur = excluded.ndur WHERE excluded.finish < winner.finish OR (excluded.finish = winner.finish AND excluded.task < winner.task)"
+
+@inline
+priv fn i64_of(v: u64) -> i64 { v.to_i64() }
+
+priv fn int_at(st: bsqlite.Statement, c: u32) -> u64 fails { bsqlite.Error } {
+    match st.column(c)? {
+        .Int(n) => n.to_u64()
+        _ => fail bsqlite.Error.Mismatch
+    }
+}
+
+/// Steps a write to completion, resets it, and answers `changes()`.
+priv fn run_write(mut st: bsqlite.Statement, mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    let r = try st.step(mut db)
+    let reset = try st.reset(mut db)
+    if r is .Err(e) { fail e }
+    if reset is .Err(e) { fail e }
+    db.changes()
+}
+
+priv fn bind_attempt(mut st: bsqlite.Statement, a: Attempt) fails { bsqlite.Error } {
+    st.bind(1, .Int(i64_of(a.seq)))?
+    st.bind(2, .Int(i64_of(a.stage)))?
+    st.bind(3, .Int(i64_of(a.task)))?
+    st.bind(4, .Int(i64_of(a.index.to_u64())))?
+    st.bind(5, .Int(i64_of(a.attempt.to_u64())))?
+    st.bind(6, .Int(i64_of(a.launch)))?
+    st.bind(7, .Int(i64_of(a.finish)))?
+    st.bind(8, .Int(i64_of(a.outcome.to_u64())))?
+    st.bind(9, .Int(i64_of(a.flags.to_u64())))?
+    st.bind(10, .Int(i64_of(a.present.to_u64())))?
+    for i in 0u64..N_METRICS {
+        st.bind((11 + i).to_u32(), .Int(i64_of(a.m[i])))?
+    }
+}
+
+/// Reads back the stored projection for `a`'s key.
+priv fn stored(mut sel: bsqlite.Statement, mut db: bsqlite.Database, a: Attempt) -> Attempt needs { std.sys.Fs } fails { bsqlite.Error } {
+    sel.bind(1, .Int(i64_of(a.stage)))?
+    sel.bind(2, .Int(i64_of(a.task)))?
+    let got = Attempt { stage: a.stage, task: a.task }
+    let r = try sel.step(mut db)
+    let row = match r {
+        .Ok(x) => x
+        .Err(e) => {
+            let _ = try sel.reset(mut db)
+            fail e
+        }
+    }
+    if row is .Row {
+        let read = try read_stored(sel, mut got)
+        let _ = try sel.reset(mut db)
+        if read is .Err(e) { fail e }
+    } else {
+        sel.reset(mut db)?
+        fail bsqlite.Error.NotFound
+    }
+    got
+}
+
+priv fn read_stored(sel: bsqlite.Statement, mut got: Attempt) fails { bsqlite.Error } {
+    got.index = int_at(sel, 0)?.to_u32()
+    got.attempt = int_at(sel, 1)?.to_u32()
+    got.launch = int_at(sel, 2)?
+    got.finish = int_at(sel, 3)?
+    got.outcome = int_at(sel, 4)?.to_u8()
+    got.flags = int_at(sel, 5)?.to_u8()
+    got.present = int_at(sel, 6)?.to_u16()
+    for i in 0u64..N_METRICS {
+        got.m[i] = int_at(sel, (7 + i).to_u32())?
+    }
+}
+
+/// In-memory per-stage-attempt summaries, keyed by stage attempt. Bounded by
+/// the 100,000 stage-attempt limit, not by task count.
+pub struct StageIndex {
+    pub map: Map<u64, u64> = Map.new()
+    pub stages: Vec<StageSum> = []
+}
+
+pub fn StageIndex.slot(mut x: StageIndex, key: u64) -> u64 fails { bsqlite.Error } {
+    if x.map.lookup(key) is .Some(i) { return i }
+    if x.stages.len() >= MAX_STAGE_ATTEMPTS { fail bsqlite.Error.ResourceLimit }
+    let i = x.stages.len()
+    x.stages.push(StageSum { key })
+    x.map.insert(key, i)
+    i
+}
+
+/// Inserts every task end from `g`, in batches of `cfg.batch` per transaction.
+priv fn insert_all(
+    mut ins: bsqlite.Statement, mut sel: bsqlite.Statement, mut up: bsqlite.Statement,
+    mut db: bsqlite.Database, mut g: Gen, cfg: SqlConfig, mut x: StageIndex, mut t: SqlTimes,
+) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec("BEGIN")?
+    let in_batch: u64 = 0
+    while g.next() is .Some(a) {
+        if t.pushed >= cfg.cap { fail bsqlite.Error.ResourceLimit }
+        t.pushed += 1
+        bind_attempt(mut ins, a)?
+        let changed = run_write(mut ins, mut db)?
+        let si = x.slot(a.stage)?
+        if changed == 1 {
+            t.inserted += 1
+            account_attempt(mut x.stages[si], a) catch { _ => fail bsqlite.Error.IntegerOverflow }
+            if a.is_timed_success() {
+                up.bind(1, .Int(i64_of(a.stage)))?
+                up.bind(2, .Int(i64_of(a.index.to_u64())))?
+                up.bind(3, .Int(i64_of(a.finish)))?
+                up.bind(4, .Int(i64_of(a.task)))?
+                up.bind(5, .Int(0 - i64_of(a.duration())))?
+                let _ = run_write(mut up, mut db)?
+            }
+        } else {
+            let old = stored(mut sel, mut db, a)?
+            old.seq = a.seq
+            if same_projection(old, a) {
+                x.stages[si].dups += 1
+            } else {
+                x.stages[si].conflicts += 1
+            }
+        }
+        in_batch += 1
+        if in_batch >= cfg.batch {
+            let _ = db.exec("COMMIT; BEGIN")?
+            in_batch = 0
+        }
+    }
+    let _ = db.exec("COMMIT")?
+}
+
+priv fn finish_stmt(move st: bsqlite.Statement, mut db: bsqlite.Database) needs { std.sys.Fs } {
+    let end = bsqlite.Statement.finish(move st, mut db)
+    match move end {
+        .WrongOwner(s) => finish_stmt(move s, mut db)
+        .Closed => ()
+        .Failed(_) => ()
+    }
+}
+
+/// Counts winners per stage attempt, then ranks them through the index.
+priv fn finalise_sql(mut db: bsqlite.Database, mut stages: Vec<StageSum>, mut t: SqlTimes) needs { std.sys.Fs } fails { bsqlite.Error } {
+    t.phase = "create index"
+    let _ = db.exec("CREATE INDEX winner_dur ON winner(stage, ndur, task)")?
+    t.phase = "count winners"
+    let cnt = db.prepare("SELECT stage, count(*) FROM winner GROUP BY stage ORDER BY stage")?
+    let r1 = try count_rows(mut cnt, mut db, mut stages)
+    finish_stmt(move cnt, mut db)
+    r1?
+    t.phase = "rank winners"
+    let rank = db.prepare(RANK_SQL)?
+    let r2 = try with_rank(mut rank, mut db, mut stages)
+    finish_stmt(move rank, mut db)
+    r2?
+}
+
+priv fn with_rank(mut rank: bsqlite.Statement, mut db: bsqlite.Database, mut stages: Vec<StageSum>) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let tie = db.prepare(TIE_SQL)?
+    let r = try rank_pages(mut rank, mut tie, mut db, mut stages)
+    finish_stmt(move tie, mut db)
+    r?
+}
+
+priv fn count_rows(mut st: bsqlite.Statement, mut db: bsqlite.Database, mut stages: Vec<StageSum>) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let ci: u64 = 0
+    while st.step(mut db)? is .Row {
+        let key = int_at(st, 0)?
+        ci = seek(stages, ci, key)
+        stages[ci].winners = int_at(st, 1)?
+    }
+}
+
+// A single ordered SELECT over every winner is materialised by bsqlite and
+// fails past its 128 MiB retained-result cap, so the scan pages through the
+// duration index from the last duration seen, RANK_PAGE rows at a time, and
+// skips the boundary rows it has already ranked. A compound keyset predicate
+// (ndur > ?2 OR task > ?3) is not used to seek the index, which made each page
+// rescan the stage attempt.
+pub const RANK_SQL: str = "SELECT ndur, task FROM winner WHERE stage = ?1 AND ndur >= ?2 ORDER BY ndur, task LIMIT ?3"
+pub const TIE_SQL: str = "SELECT task FROM winner WHERE stage = ?1 AND ndur = ?2 AND task > ?3 ORDER BY task LIMIT ?4"
+pub const RANK_PAGE: u64 = 16_384
+
+priv fn rank_pages(mut st: bsqlite.Statement, mut tie: bsqlite.Statement, mut db: bsqlite.Database, mut stages: Vec<StageSum>) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let p3 = RankPass {}
+    for i in 0..stages.len() {
+        let key = stages[i].key
+        if stages[i].winners == 0 { continue }
+        let nd: i64 = std.i64.MIN
+        let task: i64 = -1
+        loop {
+            st.bind(1, .Int(i64_of(key)))?
+            st.bind(2, .Int(nd))?
+            st.bind(3, .Int(i64_of(RANK_PAGE)))?
+            let got: u64 = 0
+            let fresh: u64 = 0
+            let r = try page(mut st, mut db, mut p3, mut stages, key, mut nd, mut task, mut got, mut fresh)
+            let reset = try st.reset(mut db)
+            if r is .Err(e) { fail e }
+            if reset is .Err(e) { fail e }
+            if got < RANK_PAGE { break }
+            if fresh == 0 {
+                // A full page of one duration already ranked: drain that
+                // duration by task ID, then move past it.
+                loop {
+                    tie.bind(1, .Int(i64_of(key)))?
+                    tie.bind(2, .Int(nd))?
+                    tie.bind(3, .Int(task))?
+                    tie.bind(4, .Int(i64_of(RANK_PAGE)))?
+                    let n: u64 = 0
+                    let tr = try tie_page(mut tie, mut db, mut p3, mut stages, key, nd, mut task, mut n)
+                    let treset = try tie.reset(mut db)
+                    if tr is .Err(e) { fail e }
+                    if treset is .Err(e) { fail e }
+                    if n < RANK_PAGE { break }
+                }
+                nd += 1
+                task = -1
+            }
+        }
+    }
+}
+
+priv fn tie_page(mut st: bsqlite.Statement, mut db: bsqlite.Database, mut p3: RankPass, mut stages: Vec<StageSum>,
+                 key: u64, nd: i64, mut task: i64, mut n: u64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    while st.step(mut db)? is .Row {
+        let t = match st.column(0)? {
+            .Int(x) => x
+            _ => fail bsqlite.Error.Mismatch
+        }
+        task = t
+        n += 1
+        p3.feed(mut stages, Attempt { stage: key, task: t.to_u64(), launch: 0, finish: (0 - nd).to_u64() })
+    }
+}
+
+priv fn page(mut st: bsqlite.Statement, mut db: bsqlite.Database, mut p3: RankPass, mut stages: Vec<StageSum>,
+             key: u64, mut nd: i64, mut task: i64, mut got: u64, mut fresh: u64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    while st.step(mut db)? is .Row {
+        let d = match st.column(0)? {
+            .Int(n) => n
+            _ => fail bsqlite.Error.Mismatch
+        }
+        let t = match st.column(1)? {
+            .Int(n) => n
+            _ => fail bsqlite.Error.Mismatch
+        }
+        got += 1
+        // Rows at the boundary duration up to the last task were ranked on
+        // the previous page.
+        if d == nd && t <= task { continue }
+        nd = d
+        task = t
+        fresh += 1
+        p3.feed(mut stages, Attempt { stage: key, task: t.to_u64(), launch: 0, finish: (0 - d).to_u64() })
+    }
+}
+
+priv fn file_len(p: str) -> u64 needs { std.sys.Fs } {
+    match try std.sys.Fs.stat(p) {
+        .Ok(s) => s.len
+        .Err(_) => 0
+    }
+}
+
+pub fn db_files_len(path: str) -> u64 needs { std.sys.Fs } {
+    file_len(path) + file_len("$path-journal") + file_len("$path-wal") + file_len("$path-shm")
+}
+
+/// Runs option 2 end to end and answers the per-stage summaries.
+pub fn sql_run(mut g: Gen, cfg: SqlConfig, mut t: SqlTimes) -> Vec<StageSum> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_writer(cfg.path, cfg.scratch)?
+    let r = try sql_body(mut db, mut g, cfg, mut t)
+    bsqlite.Database.close(move db)
+    r?
+}
+
+priv fn with_ins(
+    mut ins: bsqlite.Statement, mut db: bsqlite.Database, mut g: Gen, cfg: SqlConfig, mut x: StageIndex, mut t: SqlTimes,
+) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let sel = db.prepare(SELECT_SQL)?
+    let r = try with_sel(mut ins, mut sel, mut db, mut g, cfg, mut x, mut t)
+    finish_stmt(move sel, mut db)
+    r?
+}
+
+priv fn with_sel(
+    mut ins: bsqlite.Statement, mut sel: bsqlite.Statement, mut db: bsqlite.Database, mut g: Gen, cfg: SqlConfig,
+    mut x: StageIndex, mut t: SqlTimes,
+) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let up = db.prepare(UPSERT_SQL)?
+    let r = try insert_all(mut ins, mut sel, mut up, mut db, mut g, cfg, mut x, mut t)
+    finish_stmt(move up, mut db)
+    r?
+}
+
+priv fn sql_body(mut db: bsqlite.Database, mut g: Gen, cfg: SqlConfig, mut t: SqlTimes) -> Vec<StageSum> needs { std.sys.Fs } fails { bsqlite.Error } {
+    t.phase = "schema"
+    let _ = db.exec(schema(cfg))?
+    t.phase = "insert"
+    let x = StageIndex {}
+    let t0 = std.perf.now_ns()
+    let ins = db.prepare(INSERT_SQL)?
+    let r = try with_ins(mut ins, mut db, mut g, cfg, mut x, mut t)
+    finish_stmt(move ins, mut db)
+    r?
+    t.insert_ns = std.perf.now_ns() - t0
+    t.db_after_insert = db_files_len(cfg.path)
+    let t1 = std.perf.now_ns()
+    let stages = x.stages
+    stages.sort_by { a, b => cmp_u64(a.key, b.key) }
+    finalise_sql(mut db, mut stages, mut t)?
+    t.finalise_ns = std.perf.now_ns() - t1
+    t.db_after_final = db_files_len(cfg.path)
+    stages
+}
+
+test "SQLite store agrees with the in-memory table" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("sqlstore")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let ms = MemStore.new(100_000)
+        let g = Gen.new(20_000, false, 11)
+        while g.next() is .Some(a) {
+            ms.push(a)?
+        }
+        let want = render_report(ms.finalise()?)
+        for rowid in [true, false] {
+            let dir = tmp.path()
+            let cfg = SqlConfig { path: std.path.join(dir, if rowid { "rowid.db" } else { "norowid.db" }), scratch: dir, batch: 1000, rowid }
+            let t = SqlTimes {}
+            let h = Gen.new(20_000, false, 11)
+            let got = render_report(sql_run(mut h, cfg, mut t)?)
+            assert got.to_str()? == want.to_str()?
+            assert t.inserted < t.pushed
+        }
+    }
+}

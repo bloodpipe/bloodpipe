@@ -1,0 +1,239 @@
+namespace store_spike
+
+// Option 3: sorted spill runs and a k-way merge (external merge sort), used
+// for each of the three finalisation orders. The record buffer holds at most
+// `cap` records; a full buffer is sorted and written as one run file. The
+// last buffer stays in memory as one more merge source.
+//
+// Space: at most two buffers of `cap` records (128 bytes each) live at once,
+// plus one 8,192-record read block per run while merging. Scratch: 128 bytes
+// per task end for identity runs, which coexist with the 48-byte winner-order
+// runs until the identity merge ends; then 48 bytes per timed success and per
+// winner. Time: O(n log cap) to sort runs plus O(n k) to merge with a linear
+// head scan over k = n / cap runs.
+
+pub struct Scratch {
+    pub dir: str
+    pub now: u64 = 0
+    pub high: u64 = 0
+    pub budget: u64
+    pub files: u64 = 0
+    pub written: u64 = 0
+}
+
+pub fn Scratch.charge(mut sc: Scratch, bytes: u64) fails { StoreError } {
+    let n = add(sc.now, bytes)?
+    if n > sc.budget { fail StoreError.Limit }
+    sc.now = n
+    sc.written = add(sc.written, bytes)?
+    if n > sc.high { sc.high = n }
+}
+
+pub struct RunFile {
+    pub path: str
+    pub bytes: u64
+}
+
+pub struct Sorter {
+    pub kind: u8
+    priv cap: u64
+    priv buf: Vec<Attempt> = []
+    pub runs: Vec<RunFile> = []
+    pub total: u64 = 0
+}
+
+pub fn Sorter.new(kind: u8, cap: u64) -> Sorter {
+    Sorter { kind, cap, buf: Vec.with_capacity(std.num.min(cap, 65_536)) }
+}
+
+pub const BLOCK_RECORDS: u64 = 8192
+
+priv fn sort_records(kind: u8, mut v: Vec<Attempt>) {
+    if kind == K_IDENTITY {
+        v.sort_by { a, b => cmp_identity(a, b) }
+    } else if kind == K_WINNER {
+        v.sort_by { a, b => cmp_winner(a, b) }
+    } else {
+        v.sort_by { a, b => cmp_duration(a, b) }
+    }
+}
+
+/// Writes the buffer as one sorted run in a new owner-only file.
+priv fn Sorter.spill(mut s: Sorter, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
+    sort_records(s.kind, mut s.buf)
+    let rb = record_bytes(s.kind)
+    let bytes = s.buf.len() * rb
+    sc.charge(bytes)?
+    let path = std.path.join(sc.dir, "run-${sc.files}")
+    sc.files += 1
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNew, 0o600) catch { _ => fail StoreError.Io }
+    let blk = std.bytes.Bytes.with_capacity(BLOCK_RECORDS * rb)
+    let failed = false
+    for a in s.buf {
+        encode(s.kind, a, mut blk)
+        if blk.len() >= BLOCK_RECORDS * rb {
+            if (try std.sys.Fs.write_all(fd, blk.view_of())).is_err() { failed = true }
+            blk.clear()
+        }
+    }
+    if blk.len() > 0 {
+        if (try std.sys.Fs.write_all(fd, blk.view_of())).is_err() { failed = true }
+    }
+    let closed = try std.sys.Fs.close(move fd)
+    if failed || closed.is_err() { fail StoreError.Io }
+    s.runs.push(RunFile { path, bytes })
+    s.buf.clear()
+}
+
+pub fn Sorter.push(mut s: Sorter, a: Attempt, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
+    if s.buf.len() >= s.cap { s.spill(mut sc)? }
+    s.buf.push(a)
+    s.total += 1
+}
+
+priv struct Source {
+    path: str
+    off: u64 = 0
+    len: u64
+    blk: std.bytes.Bytes = std.bytes.Bytes.new()
+    pos: u64 = 0
+    head: Attempt = Attempt {}
+    live: bool = false
+}
+
+pub struct Merger {
+    priv kind: u8
+    priv rb: u64
+    priv srcs: Vec<Source> = []
+    priv mem: Vec<Attempt> = []
+    priv mem_pos: u64 = 0
+    pub runs: Vec<RunFile> = []
+}
+
+priv fn Merger.refill(mut m: Merger, i: u64) -> bool needs { std.sys.Fs } fails { StoreError } {
+    let off = m.srcs[i].off
+    let len = m.srcs[i].len
+    let path = m.srcs[i].path.clone()
+    if off >= len {
+        return false
+    }
+    let want = std.num.min(BLOCK_RECORDS * m.rb, len - off)
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Read, 0o600) catch { _ => fail StoreError.Io }
+    m.srcs[i].blk.clear()
+    let got = try std.sys.Fs.read_at(fd, off, want, mut m.srcs[i].blk)
+    let closed = try std.sys.Fs.close(move fd)
+    let n = match got {
+        .Ok(k) => k
+        .Err(_) => 0
+    }
+    if n != want || closed.is_err() { fail StoreError.Io }
+    m.srcs[i].off = off + n
+    m.srcs[i].pos = 0
+    true
+}
+
+priv fn Merger.load(mut m: Merger, i: u64) needs { std.sys.Fs } fails { StoreError } {
+    if m.srcs[i].pos >= m.srcs[i].blk.len() {
+        if !m.refill(i)? {
+            m.srcs[i].live = false
+            return
+        }
+    }
+    let pos = m.srcs[i].pos
+    let a = decode(m.kind, m.srcs[i].blk.view_of(), pos)
+    m.srcs[i].head = a
+    m.srcs[i].pos = pos + m.rb
+    m.srcs[i].live = true
+}
+
+/// Finishes input: sorts the in-memory tail and opens every run.
+pub fn Sorter.into_merger(move s: Sorter) -> Merger needs { std.sys.Fs } fails { StoreError } {
+    let kind = s.kind
+    let buf = s.buf
+    sort_records(kind, mut buf)
+    let m = Merger { kind, rb: record_bytes(kind), mem: buf, runs: s.runs }
+    for r in m.runs {
+        m.srcs.push(Source { path: r.path.clone(), len: r.bytes })
+    }
+    for i in 0..m.srcs.len() {
+        m.load(i)?
+    }
+    m
+}
+
+/// The next record in sort order, or `.None` at the end.
+pub fn Merger.next(mut m: Merger) -> Option<Attempt> needs { std.sys.Fs } fails { StoreError } {
+    let best: u64 = std.u64.MAX
+    for i in 0..m.srcs.len() {
+        if m.srcs[i].live {
+            if best == std.u64.MAX || cmp_kind(m.kind, m.srcs[i].head, m.srcs[best].head) is .Less {
+                best = i
+            }
+        }
+    }
+    if m.mem_pos < m.mem.len() {
+        if best == std.u64.MAX || cmp_kind(m.kind, m.mem[m.mem_pos], m.srcs[best].head) is .Less {
+            let a = m.mem[m.mem_pos]
+            m.mem_pos += 1
+            return .Some(a)
+        }
+    }
+    if best == std.u64.MAX { return .None }
+    let a = m.srcs[best].head
+    m.load(best)?
+    .Some(a)
+}
+
+/// Deletes the merged runs and returns their scratch.
+pub fn Merger.close(move m: Merger, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
+    for r in m.runs {
+        std.sys.Fs.remove(r.path) catch { _ => fail StoreError.Io }
+        sc.now -= r.bytes
+    }
+}
+
+/// Runs the three passes over external sorts. `cap` bounds each buffer.
+pub fn ext_finalise(move s1: Sorter, cap: u64, mut sc: Scratch) -> Vec<StageSum> needs { std.sys.Fs } fails { StoreError } {
+    let m1 = s1.into_merger()?
+    let p1 = IdentityPass {}
+    let s2 = Sorter.new(K_WINNER, cap)
+    while m1.next()? is .Some(a) {
+        if p1.feed(a)? { s2.push(a, mut sc)? }
+    }
+    m1.close(mut sc)?
+    let stages = p1.stages
+    let m2 = s2.into_merger()?
+    let p2 = WinnerPass {}
+    let s3 = Sorter.new(K_DURATION, cap)
+    while m2.next()? is .Some(a) {
+        if p2.feed(mut stages, a) { s3.push(a, mut sc)? }
+    }
+    m2.close(mut sc)?
+    let m3 = s3.into_merger()?
+    let p3 = RankPass {}
+    while m3.next()? is .Some(a) {
+        p3.feed(mut stages, a)
+    }
+    m3.close(mut sc)?
+    stages
+}
+
+test "external sort agrees with the in-memory table on a spilled run" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("store")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let sc = Scratch { dir: t.path(), budget: 1 << 30 }
+        let g = Gen.new(30_000, false, 7)
+        let ms = MemStore.new(100_000)
+        let s1 = Sorter.new(K_IDENTITY, 4_000)
+        while g.next() is .Some(a) {
+            ms.push(a)?
+            s1.push(a, mut sc)?
+        }
+        assert s1.runs.len() > 3
+        let want = render_report(ms.finalise()?)
+        let got = render_report(ext_finalise(s1, 4_000, mut sc)?)
+        assert got.to_str()? == want.to_str()?
+        assert sc.now == 0 && sc.high > 0
+    }
+}

@@ -1,0 +1,83 @@
+namespace store_spike
+
+// The three finalisation passes, each fed one record at a time in its sort
+// order. The in-memory table and the external sorter both drive these.
+
+/// Pass 1, identity order: drop repeated task ends (exact duplicates and
+/// conflicting copies, keeping the first arrival), count distinct terminal
+/// attempts and their metrics, and pass on timed successes.
+pub struct IdentityPass {
+    pub stages: Vec<StageSum> = []
+    priv kept: Attempt = Attempt {}
+    priv has_kept: bool = false
+}
+
+/// Returns whether `a` is a distinct timed success for pass 2.
+pub fn IdentityPass.feed(mut p: IdentityPass, a: Attempt) -> bool fails { StoreError } {
+    if p.has_kept && p.kept.stage == a.stage && p.kept.task == a.task {
+        let last = p.stages.len() - 1
+        if same_projection(p.kept, a) {
+            p.stages[last].dups += 1
+        } else {
+            p.stages[last].conflicts += 1
+        }
+        return false
+    }
+    p.kept = a
+    p.has_kept = true
+    if p.stages.is_empty() || p.stages[p.stages.len() - 1].key != a.stage {
+        if p.stages.len() >= MAX_STAGE_ATTEMPTS { fail StoreError.Limit }
+        p.stages.push(StageSum { key: a.stage })
+    }
+    let last = p.stages.len() - 1
+    account_attempt(mut p.stages[last], a)?
+    a.is_timed_success()
+}
+
+pub const MAX_STAGE_ATTEMPTS: u64 = 100_000
+
+/// Moves `ci` forward to the stage attempt `key`. Both streams are sorted by
+/// stage attempt, so the cursor only advances.
+pub fn seek(stages: Vec<StageSum>, ci: u64, key: u64) -> u64 {
+    let i = ci
+    while i < stages.len() && stages[i].key != key { i += 1 }
+    i
+}
+
+/// Pass 2, winner order: the first record of each (stage attempt, index) is
+/// the winner: earliest finish, then lowest task ID.
+pub struct WinnerPass {
+    priv ci: u64 = 0
+    priv stage: u64 = 0
+    priv index: u32 = 0
+    priv has_prev: bool = false
+}
+
+pub fn WinnerPass.feed(mut p: WinnerPass, mut stages: Vec<StageSum>, a: Attempt) -> bool {
+    if p.has_prev && p.stage == a.stage && p.index == a.index { return false }
+    p.has_prev = true
+    p.stage = a.stage
+    p.index = a.index
+    p.ci = seek(stages, p.ci, a.stage)
+    stages[p.ci].winners += 1
+    true
+}
+
+/// Pass 3, duration order (slowest first): median, maximum, slowest five.
+pub struct RankPass {
+    priv ci: u64 = 0
+}
+
+pub fn RankPass.feed(mut p: RankPass, mut stages: Vec<StageSum>, a: Attempt) {
+    p.ci = seek(stages, p.ci, a.stage)
+    account_ranked(mut stages[p.ci], a.task, a.duration())
+}
+
+pub fn render_report(stages: Vec<StageSum>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str(REPORT_HEADER)
+    for s in stages {
+        push_line(mut out, s)
+    }
+    out
+}

@@ -1,0 +1,164 @@
+namespace bloodpipe
+
+// The `--summary` view (CLI-07; data-model.md SummaryResult;
+// contracts/fields.md). Built from the same frozen report as the full view, so
+// the two can never disagree. Its size is bounded by its shape: at most three
+// stage rows with at most eight standout values and three finding codes each,
+// and per-code counts over the finite registry.
+
+pub const SUMMARY_STAGES: u64 = 3
+
+/// The standout byte metrics, in order, then the standout counts.
+const STANDOUT_METRICS: [u64; 5] = [K_INPUT, K_SHUFFLE_READ, K_SHUFFLE_WRITE, K_DISK_SPILL, K_MEMORY_SPILL]
+const STANDOUT_LABELS: [str; 5] = ["input", "shuffle read", "shuffle write", "disk spill", "memory spill"]
+
+/// The finding codes of one stage attempt, in byte order, over every finding,
+/// including those beyond the 50-finding cap.
+pub fn stage_finding_codes(a: Analysis, stage_id: u64, attempt_id: u64) -> Vec<Code> {
+    let out: Vec<Code> = []
+    for f in a.findings {
+        if f.stage_id == stage_id && f.attempt_id == attempt_id && !out.contains(f.code) { out.push(f.code) }
+    }
+    out
+}
+
+/// Findings per code, codes present only, in byte order.
+pub fn finding_counts(a: Analysis) -> Vec<(Code, u64)> {
+    let out: Vec<(Code, u64)> = []
+    for code in [Code.DiskSpill, Code.FailedAttempts, Code.LongTaskTail] {
+        let n: u64 = 0
+        for f in a.findings {
+            if f.code == code { n += 1 }
+        }
+        if n > 0 { out.push((code, n)) }
+    }
+    out
+}
+
+priv fn standout_counts(t: TaskCounts) -> [(str, u64); 3] {
+    [("failed", t.failed), ("killed", t.killed), ("speculative", t.speculative)]
+}
+
+/// The summary envelope with LF.
+pub fn summary_json(a: Analysis) -> str fails { ArithOverflow, std.DivByZero } {
+    let o = JsonOut.new()
+    o.envelope_head(a.status)
+    o.key("result")
+    o.open()
+    o.key("coverage")
+    o.result_value(a, 2, 0, 0)?
+    o.key("runtime_ms")
+    o.opt_exact(a.runtime)
+    o.key("jobs")
+    o.result_value(a, 4, 0, 0)?
+    o.key("tasks")
+    o.result_value(a, 5, 0, 0)?
+    o.key("unmeasured_attempts")
+    o.count(a.metrics.unmeasured)
+    o.key("metrics")
+    o.metric_values(a.metrics)
+    o.key("stage_count")
+    o.count(a.stages.len())
+    o.key("longest_stages")
+    o.open_array()
+    let (shown, _) = capped(a.stages.len(), SUMMARY_STAGES)
+    for i in 0..shown {
+        let row = a.stages[i]
+        o.open()
+        o.key("stage_id")
+        o.exact(row.stage_id)
+        o.key("attempt_id")
+        o.exact(row.attempt_id)
+        o.key("outcome")
+        o.text(row.outcome.name())
+        o.key("duration_ms")
+        o.opt_exact(row.duration)
+        o.key("standout")
+        o.open()
+        for k in STANDOUT_METRICS {
+            if row.metrics.value(k) is .Some(v) && v.is_positive() {
+                o.key(METRIC_KEYS[k])
+                o.exact_sum(v)
+            }
+        }
+        for (name, n) in standout_counts(row.tasks) {
+            if n > 0 {
+                o.key(name)
+                o.count(n)
+            }
+        }
+        o.close()
+        o.key("findings")
+        o.open_array()
+        for c in stage_finding_codes(a, row.stage_id, row.attempt_id) { o.text(c.name()) }
+        o.close_array()
+        o.close()
+    }
+    o.close_array()
+    o.key("finding_counts")
+    o.open()
+    for (c, n) in finding_counts(a) {
+        o.key(c.name())
+        o.count(n)
+    }
+    o.close()
+    o.key("warning_counts")
+    o.open()
+    for g in a.warnings {
+        o.key(g.code.name())
+        o.count(g.count)
+    }
+    o.close()
+    o.close()
+    o.key("warnings")
+    o.open_array()
+    o.close_array()
+    o.key("warnings_omitted")
+    o.count(a.warnings.len())
+    o.key("error")
+    o.null()
+    o.close()
+    let s = o.into_str()
+    s.push("\n")
+    s
+}
+
+/// The summary text layout (contracts/text-output.md "Summary layout").
+pub fn summary_text(a: Analysis) -> str fails { ArithOverflow, std.DivByZero } {
+    let s = coverage_line(a)
+    s.push(wall_time_line(a)?)
+    s.push(jobs_line(a))
+    s.push("Tasks: ${tasks_line(a.tasks, a.metrics.unmeasured)}\n")
+    let totals: Vec<str> = []
+    for k in 0..N_METRICS { totals.push("${METRIC_LABELS[k]} ${metric_text(a.metrics, k)?}") }
+    s.push("Totals: ${std.text.join(totals, ", ")}\n")
+    let (shown, _) = capped(a.stages.len(), SUMMARY_STAGES)
+    s.push("Longest stage attempts ($shown of ${a.stages.len()}):\n")
+    for i in 0..shown {
+        let row = a.stages[i]
+        let d = match row.duration {
+            .Some(ms) => duration_text_u64(ms)?,
+            .None => "n/a",
+        }
+        let line = "  stage ${row.stage_id} attempt ${row.attempt_id}: ${outcome_label(row.outcome)}, $d"
+        for j in 0..5 {
+            if row.metrics.value(STANDOUT_METRICS[j]) is .Some(v) && v.is_positive() {
+                line.push(", ${STANDOUT_LABELS[j]} ${bytes_text(v)?}")
+            }
+        }
+        for (name, n) in standout_counts(row.tasks) {
+            if n > 0 { line.push(", $name $n") }
+        }
+        let codes: Vec<str> = []
+        for c in stage_finding_codes(a, row.stage_id, row.attempt_id) { codes.push(c.name()) }
+        if !codes.is_empty() { line.push("; ${std.text.join(codes, ", ")}") }
+        s.push("$line\n")
+    }
+    let fc: Vec<str> = []
+    for (c, n) in finding_counts(a) { fc.push("${c.name()} $n") }
+    s.push("Findings: ${if fc.is_empty() { "none" } else { std.text.join(fc, ", ") }}\n")
+    let wc: Vec<str> = []
+    for g in a.warnings { wc.push("${g.code.name()} ${g.count}") }
+    s.push("Warnings: ${if wc.is_empty() { "none" } else { std.text.join(wc, ", ") }}\n")
+    s
+}

@@ -93,3 +93,17 @@ test "skipping a nested value allocates nothing" {
     let doc = std.bytes.of_str(r#"{"a":[1,{"b":"x\u00e9","c":[true,null,-2.5e1]}],"d":{"e":{"f":"\ud83d\ude00"}}}"#)
     assert skip_nested_value(doc)
 }
+
+test "json_pull_with chooses the surrogate policy, and json_pull is its Reject form (N1)" {
+    let doc = std.bytes.of_str(r#"{"H":"\ud800"}"#)
+    let replace = json_pull_with(doc.view_of(), .Replace)
+    assert (try replace.skip_value()).is_ok()
+    let reject = json_pull_with(doc.view_of(), .Reject)
+    assert (try reject.skip_value()).is_err()
+    let ok = nested(128)
+    let deep = nested(129)
+    let a = json_pull_with(ok.view_of(), .Reject)
+    assert (try a.skip_value()).is_ok()
+    let b = json_pull_with(deep.view_of(), .Replace)
+    assert (try b.skip_value()).is_err()
+}

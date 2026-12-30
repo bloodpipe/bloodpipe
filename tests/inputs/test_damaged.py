@@ -67,6 +67,8 @@ def exit_for(doc):
 
 def main():
     suite = harness.Suite("test_damaged")
+    subprocess.run([sys.executable, "-I", os.path.join(harness.VECTORS, "generate.py"), "--missing"],
+                   check=True, stdout=subprocess.DEVNULL)
     for name in DAMAGED:
         folder = os.path.join(harness.VECTORS, name)
         spec = harness.vector_spec(name)

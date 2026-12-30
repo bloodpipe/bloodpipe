@@ -6,8 +6,8 @@ namespace bloodpipe
 priv fn vector_zip(name: str) -> str { "oracle/vectors/$name/events.zip" }
 
 /// The refusal from open and select, or `.None` when the member was selected.
-priv fn select_code(path: str, limits: Limits) -> Option<Code> needs { std.sys.Fs } {
-    let opened = try reading_open(path, limits)
+priv fn select_code(path: str, limits: Limits) -> Option<Code> needs { std.sys.Fs, std.sys.Signals } {
+    let opened = try reading_open(path, limits, .None)
     match move opened {
         .Err(OpenError { code }) => .Some(code),
         .Ok(i) => {
@@ -18,8 +18,8 @@ priv fn select_code(path: str, limits: Limits) -> Option<Code> needs { std.sys.F
     }
 }
 
-priv fn input_lines(path: str, limits: Limits) -> Vec<str> needs { std.sys.Fs } fails { OpenError, NotFound } {
-    let i = reading_open(path, limits)?
+priv fn input_lines(path: str, limits: Limits) -> Vec<str> needs { std.sys.Fs, std.sys.Signals } fails { OpenError, NotFound } {
+    let i = reading_open(path, limits, .None)?
     let s = try i.select()
     if s.is_err() {
         i.close()
@@ -88,7 +88,7 @@ test "decoding with the staging bound lowered gives the same lines" {
 test "structural damage stops the lines at the last LF before it, reporting a boundary" {
     provide { std.sys.Host } {
         for name in ["zip-damaged-late", "zip-truncated-late", "zip-damaged-midline", "zip-damaged-early"] {
-            let i = reading_open(vector_zip(name), Limits.brief()) catch { _ => fail NotFound {} }
+            let i = reading_open(vector_zip(name), Limits.brief(), .None) catch { _ => fail NotFound {} }
             let s = try i.select()
             let tail: u8 = '\n'
             let r = try i.bytes({ chunk => if chunk.len() > 0 { tail = chunk[chunk.len() - 1] } })
@@ -109,7 +109,7 @@ test "a member rewritten in place between verification and replay is a change" {
         let data = std.sys.Fs.read(vector_zip("zip-stored"))?
         std.sys.Fs.write(p, data.clone())?
         let before = std.sys.Fs.stat(p)?
-        let i = reading_open(p, Limits.brief()) catch { _ => fail NotFound {} }
+        let i = reading_open(p, Limits.brief(), .None) catch { _ => fail NotFound {} }
         let s = try i.select()
         // Flip one digit inside the Stored member, keeping size and mtime.
         let at = data.len() / 3

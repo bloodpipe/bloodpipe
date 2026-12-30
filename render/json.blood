@@ -307,7 +307,7 @@ pub fn JsonOut.result(mut o: JsonOut, a: Analysis, mask: u64, top: u64, max_find
     o.close()
 }
 
-priv fn JsonOut.result_value(mut o: JsonOut, a: Analysis, k: u64, top: u64, max_findings: u64) fails { ArithOverflow, std.DivByZero } {
+pub fn JsonOut.result_value(mut o: JsonOut, a: Analysis, k: u64, top: u64, max_findings: u64) fails { ArithOverflow, std.DivByZero } {
     let (shown, omitted) = capped(a.stages.len(), top)
     let (fshown, fomitted) = capped(a.findings.len(), max_findings)
     match k {

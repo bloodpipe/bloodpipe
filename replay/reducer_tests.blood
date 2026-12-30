@@ -13,7 +13,7 @@ priv struct Replayed {
 
 /// Replays `lines` (one record each, LF-terminated) through the reducer and
 /// finalisation, as `analyse` does.
-priv fn replay(lines: [str], limits: Limits) -> Replayed needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+priv fn replay(lines: [str], limits: Limits) -> Replayed needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { std.sys.IoError } {
     let r = Reducer.new(limits)?
     let reader = LineReader.new(limits.max_line_bytes)
     for l in lines {
@@ -25,7 +25,9 @@ priv fn replay(lines: [str], limits: Limits) -> Replayed needs { std.sys.Env, st
         r.scratch.cleanup()
         return Replayed { analysis: .None, fatal: .Some(f), tally: r.tally }
     }
-    let done = try r.finalise()
+    let none: Option<std.sys.SignalWatcher> = .None
+    let done = try r.finalise(none)
+    close_watcher(move none)
     r.scratch.cleanup()
     match done {
         .Ok(a) => Replayed { analysis: .Some(a), fatal: .None, tally: r.tally },

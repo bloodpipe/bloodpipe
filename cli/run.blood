@@ -19,12 +19,13 @@ pub struct Outcome {
 /// An error outcome: the envelope in JSON mode, the stderr line otherwise.
 pub fn error_outcome(code: Code, json: bool) -> Outcome {
     let exit = code.error_exit()
-    if json { Outcome { code: exit, out: error_envelope(code), err: "" } } else { Outcome { code: exit, out: "", err: error_line(code) } }
+    // OUTPUT_FAILED and INTERRUPTED have no stdout document (contracts/registry.md).
+    if json && !(REGISTRY[code.order()].effect is .StderrOnly) { Outcome { code: exit, out: error_envelope(code), err: "" } } else { Outcome { code: exit, out: "", err: error_line(code) } }
 }
 
 /// The library entry point: arguments after the program name, and the limits
 /// to enforce (the binary passes `Limits.brief()`; tests pass smaller ones).
-pub fn run(args: Vec<str>, limits: Limits) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+pub fn run(args: Vec<str>, limits: Limits) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     match parse_args(args) {
         .NoArguments => Outcome { code: 2, out: "", err: root_help() },
         .Unavailable { name } => Outcome { code: 2, out: "", err: "bloodpipe: '$name' is not available in this build.\n" },
@@ -43,11 +44,17 @@ pub fn run(args: Vec<str>, limits: Limits) -> Outcome needs { std.sys.Env, std.s
 }
 
 /// Runs `analyse` and always removes the scratch directory.
-pub fn analyse(cl: CommandLine, limits: Limits) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+pub fn analyse(cl: CommandLine, limits: Limits) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     let made = try Reducer.new(limits)
     let .Ok(r) = made else { return error_outcome(.InternalError, cl.json) }
-    let result = try analyse_into(cl, limits, mut r)
+    let opened = try std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])
+    let w: Option<std.sys.SignalWatcher> = match move opened {
+        .Ok(x) => .Some(x),
+        .Err(_) => .None,
+    }
+    let result = try analyse_into(cl, limits, mut r, mut w)
     r.scratch.cleanup()
+    close_watcher(move w)
     match result {
         .Ok(out) => out,
         .Err(f) => error_outcome(f.code, cl.json),
@@ -59,14 +66,18 @@ priv fn source_fatal(code: Code) -> Fatal { Fatal { code, phase: .Source, line: 
 /// Reads the input through the shared reading layer (contracts/reading-layer.md)
 /// and replays its lines. The layer reports a ZIP member's damage boundary;
 /// `analyse` decides what it means (spec IN-12).
-priv fn read_input(path: str, limits: Limits, mut r: Reducer) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
-    let i = reading_open(path, limits) catch { OpenError { code } => fail source_fatal(code) }
+priv fn read_input(path: str, limits: Limits, mut r: Reducer, mut w: Option<std.sys.SignalWatcher>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
+    let i = reading_open(path, limits, std.mem.replace(mut w, .None)) catch { OpenError { code } => fail source_fatal(code) }
     let selected = try i.select()
     if selected is .Err(OpenError { code }) {
+        let previous = std.mem.replace(mut w, i.take_watcher())
+        close_watcher(move previous)
         i.close()
         fail source_fatal(code)
     }
     let replayed = try i.lines({ item, body => r.feed(item, body) })
+    let previous = std.mem.replace(mut w, i.take_watcher())
+    close_watcher(move previous)
     if replayed is .Err(OpenError { code }) {
         i.close()
         fail source_fatal(code)
@@ -84,25 +95,25 @@ priv fn read_input(path: str, limits: Limits, mut r: Reducer) needs { std.sys.En
     if end.changed { r.tally.add_eof(.InputChanged) }
 }
 
-priv fn analyse_into(cl: CommandLine, limits: Limits, mut r: Reducer) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
-    let read = try read_input(cl.path, limits, mut r)
+priv fn analyse_into(cl: CommandLine, limits: Limits, mut r: Reducer, mut w: Option<std.sys.SignalWatcher>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
+    let read = try read_input(cl.path, limits, mut r, mut w)
     if read is .Err(f) {
         if cl.strict && r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
         fail f
     }
-    complete(cl, limits, mut r)?
+    complete(cl, limits, mut r, w)?
 }
 
 /// Everything after the last line: strictness, finalisation and rendering.
-priv fn complete(cl: CommandLine, limits: Limits, mut r: Reducer) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+priv fn complete(cl: CommandLine, limits: Limits, mut r: Reducer, w: Option<std.sys.SignalWatcher>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     if r.fatal is .Some(f) {
         if cl.strict {
-            let _ = try r.task_warnings()
+            let _ = try r.task_warnings(w)
             if r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
         }
         fail f
     }
-    let finished = try r.finalise()
+    let finished = try r.finalise(w)
     let a = match finished {
         .Ok(a) => a,
         .Err(ended) => {
@@ -122,6 +133,9 @@ priv fn complete(cl: CommandLine, limits: Limits, mut r: Reducer) -> Outcome nee
 }
 
 priv fn render(cl: CommandLine, a: Analysis, limits: Limits) -> (str, u8) fails { ArithOverflow, std.DivByZero } {
+    if cl.view is .Summary {
+        return (if cl.json { summary_json(a)? } else { summary_text(a)? }, 0)
+    }
     if cl.json {
         let mask = if cl.view is .Fields { cl.fields } else { ALL_RESULT_KEYS }
         return (report_json(a, mask, cl.top, limits)?, 0)

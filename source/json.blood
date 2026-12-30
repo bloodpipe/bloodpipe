@@ -8,7 +8,13 @@ namespace bloodpipe
 /// A strict RFC 8259 pull parser over one record: lone UTF-16 surrogates are
 /// refused, and nesting is limited to `std.json.MAX_DEPTH` (128) levels.
 pub fn json_pull(bytes: [u8]) -> std.json.Pull from { bytes } {
-    std.json.Pull.with_surrogates(bytes, .Reject)
+    json_pull_with(bytes, .Reject)
+}
+
+/// N1: the same parser with the caller's surrogate policy; `api` passes
+/// `Replace`, as Spark's Jackson reader does. The depth limit is the same.
+pub fn json_pull_with(bytes: [u8], surrogates: std.json.Surrogates) -> std.json.Pull from { bytes } {
+    std.json.Pull.with_surrogates(bytes, surrogates)
 }
 
 /// Reads the value at the parser's position as an exact u64 counter. A value

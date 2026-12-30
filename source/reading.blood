@@ -16,6 +16,24 @@ pub linear struct Input {
     priv limits: Limits
     priv sent: u64
     priv crc: u32
+    priv watcher: Option<std.sys.SignalWatcher>
+}
+
+/// Whether a watched signal (SIGINT or SIGTERM) has arrived. Never blocks.
+pub fn signalled(w: Option<std.sys.SignalWatcher>) -> bool needs { std.sys.Signals } {
+    if w is .Some(x) {
+        let got = try std.sys.Signals.try_recv(x)
+        return got is .Ok(.Some(_))
+    }
+    false
+}
+
+/// Closes a watcher, if there is one.
+pub fn close_watcher(move w: Option<std.sys.SignalWatcher>) needs { std.sys.Signals } {
+    match move w {
+        .Some(x) => { let _ = try std.sys.Signals.close(move x) },
+        .None => {},
+    }
 }
 
 /// End-of-input facts (contracts/reading-layer.md `finish`).
@@ -30,22 +48,34 @@ pub struct ReadFinish {
     pub boundary: bool
 }
 
-/// `open`: path checks and the descriptor snapshot.
-pub fn reading_open(path: str, limits: Limits) -> Input needs { std.sys.Fs } fails { OpenError } {
-    let inp = open_input(path, limits)?
-    Input { inp, path_s: path.clone(), zip: .None, limits, sent: 0, crc: 0 }
+/// `open`: path checks and the descriptor snapshot. The input keeps the
+/// signal watcher it is given and polls it once per chunk read.
+pub fn reading_open(path: str, limits: Limits, move watcher: Option<std.sys.SignalWatcher>) -> Input needs { std.sys.Fs, std.sys.Signals } fails { OpenError } {
+    let opened = try open_input(path, limits)
+    match move opened {
+        .Ok(inp) => Input { inp, path_s: path.clone(), zip: .None, limits, sent: 0, crc: 0, watcher },
+        .Err(e) => {
+            close_watcher(move watcher)
+            fail e
+        },
+    }
+}
+
+/// Hands the watcher back, for the caller's later polling.
+pub fn Input.take_watcher(mut i: Input) -> Option<std.sys.SignalWatcher> {
+    std.mem.replace(mut i.watcher, .None)
 }
 
 /// `select`: sniffing, and for a ZIP the event member with its verification
 /// pass. Every refusal of research R4 and data-model.md ArchiveMember.
-pub fn Input.select(mut i: Input) needs { std.sys.Fs } fails { OpenError } {
+pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { OpenError } {
     let head = std.bytes.Bytes.new()
     let _ = i.inp.read_at(0, 19, mut head)?
     let probe = Sniffer.new(i.path_s, false)
     let _ = probe.feed(head.view_of())
     if probe.finish() is .Zip {
         let m = zip_locate(i.inp, i.limits)?
-        let v = zip_verify(i.inp, m, i.limits)?
+        let v = zip_verify(i.inp, m, i.limits, i.watcher)?
         let sniffer = Sniffer.new(v.member.final_name, true)
         let limit = v.replay_bytes
         let seen: u64 = 0
@@ -94,7 +124,7 @@ priv fn input_mtime_ms(i: Input) -> u64 {
 
 /// `bytes`: the selected log's decoded bytes exactly as stored, in bounded
 /// chunks; for a damaged ZIP member, up to the boundary.
-pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs } fails { OpenError, E } {
+pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
     i.sent = 0
     i.crc = 0
     if i.zip is .Some(v) {
@@ -103,6 +133,7 @@ pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs } 
         let crc: u32 = 0
         let _ = zip_decode(i.inp, v.member, i.limits, { chunk =>
             if sent < limit {
+                if signalled(i.watcher) { fail OpenError { code: .Interrupted } }
                 let part = chunk[0..std.num.min(chunk.len(), limit - sent)]
                 sent += part.len()
                 crc = std.hash.crc32_from(crc, part)
@@ -119,6 +150,7 @@ pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs } 
     loop {
         let n = i.inp.read_at(at, READ_CHUNK_BYTES, mut buf)?
         if n == 0 { break }
+        if signalled(i.watcher) { fail OpenError { code: .Interrupted } }
         at += n
         on(buf.view_of())?
     }
@@ -126,15 +158,16 @@ pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs } 
 
 /// `lines`: one call per physical line with its location and kind. A byte
 /// order mark at byte 0 is removed; lines stop at a ZIP member's boundary.
-pub fn Input.lines(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs } fails { OpenError, E } {
+pub fn Input.lines(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
     let reader = LineReader.new(i.limits.max_line_bytes)
     i.bytes({ chunk => reader.feed(chunk, on)? })?
     reader.finish(on)?
 }
 
 /// `finish`: the end-of-input facts. Spends the input.
-pub fn Input.finish(move i: Input) -> ReadFinish needs { std.sys.Fs } {
-    let Input { inp, path_s, zip, sent, crc, .. } = i
+pub fn Input.finish(move i: Input) -> ReadFinish needs { std.sys.Fs, std.sys.Signals } {
+    let Input { inp, path_s, zip, sent, crc, watcher, .. } = i
+    close_watcher(move watcher)
     let changed = inp.changed()
     inp.close()
     match zip {
@@ -148,10 +181,139 @@ pub fn Input.finish(move i: Input) -> ReadFinish needs { std.sys.Fs } {
 }
 
 /// Closes an input that will not be finished.
-pub fn Input.close(move i: Input) needs { std.sys.Fs } {
-    let Input { inp, .. } = i
+pub fn Input.close(move i: Input) needs { std.sys.Fs, std.sys.Signals } {
+    let Input { inp, watcher, .. } = i
+    close_watcher(move watcher)
     inp.close()
 }
 
 /// `json.pull`: the shared parser, re-exported.
 priv fn reading_json_pull(bytes: [u8]) -> std.json.Pull from { bytes } { json_pull(bytes) }
+
+// ---------------------------------------------------------------- N3 to N5 for 001b
+
+/// N3: opens `path` again and refuses INPUT_CHANGED unless the descriptor's
+/// device, inode, size and modification time equal `snapshot`'s. For a ZIP the
+/// central directory is read again but the verification pass is skipped; the
+/// member's bytes are compared with its CRC-32 and size at `finish`. No watcher.
+priv fn reading_reopen(path: str, snapshot: InputSnapshot, limits: Limits) -> Input needs { std.sys.Fs } fails { OpenError } {
+    let inp = open_input(path, limits)?
+    let s = inp.snapshot
+    if s.device != snapshot.device || s.inode != snapshot.inode || s.size != snapshot.size || s.mtime != snapshot.mtime {
+        inp.close()
+        fail OpenError { code: .InputChanged }
+    }
+    let head = std.bytes.Bytes.new()
+    let peek = try inp.read_at(0, 19, mut head)
+    if peek.is_err() {
+        inp.close()
+        fail OpenError { code: .InputUnreadable }
+    }
+    let probe = Sniffer.new(path, false)
+    let _ = probe.feed(head.view_of())
+    let zip: Option<ZipVerified> = .None
+    if probe.finish() is .Zip {
+        let located = try zip_locate(inp, limits)
+        match located {
+            .Ok(m) => {
+                let n = m.uncompressed_size
+                let c = m.crc32
+                zip = .Some(ZipVerified { member: m, damaged: false, replay_bytes: n, replay_crc: c })
+            },
+            .Err(e) => {
+                inp.close()
+                fail e
+            },
+        }
+    }
+    Input { inp, path_s: path.clone(), zip, limits, sent: 0, crc: 0, watcher: .None }
+}
+
+/// N5: the decoded size: the file's length, or the ZIP member's uncompressed size.
+priv fn input_size(i: Input) -> u64 {
+    if i.zip is .Some(v) { v.member.uncompressed_size } else { i.inp.snapshot.size }
+}
+
+/// N5: the CRC-32 the verification pass checked; none for a plain file.
+priv fn input_member_crc32(i: Input) -> Option<u32> {
+    if i.zip is .Some(v) { .Some(v.member.crc32) } else { .None }
+}
+
+/// N4: the pull form of `bytes`. Linear: it owns the input until `cursor_finish`.
+pub linear struct ByteCursor {
+    priv i: Input
+    priv pos: u64
+    priv crc: u32
+    priv decoder: Option<std.compress.gzip.Decoder>
+    priv compressed_at: u64
+    priv pending: Vec<u8>
+    priv pending_at: u64
+    priv done: bool
+}
+
+priv fn input_byte_cursor(move i: Input) -> ByteCursor {
+    let decoder: Option<std.compress.gzip.Decoder> = .None
+    if i.zip is .Some(v) && v.member.method == 8 {
+        let d = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: v.member.uncompressed_size + 1 })
+        let header: [u8; 10] = [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 0xFF]
+        let ignored: Vec<u8> = []
+        let _ = try d.push_bounded(header, 0, mut ignored)
+        decoder = .Some(d)
+    }
+    ByteCursor { i, pos: 0, crc: 0, decoder, compressed_at: 0, pending: [], pending_at: 0, done: false }
+}
+
+/// Appends up to `max` bytes of the log to `out`; answers how many, 0 at the end.
+priv fn cursor_read(mut c: ByteCursor, mut out: std.bytes.Bytes, max: u64) -> u64 needs { std.sys.Fs } fails { OpenError } {
+    let limit = if c.i.zip is .Some(v) { v.replay_bytes } else { c.i.inp.snapshot.size }
+    if max == 0 || c.pos >= limit { return 0 }
+    let want = std.num.min(max, limit - c.pos)
+    let at = c.pos
+    let raw = std.bytes.Bytes.new()
+    let start = out.len()
+    if c.decoder.is_none() {
+        let base = if c.i.zip is .Some(v) { v.member.data_offset } else { 0 }
+        let got = c.i.inp.read_at(base + at, want, mut raw)?
+        out.push_bytes(raw.view_of())
+        c.pos += got
+    } else {
+        while c.pending_at >= c.pending.len() && !c.done {
+            c.pending.clear()
+            c.pending_at = 0
+            let data_offset: u64 = if c.i.zip is .Some(v) { v.member.data_offset } else { 0 }
+            let csize: u64 = if c.i.zip is .Some(v) { v.member.compressed_size } else { 0 }
+            let fed: u64 = std.num.min(65_536, csize - c.compressed_at)
+            if fed > 0 {
+                let got = c.i.inp.read_at(data_offset + c.compressed_at, fed, mut raw)?
+                c.compressed_at += got
+                if got == 0 { c.done = true }
+            } else {
+                raw.clear()
+            }
+            let taken = std.mem.replace(mut c.decoder, .None)
+            match move taken {
+                .Some(d) => {
+                    let r = try d.push_bounded(raw.view_of(), 1_048_576, mut c.pending)
+                    if r.is_err() || (fed == 0 && c.pending.is_empty()) { c.done = true }
+                    c.decoder = .Some(d)
+                },
+                .None => c.done = true,
+            }
+        }
+        let n = std.num.min(want, c.pending.len() - c.pending_at)
+        out.push_bytes(c.pending.view_of()[c.pending_at..c.pending_at + n])
+        c.pending_at += n
+        c.pos += n
+    }
+    let added = out.len() - start
+    c.crc = std.hash.crc32_from(c.crc, out.view_of()[start..out.len()])
+    added
+}
+
+/// Ends the cursor with the facts of `LogSource.finish`.
+priv fn cursor_finish(move c: ByteCursor) -> ReadFinish needs { std.sys.Fs, std.sys.Signals } {
+    let ByteCursor { i, pos, crc, .. } = c
+    i.sent = pos
+    i.crc = crc
+    i.finish()
+}

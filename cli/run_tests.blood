@@ -145,7 +145,7 @@ test "lowered store ceilings end the run with RESOURCE_LIMIT, exit 6, no report 
 
 /// Runs `analyse` on bytes already in memory, fed to the line reader in the
 /// pieces between `cuts`: the V02 invariance tests use it.
-priv fn analyse_bytes(cl: CommandLine, limits: Limits, data: [u8], cuts: [u64]) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+priv fn analyse_bytes(cl: CommandLine, limits: Limits, data: [u8], cuts: [u64]) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     let made = try Reducer.new(limits)
     let .Ok(r) = made else { return error_outcome(.InternalError, cl.json) }
     let reader = LineReader.new(limits.max_line_bytes)
@@ -156,7 +156,9 @@ priv fn analyse_bytes(cl: CommandLine, limits: Limits, data: [u8], cuts: [u64]) 
     }
     if r.fatal.is_none() { reader.feed(data[from..data.len()], { item, body => r.feed(item, body) }) }
     if r.fatal.is_none() { reader.finish({ item, body => r.feed(item, body) }) }
-    let result = try complete(cl, limits, mut r)
+    let none: Option<std.sys.SignalWatcher> = .None
+    let result = try complete(cl, limits, mut r, none)
+    close_watcher(move none)
     r.scratch.cleanup()
     match result {
         .Ok(out) => out,
@@ -182,5 +184,59 @@ test "lowered ZIP ceilings end the run with RESOURCE_LIMIT, exit 6 and no scratc
                 assert scratch_dirs(t.path())? == 0
             }
         }
+    }
+}
+
+test "a signal during line reading stops the read with INTERRUPTED" {
+    provide { std.sys.Host } {
+        provide { std.sys.Signals.Test } {
+            for sig in [std.sys.Signal.Int, std.sys.Signal.Term] {
+                let opened = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                std.sys.Signals.Test.inject(sig)
+                let i = reading_open(BASELINE_B, Limits.brief(), .Some(opened)) catch { _ => fail NotFound {} }
+                let s = try i.select()
+                let r = try i.lines({ _, _ => {} })
+                i.close()
+                assert s.is_ok()
+                assert r is .Err(OpenError { code: .Interrupted })
+            }
+        }
+    }
+}
+
+test "a signal during a spill merge ends with INTERRUPTED, exit 130, no stdout and no scratch left" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("run")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            provide { std.sys.Signals.Test } {
+                let limits = Limits { spill_buffer_records: 4, ..Limits.brief() }
+                let r = Reducer.new(limits)?
+                let data = std.sys.Fs.read("oracle/vectors/variant-r/events.jsonl")?
+                let reader = LineReader.new(limits.max_line_bytes)
+                reader.feed(data.view_of(), { item, body => r.feed(item, body) })
+                reader.finish({ item, body => r.feed(item, body) })
+                let spilled = scratch_dirs(t.path())?
+                let opened = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                let w: Option<std.sys.SignalWatcher> = .Some(opened)
+                std.sys.Signals.Test.inject(.Term)
+                let ended = try r.finalise(w)
+                close_watcher(move w)
+                r.scratch.cleanup()
+                assert spilled == 1
+                assert ended is .Err(Fatal { code: .Interrupted, .. })
+                let outcome = error_outcome(.Interrupted, true)
+                assert outcome.code == 130 && outcome.out == ""
+                assert outcome.err == "bloodpipe: INTERRUPTED: Interrupted; no report was written.\n"
+                assert scratch_dirs(t.path())? == 0
+            }
+        }
+    }
+}
+
+test "a broken pipe on stdout is OUTPUT_FAILED with exit 1" {
+    provide { std.sys.Stdio.BrokenPipe } {
+        assert write_outcome(Outcome { code: 0, out: "report\n", err: "" }) == 1
+        assert write_outcome(Outcome { code: 4, out: "report\n", err: "" }) == 1
     }
 }

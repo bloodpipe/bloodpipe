@@ -36,6 +36,8 @@ priv fn store_fatal(e: StoreError) -> Fatal {
     Fatal { code: if e is .Limit { Code.ResourceLimit } else { Code.InternalError }, phase: .Eof, line: 0 }
 }
 
+priv fn interrupted() -> Fatal { Fatal { code: .Interrupted, phase: .Source, line: 0 } }
+
 priv fn overflow() -> Fatal { Fatal { code: .ArithmeticOverflow, phase: .Eof, line: 0 } }
 
 /// Accepts or quarantines the provisional legacy records (IN-07).
@@ -53,10 +55,12 @@ pub fn Reducer.resolve_legacy(mut r: Reducer) {
 
 /// The identity pass, and the winner sorter it fills. With `warnings_only`,
 /// only repeats and unknown reasons are tallied (--strict after a fatal).
-priv fn Reducer.identity_pass(mut r: Reducer, mut app: StageAgg, mut aggs: Vec<StageAgg>, mut winners: Sorter, warnings_only: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+priv fn Reducer.identity_pass(mut r: Reducer, mut app: StageAgg, mut aggs: Vec<StageAgg>, mut winners: Sorter, warnings_only: bool, w: Option<std.sys.SignalWatcher>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let store = std.mem.replace(mut r.store, TaskStore.new(r.limits))
     let ip = store.identity(r.carried, mut r.scratch) catch { e => fail store_fatal(e) }
     let failure: Option<Fatal> = .None
+    let polled: u64 = 0
+    let polled_blocks: u64 = 0
     loop {
         let step = try ip.next(mut r.scratch)
         let .Ok(next) = step else {
@@ -64,6 +68,14 @@ priv fn Reducer.identity_pass(mut r: Reducer, mut app: StageAgg, mut aggs: Vec<S
             break
         }
         let .Some(ev) = next else { break }
+        let blocks = ip.blocks_read()
+        let poll = polled == 0 || blocks != polled_blocks
+        polled += 1
+        polled_blocks = blocks
+        if poll && signalled(w) {
+            failure = .Some(interrupted())
+            break
+        }
         match ev {
             .KeptEnd(rec) => {
                 let reason = TaskReason.from_code(rec.reason)
@@ -107,18 +119,20 @@ priv fn Reducer.identity_pass(mut r: Reducer, mut app: StageAgg, mut aggs: Vec<S
 
 /// Tallies the located task-record defects only: --strict needs them when a
 /// fatal condition stopped reading (oracle OQ-15).
-pub fn Reducer.task_warnings(mut r: Reducer) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+pub fn Reducer.task_warnings(mut r: Reducer, w: Option<std.sys.SignalWatcher>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let app = StageAgg { stage_id: 0, attempt_id: 0 }
     let aggs: Vec<StageAgg> = []
     let winners = Sorter.new(.Winner, r.limits.spill_buffer_records)
-    r.identity_pass(mut app, mut aggs, mut winners, true)?
+    r.identity_pass(mut app, mut aggs, mut winners, true, w)?
 }
 
-priv fn Reducer.winner_and_duration(mut r: Reducer, move winners: Sorter, mut aggs: Vec<StageAgg>) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+priv fn Reducer.winner_and_duration(mut r: Reducer, move winners: Sorter, mut aggs: Vec<StageAgg>, w: Option<std.sys.SignalWatcher>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let bound = open_run_bound(r.limits)
     let durations = Sorter.new(.Duration, r.limits.spill_buffer_records)
     let wm = winners.merge(bound, mut r.scratch) catch { e => fail store_fatal(e) }
     let failure: Option<Fatal> = .None
+    let polled: u64 = 0
+    let polled_blocks: u64 = 0
     let at: u64 = 0
     let have_prev = false
     let prev = TaskRecord {}
@@ -128,13 +142,21 @@ priv fn Reducer.winner_and_duration(mut r: Reducer, move winners: Sorter, mut ag
             failure = .Some(Fatal { code: .InternalError, phase: .Eof, line: 0 })
             break
         }
-        let .Some(w) = next else { break }
-        if have_prev && prev.stage_id == w.stage_id && prev.attempt_id == w.attempt_id && prev.index == w.index { continue }
+        let .Some(rec) = next else { break }
+        let blocks = wm.blocks_read()
+        let poll = polled == 0 || blocks != polled_blocks
+        polled += 1
+        polled_blocks = blocks
+        if poll && signalled(w) {
+            failure = .Some(interrupted())
+            break
+        }
+        if have_prev && prev.stage_id == rec.stage_id && prev.attempt_id == rec.attempt_id && prev.index == rec.index { continue }
         have_prev = true
-        prev = w
-        at = seek_agg(aggs, at, w.stage_id, w.attempt_id)
+        prev = rec
+        at = seek_agg(aggs, at, rec.stage_id, rec.attempt_id)
         aggs[at].durations.winners += 1
-        let pushed = try durations.push(w, mut r.scratch)
+        let pushed = try durations.push(rec, mut r.scratch)
         if pushed is .Err(e) {
             failure = .Some(store_fatal(e))
             break
@@ -144,15 +166,25 @@ priv fn Reducer.winner_and_duration(mut r: Reducer, move winners: Sorter, mut ag
     if failure is .Some(f) { fail f }
     let dm = durations.merge(bound, mut r.scratch) catch { e => fail store_fatal(e) }
     at = 0
+    polled = 0
+    polled_blocks = 0
     loop {
         let step = try dm.next(mut r.scratch)
         let .Ok(next) = step else {
             failure = .Some(Fatal { code: .InternalError, phase: .Eof, line: 0 })
             break
         }
-        let .Some(w) = next else { break }
-        at = seek_agg(aggs, at, w.stage_id, w.attempt_id)
-        let fed = try aggs[at].durations.feed(w, r.limits.max_slow_tasks)
+        let .Some(rec) = next else { break }
+        let blocks = dm.blocks_read()
+        let poll = polled == 0 || blocks != polled_blocks
+        polled += 1
+        polled_blocks = blocks
+        if poll && signalled(w) {
+            failure = .Some(interrupted())
+            break
+        }
+        at = seek_agg(aggs, at, rec.stage_id, rec.attempt_id)
+        let fed = try aggs[at].durations.feed(rec, r.limits.max_slow_tasks)
         if fed.is_err() {
             failure = .Some(overflow())
             break
@@ -168,7 +200,7 @@ priv fn cmp_stage_state(a: StageState, b: StageState) -> Ordering {
 }
 
 /// Builds the frozen report. Every scratch file is gone when it returns.
-pub fn Reducer.finalise(mut r: Reducer) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+pub fn Reducer.finalise(mut r: Reducer, w: Option<std.sys.SignalWatcher>) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     r.resolve_legacy()
     if r.usable == 0 { fail Fatal { code: .NoUsableEvents, phase: .Eof, line: 0 } }
     if r.version is .Some(v) {
@@ -195,8 +227,8 @@ pub fn Reducer.finalise(mut r: Reducer) -> Analysis needs { std.sys.Env, std.sys
     let app = StageAgg { stage_id: 0, attempt_id: 0 }
     let aggs: Vec<StageAgg> = []
     let winners = Sorter.new(.Winner, r.limits.spill_buffer_records)
-    r.identity_pass(mut app, mut aggs, mut winners, false)?
-    r.winner_and_duration(winners, mut aggs)?
+    r.identity_pass(mut app, mut aggs, mut winners, false, w)?
+    r.winner_and_duration(winners, mut aggs, w)?
     // Stage rows: the retained stage attempts in key order, joined with their
     // aggregates. With quarantine, legacy keys are dropped.
     let states: Vec<StageState> = []

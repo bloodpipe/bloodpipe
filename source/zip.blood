@@ -411,12 +411,13 @@ priv fn emit_capped(chunk: [u8], emitted: u64, declared: u64, on: ([u8]) -> () f
 /// discarded. A CRC or size mismatch on cleanly decoded data, or an overrun,
 /// is CORRUPT_ARCHIVE; structural damage limits replay to the complete lines
 /// before the last LF the decoder emitted.
-pub fn zip_verify(inp: OpenInput, m: ZipMember, limits: Limits) -> ZipVerified needs { std.sys.Fs } fails { OpenError } {
+pub fn zip_verify(inp: OpenInput, m: ZipMember, limits: Limits, w: Option<std.sys.SignalWatcher>) -> ZipVerified needs { std.sys.Fs, std.sys.Signals } fails { OpenError } {
     let total: u64 = 0
     let crc: u32 = 0
     let crc_at_lf: u32 = 0
     let last_lf_end: u64 = 0
     let ended = zip_decode(inp, m, limits, { chunk =>
+        if signalled(w) { fail OpenError { code: .Interrupted } }
         let n = chunk.len()
         let j = n
         while j > 0 && chunk[j - 1] != '\n' { j -= 1 }

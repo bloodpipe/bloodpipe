@@ -20,12 +20,13 @@ pub enum LineKind {
 }
 
 /// One line's kind, its one-based physical line number (blank lines counted;
-/// segment 1 in this slice) and the byte offset where it starts.
+/// segment 1 in this slice) and `start_offset` (N2): the decoded byte offset of
+/// its first byte from the start of the log, a removed byte order mark counted.
 @derive(Copy, Eq, std.Show)
 pub struct LineItem {
     pub kind: LineKind
     pub line: u64
-    pub offset: u64
+    pub start_offset: u64
 }
 
 /// Holds at most `max_line + 1` bytes of the current line (the extra byte is
@@ -115,22 +116,22 @@ priv fn LineReader.end_line(mut r: LineReader, terminated: bool, on: (LineItem, 
     if over {
         r.buf.clear()
         let length = if r.last_byte == '\r' { raw_len - 1 } else { raw_len }
-        on(LineItem { kind: .Oversized { length }, line, offset }, [])?
+        on(LineItem { kind: .Oversized { length }, line, start_offset: offset }, [])?
         return
     }
     let body_len = if raw_len > 0 && r.buf.view_of()[raw_len - 1] == '\r' { raw_len - 1 } else { raw_len }
     if body_len > r.max_line {
         r.buf.clear()
-        on(LineItem { kind: .Oversized { length: body_len }, line, offset }, [])?
+        on(LineItem { kind: .Oversized { length: body_len }, line, start_offset: offset }, [])?
         return
     }
     let body: view [u8] = r.buf.view_of()[0..body_len]
     if is_blank_line(body) {
-        on(LineItem { kind: .Blank, line, offset }, [])?
+        on(LineItem { kind: .Blank, line, start_offset: offset }, [])?
     } else if terminated {
-        on(LineItem { kind: .Line, line, offset }, body)?
+        on(LineItem { kind: .Line, line, start_offset: offset }, body)?
     } else {
-        on(LineItem { kind: .Unterminated, line, offset }, body)?
+        on(LineItem { kind: .Unterminated, line, start_offset: offset }, body)?
     }
     r.buf.clear()
 }

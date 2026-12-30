@@ -22,11 +22,11 @@ priv fn read_chunks(max_line: u64, chunks: Vec<Vec<u8>>) -> Vec<SeenLine> {
 priv fn text_bytes(s: str) -> Vec<u8> { std.bytes.of_str(s) }
 
 priv fn seen(kind: LineKind, line: u64, offset: u64, body: str) -> SeenLine {
-    SeenLine { item: LineItem { kind, line, offset }, body: text_bytes(body) }
+    SeenLine { item: LineItem { kind, line, start_offset: offset }, body: text_bytes(body) }
 }
 
 priv fn blank_at(line: u64, offset: u64) -> SeenLine {
-    SeenLine { item: LineItem { kind: .Blank, line, offset }, body: [] }
+    SeenLine { item: LineItem { kind: .Blank, line, start_offset: offset }, body: [] }
 }
 
 test "LF, CRLF, blank lines and a final line without LF" {
@@ -47,7 +47,7 @@ test "a mid-line CR stays and only one CR before LF is dropped" {
 
 test "a form feed is not blank" {
     let got = read_chunks(64, [[0x0C, '\n']])
-    assert got == [SeenLine { item: LineItem { kind: .Line, line: 1, offset: 0 }, body: [0x0C] }]
+    assert got == [SeenLine { item: LineItem { kind: .Line, line: 1, start_offset: 0 }, body: [0x0C] }]
 }
 
 test "a byte order mark is removed at byte 0 only" {
@@ -56,7 +56,7 @@ test "a byte order mark is removed at byte 0 only" {
     let second: Vec<u8> = [0xEF, 0xBB, 0xBF, 'y']
     assert got == [
         seen(.Line, 1, 3, "x"),
-        SeenLine { item: LineItem { kind: .Unterminated, line: 2, offset: 5 }, body: second },
+        SeenLine { item: LineItem { kind: .Unterminated, line: 2, start_offset: 5 }, body: second },
     ]
 }
 
@@ -68,7 +68,7 @@ test "a byte order mark split across chunks is still removed" {
 test "a partial byte order mark is content and bytes are never validated or coerced here" {
     let got = read_chunks(64, [[0xEF, 0xBB, 'x', '\n', 'o', 'k', '\n']])
     assert got == [
-        SeenLine { item: LineItem { kind: .Line, line: 1, offset: 0 }, body: [0xEF, 0xBB, 'x'] },
+        SeenLine { item: LineItem { kind: .Line, line: 1, start_offset: 0 }, body: [0xEF, 0xBB, 'x'] },
         seen(.Line, 2, 4, "ok"),
     ]
 }
@@ -96,13 +96,13 @@ test "the ceiling is exact at a lowered limit of 64 bytes" {
     input.push('\n')
     let got = read_chunks(64, [input])
     assert got.len() == 4
-    assert got[0].item == LineItem { kind: .Line, line: 1, offset: 0 }
+    assert got[0].item == LineItem { kind: .Line, line: 1, start_offset: 0 }
     assert got[0].body.len() == 64
-    assert got[1].item == LineItem { kind: .Oversized { length: 65 }, line: 2, offset: 65 }
+    assert got[1].item == LineItem { kind: .Oversized { length: 65 }, line: 2, start_offset: 65 }
     assert got[1].body.is_empty()
-    assert got[2].item == LineItem { kind: .Line, line: 3, offset: 131 }
+    assert got[2].item == LineItem { kind: .Line, line: 3, start_offset: 131 }
     assert got[2].body.len() == 64
-    assert got[3].item == LineItem { kind: .Oversized { length: 65 }, line: 4, offset: 197 }
+    assert got[3].item == LineItem { kind: .Oversized { length: 65 }, line: 4, start_offset: 197 }
 }
 
 test "the ceiling is exact at the default Limits.max_line_bytes" {
@@ -134,15 +134,15 @@ test "an oversized line is discarded as it streams and the reader recovers" {
     r.feed(std.bytes.of_str("\n{}").view_of(), { item, _ => items.push(item) })
     r.finish({ item, _ => items.push(item) })
     assert items == [
-        LineItem { kind: .Line, line: 1, offset: 0 },
-        LineItem { kind: .Oversized { length: 1_048_576 }, line: 2, offset: 8 },
-        LineItem { kind: .Unterminated, line: 3, offset: 1_048_585 },
+        LineItem { kind: .Line, line: 1, start_offset: 0 },
+        LineItem { kind: .Oversized { length: 1_048_576 }, line: 2, start_offset: 8 },
+        LineItem { kind: .Unterminated, line: 3, start_offset: 1_048_585 },
     ]
 }
 
 test "an oversized final line without LF is oversized, not unterminated" {
     let got = read_chunks(2, [text_bytes("abc")])
-    assert got == [SeenLine { item: LineItem { kind: .Oversized { length: 3 }, line: 1, offset: 0 }, body: [] }]
+    assert got == [SeenLine { item: LineItem { kind: .Oversized { length: 3 }, line: 1, start_offset: 0 }, body: [] }]
 }
 
 test "empty input and a lone LF give no record" {
@@ -188,7 +188,7 @@ test "the split corpus covers every line kind" {
     let input = split_corpus()
     let got = run_lines_split(input.view_of(), [])
     assert got.len() == 7
-    assert got[0].item.kind == LineKind.Line && got[0].item.line == 1 && got[0].item.offset == 3
+    assert got[0].item.kind == LineKind.Line && got[0].item.line == 1 && got[0].item.start_offset == 3
     assert got[1].item.kind == LineKind.Blank && got[2].item.kind == LineKind.Blank
     assert got[3].item.kind == LineKind.Line && got[3].item.line == 4
     assert got[4].item.kind == LineKind.Line && got[4].item.line == 5
@@ -220,4 +220,13 @@ test "one-byte chunks give identical lines" {
     let cuts: Vec<u64> = []
     for k in 1..input.len() { cuts.push(k) }
     assert run_lines_split(input.view_of(), cuts) == whole
+}
+
+test "every line's start_offset is its first byte's offset, a removed byte order mark counted (N2)" {
+    let input: Vec<u8> = [0xEF, 0xBB, 0xBF, 'a', '\r', '\n', ' ', '\n', 'b', 'c', 'd', 'e', 'f', '\n', 'g']
+    let r = LineReader.new(4)
+    let starts: Vec<u64> = []
+    r.feed(input.view_of(), { item, _ => starts.push(item.start_offset) })
+    r.finish({ item, _ => starts.push(item.start_offset) })
+    assert starts == [3, 6, 8, 14]
 }

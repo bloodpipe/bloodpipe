@@ -27,8 +27,13 @@ SUITES = [
     ("inputs/test_damaged.py", "python"),
     ("inputs/test_zip.py", "python"),
     ("limits/test_zip_memory.py", "python"),
+    ("golden/test_views.py", "python"),
+    ("contract/test_fields.py", "python"),
     ("limits/test_ceilings.py", "python"),
     ("privacy/test_canaries.py", "python"),
+    ("cli/test_exit_codes.py", "python"),
+    ("contract/test_schema.py", "venv"),
+    ("determinism/run.sh", "sh"),
 ]
 
 # The `api` suites of slice 001b, in their fixed order (task T003). Each is
@@ -56,6 +61,10 @@ def main(argv):
     if argv:
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    # The generated inputs too large to commit (oracle/.gitignore), such as
+    # oversized-line, are written first when missing, as oracle/check.py does.
+    subprocess.run([sys.executable, "-I", os.path.join(ROOT, "oracle", "vectors", "generate.py"), "--missing"],
+                   cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     failed = 0
     for path, how in SUITES:
         proc = subprocess.run(command(path, how), cwd=ROOT, stdout=subprocess.PIPE,

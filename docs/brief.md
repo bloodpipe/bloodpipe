@@ -93,6 +93,34 @@
 >   JSON field with its unit, so an agent can query the report without reading
 >   it whole.
 
+> **Accepted change, 30 December 2026 (direction after the second U0 run, see
+> `eval/results/U0-run2.md`):** both runs showed agents answer most cheaply
+> through the Spark History Server REST API, which they already know. Bloodpipe
+> therefore answers that API itself, with no Java and no long-lived service:
+>
+> * **`bloodpipe api PATH ENDPOINT`:** answers a Spark History Server
+>   `/api/v1` read endpoint for the log at `PATH`, with the same JSON the
+>   pinned History Server (Spark 4.1.4) returns for that log. The supported
+>   endpoint list and every documented difference live in
+>   `docs/shs-compatibility.md`.
+> * **`bloodpipe serve PATH... [--port N]`:** an optional foreground server
+>   that answers the same endpoints over HTTP, bound to loopback only, default
+>   port 18080, read-only, so existing History Server clients work unchanged.
+>   It runs only while the user keeps it running. This lifts "live History
+>   Server replacement" and "persistent background processes" from section 2's
+>   out-of-scope list for this purpose only; the UI pages are out of scope.
+> * **Privacy:** the API mode returns what the History Server returns for the
+>   same log, which includes fields section 13 excludes from Bloodpipe's own
+>   reports (application names, hosts, properties, SQL descriptions). This is
+>   permitted only in `api` and `serve`, which the user invokes on their own
+>   machine; `analyse`, `diff` and `check` keep section 13's rules.
+> * **Bloodpipe's own commands stay:** `analyse`, `diff` and `check` remain,
+>   with findings, comparison and CI exit codes the History Server lacks.
+> * **Evidence:** a differential harness compares Bloodpipe with the pinned
+>   History Server on every log it can load. Accuracy and agent cost are judged
+>   by a new gate, `docs/utility-gate-2.md`, fixed before any run. The first
+>   gate's results stay published.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

@@ -249,7 +249,7 @@ Evaluate syntax before I/O, then baseline before candidate. A fatal read or reso
 
 ## 6. JSON v1
 
-The following is a complete minimal synthetic report for an idle application with start and end records only. Use this as a contract test, independent of the eight-task example.
+The following is a complete minimal synthetic report for an idle application with start and end records only. It includes the fields added by the accepted changes of 30 December 2026 (`settings`, `tasks.speculative` and `unmeasured_attempts`). Use this as a contract test, independent of the eight-task example.
 
 ```json
 {
@@ -259,10 +259,18 @@ The following is a complete minimal synthetic report for an idle application wit
   "status": "complete",
   "result": {
     "source": {"family":"spark","spark_version":null,"segments":1,"compacted":false},
+    "settings": {
+      "spark.memory.fraction":null,"spark.memory.storageFraction":null,
+      "spark.sql.shuffle.partitions":null,"spark.default.parallelism":null,
+      "spark.executor.memory":null,"spark.executor.cores":null,
+      "spark.executor.instances":null,"spark.driver.memory":null,
+      "spark.speculation":null,"spark.sql.adaptive.enabled":null,
+      "spark.dynamicAllocation.enabled":null
+    },
     "coverage": {"records":2,"ignored":0,"invalid":0,"unknown":0},
     "runtime_ms": "1000",
     "jobs": {"succeeded":0,"failed":0,"unresolved":0},
-    "tasks": {"success":0,"failed":0,"killed":0,"other":0},
+    "tasks": {"success":0,"failed":0,"killed":0,"other":0,"speculative":0},
     "metrics": {
       "executor_run_ms":null,"jvm_gc_ms":null,"input_bytes":null,
       "shuffle_read_bytes":null,"shuffle_write_bytes":null,
@@ -273,6 +281,7 @@ The following is a complete minimal synthetic report for an idle application wit
       "shuffle_read_bytes":0,"shuffle_write_bytes":0,
       "disk_spill_bytes":0,"memory_spill_bytes":0,"max_task_peak_execution_bytes":0
     },
+    "unmeasured_attempts":0,
     "stage_count":0,"stages_omitted":0,"stages":[],
     "findings_omitted":0,"findings":[]
   },

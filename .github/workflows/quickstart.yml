@@ -116,15 +116,16 @@ jobs:
           sh "$installer" --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: "Prerequisites: blood --frozen pkg fetch"
+      - name: "Prerequisites: blood pkg fetch"
         run: |
           # shellcheck source=/dev/null
           . "$RUNNER_TEMP/assert.sh"
           export PATH="$HOME/.blood/bin:$PATH" BLOOD_TOOLCHAIN_AUTO=0
           expect_exit 0 blood --version
           stdout_has "blood $BLOOD_VERSION "
-          expect_exit 0 blood --frozen pkg fetch          # uint 0.1.0, as locked
+          expect_exit 0 blood pkg fetch                   # uint 0.1.0, verified against package.lock
           stdout_has "1 verified dependencies"
+          git diff --exit-code -- package.lock || fail "blood pkg fetch changed package.lock"
           grep -A 2 'name: "uint"' package.lock | grep -F 'version: "0.1.0"' > /dev/null || fail "package.lock does not lock uint 0.1.0"
 
       - name: "Prerequisites: tests/setup.sh"

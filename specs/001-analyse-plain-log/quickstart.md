@@ -14,7 +14,7 @@ You need the following on Apple Silicon macOS 15 or later, or Linux x86-64 with 
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH" BLOOD_TOOLCHAIN_AUTO=0
-blood --frozen pkg fetch          # uint 0.1.0, as locked
+blood pkg fetch                   # uint 0.1.0, verified against package.lock
 tests/setup.sh                    # opt-in: creates .venv with the pinned jsonschema
 ```
 

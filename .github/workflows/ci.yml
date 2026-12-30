@@ -122,3 +122,14 @@ jobs:
           (cd spikes/file-summary && blood --frozen build)
           ls -l bloodpipe spikes/file-summary/spike_file_summary
           if [ "$RUNNER_OS" = "macOS" ]; then otool -L bloodpipe; else ldd bloodpipe; fi
+
+      # The end-to-end suites run against the binary just built. setup.sh is
+      # the only step that uses the network: it installs the hash-pinned
+      # test-harness dependencies into .venv.
+      - name: Install the test harness
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: tests/setup.sh
+
+      - name: End-to-end suites
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: python3 -I tests/run.py

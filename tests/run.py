@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Runs every end-to-end suite in a fixed order (SO-04).
+
+Prints one line per suite and exits non-zero if any suite fails. With
+`--list`, prints the suites without running them. Expects a built
+./bloodpipe; suites marked `venv` run under the .venv that tests/setup.sh
+creates. The run itself uses no network.
+
+Usage:
+    python3 -I tests/run.py
+    python3 -I tests/run.py --list
+"""
+
+import os
+import subprocess
+import sys
+
+TESTS = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(TESTS)
+
+# (path relative to tests/, how to run it). Suites are added in the phase
+# that writes them, so every listed suite exists and is expected to pass.
+SUITES = []
+
+
+def command(path, how):
+    full = os.path.join(TESTS, path)
+    if how == "sh":
+        return ["/bin/sh", full]
+    if how == "venv":
+        return [os.path.join(ROOT, ".venv", "bin", "python"), "-I", full]
+    return [sys.executable, "-I", full]
+
+
+def main(argv):
+    if argv == ["--list"]:
+        for path, _ in SUITES:
+            print(path)
+        return 0
+    if argv:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    failed = 0
+    for path, how in SUITES:
+        proc = subprocess.run(command(path, how), cwd=ROOT, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT)
+        ok = proc.returncode == 0
+        print("%s %s" % ("ok  " if ok else "FAIL", path))
+        if not ok:
+            failed += 1
+            sys.stdout.write(proc.stdout.decode("utf-8", "replace")[-4000:])
+    print("%d suites, %d failing" % (len(SUITES), failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

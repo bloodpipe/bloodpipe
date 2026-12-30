@@ -18,9 +18,15 @@ and that `/speckit.analyze` applies to tasks.
   opt-in script (§13, §15).
 - The product MUST NOT ship a cloud client, credentials handling, an MCP service, an embedded LLM,
   or a persistent background process through M4 (§2).
+- **Exception for `serve`:** `bloodpipe serve` MAY listen for HTTP on a loopback address only, in
+  the foreground, read-only, while the user keeps it running. It MUST NOT bind a non-loopback
+  address, make outbound connections, or start in the background (accepted change of
+  30 December 2026, the History Server REST API). Every other command opens no socket.
 
-**Check**: the plan lists no network, process-spawning or remote-storage dependency, and the
-feature's tests include an offline run with the network disabled and a read-only input directory.
+**Check**: the plan lists no network, process-spawning or remote-storage dependency other than
+`serve`'s loopback listener, and the feature's tests include an offline run with the network
+disabled and a read-only input directory, plus, for `serve`, a test that it refuses a
+non-loopback bind.
 
 ### II. Input privacy and public-repository hygiene
 
@@ -30,8 +36,16 @@ feature's tests include an offline run with the network disabled and a read-only
   variables (§13).
 - Only approved keys in their correct parent object are decoded. Raw environment updates,
   arbitrary properties and SQL descriptions MUST NOT be captured (§10).
-- Output MUST exclude SQL text, application names, host names, user names, environment values,
-  stack traces, literal paths and raw identifiers other than numeric job, stage and task IDs.
+- Output of `analyse`, `diff`, `check` and `tui` MUST exclude SQL text, application names, host
+  names, user names, environment values other than the fixed allowlist of performance settings
+  in the brief's accepted change of 30 December 2026 (each shown only when it is a plain number,
+  size or boolean), stack traces, literal paths, archive member names and raw identifiers other
+  than numeric job, stage and task IDs.
+- **Exception for `api` and `serve`:** these return what the pinned Spark History Server returns
+  for the same log, field for field, as `docs/shs-compatibility.md` defines, because the user
+  asks for that data on their own machine (accepted change of 30 December 2026). They still
+  apply every other rule here: read-only inputs, no execution of input strings, safe errors, and
+  no terminal output of untrusted text.
   Untrusted text is displayed only from an allowlist, so terminal escapes never reach the
   terminal (§6, §10, §13).
 - Errors MUST carry a stable code and a safe message, never a raw parser exception or an event
@@ -77,8 +91,10 @@ and just over) are listed as tests.
 ### IV. Visible uncertainty
 
 - Null means missing or undefined. Zero means measured zero. They MUST never be conflated. A
-  known counter absent from any terminal attempt makes the aggregate null and reduces its sample
-  count; sample counts are always emitted (§6, §11).
+  known counter absent from any measured terminal attempt makes the aggregate null and reduces
+  its sample count. An attempt with no metrics object is unmeasured: it counts towards outcomes
+  only and is reported in the unmeasured count (accepted change of 30 December 2026). Sample
+  counts are always emitted (§6, §11).
 - Incomplete, corrupt, unsupported and ambiguous inputs are classified separately (§4 FR-02,
   §10). Malformed records are never lost silently; their counts and first locations are
   reported (§3 SC-04, §6 coverage and warning objects).
@@ -260,4 +276,4 @@ measurement and host record.
 - Runtime guidance for agents is in `AGENTS.md`. When it disagrees with the brief, the brief
   wins.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-29
+**Version**: 1.1.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-30

@@ -204,10 +204,11 @@ pub struct ShsKv {
     priv counted: u64
     priv max_entities: u64
     priv text_bytes: u64
+    priv kinds: Vec<u64>
 }
 
 pub fn ShsKv.new(max_entities: u64) -> ShsKv {
-    ShsKv { index: Map.new(), seq: 0, counted: 0, max_entities, text_bytes: 0 }
+    ShsKv { index: Map.new(), seq: 0, counted: 0, max_entities, text_bytes: 0, kinds: Vec.filled(32, 0) }
 }
 
 /// Points `key` at a newly written record, the highest sequence number so
@@ -219,6 +220,7 @@ pub fn ShsKv.put(mut kv: ShsKv, move key: StoreKey, rec: RecordRef, m1: i64, m2:
         if kv.counted >= kv.max_entities { fail StoreError.Limit }
         kv.counted += 1
         kv.text_bytes += key.t.len()
+        kv.kinds[(key.kind & 31).to_u64()] += 1
     }
     kv.index.insert(move key, KvEntry { rec, seq, m1, m2, flag })
 }
@@ -232,12 +234,16 @@ pub fn ShsKv.get(kv: ShsKv, key: StoreKey) -> Option<KvEntry> {
 /// Removes `key` from the index (retention). Its records stay in the log.
 pub fn ShsKv.delete(mut kv: ShsKv, key: StoreKey) {
     if kv.index.remove(key) is .Some(_) {
+        kv.kinds[(key.kind & 31).to_u64()] -= 1
         kv.counted -= 1
         kv.text_bytes -= key.t.len()
     }
 }
 
 pub fn ShsKv.len(kv: ShsKv) -> u64 { kv.index.len() }
+
+/// The number of keys of one kind.
+pub fn ShsKv.count(kv: ShsKv, kind: u8) -> u64 { kv.kinds[(kind & 31).to_u64()] }
 
 /// Text held by the index's keys.
 pub fn ShsKv.text_bytes(kv: ShsKv) -> u64 { kv.text_bytes }

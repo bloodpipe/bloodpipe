@@ -1,0 +1,256 @@
+namespace bloodpipe
+
+// SparkPlanGraph: the node numbering of an SQL plan (API-03), written from
+// Spark 4.1.4's SparkPlanGraph.scala. Whole-stage-codegen clusters hold
+// their members; input adapters, query stages and reused exchanges and
+// subqueries point at the node they stand for. SparkPlanInfo equality is
+// by node name, simple string and children.
+
+pub struct GraphNode {
+    pub id: i64
+    pub name: JText
+    pub metrics: Vec<SqlMetricDef>
+    pub cluster: bool
+    /// For a cluster: its members' indexes in `SqlGraph.nodes`.
+    pub members: Vec<u64>
+}
+
+pub struct SqlGraph {
+    /// Every node, in creation order.
+    pub nodes: Vec<GraphNode>
+    /// The top-level nodes (clusters and plain nodes), in order.
+    pub top: Vec<u64>
+    pub edges: Vec<(i64, i64)>
+}
+
+priv fn pg_children(p: PlanGraph, i: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for j in (i + 1)..p.nodes.len() {
+        if p.nodes[j].parent == i.to_i64() { out.push(j) }
+    }
+    out
+}
+
+/// SparkPlanInfo equality: name, simple string and children, recursively.
+priv fn pg_eq(p: PlanGraph, a: u64, b: u64) -> bool {
+    if a == b { return true }
+    if p.nodes[a].name != p.nodes[b].name || p.nodes[a].simple != p.nodes[b].simple { return false }
+    let ca = pg_children(p, a)
+    let cb = pg_children(p, b)
+    if ca.len() != cb.len() { return false }
+    for k in 0..ca.len() {
+        if !pg_eq(p, ca[k], cb[k]) { return false }
+    }
+    true
+}
+
+priv fn pg_find(p: PlanGraph, ex: [(u64, i64)], k: u64) -> Option<i64> {
+    for e in ex {
+        if pg_eq(p, e.0, k) { return .Some(e.1) }
+    }
+    .None
+}
+
+priv fn pg_has_edge(edges: [(i64, i64)], e: (i64, i64)) -> bool {
+    for x in edges {
+        if x.0 == e.0 && x.1 == e.1 { return true }
+    }
+    false
+}
+
+priv fn pg_build(p: PlanGraph, i: u64, mut g: SqlGraph, mut ex: Vec<(u64, i64)>, parent: Option<i64>, subgraph: Option<u64>) {
+    let name = p.nodes[i].name.clone()
+    let kids = pg_children(p, i)
+    let n = name.view()
+    if jt_starts_with(n, "WholeStageCodegen") {
+        g.nodes.push(GraphNode { id: g.nodes.len().to_i64(), name: name.clone(), metrics: p.nodes[i].metrics.clone(), cluster: true, members: [] })
+        let c = g.nodes.len() - 1
+        g.top.push(c)
+        if !kids.is_empty() { pg_build(p, kids[0], mut g, mut ex, parent, .Some(c)) }
+        return
+    }
+    if name.eq_str("InputAdapter") || name.eq_str("TableCacheQueryStage") || name.eq_str("ResultQueryStage") {
+        if !kids.is_empty() { pg_build(p, kids[0], mut g, mut ex, parent, .None) }
+        return
+    }
+    if name.eq_str("BroadcastQueryStage") || name.eq_str("ShuffleQueryStage") {
+        if kids.is_empty() { return }
+        if pg_find(p, ex, kids[0]) is .Some(id) {
+            g.edges.push((id, parent ?? -1))
+        } else {
+            pg_build(p, kids[0], mut g, mut ex, parent, .None)
+        }
+        return
+    }
+    if name.eq_str("Subquery") && subgraph.is_some() {
+        pg_build(p, i, mut g, mut ex, parent, .None)
+        return
+    }
+    if name.eq_str("Subquery") {
+        if pg_find(p, ex, i) is .Some(id) {
+            let e = (id, parent ?? -1)
+            if !pg_has_edge(g.edges, e) { g.edges.push(e) }
+            return
+        }
+    }
+    if name.eq_str("ReusedSubquery") {
+        if !kids.is_empty() { pg_build(p, kids[0], mut g, mut ex, parent, subgraph) }
+        return
+    }
+    if name.eq_str("ReusedExchange") && !kids.is_empty() {
+        if pg_find(p, ex, kids[0]) is .Some(id) {
+            g.edges.push((id, parent ?? -1))
+            return
+        }
+    }
+    let id = g.nodes.len().to_i64()
+    g.nodes.push(GraphNode { id, name: name.clone(), metrics: p.nodes[i].metrics.clone(), cluster: false, members: [] })
+    let me = g.nodes.len() - 1
+    if subgraph is .Some(c) { g.nodes[c].members.push(me) } else { g.top.push(me) }
+    if jt_contains_bytes(n, "Exchange") || name.eq_str("Subquery") { ex.push((i, id)) }
+    if parent is .Some(pid) { g.edges.push((id, pid)) }
+    for k in kids { pg_build(p, k, mut g, mut ex, .Some(id), subgraph) }
+}
+
+/// Whether `s` occurs in `hay`.
+pub fn jt_contains_bytes(hay: [u8], s: str) -> bool {
+    let k = std.bytes.of_str(s)
+    if k.len() > hay.len() { return false }
+    for i in 0..(hay.len() - k.len() + 1) {
+        if hay[i..i + k.len()] == k.view_of() { return true }
+    }
+    false
+}
+
+/// SparkPlanGraph(planInfo).
+pub fn plan_graph(p: PlanGraph) -> SqlGraph {
+    let g = SqlGraph { nodes: [], top: [], edges: [] }
+    let ex: Vec<(u64, i64)> = []
+    if !p.nodes.is_empty() { pg_build(p, 0, mut g, mut ex, .None, .None) }
+    g
+}
+
+/// `allNodes`: each cluster's members, then the cluster; other nodes as they are.
+pub fn SqlGraph.all_nodes(g: SqlGraph) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for t in g.top {
+        if g.nodes[t].cluster {
+            for m in g.nodes[t].members { out.push(m) }
+        }
+        out.push(t)
+    }
+    out
+}
+
+/// The plan's metrics: `allNodes.flatMap(metrics by accumulator).toMap.values`,
+/// one per accumulator ID, in the Map's iteration order.
+pub fn SqlGraph.metrics(g: SqlGraph) -> Vec<SqlMetricDef> {
+    let ids: Vec<i64> = []
+    let defs: Vec<SqlMetricDef> = []
+    for i in g.all_nodes() {
+        for m in g.nodes[i].metrics {
+            let found = false
+            for k in 0..ids.len() {
+                if ids[k] == m.accumulator_id {
+                    defs[k] = m.clone()
+                    found = true
+                }
+            }
+            if !found {
+                ids.push(m.accumulator_id)
+                defs.push(m.clone())
+            }
+        }
+    }
+    let hs: Vec<u32> = []
+    for id in ids { hs.push(sc_long_hash(id)) }
+    let out: Vec<SqlMetricDef> = []
+    for k in sc_immutable_map_order(hs) { out.push(defs[k].clone()) }
+    out
+}
+
+/// Java's String.trim: strips characters at or below U+0020 at both ends.
+pub fn jt_trim(t: [u8]) -> [u8] from { t } {
+    let a: u64 = 0
+    let b = t.len()
+    while a < b && t[a] <= 0x20 { a += 1 }
+    while b > a && t[b - 1] <= 0x20 { b -= 1 }
+    t[a..b]
+}
+
+/// The ID of a "WholeStageCodegen (N)" cluster name, when N is a Long.
+pub fn wscg_id(name: [u8]) -> Option<i64> {
+    let pre = "WholeStageCodegen ("
+    if name.len() < pre.len() + 1 { return .None }
+    jd_strict_long(name[pre.len()..name.len() - 1])
+}
+
+/// Java's Long.parseLong: an optional sign and decimal digits only.
+pub fn jd_strict_long(b: [u8]) -> Option<i64> {
+    if b.is_empty() { return .None }
+    let start: u64 = if b[0] == '-' || b[0] == '+' { 1 } else { 0 }
+    if start == b.len() { return .None }
+    for i in start..b.len() {
+        if b[i] < '0' || b[i] > '9' { return .None }
+    }
+    let s = std.text.from_utf8_lossy(if b[0] == '+' { b[1..b.len()] } else { b })
+    let r: Option<i64> = try std.num.parse_i64(s)
+    r
+}
+
+/// SqlResource's `nodes` and `edges` members for a graph and metric values,
+/// as tokens.
+pub fn sql_details_toks(g: SqlGraph, values: [(i64, JText)]) -> TokBuf {
+    let wscg: Map<i64, i64> = Map.new()
+    for t in g.top {
+        let n = g.nodes[t]
+        if n.cluster && jt_starts_with(jt_trim(n.name.view()), "WholeStageCodegen") {
+            let wid = wscg_id(jt_trim(n.name.view()))
+            for m in n.members {
+                if wid is .Some(x) { wscg.insert(g.nodes[m].id, x) } else { wscg.insert(g.nodes[m].id, std.i64.MIN) }
+            }
+        }
+    }
+    let all = g.all_nodes()
+    let order: Vec<(i64, u64)> = []
+    for i in all { order.push((g.nodes[i].id, i)) }
+    order.sort()
+    let t = TokBuf.new()
+    t.key("nodes")
+    t.begin_array()
+    let k = order.len()
+    while k > 0 {
+        k -= 1
+        let n = g.nodes[order[k].1]
+        t.begin_object()
+        t.field_long("nodeId", n.id)
+        t.field_text("nodeName", jt_trim(n.name.view()))
+        if wscg.get_view(n.id) is .Some(w) && w != std.i64.MIN { t.field_long("wholeStageCodegenId", w) }
+        t.key("metrics")
+        t.begin_array()
+        for m in n.metrics {
+            for v in values {
+                if v.0 != m.accumulator_id { continue }
+                let vb = v.1.view()
+                let shown = if !vb.is_empty() && vb[0] == '\n' { vb[1..vb.len()] } else { vb }
+                t.begin_object()
+                if m.name is .Some(nm) { t.field_text("name", jt_trim(nm.view())) }
+                t.field_text("value", shown)
+                t.end_object()
+            }
+        }
+        t.end_array()
+        t.end_object()
+    }
+    t.end_array()
+    t.key("edges")
+    t.begin_array()
+    for e in g.edges {
+        t.begin_object()
+        t.field_long("fromId", e.0)
+        t.field_long("toId", e.1)
+        t.end_object()
+    }
+    t.end_array()
+    t
+}

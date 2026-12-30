@@ -55,14 +55,18 @@ pub struct AttemptStore {
     /// Executor-stage summaries per stage attempt, in their Scala map order.
     pub exec_stage: Map<ShsStageKey, Vec<Ordered>>
     /// The application's start and end in the status store's own record.
-    pub app_start: i64
+    pub app_start: Option<i64>
     pub app_end: i64
+    /// The driver's final peak TotalGCTime, when its peak metrics are set.
+    pub driver_peak_gc: Option<i64>
+    /// "Now": the log's modification time (N2).
+    pub now: i64
 }
 
 pub fn AttemptStore.new(max_entities: u64, max_task_ends: u64) -> AttemptStore {
     AttemptStore {
         kv: ShsKv.new(max_entities), tasks: TaskIndex.new(max_task_ends), jobs: [], stages: [], executors: [],
-        rdds: [], processes: [], profiles: [], sqls: [], exec_stage: Map.new(), app_start: -1, app_end: -1,
+        rdds: [], processes: [], profiles: [], sqls: [], exec_stage: Map.new(), app_start: .None, app_end: -1, driver_peak_gc: .None, now: 0,
     }
 }
 

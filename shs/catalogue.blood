@@ -89,3 +89,155 @@ pub fn Catalogue.close(move c: Catalogue) needs { std.sys.Fs } {
     }
     scratch.cleanup()
 }
+
+/// What `load` is given (data-model.md LoadOptions). Linear: it holds the
+/// signal watcher.
+pub linear struct LoadOptions {
+    pub limits: ShsLimits
+    pub watcher: Option<std.sys.SignalWatcher>
+}
+
+/// The signal that ended a load.
+@derive(Copy, Eq, std.Show)
+pub enum ShsSignal {
+    Sigint
+    Sigterm
+}
+
+/// Engine-only codes, until the registry rows of this feature land (T031).
+pub const LE_NONE: u8 = 0
+pub const LE_DUPLICATE_ATTEMPT: u8 = 1
+pub const LE_AMBIGUOUS_LOG_NAME: u8 = 2
+
+/// Why a load failed (data-model.md LoadError).
+@derive(Copy, Eq, std.Show)
+pub struct LoadError {
+    pub code: Code
+    pub own: u8
+    pub input_index: Option<u64>
+    pub signal: Option<ShsSignal>
+}
+
+/// One PATH's outcome (data-model.md PathOutcome).
+pub enum PathOutcome {
+    Loaded { input_index: u64 }
+    Unlisted { input_index: u64, field: MissingField }
+}
+
+pub linear struct LoadResult {
+    pub catalogue: Catalogue
+    pub outcomes: Vec<PathOutcome>
+}
+
+priv fn ld_err(code: Code, index: Option<u64>) -> LoadError {
+    LoadError { code, own: LE_NONE, input_index: index, signal: if code == .Interrupted { .Some(.Sigint) } else { .None } }
+}
+
+/// Loads every PATH, in argument order, into one catalogue (contracts/engine.md
+/// `load`). Replay happens here, completely. On failure the scratch directory
+/// is removed and every descriptor closed.
+pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
+    let LoadOptions { limits, watcher } = options
+    if paths.len() > limits.max_paths {
+        close_watcher(move watcher)
+        fail ld_err(.ResourceLimit, .None)
+    }
+    let sc = Scratch.new(limits.base.max_scratch_bytes)
+    let opened = try LogWriter.open(mut sc, limits.max_record_bytes)
+    let lw = match move opened {
+        .Ok(x) => x,
+        .Err(e) => {
+            close_watcher(move watcher)
+            sc.cleanup()
+            fail ld_err(if e is .Limit { Code.ResourceLimit } else { Code.InternalError }, .None)
+        },
+    }
+    let w = ShsWriter { lw, sc, limits, jobs: 0, stage_attempts: 0, task_starts: 0, task_ends: 0, executors: 0, entities: 0 }
+    let loads: Vec<PathLoad> = []
+    let fault: Option<LoadError> = .None
+    for i in 0..paths.len() {
+        if signalled(watcher) {
+            fault = .Some(ld_err(.Interrupted, .Some(i)))
+            break
+        }
+        let r = try replay_path(paths[i], i, limits, mut watcher, mut w)
+        match r {
+            .Ok(p) => loads.push(p),
+            .Err(e) => {
+                fault = .Some(ld_err(e.code, .Some(i)))
+                break
+            },
+        }
+    }
+    close_watcher(move watcher)
+    let ShsWriter { lw, sc, .. } = w
+    if fault is .Some(f) {
+        lw.abandon(mut sc)
+        sc.cleanup()
+        fail f
+    }
+    let finished = try lw.finish(mut sc)
+    let log = match move finished {
+        .Ok(x) => x,
+        .Err(e) => {
+            sc.cleanup()
+            fail ld_err(if e is .Limit { Code.ResourceLimit } else { Code.InternalError }, .None)
+        },
+    }
+    let merged = try ct_merge(move loads)
+    match move merged {
+        .Ok(m) => {
+            let (apps, outcomes) = m
+            LoadResult { catalogue: Catalogue { log: .Some(log), scratch: sc, apps }, outcomes }
+        },
+        .Err(e) => {
+            log.close()
+            sc.cleanup()
+            fail e
+        },
+    }
+}
+
+/// FsHistoryProvider.mergeApplicationListing over every loaded PATH: attempts
+/// of one application by start time descending; the application's name from
+/// the log with the oldest modification time. The same attempt twice is
+/// DUPLICATE_ATTEMPT; two attempts with one log name are AMBIGUOUS_LOG_NAME.
+priv fn ct_merge(move loads: Vec<PathLoad>) -> (Vec<ApplicationEntry>, Vec<PathOutcome>) fails { LoadError } {
+    let apps: Vec<ApplicationEntry> = []
+    let names_from: Vec<i64> = []
+    let outcomes: Vec<PathOutcome> = []
+    for p in move loads {
+        let index = p.log.input_index
+        let PathLoad { log, listing, build } = p
+        match move listing {
+            .Err(field) => outcomes.push(.Unlisted { input_index: index, field }),
+            .Ok(info) => {
+                outcomes.push(.Loaded { input_index: index })
+                let at: Option<u64> = .None
+                for k in 0..apps.len() {
+                    if apps[k].id == info.app_id { at = .Some(k) }
+                }
+                let k = at ?? {
+                    apps.push(ApplicationEntry { id: info.app_id.clone(), name: info.app_name.clone(), attempts: [] })
+                    names_from.push(log.mtime_ms)
+                    apps.len() - 1
+                }
+                for a in apps[k].attempts {
+                    if a.listing.attempt_id == info.attempt_id {
+                        fail LoadError { code: .UnsupportedInput, own: LE_DUPLICATE_ATTEMPT, input_index: .Some(index), signal: .None }
+                    }
+                    if a.log.name == log.name {
+                        fail LoadError { code: .UnsupportedInput, own: LE_AMBIGUOUS_LOG_NAME, input_index: .Some(index), signal: .None }
+                    }
+                }
+                if log.mtime_ms < names_from[k] {
+                    names_from[k] = log.mtime_ms
+                    apps[k].name = info.app_name.clone()
+                }
+                apps[k].attempts.push(AttemptEntry { listing: info, build, log })
+                apps[k].attempts.sort_by { a, b => b.listing.start_time.cmp(a.listing.start_time) }
+            },
+        }
+    }
+    (apps, outcomes)
+}

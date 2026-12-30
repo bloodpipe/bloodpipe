@@ -1,0 +1,1254 @@
+namespace bloodpipe
+
+// AppStatusListener in history mode (live = false), written from Spark 4.1.4's
+// AppStatusListener.scala with proto/shs_status.py as a behavioural reference
+// (API-04, API-05, API-09; research R8, R9, R20). Entities reach the store
+// only through `update` (job end, stage completion, the last task of an
+// executor in a stage, speculation changes, executor removal, peak changes)
+// and the final flush, each write appending a record to the record log.
+// Retention follows ElementTrackingStore's triggers in Spark's order; every
+// ceiling is checked before insertion; every derived value is computed here,
+// with checked arithmetic and "now" fixed at the log's modification time.
+
+/// The writing side of a load, shared by every attempt: the record log, the
+/// scratch directory, and the catalogue-wide counts the ceilings apply to.
+pub linear struct ShsWriter {
+    pub lw: LogWriter
+    pub sc: Scratch
+    pub limits: ShsLimits
+    pub jobs: u64
+    pub stage_attempts: u64
+    pub task_starts: u64
+    pub task_ends: u64
+    pub executors: u64
+    pub entities: u64
+}
+
+/// Why a load stopped: a ceiling or the disk (RESOURCE_LIMIT), JVM
+/// arithmetic (ARITHMETIC_OVERFLOW), or scratch I/O (INTERNAL_ERROR).
+@derive(Copy, Eq, std.Show)
+pub enum LoadFault {
+    Limit
+    Overflow
+    Io
+}
+
+pub fn lf_store(e: StoreError) -> LoadFault { if e is .Limit { LoadFault.Limit } else { LoadFault.Io } }
+
+/// Appends a record and points `key` at it, counting new keys against
+/// `max_entities` over the whole catalogue.
+pub fn ShsWriter.put(mut w: ShsWriter, mut s: AttemptStore, move key: StoreKey, toks: [u8], m1: i64, m2: i64, flag: u8) needs { std.sys.Fs } fails { LoadFault } {
+    let rec = w.lw.append(toks, mut w.sc) catch { e => fail lf_store(e) }
+    let before = s.kv.len()
+    let is_new = s.kv.get(key).is_none()
+    if is_new && w.entities >= w.limits.max_entities { fail LoadFault.Limit }
+    s.kv.put(move key, rec, m1, m2, flag) catch { e => fail lf_store(e) }
+    if s.kv.len() > before { w.entities += 1 }
+}
+
+/// Removes `key` from an attempt's index (retention).
+pub fn ShsWriter.delete(mut w: ShsWriter, mut s: AttemptStore, key: StoreKey) {
+    let before = s.kv.len()
+    s.kv.delete(key)
+    if s.kv.len() < before && w.entities > 0 { w.entities -= 1 }
+}
+
+/// A living miscellaneous process.
+pub struct LiveMisc {
+    pub id: JText
+    pub add_time: i64
+    pub host_port: Option<JText>
+    pub active: bool
+    pub cores: i64
+    pub logs: Vec<(JText, Option<JText>)>
+}
+
+pub struct StatusListener {
+    pub store: AttemptStore
+    priv now: i64
+    priv default_cpus: i64
+    priv live_stages: Map<ShsStageKey, LiveStage>
+    priv stage_keys: Set<ShsStageKey>
+    priv jobs: Vec<LiveJob>
+    priv live_jobs: Map<i64, u64>
+    priv job_ids: Set<i64>
+    priv execs: Vec<LiveExecutor>
+    priv live_execs: Map<JText, u64>
+    priv dead_execs: Map<JText, u64>
+    priv exec_owner: Map<JText, u64>
+    priv live_tasks: Map<i64, LiveTask>
+    priv live_rdds: Map<i64, LiveRdd>
+    priv rdd_order: Vec<i64>
+    priv rp_cpus: Map<i64, Option<f64>>
+    priv live_misc: Map<JText, LiveMisc>
+    priv active_execs: i64
+    priv env: Option<ShsEnv>
+    priv profiles: Vec<(i64, Vec<u8>)>
+    pub app_start: Option<i64>
+    pub app_end: i64
+}
+
+/// The last environment update, kept for the environment answer.
+pub struct ShsEnv {
+    pub jvm: Vec<(JText, Option<JText>)>
+    pub spark: Vec<(JText, Option<JText>)>
+    pub hadoop: Vec<(JText, Option<JText>)>
+    pub system: Vec<(JText, Option<JText>)>
+    pub metrics: Vec<(JText, Option<JText>)>
+    pub classpath: Vec<(JText, Option<JText>)>
+}
+
+pub fn StatusListener.new(now: i64) -> StatusListener {
+    StatusListener {
+        store: AttemptStore.new(std.u64.MAX, std.u64.MAX), now, default_cpus: 1, live_stages: Map.new(),
+        stage_keys: Set.new(), jobs: [], live_jobs: Map.new(), job_ids: Set.new(), execs: [], live_execs: Map.new(),
+        dead_execs: Map.new(), exec_owner: Map.new(), live_tasks: Map.new(), live_rdds: Map.new(), rdd_order: [],
+        rp_cpus: Map.new(), live_misc: Map.new(), active_execs: 0, env: .None, profiles: [], app_start: .None, app_end: -1,
+    }
+}
+
+priv fn lf_of(e: ShsOverflow) -> LoadFault {
+    let _ = e
+    LoadFault.Overflow
+}
+
+/// `(retained / 10) max (size - retained)` when over the limit, else 0.
+priv fn to_remove(size: u64, retained: u64) -> u64 {
+    if size <= retained { return 0 }
+    std.num.max(retained / 10, size - retained)
+}
+
+// ---------------------------------------------------------------- writes
+
+priv fn StatusListener.write_job(mut l: StatusListener, mut w: ShsWriter, idx: u64, last: bool) needs { std.sys.Fs } fails { LoadFault } {
+    let check = last || !l.jobs[idx].written
+    l.jobs[idx].written = true
+    let j = l.jobs[idx]
+    let t = j.toks()
+    let completion = j.completion ?? -1
+    w.put(mut l.store, StoreKey.ints(SK_JOB, j.jid, 0), t.view(), completion, 0, j.status)?
+    if check {
+        let n = l.store.kv.count(SK_JOB)
+        if n > w.limits.retained_jobs { l.cleanup_jobs(mut w, n)? }
+    }
+}
+
+/// Writes a stage (taken out of the live map by the caller).
+priv fn StatusListener.write_stage(mut l: StatusListener, mut w: ShsWriter, mut st: LiveStage, last: bool) needs { std.sys.Fs } fails { LoadFault } {
+    let check = last || !st.written
+    st.written = true
+    let key = st.key()
+    let t = st.toks() catch { e => fail lf_of(e) }
+    let completion = st.info.completion ?? -1
+    w.put(mut l.store, StoreKey.ints(SK_STAGE, key.id, key.attempt), t.view(), completion, 0, st.status)?
+    if check {
+        let n = l.store.kv.count(SK_STAGE)
+        if n > w.limits.retained_stages { l.cleanup_stages(mut w, n)? }
+    }
+}
+
+priv fn StatusListener.write_summary(mut l: StatusListener, mut w: ShsWriter, es: LiveExecStageSummary) needs { std.sys.Fs } fails { LoadFault } {
+    let t = es.toks() catch { e => fail lf_of(e) }
+    w.put(mut l.store, es.key(), t.view(), 0, 0, 0)?
+}
+
+priv fn StatusListener.write_spec(mut l: StatusListener, mut w: ShsWriter, key: ShsStageKey, sp: LiveSpec) needs { std.sys.Fs } fails { LoadFault } {
+    let t = sp.toks()
+    w.put(mut l.store, StoreKey.ints(SK_SPEC, key.id, key.attempt), t.view(), 0, 0, 0)?
+}
+
+/// Writes the final peak values a removed or flushed stage holds by reference.
+priv fn StatusListener.write_stage_peaks(mut l: StatusListener, mut w: ShsWriter, st: LiveStage) needs { std.sys.Fs } fails { LoadFault } {
+    let key = st.key()
+    if peak_is_set(st.peak) {
+        let t = TokBuf.new()
+        peak_toks(mut t, st.peak)
+        w.put(mut l.store, StoreKey.ints(SK_PEAK_STAGE, key.id, key.attempt), t.view(), 0, 0, 0)?
+    }
+    for es in st.summaries {
+        if peak_is_set(es.peak) {
+            let t = TokBuf.new()
+            peak_toks(mut t, es.peak)
+            w.put(mut l.store, StoreKey { kind: SK_PEAK_EXEC_STAGE, a: key.id, b: key.attempt, t: rd_vec_of(es.eid.view()) }, t.view(), 0, 0, 0)?
+        }
+    }
+}
+
+priv fn StatusListener.write_executor(mut l: StatusListener, mut w: ShsWriter, idx: u64, last: bool) needs { std.sys.Fs } fails { LoadFault } {
+    let check = last || !l.execs[idx].written
+    l.execs[idx].written = true
+    let e = l.execs[idx]
+    let t = e.toks()
+    let logs = TokBuf.new()
+    str_map_toks(mut logs, e.logs)
+    let id = e.id.clone()
+    let active = e.active
+    w.put(mut l.store, StoreKey.text(SK_EXECUTOR, id.view()), t.view(), 0, 0, if active { 1 } else { 0 })?
+    w.put(mut l.store, StoreKey.text(SK_EXEC_LOGS, id.view()), logs.view(), 0, 0, 0)?
+    l.exec_owner.insert(id, idx)
+    if check {
+        let n = l.store.kv.count(SK_EXECUTOR).to_i64()
+        let dead = n - l.active_execs
+        if dead > w.limits.retained_dead_executors.to_i64() { l.cleanup_executors(mut w, dead.to_u64())? }
+    }
+}
+
+/// The RDD's record: RDDStorageInfo with its distributions as of now (each
+/// cached until it changes) and its partitions by reference.
+priv fn StatusListener.rdd_toks(mut l: StatusListener, mut r: LiveRdd) -> TokBuf {
+    let hs: Vec<u32> = []
+    for d in r.distributions { hs.push(d.exec.java_hash().to_u32()) }
+    let order = sc_mutable_hash_order(hs)
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_long("id", r.info.id)
+    t.field_opt_text("name", r.info.name.clone())
+    t.field_long("numPartitions", r.info.num_partitions)
+    t.field_long("numCachedPartitions", r.partitions.len().to_i64())
+    t.field_str("storageLevel", storage_level_description(r.level))
+    t.field_long("memoryUsed", r.memory_used)
+    t.field_long("diskUsed", r.disk_used)
+    if !order.is_empty() {
+        t.key("dataDistribution")
+        t.begin_array()
+        for i in order {
+            if r.distributions[i].last.is_empty() {
+                let d = r.distributions[i]
+                let x = TokBuf.new()
+                let eidx = l.exec_index(d.exec)
+                let ex = l.execs[eidx]
+                x.begin_object()
+                if ex.host_port is .Some(hp) { x.field_text("address", hp.view()) } else { x.field_opt_text("address", ex.host.clone()) }
+                x.field_long("memoryUsed", d.memory_used)
+                x.field_long("memoryRemaining", ex.max_memory - ex.memory_used)
+                x.field_long("diskUsed", d.disk_used)
+                if ex.has_memory_info() {
+                    x.field_long("onHeapMemoryUsed", d.on_heap)
+                    x.field_long("offHeapMemoryUsed", d.off_heap)
+                    x.field_long("onHeapMemoryRemaining", ex.total_on_heap - ex.used_on_heap)
+                    x.field_long("offHeapMemoryRemaining", ex.total_off_heap - ex.used_off_heap)
+                }
+                x.end_object()
+                r.distributions[i].last = x.into_vec()
+            }
+            t.append(r.distributions[i].last.view_of())
+        }
+        t.end_array()
+    }
+    t.slot(SL_REF, rd_ref_param("partitions", StoreKey.ints(SK_RDD_PARTS, r.info.id, 0)).view_of())
+    t.end_object()
+    t
+}
+
+/// The arena index of an executor ID: live, dead, or last written.
+priv fn StatusListener.exec_index(l: StatusListener, eid: JText) -> u64 {
+    if l.live_execs.get_view(eid) is .Some(i) { return i }
+    if l.dead_execs.get_view(eid) is .Some(i) { return i }
+    if l.exec_owner.get_view(eid) is .Some(i) { return i }
+    0
+}
+
+priv fn StatusListener.write_rdd(mut l: StatusListener, mut w: ShsWriter, mut r: LiveRdd) needs { std.sys.Fs } fails { LoadFault } {
+    let t = l.rdd_toks(mut r)
+    r.written = true
+    w.put(mut l.store, StoreKey.ints(SK_RDD, r.info.id, 0), t.view(), 0, 0, 0)?
+}
+
+priv fn StatusListener.write_task(mut l: StatusListener, mut w: ShsWriter, lt: LiveTask) needs { std.sys.Fs } fails { LoadFault } {
+    let tid = lt.info.task_id
+    let b = std.bytes.Bytes.new()
+    let h = lt.record(l.now, mut b) catch { e => fail lf_of(e) }
+    let stage = ShsStageKey { id: lt.sid, attempt: lt.att }
+    if w.task_ends >= w.limits.base.max_task_ends { fail LoadFault.Limit }
+    let rec = w.lw.append(b.view_of(), mut w.sc) catch { e => fail lf_store(e) }
+    let completion = ck_add(h.launch, h.duration) catch { e => fail lf_of(e) }
+    l.store.tasks.add(stage, TaskIndexEntry { task_id: tid, rec, completion }) catch { e => fail lf_store(e) }
+    w.task_ends += 1
+}
+
+// ---------------------------------------------------------------- retention
+
+priv fn StatusListener.cleanup_executors(mut l: StatusListener, mut w: ShsWriter, dead: u64) needs { std.sys.Fs } fails { LoadFault } {
+    let n = to_remove(dead, w.limits.retained_dead_executors)
+    if n == 0 { return }
+    let inactive: Vec<(StoreKey, KvEntry)> = []
+    let all = l.store.kv.of_kind(SK_EXECUTOR)
+    for e in move all {
+        if e.1.flag == 0 { inactive.push(e) }
+    }
+    inactive.sort_by { a, b => jt_compare_java(a.0.t.view_of(), b.0.t.view_of()) }
+    for k in 0..std.num.min(n, inactive.len()) {
+        let key = inactive[k].0.clone()
+        w.delete(mut l.store, StoreKey.text(SK_EXEC_LOGS, key.t.view_of()))
+        w.delete(mut l.store, key)
+    }
+}
+
+priv fn StatusListener.cleanup_jobs(mut l: StatusListener, mut w: ShsWriter, count: u64) needs { std.sys.Fs } fails { LoadFault } {
+    let n = to_remove(count, w.limits.retained_jobs)
+    if n == 0 { return }
+    let done: Vec<(i64, i64)> = []
+    for e in l.store.kv.of_kind(SK_JOB) {
+        if e.1.m1 >= 0 && e.1.flag != JS_RUNNING && e.1.flag != JS_UNKNOWN { done.push((e.1.m1, e.0.a)) }
+    }
+    done.sort()
+    for k in 0..std.num.min(n, done.len()) { w.delete(mut l.store, StoreKey.ints(SK_JOB, done[k].1, 0)) }
+}
+
+priv fn StatusListener.cleanup_stages(mut l: StatusListener, mut w: ShsWriter, count: u64) needs { std.sys.Fs } fails { LoadFault } {
+    let n = to_remove(count, w.limits.retained_stages)
+    if n == 0 { return }
+    let cands: Vec<(i64, i64, i64)> = []
+    for e in l.store.kv.of_kind(SK_STAGE) {
+        if e.1.flag != SS_ACTIVE && e.1.flag != SS_PENDING { cands.push((e.1.m1, e.0.a, e.0.b)) }
+    }
+    cands.sort()
+    let gone: Set<ShsStageKey> = Set.new()
+    for k in 0..std.num.min(n, cands.len()) {
+        let key = ShsStageKey { id: cands[k].1, attempt: cands[k].2 }
+        w.delete(mut l.store, StoreKey.ints(SK_STAGE, key.id, key.attempt))
+        w.delete(mut l.store, StoreKey.ints(SK_SPEC, key.id, key.attempt))
+        l.store.tasks.drop_stage(key)
+        let _ = gone.insert(key)
+    }
+    let all = l.store.kv.of_kind(SK_EXEC_STAGE)
+    for e in all {
+        if gone.contains(ShsStageKey { id: e.0.a, attempt: e.0.b }) { w.delete(mut l.store, e.0) }
+    }
+}
+
+priv fn StatusListener.cleanup_tasks(mut l: StatusListener, mut w: ShsWriter, mut st: LiveStage) {
+    let key = st.key()
+    let n = to_remove(st.saved_tasks.to_u64(), w.limits.retained_tasks_per_stage)
+    let removed = if n > 0 { l.store.tasks.remove_oldest(key, n) } else { 0 }
+    if removed > 0 && w.task_ends >= removed { w.task_ends -= removed }
+    st.saved_tasks -= removed.to_i64()
+    st.cleaning = false
+}
+
+// ---------------------------------------------------------------- lookups
+
+priv fn props_get(p: Option<Vec<(JText, Option<JText>)>>, key: str) -> Option<JText> {
+    let .Some(m) = p else { return .None }
+    let found: Option<JText> = .None
+    for e in m {
+        if e.0.eq_str(key) { found = e.1.clone() }
+    }
+    found
+}
+
+priv fn StatusListener.get_or_create_exec(mut l: StatusListener, mut w: ShsWriter, eid: JText, t: i64) -> u64 needs { std.sys.Fs } fails { LoadFault } {
+    if l.live_execs.get_view(eid) is .Some(i) { return i }
+    if w.executors >= w.limits.max_executors { fail LoadFault.Limit }
+    w.executors += 1
+    l.active_execs += 1
+    l.execs.push(LiveExecutor.new(eid.clone(), t))
+    let idx = l.execs.len() - 1
+    l.live_execs.insert(eid.clone(), idx)
+    idx
+}
+
+priv fn StatusListener.take_stage(mut l: StatusListener, key: ShsStageKey) -> Option<LiveStage> { l.live_stages.remove(key) }
+
+priv fn StatusListener.put_stage(mut l: StatusListener, move st: LiveStage) {
+    let k = st.key()
+    l.live_stages.insert(k, st)
+}
+
+/// get_or_create_stage: the live stage for `info`'s key, with `info` replaced.
+priv fn StatusListener.stage_for(mut l: StatusListener, mut w: ShsWriter, info: StageInfo) -> LiveStage needs { std.sys.Fs } fails { LoadFault } {
+    let key = ShsStageKey { id: info.stage_id, attempt: info.attempt }
+    if l.live_stages.remove(key) is .Some(st) {
+        st.info = info.clone()
+        return st
+    }
+    if !l.stage_keys.contains(key) {
+        if w.stage_attempts >= w.limits.base.max_stage_attempts { fail LoadFault.Limit }
+        w.stage_attempts += 1
+        let _ = l.stage_keys.insert(key)
+    }
+    LiveStage.new(info.clone())
+}
+
+priv fn StatusListener.exec_active_for_live_stages(l: StatusListener, remove_time: i64) -> bool {
+    for st in l.live_stages.values_view() {
+        if (st.info.submission ?? 0) < remove_time { return true }
+    }
+    false
+}
+
+// ---------------------------------------------------------------- events
+
+/// Applies one decoded event.
+pub fn StatusListener.on_event(mut l: StatusListener, mut w: ShsWriter, ev: ShsEvent) needs { std.sys.Fs } fails { LoadFault } {
+    match ev {
+        .AppStart { id, time, driver_logs, driver_attrs, .. } => {
+            if id.is_none() { return }
+            l.app_start = .Some(time)
+            if driver_logs is .Some(dl) {
+                if l.live_execs.get_view(JText.from_str("driver")) is .Some(i) {
+                    l.execs[i].logs = json_map_ordered(dl)
+                    l.execs[i].attrs = json_map_ordered(driver_attrs ?? [])
+                    l.write_executor(mut w, i, false)?
+                }
+            }
+        },
+        .AppEnd { time } => l.app_end = time,
+        .RpAdded { id, exec, task } => l.on_rp(mut w, id, exec, task)?,
+        .Env { jvm, spark, hadoop, system, metrics, classpath } => {
+            if props_get(.Some(spark.clone()), "spark.task.cpus") is .Some(c) {
+                l.default_cpus = jd_exact_long(c.view()) ?? l.default_cpus
+            }
+            l.env = .Some(ShsEnv { jvm: jvm.clone(), spark: spark.clone(), hadoop: hadoop.clone(), system: system.clone(),
+                metrics: metrics.clone(), classpath: classpath.clone() })
+        },
+        .ExecAdded { time, id, host, cores, logs, attrs, resources, rp } => {
+            let eid = id.clone() ?? JText.empty()
+            let i = l.get_or_create_exec(mut w, eid, time)?
+            let cpus: f64 = l.default_cpus.to_f64()
+            if l.rp_cpus.get_view(rp) is .Some(c) && c is .Some(x) { cpus = x.to_i64().to_f64() }
+            l.execs[i].host = host.clone()
+            l.execs[i].active = true
+            l.execs[i].total_cores = cores
+            l.execs[i].max_tasks = if cpus != 0.0 { (cores.to_f64() / cpus).to_i64() } else { 0 }
+            l.execs[i].logs = json_map_ordered(logs)
+            l.execs[i].resources = resources.clone()
+            l.execs[i].attrs = json_map_ordered(attrs)
+            l.execs[i].rp = rp
+        },
+        .ExecRemoved { time, id, reason } => l.on_exec_removed(mut w, id.clone() ?? JText.empty(), time, reason.clone())?,
+        .Exclusion { executor, host, stage, node, on } => l.on_exclusion(mut w, executor.clone(), host.clone(), stage, node, on)?,
+        .JobStart { jid, time, sids, props, infos } => l.on_job_start(mut w, jid, time, sids, props.clone(), infos)?,
+        .JobEnd { jid, time, ok } => l.on_job_end(mut w, jid, time, ok)?,
+        .StageSubmitted { info, props } => l.on_stage_submitted(mut w, info, props.clone())?,
+        .TaskStart { sid, att, info } => l.on_task_start(mut w, sid, att, info)?,
+        .TaskEnd { sid, att, reason, info, em, tm } => l.on_task_end(mut w, sid, att, reason, info, em, tm)?,
+        .StageCompleted { info } => l.on_stage_completed(mut w, info)?,
+        .BmAdded { bm, max, time, on, off } => {
+            let .Some(b) = bm else { return }
+            let i = l.get_or_create_exec(mut w, b.executor_id.clone() ?? JText.empty(), time)?
+            let hp = std.bytes.Bytes.new()
+            if b.host is .Some(h) { hp.push_bytes(h.view()) } else { hp.push_str("null") }
+            hp.push_byte(':')
+            hp.push_i64(b.port)
+            l.execs[i].host_port = .Some(JText.from_wtf8(hp.view_of()))
+            if on is .Some(x) {
+                l.execs[i].total_on_heap = x
+                l.execs[i].total_off_heap = off ?? 0
+                l.execs[i].used_on_heap = 0
+                l.execs[i].used_off_heap = 0
+            }
+            l.execs[i].active = true
+            l.execs[i].max_memory = max
+        },
+        .Unpersist { rdd } => l.on_unpersist(mut w, rdd)?,
+        .ExecMetricsUpdate { id, accs, execs } => l.on_metrics_update(mut w, id.clone() ?? JText.empty(), accs, execs)?,
+        .StageExecMetrics { id, sid, att, em } => {
+            let eid = id.clone() ?? JText.empty()
+            let idx: Option<u64> = if l.live_execs.get_view(eid) is .Some(i) { .Some(i) } else if l.dead_execs.get_view(eid) is .Some(i) { .Some(i) } else { .None }
+            if idx is .Some(i) {
+                if peak_update(mut l.execs[i].peak, em) { l.write_executor(mut w, i, false)? }
+            }
+            l.stage_peaks(mut w, sid, att, eid, em)?
+        },
+        .BlockUpdated { bm, block, level, mem, disk } => l.on_block_updated(mut w, bm, block, level, mem, disk)?,
+        .MiscProcess { id, time, host_port, cores, logs } => {
+            let pid = id.clone() ?? JText.empty()
+            if !l.live_misc.contains(pid) {
+                l.live_misc.insert(pid.clone(), LiveMisc { id: pid.clone(), add_time: time, host_port: .None, active: true, cores: 0, logs: [] })
+            }
+            let .Some(p) = l.live_misc.remove(pid) else { return }
+            p.logs = str_map_ordered(logs)
+            p.host_port = host_port.clone()
+            p.active = true
+            p.cores = cores
+            let t = TokBuf.new()
+            t.begin_object()
+            t.field_text("id", p.id.view())
+            t.field_opt_text("hostPort", p.host_port.clone())
+            t.field_bool("isActive", p.active)
+            t.field_long("totalCores", p.cores)
+            t.field_date("addTime", p.add_time)
+            t.key("processLogs")
+            str_map_toks(mut t, p.logs)
+            t.end_object()
+            w.put(mut l.store, StoreKey.text(SK_PROCESS, pid.view()), t.view(), 0, 0, 0)?
+            l.live_misc.insert(pid, p)
+        },
+        _ => {},
+    }
+}
+
+priv fn StatusListener.on_rp(mut l: StatusListener, mut w: ShsWriter, id: i64, exec: Vec<(JText, ExecReq)>, task: Vec<(JText, TaskReq)>) needs { std.sys.Fs } fails { LoadFault } {
+    let cpus: Option<f64> = .None
+    for e in task {
+        if e.0.eq_str("cpus") { cpus = .Some(e.1.amount) }
+    }
+    l.rp_cpus.insert(id, cpus)
+    // Both maps come from properties().asScala.map(...).toMap: a mutable
+    // HashSet of pairs, then an immutable Map. The values hash as Seq.
+    let ekh: Vec<u32> = []
+    let evh: Vec<u32> = []
+    for e in exec {
+        ekh.push(e.0.java_hash().to_u32())
+        let n = if e.1.name is .Some(x) { x.java_hash().to_u32() } else { 0 }
+        let s = if e.1.script is .Some(x) { x.java_hash().to_u32() } else { 0 }
+        let v = if e.1.vendor is .Some(x) { x.java_hash().to_u32() } else { 0 }
+        evh.push(sc_seq_hash([n, sc_long_hash(e.1.amount), s, v]))
+    }
+    let tkh: Vec<u32> = []
+    let tvh: Vec<u32> = []
+    for e in task {
+        tkh.push(e.0.java_hash().to_u32())
+        let n = if e.1.name is .Some(x) { x.java_hash().to_u32() } else { 0 }
+        tvh.push(sc_seq_hash([n, sc_double_hash(e.1.amount)]))
+    }
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_long("id", id)
+    t.key("executorResources")
+    t.begin_object()
+    for i in sc_json_object_map_order(ekh, evh) {
+        let r = exec[i]
+        t.key_text(r.0.view())
+        t.begin_object()
+        t.field_opt_text("resourceName", r.1.name.clone())
+        t.field_long("amount", r.1.amount)
+        t.field_opt_text("discoveryScript", r.1.script.clone())
+        t.field_opt_text("vendor", r.1.vendor.clone())
+        t.end_object()
+    }
+    t.end_object()
+    t.key("taskResources")
+    t.begin_object()
+    for i in sc_json_object_map_order(tkh, tvh) {
+        let r = task[i]
+        t.key_text(r.0.view())
+        t.begin_object()
+        t.field_opt_text("resourceName", r.1.name.clone())
+        t.field_double("amount", r.1.amount)
+        t.end_object()
+    }
+    t.end_object()
+    t.end_object()
+    w.put(mut l.store, StoreKey.ints(SK_RP, id, 0), t.view(), 0, 0, 0)?
+}
+
+priv fn StatusListener.on_exec_removed(mut l: StatusListener, mut w: ShsWriter, eid: JText, time: i64, reason: Option<JText>) needs { std.sys.Fs } fails { LoadFault } {
+    let .Some(i) = l.live_execs.remove(eid) else { return }
+    l.active_execs = std.num.max(0, l.active_execs - 1)
+    l.execs[i].active = false
+    l.execs[i].remove_time = .Some(time)
+    l.execs[i].remove_reason = reason.clone()
+    l.write_executor(mut w, i, true)?
+    for rid in l.rdd_order.clone() {
+        let .Some(r) = l.live_rdds.remove(rid) else { continue }
+        let had = r.distribution_index(eid)
+        if had is .Some(k) {
+            let _ = try r.distributions.remove(k)
+            l.write_rdd(mut w, mut r)?
+        }
+        l.live_rdds.insert(rid, r)
+    }
+    for rid in l.rdd_order.clone() {
+        let .Some(r) = l.live_rdds.remove(rid) else { continue }
+        let k: u64 = 0
+        while k < r.partitions.len() {
+            if !r.partitions[k].executors.contains(eid) {
+                k += 1
+                continue
+            }
+            let n = r.partitions[k].executors.len().to_i64()
+            let mu = r.partitions[k].memory_used
+            let du = r.partitions[k].disk_used
+            if n == 1 {
+                let _ = try r.partitions.remove(k)
+                r.memory_used = ck_max0(r.memory_used, - mu) catch { e => fail lf_of(e) }
+                r.disk_used = ck_max0(r.disk_used, - du) catch { e => fail lf_of(e) }
+                continue
+            }
+            r.memory_used = ck_max0(r.memory_used, - (mu / n)) catch { e => fail lf_of(e) }
+            r.disk_used = ck_max0(r.disk_used, - (du / n)) catch { e => fail lf_of(e) }
+            let keep: Vec<JText> = []
+            for e in r.partitions[k].executors {
+                if e != eid { keep.push(e.clone()) }
+            }
+            r.partitions[k].executors = keep
+            r.partitions[k].memory_used = ck_max0(mu, - (mu / n)) catch { e => fail lf_of(e) }
+            r.partitions[k].disk_used = ck_max0(du, - (du / n)) catch { e => fail lf_of(e) }
+            k += 1
+        }
+        l.write_rdd(mut w, mut r)?
+        l.live_rdds.insert(rid, r)
+    }
+    if l.exec_active_for_live_stages(time) { l.dead_execs.insert(eid.clone(), i) }
+}
+
+priv fn StatusListener.on_exclusion(mut l: StatusListener, mut w: ShsWriter, executor: Option<JText>, host: Option<JText>, stage: Option<(i64, i64)>, node: bool, on: bool) needs { std.sys.Fs } fails { LoadFault } {
+    let _ = w.executors
+    if stage is .Some(s) {
+        let key = ShsStageKey { id: s.0, attempt: s.1 }
+        let targets: Vec<JText> = []
+        if node {
+            for i in l.live_execs.values_view() {
+                let e = l.execs[i]
+                if e.host is .Some(hh) && host is .Some(h) && hh == h && !e.id.eq_str("driver") { targets.push(e.id.clone()) }
+            }
+        } else if executor is .Some(x) {
+            targets.push(x.clone())
+        }
+        if l.take_stage(key) is .Some(st) {
+            for eid in targets {
+                let k = st.summary(eid.clone())
+                st.summaries[k].excluded = true
+                if !st.excluded_execs.contains(eid) { st.excluded_execs.push(eid.clone()) }
+            }
+            l.put_stage(st)
+        }
+        // The executors' excluded stages.
+        for i in l.live_execs.values_view() {
+            let hit = if node {
+                l.execs[i].hostname() == (host.clone() ?? JText.empty()) && !l.execs[i].id.eq_str("driver")
+            } else {
+                executor is .Some(x) && l.execs[i].id == x
+            }
+            if hit && !l.execs[i].excluded_in_stages.contains(s.0) {
+                l.execs[i].excluded_in_stages.push(s.0)
+                l.execs[i].excluded_in_stages.sort()
+            }
+        }
+        return
+    }
+    for i in l.live_execs.values_view() {
+        let hit = if node {
+            l.execs[i].hostname() == (host.clone() ?? JText.empty()) && !l.execs[i].id.eq_str("driver")
+        } else {
+            executor is .Some(x) && l.execs[i].id == x
+        }
+        if hit { l.execs[i].excluded = on }
+    }
+}
+
+priv fn StatusListener.on_job_start(mut l: StatusListener, mut w: ShsWriter, jid: i64, time: i64, sids: Vec<i64>, props: Option<Vec<(JText, Option<JText>)>>, infos: Vec<StageInfo>) needs { std.sys.Fs } fails { LoadFault } {
+    let num_tasks: i64 = 0
+    for s in infos {
+        if s.completion.is_none() { num_tasks = ck_add(num_tasks, s.num_tasks) catch { e => fail lf_of(e) } }
+    }
+    // The name of the stage with the highest ID (a stable sort: the last of equals).
+    let name: Option<JText> = .None
+    let best: Option<i64> = .None
+    for s in infos {
+        if best.is_none() || s.stage_id >= (best ?? 0) {
+            best = .Some(s.stage_id)
+            name = s.name.clone()
+        }
+    }
+    if infos.is_empty() { name = .Some(JText.empty()) }
+    let tags: Vec<JText> = []
+    if props_get(props.clone(), "spark.job.tags") is .Some(t) {
+        let b = t.view()
+        let start: u64 = 0
+        for i in 0..(b.len() + 1) {
+            if i == b.len() || b[i] == ',' {
+                if i > start {
+                    let tag = JText.from_wtf8(b[start..i])
+                    if !tags.contains(tag) { tags.push(tag) }
+                }
+                start = i + 1
+            }
+        }
+        tags.sort_by { a, c => a.compare_java(c) }
+    }
+    if !l.job_ids.contains(jid) {
+        if w.jobs >= w.limits.base.max_jobs { fail LoadFault.Limit }
+        w.jobs += 1
+        let _ = l.job_ids.insert(jid)
+    }
+    l.jobs.push(LiveJob {
+        jid, name, desc: props_get(props.clone(), "spark.job.description"), sub: if time > 0 { .Some(time) } else { .None },
+        stage_ids: sids.clone(), group: props_get(props.clone(), "spark.jobGroup.id"), tags, num_tasks, active_tasks: 0,
+        completed_tasks: 0, failed_tasks: 0, killed_tasks: 0, completed_indices: Set.new(), killed_summary: [],
+        skipped_tasks: 0, skipped_stages: Set.new(), status: JS_RUNNING, completion: .None, completed_stages: Set.new(),
+        active_stages: 0, failed_stages: 0, written: false,
+    })
+    let idx = l.jobs.len() - 1
+    l.live_jobs.insert(jid, idx)
+    for info in infos {
+        let st = l.stage_for(mut w, info)?
+        st.jobs.push(idx)
+        if !st.job_ids.contains(jid) { st.job_ids.push(jid) }
+        l.put_stage(st)
+    }
+}
+
+priv fn StatusListener.on_job_end(mut l: StatusListener, mut w: ShsWriter, jid: i64, time: i64, ok: bool) needs { std.sys.Fs } fails { LoadFault } {
+    let .Some(idx) = l.live_jobs.remove(jid) else { return }
+    let keys: Vec<ShsStageKey> = []
+    for k in l.live_stages.keys_view() { keys.push(k) }
+    for key in keys {
+        let in_job = l.jobs[idx].stage_ids.contains(key.id)
+        let pending = if l.live_stages.get_view(key) is .Some(s) { s.status == SS_PENDING } else { false }
+        if !(in_job && pending) { continue }
+        let .Some(st) = l.take_stage(key) else { continue }
+        st.status = SS_SKIPPED
+        let _ = l.jobs[idx].skipped_stages.insert(st.info.stage_id)
+        l.jobs[idx].skipped_tasks = ck_add(l.jobs[idx].skipped_tasks, st.info.num_tasks) catch { e => fail lf_of(e) }
+        l.write_stage(mut w, mut st, true)?
+        l.write_stage_peaks(mut w, st)?
+    }
+    l.jobs[idx].status = if ok { JS_SUCCEEDED } else { JS_FAILED }
+    l.jobs[idx].completion = if time > 0 { .Some(time) } else { .None }
+    l.write_job(mut w, idx, true)?
+}
+
+priv fn StatusListener.on_stage_submitted(mut l: StatusListener, mut w: ShsWriter, info: StageInfo, props: Option<Vec<(JText, Option<JText>)>>) needs { std.sys.Fs } fails { LoadFault } {
+    let st = l.stage_for(mut w, info)?
+    st.status = SS_ACTIVE
+    st.pool = props_get(props.clone(), "spark.scheduler.pool") ?? JText.from_str("default")
+    let jobs: Vec<u64> = []
+    let ids: Vec<i64> = []
+    for idx in l.live_jobs.values_view() {
+        if l.jobs[idx].stage_ids.contains(st.info.stage_id) {
+            jobs.push(idx)
+            ids.push(l.jobs[idx].jid)
+        }
+    }
+    st.jobs = jobs
+    st.job_ids = ids
+    st.description = props_get(props.clone(), "spark.job.description")
+    for idx in st.jobs {
+        let _ = l.jobs[idx].completed_stages.remove(st.info.stage_id)
+        l.jobs[idx].active_stages += 1
+    }
+    for r in st.info.rdds {
+        if storage_level_valid(r.level) && !l.live_rdds.contains(r.id) {
+            l.live_rdds.insert(r.id, LiveRdd { info: r.clone(), level: r.level, memory_used: 0, disk_used: 0,
+                partitions: [], distributions: [], written: false })
+            l.rdd_order.push(r.id)
+        }
+    }
+    l.put_stage(st)
+}
+
+priv fn StatusListener.on_task_start(mut l: StatusListener, mut w: ShsWriter, sid: i64, att: i64, info: TaskInfo) needs { std.sys.Fs } fails { LoadFault } {
+    if !l.live_tasks.contains(info.task_id) {
+        if w.task_starts >= w.limits.base.max_task_starts { fail LoadFault.Limit }
+        w.task_starts += 1
+    }
+    l.live_tasks.insert(info.task_id, LiveTask { info: info.clone(), sid, att, last_update: l.now, metrics: metrics_of(-1), error: .None })
+    let key = ShsStageKey { id: sid, attempt: att }
+    if l.take_stage(key) is .Some(st) {
+        if info.speculative {
+            let sp = st.spec ?? LiveSpec { num: 0, active: 0, completed: 0, failed: 0, killed: 0, written: false }
+            sp.active += 1
+            sp.num += 1
+            l.write_spec(mut w, key, sp)?
+            st.spec = .Some(sp)
+        }
+        st.active_tasks += 1
+        st.first_launch = .Some(if st.first_launch is .Some(f) { std.num.min(f, info.launch) } else { info.launch })
+        let eid = info.executor_id.clone() ?? JText.empty()
+        let cur = st.active_per_exec.get_view(eid) ?? 0
+        st.active_per_exec.insert(eid, cur + 1)
+        for idx in st.jobs { l.jobs[idx].active_tasks += 1 }
+        st.saved_tasks += 1
+        if st.saved_tasks.to_u64() > w.limits.retained_tasks_per_stage && !st.cleaning {
+            st.cleaning = true
+            l.cleanup_tasks(mut w, mut st)
+        }
+        l.put_stage(st)
+    }
+    let eid = info.executor_id.clone() ?? JText.empty()
+    if l.live_execs.get_view(eid) is .Some(i) {
+        l.execs[i].active_tasks += 1
+        l.execs[i].total_tasks += 1
+    }
+}
+
+priv fn StatusListener.on_task_end(mut l: StatusListener, mut w: ShsWriter, sid: i64, att: i64, reason: Reason, info: TaskInfo, em: Vec<i64>, tm: Vec<i64>) needs { std.sys.Fs } fails { LoadFault } {
+    let delta: Option<Vec<i64>> = .None
+    if l.live_tasks.remove(info.task_id) is .Some(task) {
+        task.info = info.clone()
+        task.error = if reason.kind == RS_SUCCESS { .None } else if reason.kind == RS_KILLED { .Some(reason.kill_key.clone()) } else { .Some(reason.error.clone()) }
+        let old = task.metrics.clone()
+        task.metrics = tm.clone()
+        delta = .Some(if old[0] >= 0 { metrics_add(tm, old, -1) catch { e => fail lf_of(e) } } else { tm.clone() })
+        l.write_task(mut w, task)?
+    }
+    let k = reason.kind
+    let cd: i64 = 0
+    let fd: i64 = 0
+    let kd: i64 = 0
+    let ad: i64 = 1
+    if k == RS_SUCCESS {
+        cd = 1
+    } else if k == RS_KILLED || k == RS_COMMIT_DENIED {
+        kd = 1
+    } else if k == RS_RESUBMITTED {
+        fd = 1
+        ad = 0
+    } else {
+        fd = 1
+    }
+    let eid = info.executor_id.clone() ?? JText.empty()
+    let duration = ck_sub(info.finish_time, info.launch) catch { e => fail lf_of(e) }
+    let key = ShsStageKey { id: sid, attempt: att }
+    if l.take_stage(key) is .Some(st) {
+        if delta is .Some(d) { st.metrics = metrics_add(st.metrics, d, 1) catch { e => fail lf_of(e) } }
+        st.active_tasks -= ad
+        st.completed_tasks += cd
+        if cd > 0 { let _ = st.completed_indices.insert(info.index) }
+        st.failed_tasks += fd
+        st.killed_tasks += kd
+        if kd > 0 { count_map_bump(mut st.killed_summary, reason.kill_key.clone()) }
+        let cur = st.active_per_exec.get_view(eid) ?? 0
+        st.active_per_exec.insert(eid.clone(), cur - ad)
+        let _ = peak_update(mut st.peak, em)
+        let si = st.summary(eid.clone())
+        let _ = peak_update(mut st.summaries[si].peak, em)
+        let remove = st.active_tasks == 0 && (st.status == SS_COMPLETE || st.status == SS_FAILED)
+        if remove { l.write_stage(mut w, mut st, true)? }
+        let task_index = (sid << 32) | (info.index & 0xffff_ffff)
+        for idx in st.jobs {
+            l.jobs[idx].active_tasks -= ad
+            l.jobs[idx].completed_tasks += cd
+            if cd > 0 { let _ = l.jobs[idx].completed_indices.insert(task_index) }
+            l.jobs[idx].failed_tasks += fd
+            l.jobs[idx].killed_tasks += kd
+            if kd > 0 { count_map_bump(mut l.jobs[idx].killed_summary, reason.kill_key.clone()) }
+            if remove { l.write_job(mut w, idx, false)? }
+        }
+        if k != RS_RESUBMITTED {
+            st.summaries[si].task_time = ck_add(st.summaries[si].task_time, duration) catch { e => fail lf_of(e) }
+        }
+        st.summaries[si].succeeded += cd
+        st.summaries[si].failed += fd
+        st.summaries[si].killed += kd
+        if delta is .Some(d) {
+            st.summaries[si].metrics = metrics_add(st.summaries[si].metrics, d, 1) catch { e => fail lf_of(e) }
+        }
+        if (st.active_per_exec.get_view(eid) ?? 0) == 0 { l.write_summary(mut w, st.summaries[si])? }
+        if info.speculative {
+            let sp = st.spec ?? LiveSpec { num: 0, active: 0, completed: 0, failed: 0, killed: 0, written: false }
+            sp.active -= ad
+            sp.completed += cd
+            sp.failed += fd
+            sp.killed += kd
+            l.write_spec(mut w, key, sp)?
+            st.spec = .Some(sp)
+        }
+        if !st.cleaning && st.saved_tasks.to_u64() > w.limits.retained_tasks_per_stage {
+            st.cleaning = true
+            l.cleanup_tasks(mut w, mut st)
+        }
+        if remove {
+            l.write_stage_peaks(mut w, st)?
+        } else {
+            l.put_stage(st)
+        }
+    }
+    if l.live_execs.get_view(eid) is .Some(i) {
+        l.execs[i].active_tasks -= ad
+        l.execs[i].completed_tasks += cd
+        l.execs[i].failed_tasks += fd
+        let _ = peak_update(mut l.execs[i].peak, em)
+        if k != RS_RESUBMITTED {
+            let ex = l.execs[i]
+            let r = try {
+                let td = ck_add(ex.total_duration, duration)?
+                let gc = ck_add(ex.total_gc, tm[TM_JVM_GC_TIME])?
+                let inp = ck_add(ex.total_input, tm[TM_INPUT_BYTES_READ])?
+                let sr = ck_add(ex.total_shuffle_read, ck_add(tm[TM_SHUFFLE_LOCAL_BYTES_READ], tm[TM_SHUFFLE_REMOTE_BYTES_READ])?)?
+                let sw = ck_add(ex.total_shuffle_write, tm[TM_SHUFFLE_BYTES_WRITTEN])?
+                (td, gc, inp, sr, sw)
+            }
+            let .Ok(v) = r else { fail LoadFault.Overflow }
+            l.execs[i].total_duration = v.0
+            l.execs[i].total_gc = v.1
+            l.execs[i].total_input = v.2
+            l.execs[i].total_shuffle_read = v.3
+            l.execs[i].total_shuffle_write = v.4
+        }
+        if l.execs[i].active_tasks == 0 { l.write_executor(mut w, i, false)? }
+    }
+}
+
+priv fn StatusListener.on_stage_completed(mut l: StatusListener, mut w: ShsWriter, info: StageInfo) needs { std.sys.Fs } fails { LoadFault } {
+    let key = ShsStageKey { id: info.stage_id, attempt: info.attempt }
+    if l.take_stage(key) is .Some(st) {
+        st.info = info.clone()
+        for es in st.summaries { l.write_summary(mut w, es)? }
+        st.status = if info.failure.is_some() { SS_FAILED } else if info.submission.is_some() { SS_COMPLETE } else { SS_SKIPPED }
+        for idx in st.jobs {
+            if st.status == SS_COMPLETE {
+                let _ = l.jobs[idx].completed_stages.insert(info.stage_id)
+            } else if st.status == SS_SKIPPED {
+                let _ = l.jobs[idx].skipped_stages.insert(info.stage_id)
+                l.jobs[idx].skipped_tasks = ck_add(l.jobs[idx].skipped_tasks, info.num_tasks) catch { e => fail lf_of(e) }
+            } else {
+                l.jobs[idx].failed_stages += 1
+            }
+            l.jobs[idx].active_stages -= 1
+        }
+        for eid in st.excluded_execs {
+            if l.live_execs.get_view(eid) is .Some(i) {
+                let keep: Vec<i64> = []
+                for s in l.execs[i].excluded_in_stages {
+                    if s != info.stage_id { keep.push(s) }
+                }
+                l.execs[i].excluded_in_stages = keep
+            }
+        }
+        let remove = st.active_tasks == 0
+        l.write_stage(mut w, mut st, remove)?
+        if remove { l.write_stage_peaks(mut w, st)? } else { l.put_stage(st) }
+    }
+    let keep: Map<JText, u64> = Map.new()
+    l.dead_execs.for_each { k, i =>
+        let rt = l.execs[i].remove_time ?? 0
+        if l.exec_active_for_live_stages(rt) { keep.insert(k.clone(), i) }
+    }
+    l.dead_execs = keep
+}
+
+priv fn StatusListener.on_unpersist(mut l: StatusListener, mut w: ShsWriter, rid: i64) needs { std.sys.Fs } fails { LoadFault } {
+    if l.live_rdds.remove(rid) is .Some(r) {
+        for p in r.partitions {
+            for eid in p.executors {
+                if l.live_execs.get_view(eid) is .Some(i) { l.execs[i].rdd_blocks -= 1 }
+            }
+        }
+        for d in r.distributions {
+            if l.live_execs.get_view(d.exec) is .Some(i) {
+                let r2 = try {
+                    if l.execs[i].has_memory_info() {
+                        if r.level.off_heap {
+                            l.execs[i].used_off_heap = ck_max0(l.execs[i].used_off_heap, - d.off_heap)?
+                        } else {
+                            l.execs[i].used_on_heap = ck_max0(l.execs[i].used_on_heap, - d.on_heap)?
+                        }
+                    }
+                    l.execs[i].memory_used = ck_max0(l.execs[i].memory_used, - d.memory_used)?
+                    l.execs[i].disk_used = ck_max0(l.execs[i].disk_used, - d.disk_used)?
+                }
+                if r2.is_err() { fail LoadFault.Overflow }
+            }
+        }
+        let keep: Vec<i64> = []
+        for x in l.rdd_order {
+            if x != rid { keep.push(x) }
+        }
+        l.rdd_order = keep
+    }
+    w.delete(mut l.store, StoreKey.ints(SK_RDD, rid, 0))
+}
+
+/// TaskMetrics.fromAccumulatorInfos: counters from internal accumulator updates.
+priv fn metrics_from_accums(ups: [Acc]) -> Vec<i64> {
+    let m = metrics_of(0)
+    for a in ups {
+        let .Some(n) = a.name else { continue }
+        let .Long(v) = a.update else { continue }
+        let f = acc_metric_slot(n)
+        if f < TM_COUNT { m[f] = v }
+    }
+    m
+}
+
+priv fn acc_metric_slot(n: JText) -> u64 {
+    let names: [str; 25] = ["internal.metrics.executorDeserializeTime", "internal.metrics.executorDeserializeCpuTime",
+        "internal.metrics.executorRunTime", "internal.metrics.executorCpuTime", "internal.metrics.resultSize",
+        "internal.metrics.jvmGCTime", "internal.metrics.resultSerializationTime", "internal.metrics.memoryBytesSpilled",
+        "internal.metrics.diskBytesSpilled", "internal.metrics.peakExecutionMemory", "internal.metrics.input.bytesRead",
+        "internal.metrics.input.recordsRead", "internal.metrics.output.bytesWritten", "internal.metrics.output.recordsWritten",
+        "internal.metrics.shuffle.read.remoteBlocksFetched", "internal.metrics.shuffle.read.localBlocksFetched",
+        "internal.metrics.shuffle.read.fetchWaitTime", "internal.metrics.shuffle.read.remoteBytesRead",
+        "internal.metrics.shuffle.read.remoteBytesReadToDisk", "internal.metrics.shuffle.read.localBytesRead",
+        "internal.metrics.shuffle.read.recordsRead", "internal.metrics.shuffle.read.remoteReqsDuration",
+        "internal.metrics.shuffle.write.bytesWritten", "internal.metrics.shuffle.write.writeTime",
+        "internal.metrics.shuffle.write.recordsWritten"]
+    let slots: [u64; 25] = [TM_EXECUTOR_DESERIALIZE_TIME, TM_EXECUTOR_DESERIALIZE_CPU_TIME, TM_EXECUTOR_RUN_TIME,
+        TM_EXECUTOR_CPU_TIME, TM_RESULT_SIZE, TM_JVM_GC_TIME, TM_RESULT_SERIALIZATION_TIME, TM_MEMORY_BYTES_SPILLED,
+        TM_DISK_BYTES_SPILLED, TM_PEAK_EXECUTION_MEMORY, TM_INPUT_BYTES_READ, TM_INPUT_RECORDS_READ, TM_OUTPUT_BYTES_WRITTEN,
+        TM_OUTPUT_RECORDS_WRITTEN, TM_SHUFFLE_REMOTE_BLOCKS_FETCHED, TM_SHUFFLE_LOCAL_BLOCKS_FETCHED,
+        TM_SHUFFLE_FETCH_WAIT_TIME, TM_SHUFFLE_REMOTE_BYTES_READ, TM_SHUFFLE_REMOTE_BYTES_READ_TO_DISK,
+        TM_SHUFFLE_LOCAL_BYTES_READ, TM_SHUFFLE_RECORDS_READ, TM_SHUFFLE_REMOTE_REQS_DURATION, TM_SHUFFLE_BYTES_WRITTEN,
+        TM_SHUFFLE_WRITE_TIME, TM_SHUFFLE_RECORDS_WRITTEN]
+    for i in 0..names.len() {
+        if n.eq_str(names[i]) { return slots[i] }
+    }
+    TM_COUNT
+}
+
+priv fn StatusListener.on_metrics_update(mut l: StatusListener, mut w: ShsWriter, eid: JText, accs: Vec<(i64, i64, i64, Vec<Acc>)>, execs: Vec<(i64, i64, Vec<i64>)>) needs { std.sys.Fs } fails { LoadFault } {
+    for a in accs {
+        let .Some(task) = l.live_tasks.remove(a.0) else { continue }
+        let m = metrics_from_accums(a.3)
+        let old = task.metrics.clone()
+        task.metrics = m.clone()
+        let delta = if old[0] >= 0 { metrics_add(m, old, -1) catch { e => fail lf_of(e) } } else { m.clone() }
+        l.live_tasks.insert(a.0, task)
+        let key = ShsStageKey { id: a.1, attempt: a.2 }
+        if l.take_stage(key) is .Some(st) {
+            st.metrics = metrics_add(st.metrics, delta, 1) catch { e => fail lf_of(e) }
+            let si = st.summary(eid.clone())
+            st.summaries[si].metrics = metrics_add(st.summaries[si].metrics, delta, 1) catch { e => fail lf_of(e) }
+            l.put_stage(st)
+        }
+    }
+    for x in execs {
+        if l.live_execs.get_view(eid) is .Some(i) {
+            if peak_update(mut l.execs[i].peak, x.2) { l.write_executor(mut w, i, false)? }
+        }
+        l.stage_peaks(mut w, x.0, x.1, eid.clone(), x.2)?
+    }
+}
+
+priv fn StatusListener.stage_peaks(mut l: StatusListener, mut w: ShsWriter, sid: i64, att: i64, eid: JText, em: [i64]) needs { std.sys.Fs } fails { LoadFault } {
+    let key = ShsStageKey { id: sid, attempt: att }
+    let .Some(st) = l.take_stage(key) else { return }
+    if peak_update(mut st.peak, em) { l.write_stage(mut w, mut st, false)? }
+    let si = st.summary(eid.clone())
+    if peak_update(mut st.summaries[si].peak, em) { l.write_summary(mut w, st.summaries[si])? }
+    l.put_stage(st)
+}
+
+priv fn StatusListener.exec_mem_disk(mut l: StatusListener, i: u64, lv: StorageLevel, md: i64, dd: i64) needs { std.sys.Fs } fails { LoadFault } {
+    let r = try {
+        if l.execs[i].has_memory_info() {
+            if lv.off_heap {
+                l.execs[i].used_off_heap = ck_max0(l.execs[i].used_off_heap, md)?
+            } else {
+                l.execs[i].used_on_heap = ck_max0(l.execs[i].used_on_heap, md)?
+            }
+        }
+        l.execs[i].memory_used = ck_max0(l.execs[i].memory_used, md)?
+        l.execs[i].disk_used = ck_max0(l.execs[i].disk_used, dd)?
+    }
+    if r.is_err() { fail LoadFault.Overflow }
+}
+
+/// The RDD ID of a block named `rdd_<id>_<split>`.
+priv fn rdd_block_id(b: [u8]) -> Option<i64> {
+    if !jt_starts_with(b, "rdd_") { return .None }
+    let rest = b[4..b.len()]
+    let us: Option<u64> = .None
+    for i in 0..rest.len() {
+        if rest[i] == '_' {
+            if us.is_some() { return .None }
+            us = .Some(i)
+        } else if rest[i] < '0' || rest[i] > '9' {
+            return .None
+        }
+    }
+    let .Some(u) = us else { return .None }
+    if u == 0 || u + 1 >= rest.len() { return .None }
+    jd_exact_long(rest[0..u])
+}
+
+priv fn StatusListener.on_block_updated(mut l: StatusListener, mut w: ShsWriter, bm: Option<BmId>, block: Option<JText>, lv: StorageLevel, mem: i64, disk: i64) needs { std.sys.Fs } fails { LoadFault } {
+    let .Some(blk) = block else { return }
+    let .Some(b) = bm else { return }
+    let eid = b.executor_id.clone() ?? JText.empty()
+    let dd = if lv.use_disk { disk } else { - disk }
+    let md = if lv.use_memory { mem } else { - mem }
+    if jt_starts_with(blk.view(), "broadcast_") {
+        if l.live_execs.get_view(eid) is .Some(i) { l.exec_mem_disk(i, lv, md, dd)? }
+        return
+    }
+    let .Some(rid) = rdd_block_id(blk.view()) else { return }
+    let ex: Option<u64> = if l.live_execs.get_view(eid) is .Some(i) { .Some(i) } else { .None }
+    let rbd: i64 = 0
+    if ex is .Some(i) { l.exec_mem_disk(i, lv, md, dd)? }
+    if l.live_rdds.remove(rid) is .Some(r) {
+        if r.partition_index(blk).is_none() {
+            r.partitions.push(LiveRddPartition { block: blk.clone(), executors: [], memory_used: 0, disk_used: 0 })
+        }
+        let k = r.partition_index(blk) ?? 0
+        let execs: Vec<JText> = []
+        if storage_level_valid(lv) {
+            execs = r.partitions[k].executors.clone()
+            if !execs.contains(eid) {
+                rbd = 1
+                execs.push(eid.clone())
+            }
+        } else {
+            rbd = -1
+            for e in r.partitions[k].executors {
+                if e != eid { execs.push(e.clone()) }
+            }
+        }
+        if !execs.is_empty() {
+            let mu = ck_max0(r.partitions[k].memory_used, md) catch { e => fail lf_of(e) }
+            let du = ck_max0(r.partitions[k].disk_used, dd) catch { e => fail lf_of(e) }
+            r.partitions[k].executors = execs
+            r.partitions[k].memory_used = mu
+            r.partitions[k].disk_used = du
+        } else {
+            let _ = try r.partitions.remove(k)
+        }
+        if ex is .Some(i) {
+            if l.execs[i].rdd_blocks + rbd > 0 {
+                if r.distribution_index(eid).is_none() {
+                    r.distributions.push(LiveRddDistribution { exec: eid.clone(), memory_used: 0, disk_used: 0, on_heap: 0, off_heap: 0, last: [] })
+                }
+                let di = r.distribution_index(eid) ?? 0
+                let rr = try {
+                    r.distributions[di].memory_used = ck_max0(r.distributions[di].memory_used, md)?
+                    r.distributions[di].disk_used = ck_max0(r.distributions[di].disk_used, dd)?
+                    if l.execs[i].has_memory_info() {
+                        if lv.off_heap {
+                            r.distributions[di].off_heap = ck_max0(r.distributions[di].off_heap, md)?
+                        } else {
+                            r.distributions[di].on_heap = ck_max0(r.distributions[di].on_heap, md)?
+                        }
+                    }
+                }
+                if rr.is_err() { fail LoadFault.Overflow }
+                r.distributions[di].last = []
+            } else if r.distribution_index(eid) is .Some(di) {
+                let _ = try r.distributions.remove(di)
+            }
+            for other in l.rdd_order.clone() {
+                if other == rid { continue }
+                let .Some(o) = l.live_rdds.remove(other) else { continue }
+                if o.distribution_index(eid) is .Some(di) {
+                    o.distributions[di].last = []
+                    l.write_rdd(mut w, mut o)?
+                }
+                l.live_rdds.insert(other, o)
+            }
+        }
+        r.memory_used = ck_max0(r.memory_used, md) catch { e => fail lf_of(e) }
+        r.disk_used = ck_max0(r.disk_used, dd) catch { e => fail lf_of(e) }
+        l.write_rdd(mut w, mut r)?
+        l.live_rdds.insert(rid, r)
+    }
+    if ex is .Some(i) { l.execs[i].rdd_blocks += rbd }
+}
+
+// ---------------------------------------------------------------- end of input
+
+/// The final flush (AppStatusListener.flush and the store's close): every live
+/// entity is written, then the values the History Server holds by reference.
+pub fn StatusListener.flush(mut l: StatusListener, mut w: ShsWriter) needs { std.sys.Fs } fails { LoadFault } {
+    let keys: Vec<ShsStageKey> = []
+    for k in l.live_stages.keys_view() { keys.push(k) }
+    for key in keys {
+        let .Some(st) = l.take_stage(key) else { continue }
+        l.write_stage(mut w, mut st, false)?
+        for es in st.summaries { l.write_summary(mut w, es)? }
+        l.put_stage(st)
+    }
+    let jobs: Vec<u64> = []
+    for i in l.live_jobs.values_view() { jobs.push(i) }
+    for i in jobs { l.write_job(mut w, i, false)? }
+    let execs: Vec<u64> = []
+    for i in l.live_execs.values_view() { execs.push(i) }
+    for i in execs { l.write_executor(mut w, i, false)? }
+    let tids: Vec<i64> = []
+    for t in l.live_tasks.keys_view() { tids.push(t) }
+    for tid in tids {
+        if l.live_tasks.remove(tid) is .Some(t) { l.write_task(mut w, t)? }
+    }
+    for rid in l.rdd_order.clone() {
+        let .Some(r) = l.live_rdds.remove(rid) else { continue }
+        l.write_rdd(mut w, mut r)?
+        l.live_rdds.insert(rid, r)
+    }
+    // Values stored by reference: their final versions.
+    let skeys: Vec<ShsStageKey> = []
+    for k in l.live_stages.keys_view() { skeys.push(k) }
+    for key in skeys {
+        let .Some(st) = l.take_stage(key) else { continue }
+        l.write_stage_peaks(mut w, st)?
+        l.put_stage(st)
+    }
+    let owners: Vec<(JText, u64)> = []
+    l.exec_owner.for_each { k, i => owners.push((k.clone(), i)) }
+    for o in owners {
+        if peak_is_set(l.execs[o.1].peak) {
+            let t = TokBuf.new()
+            peak_toks(mut t, l.execs[o.1].peak)
+            w.put(mut l.store, StoreKey.text(SK_PEAK_EXEC, o.0.view()), t.view(), 0, 0, 0)?
+        }
+    }
+    for rid in l.rdd_order.clone() {
+        let .Some(r) = l.live_rdds.get_view(rid) else { continue }
+        let t = r.partitions_toks()
+        w.put(mut l.store, StoreKey.ints(SK_RDD_PARTS, rid, 0), t.view(), 0, 0, 0)?
+    }
+    if l.exec_owner.get_view(JText.from_str("driver")) is .Some(i) && peak_is_set(l.execs[i].peak) {
+        l.store.driver_peak_gc = .Some(l.execs[i].peak[20])
+    }
+    l.store.app_start = l.app_start
+    l.store.app_end = l.app_end
+    l.store.now = l.now
+}
+
+/// The environment answer's record: properties sorted by key and redacted, and
+/// the resource profiles by ID (written once, at the end of input).
+pub fn StatusListener.env_record(l: StatusListener) -> Option<TokBuf> {
+    let .Some(env) = l.env else { return .None }
+    let t = TokBuf.new()
+    t.begin_object()
+    t.key("runtime")
+    t.begin_object()
+    t.field_opt_text("javaVersion", props_get(.Some(env.jvm.clone()), "Java Version"))
+    t.field_opt_text("javaHome", props_get(.Some(env.jvm.clone()), "Java Home"))
+    t.field_opt_text("scalaVersion", props_get(.Some(env.jvm.clone()), "Scala Version"))
+    t.end_object()
+    t.key("sparkProperties")
+    env_pairs(mut t, env.spark, true)
+    t.key("hadoopProperties")
+    env_pairs(mut t, env.hadoop, true)
+    t.key("systemProperties")
+    env_pairs(mut t, env.system, true)
+    t.key("metricsProperties")
+    env_pairs(mut t, env.metrics, true)
+    t.key("classpathEntries")
+    env_pairs(mut t, env.classpath, false)
+    t.key("resourceProfiles")
+    t.slot(SL_PROFILES, [])
+    t.end_object()
+    .Some(t)
+}
+
+/// The default spark.redaction.regex, `(?i)secret|password|token|access[.]?key|credential`,
+/// matched with ASCII case folding.
+pub fn redaction_matches(t: [u8]) -> bool {
+    for w in ["secret", "password", "token", "accesskey", "access.key", "credential"] {
+        if jt_contains_ascii_ci(t, w) { return true }
+    }
+    // `[.]` is a literal dot only; `access.key` above covers it.
+    false
+}
+
+pub const REDACTED: str = "*********(redacted)"
+
+/// A Seq[(String, String)] sorted by key in Java order, values redacted where
+/// the key or the value matches, written as two-element arrays.
+priv fn env_pairs(mut t: TokBuf, kvs: [(JText, Option<JText>)], redact: bool) {
+    let order: Vec<u64> = []
+    for i in 0..kvs.len() { order.push(i) }
+    order.sort_by { a, b =>
+        let c = kvs[a].0.compare_java(kvs[b].0)
+        if c == .Equal { a.cmp(b) } else { c }
+    }
+    t.begin_array()
+    for i in order {
+        let k = kvs[i].0
+        t.begin_array()
+        t.text(k.view())
+        let hidden = redact && (redaction_matches(k.view()) || (kvs[i].1 is .Some(v) && redaction_matches(v.view())))
+        if hidden { t.str(REDACTED) } else if kvs[i].1 is .Some(v) { t.text(v.view()) } else { t.null() }
+        t.end_array()
+    }
+    t.end_array()
+}
+
+/// The final number of cached partitions of a live RDD.
+pub fn StatusListener.rdd_partition_count(l: StatusListener, id: i64) -> u64 {
+    if l.live_rdds.get_view(id) is .Some(r) { return r.partitions.len() }
+    0
+}

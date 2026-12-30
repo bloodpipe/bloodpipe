@@ -98,6 +98,7 @@ priv fn gt_check_line(file: str, line: [u8]) -> bool {
         return (o == .Less && s < 0) || (o == .Equal && s == 0) || (o == .Greater && s > 0)
     }
     if file == "orders.tsv" { return gt_check_order(f0, f1, f2) }
+    if file == "sqlformats.tsv" { return gt_check_sql_format(f0, f1, gt_unhex(f2).view_of()) }
     false
 }
 
@@ -139,8 +140,30 @@ priv fn gt_check_order(kind: [u8], keys: [u8], order_f: [u8]) -> bool {
     true
 }
 
-priv const GT_FILES: [str; 8] = ["doubles.tsv", "longs.tsv", "dates.tsv", "strings.tsv", "lone.tsv", "jsontext.tsv",
-    "compare.tsv", "orders.tsv"]
+/// One SQL metric text: `ms`, `bytes`, or `metric` with TYPE|values|max.
+priv fn gt_check_sql_format(kind: [u8], input: [u8], want: [u8]) -> bool {
+    let got: str = ""
+    if kind == std.bytes.of_str("ms").view_of() {
+        got = ms_duration_to_string(gt_i64(input))
+    } else if kind == std.bytes.of_str("bytes").view_of() {
+        got = bytes_to_string(gt_i64(input))
+    } else {
+        let parts = gt_spans(input, '|', true)
+        let ty = metric_type_of(.Some(JText.from_wtf8(input[parts[0].0..parts[0].1])))
+        let vf = input[parts[1].0..parts[1].1]
+        let values: Vec<i64> = []
+        for sp in gt_spans(vf, ',', false) { values.push(gt_i64(vf[sp.0..sp.1])) }
+        let mf = input[parts[2].0..parts[2].1]
+        let ms: Vec<i64> = []
+        for sp in gt_spans(mf, ',', false) { ms.push(gt_i64(mf[sp.0..sp.1])) }
+        let max: Option<(i64, i64, i64, i64)> = if ms.len() == 4 { .Some((ms[0], ms[1], ms[2], ms[3])) } else { .None }
+        got = metric_string_value(ty, values, max) ?? "<overflow>"
+    }
+    std.bytes.of_str(got).view_of() == want
+}
+
+priv const GT_FILES: [str; 9] = ["doubles.tsv", "longs.tsv", "dates.tsv", "strings.tsv", "lone.tsv", "jsontext.tsv",
+    "compare.tsv", "orders.tsv", "sqlformats.tsv"]
 
 test "ground truth: every JVM vector, when tests/.out/gt/ exists" {
     provide { std.sys.Host } {

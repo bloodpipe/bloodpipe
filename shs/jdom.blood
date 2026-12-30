@@ -1,0 +1,347 @@
+namespace bloodpipe
+
+// One event line as Jackson's readTree sees it (research R5, R6; API-04,
+// API-11): a compact tree over the line's bytes, built with 001a's JSON
+// parser with lone surrogates allowed (`Surrogates.Replace`; `read_str_raw`
+// keeps the escape text), so strings stay raw until a decoder asks for them
+// as JText. Numbers keep their raw text and are converted with Jackson's
+// coercions, exactly or not at all: a conversion Jackson would make with loss
+// is ARITHMETIC_OVERFLOW (research R20). Duplicate keys behave as Jackson's
+// ObjectNode: the last value wins, at the first key's position.
+
+pub const JN_NULL: u8 = 0
+pub const JN_BOOL: u8 = 1
+pub const JN_NUM: u8 = 2
+pub const JN_STR: u8 = 3
+pub const JN_ARR: u8 = 4
+pub const JN_OBJ: u8 = 5
+
+/// One node: its kind, its raw span (a string without quotes), and links.
+@derive(Copy, Eq, std.Show)
+pub struct JNode {
+    pub kind: u8
+    pub a: u32
+    pub b: u32
+    /// For a member, the raw span of its key.
+    pub ka: u32
+    pub kb: u32
+    /// First child and next sibling, or NO_NODE.
+    pub first: u32
+    pub next: u32
+    pub count: u32
+    pub truth: bool
+}
+
+pub const NO_NODE: u32 = 0xffff_ffff
+
+/// The tree of one line. Node 0 is the root. `buf` holds the raw text of
+/// every key, string and number, which the nodes' spans index.
+pub struct JDoc {
+    pub nodes: Vec<JNode>
+    pub buf: std.bytes.Bytes
+}
+
+/// The line is not JSON (Jackson's JsonParseException).
+@derive(Copy, Eq, std.Show)
+pub struct NotJson {
+    pub at: u64
+}
+
+/// The line holds a record JsonProtocol cannot decode: replay stops here.
+@derive(Copy, Eq, std.Show)
+pub struct ShsStop {
+    pub why: u8
+}
+
+/// A number Jackson would convert with loss, or JVM arithmetic that would
+/// wrap: ARITHMETIC_OVERFLOW (research R20).
+@derive(Copy, Eq, std.Show)
+pub struct ShsOverflow {
+    pub why: u8
+}
+
+priv fn jd_node(kind: u8, a: u64, b: u64) -> JNode {
+    JNode { kind, a: a.to_u32(), b: b.to_u32(), ka: 0, kb: 0, first: NO_NODE, next: NO_NODE, count: 0, truth: false }
+}
+
+/// Parses one line into a tree. Depth beyond 128 is `Depth`; anything else
+/// that is not one JSON value is NotJson.
+pub fn JDoc.parse(line: [u8]) -> JDoc fails { NotJson, JDepth } {
+    let p = shs_pull(line)
+    let doc = JDoc { nodes: Vec.with_capacity(64), buf: std.bytes.Bytes.with_capacity(line.len()) }
+    let r = try {
+        let first = p.next_doc() catch { _ => fail JdErr.Bad }
+        if first.is_none() { fail JdErr.Bad }
+        let _ = jd_value(mut p, mut doc, 1)?
+        let again = p.next_doc() catch { _ => fail JdErr.Bad }
+        if again.is_some() { fail JdErr.Bad }
+    }
+    match r {
+        .Ok(_) => doc,
+        .Err(e) => {
+            if e is .Depth { fail JDepth {} }
+            fail NotJson { at: 0 }
+        },
+    }
+}
+
+/// Nesting beyond the 128-level ceiling.
+@derive(Copy, Eq, std.Show)
+pub struct JDepth {}
+
+priv enum JdErr {
+    Bad
+    Depth
+}
+
+/// The JSON parser of `api`: 001a's parser with lone surrogates allowed, as
+/// Spark's Jackson reader allows them (needed change N1).
+priv fn shs_pull(line: [u8]) -> std.json.Pull from { line } { json_pull_with(line, .Replace) }
+
+/// Copies raw text into the document's buffer; returns its span.
+priv fn jd_keep(mut doc: JDoc, raw: [u8]) -> (u64, u64) {
+    let a = doc.buf.len()
+    doc.buf.push_bytes(raw)
+    (a, doc.buf.len())
+}
+
+/// Parses the value at the parser's position; returns its node index.
+priv fn jd_value(mut p: std.json.Pull, mut doc: JDoc, depth: u64) -> u32 fails { JdErr } {
+    if depth > 128 { fail JdErr.Depth }
+    let kind = p.peek_kind() catch { _ => fail JdErr.Bad }
+    let start: u64 = 0
+    let idx = doc.nodes.len().to_u32()
+    match kind {
+        .Null => {
+            p.read_null() catch { _ => fail JdErr.Bad }
+            doc.nodes.push(jd_node(JN_NULL, start, start))
+        },
+        .Bool => {
+            let v = p.read_bool() catch { _ => fail JdErr.Bad }
+            let n = jd_node(JN_BOOL, start, start)
+            n.truth = v
+            doc.nodes.push(n)
+        },
+        .Number => {
+            let raw = p.read_raw() catch { _ => fail JdErr.Bad }
+            let sp = jd_keep(mut doc, raw)
+            doc.nodes.push(jd_node(JN_NUM, sp.0, sp.1))
+        },
+        .Str => {
+            let raw = p.read_str_raw() catch { _ => fail JdErr.Bad }
+            let sp = jd_keep(mut doc, raw)
+            doc.nodes.push(jd_node(JN_STR, sp.0, sp.1))
+        },
+        .Array => {
+            doc.nodes.push(jd_node(JN_ARR, start, start))
+            p.enter_array() catch { _ => fail JdErr.Bad }
+            let last = NO_NODE
+            let count: u32 = 0
+            loop {
+                let more = p.next_elem_kind() catch { _ => fail JdErr.Bad }
+                if more.is_none() { break }
+                let c = jd_value(mut p, mut doc, depth + 1)?
+                if last == NO_NODE { doc.nodes[idx.to_u64()].first = c } else { doc.nodes[last.to_u64()].next = c }
+                last = c
+                count += 1
+            }
+            doc.nodes[idx.to_u64()].count = count
+        },
+        .Object => {
+            doc.nodes.push(jd_node(JN_OBJ, start, start))
+            p.enter_object() catch { _ => fail JdErr.Bad }
+            let last = NO_NODE
+            let count: u32 = 0
+            loop {
+                let key = p.next_field_key() catch { _ => fail JdErr.Bad }
+                let .Some(k) = key else { break }
+                let ks = jd_keep(mut doc, k)
+                let ka = ks.0
+                let kb = ks.1
+                let c = jd_value(mut p, mut doc, depth + 1)?
+                doc.nodes[c.to_u64()].ka = ka.to_u32()
+                doc.nodes[c.to_u64()].kb = kb.to_u32()
+                if last == NO_NODE { doc.nodes[idx.to_u64()].first = c } else { doc.nodes[last.to_u64()].next = c }
+                last = c
+                count += 1
+            }
+            doc.nodes[idx.to_u64()].count = count
+        },
+    }
+    idx
+}
+
+/// The raw bytes of a node's span.
+pub fn JDoc.raw(d: JDoc, n: u32) -> [u8] from { d } {
+    let x = d.nodes[n.to_u64()]
+    d.buf.view_of()[x.a.to_u64()..x.b.to_u64()]
+}
+
+pub fn JDoc.kind(d: JDoc, n: u32) -> u8 { d.nodes[n.to_u64()].kind }
+
+/// Whether the raw key of member `c` equals `key` (keys hold no escapes in
+/// Spark's own field names; an escaped spelling is decoded and compared).
+priv fn jd_key_is(d: JDoc, c: u32, key: str) -> bool {
+    let x = d.nodes[c.to_u64()]
+    let raw = d.buf.view_of()[x.ka.to_u64()..x.kb.to_u64()]
+    let k = std.bytes.of_str(key)
+    if raw == k.view_of() { return true }
+    for b in raw {
+        if b == '\\' {
+            let t = JText.from_raw(raw) ?? JText.empty()
+            return t.view() == k.view_of()
+        }
+    }
+    false
+}
+
+/// Jackson's `get`: the member `key` of object `n` (the last one when the key
+/// repeats), or None when `n` holds no such member. On a non-object, a stop.
+pub fn JDoc.get(d: JDoc, n: u32, key: str) -> Option<u32> fails { ShsStop } {
+    if d.nodes[n.to_u64()].kind != JN_OBJ { fail ShsStop { why: 1 } }
+    let found: Option<u32> = .None
+    let c = d.nodes[n.to_u64()].first
+    while c != NO_NODE {
+        if jd_key_is(d, c, key) { found = .Some(c) }
+        c = d.nodes[c.to_u64()].next
+    }
+    found
+}
+
+/// Like `get`, but absent members and JSON null are None.
+pub fn JDoc.opt(d: JDoc, n: u32, key: str) -> Option<u32> fails { ShsStop } {
+    let .Some(c) = d.get(n, key)? else { return .None }
+    if d.nodes[c.to_u64()].kind == JN_NULL { return .None }
+    .Some(c)
+}
+
+/// A required member: absent is a stop (Jackson's null then a NullPointerException).
+pub fn JDoc.req(d: JDoc, n: u32, key: str) -> u32 fails { ShsStop } {
+    let .Some(c) = d.get(n, key)? else { fail ShsStop { why: 2 } }
+    c
+}
+
+/// The children of an array, or the member values of an object
+/// (`extractElements`); anything else is a stop.
+pub fn JDoc.elements(d: JDoc, n: u32) -> Vec<u32> fails { ShsStop } {
+    let x = d.nodes[n.to_u64()]
+    if x.kind != JN_ARR && x.kind != JN_OBJ { fail ShsStop { why: 3 } }
+    let out: Vec<u32> = Vec.with_capacity(x.count.to_u64())
+    let c = x.first
+    while c != NO_NODE {
+        out.push(c)
+        c = d.nodes[c.to_u64()].next
+    }
+    out
+}
+
+/// The members of an object as Jackson iterates `properties()`: first-key
+/// position, last value. A non-object is a stop.
+pub fn JDoc.members(d: JDoc, n: u32) -> Vec<(JText, u32)> fails { ShsStop } {
+    let x = d.nodes[n.to_u64()]
+    if x.kind != JN_OBJ { fail ShsStop { why: 4 } }
+    let out: Vec<(JText, u32)> = []
+    let c = x.first
+    while c != NO_NODE {
+        let y = d.nodes[c.to_u64()]
+        let k = JText.from_raw(d.buf.view_of()[y.ka.to_u64()..y.kb.to_u64()]) catch { _ => fail ShsStop { why: 5 } }
+        let replaced = false
+        for i in 0..out.len() {
+            if out[i].0 == k {
+                out[i] = (k.clone(), c)
+                replaced = true
+            }
+        }
+        if !replaced { out.push((k, c)) }
+        c = y.next
+    }
+    out
+}
+
+/// `extractString`: textual or null (None); anything else is a stop.
+pub fn JDoc.x_str(d: JDoc, n: u32) -> Option<JText> fails { ShsStop } {
+    let k = d.nodes[n.to_u64()].kind
+    if k == JN_NULL { return .None }
+    if k != JN_STR { fail ShsStop { why: 6 } }
+    .Some(JText.from_raw(d.raw(n)) catch { _ => fail ShsStop { why: 7 } })
+}
+
+/// `asText` of a present node: text as is, numbers as Java prints them,
+/// booleans, and "" for containers; JSON null is "null".
+pub fn JDoc.as_text(d: JDoc, n: u32) -> JText fails { ShsStop } {
+    let x = d.nodes[n.to_u64()]
+    if x.kind == JN_STR { return JText.from_raw(d.raw(n)) catch { _ => fail ShsStop { why: 7 } } }
+    if x.kind == JN_BOOL { return JText.from_str(if x.truth { "true" } else { "false" }) }
+    if x.kind == JN_NULL { return JText.from_str("null") }
+    if x.kind == JN_NUM {
+        let raw = d.raw(n)
+        if jd_is_integral(raw) { return JText.from_wtf8(jd_trim_int(raw)) }
+        let v = std.num.parse_f64(std.text.from_utf8_lossy(raw)) ?? 0.0
+        let b = std.bytes.Bytes.new()
+        jk_push_java_double(mut b, v)
+        return JText.from_wtf8(b.view_of())
+    }
+    JText.empty()
+}
+
+/// Whether a JSON number is written without a fraction or exponent.
+pub fn jd_is_integral(raw: [u8]) -> bool {
+    for b in raw {
+        if b == '.' || b == 'e' || b == 'E' { return false }
+    }
+    true
+}
+
+/// "-0" prints as "0", as Jackson's IntNode does.
+priv fn jd_trim_int(raw: [u8]) -> [u8] from { raw } {
+    if raw.len() == 2 && raw[0] == '-' && raw[1] == '0' { return raw[1..2] }
+    raw
+}
+
+/// The exact value of a JSON number as a Java long, or None when Jackson's
+/// `longValue` would lose information.
+pub fn jd_exact_long(raw: [u8]) -> Option<i64> {
+    let s = std.text.from_utf8_lossy(raw)
+    if jd_is_integral(raw) {
+        let r: Option<i64> = try std.num.parse_i64(s)
+        return r
+    }
+    let f: Option<f64> = try std.num.parse_f64(s)
+    let .Some(v) = f else { return .None }
+    if v.is_nan() || v.is_infinite() || std.f64.floor(v) != v { return .None }
+    if v < -9_223_372_036_854_775_808.0 || v >= 9_223_372_036_854_775_808.0 { return .None }
+    .Some(v.to_i64())
+}
+
+/// `extractLong`: a number, read exactly. A non-number is a stop; a lossy
+/// conversion is ARITHMETIC_OVERFLOW.
+pub fn JDoc.x_long(d: JDoc, n: u32) -> i64 fails { ShsStop, ShsOverflow } {
+    if d.nodes[n.to_u64()].kind != JN_NUM { fail ShsStop { why: 8 } }
+    let .Some(v) = jd_exact_long(d.raw(n)) else { fail ShsOverflow { why: 1 } }
+    v
+}
+
+/// `extractInt`: as x_long, within Java's int range.
+pub fn JDoc.x_int(d: JDoc, n: u32) -> i64 fails { ShsStop, ShsOverflow } {
+    let v = d.x_long(n)?
+    if v < -2_147_483_648 || v > 2_147_483_647 { fail ShsOverflow { why: 2 } }
+    v
+}
+
+/// `extractDouble`: a number as Java's Double.parseDouble reads it.
+pub fn JDoc.x_double(d: JDoc, n: u32) -> f64 fails { ShsStop } {
+    if d.nodes[n.to_u64()].kind != JN_NUM { fail ShsStop { why: 8 } }
+    std.num.parse_f64(std.text.from_utf8_lossy(d.raw(n))) catch { _ => fail ShsStop { why: 9 } }
+}
+
+/// `extractBoolean`.
+pub fn JDoc.x_bool(d: JDoc, n: u32) -> bool fails { ShsStop } {
+    let x = d.nodes[n.to_u64()]
+    if x.kind != JN_BOOL { fail ShsStop { why: 10 } }
+    x.truth
+}
+
+/// Whether a node is an integral JSON number (`isIntegralNumber`).
+pub fn JDoc.is_integral(d: JDoc, n: u32) -> bool {
+    d.nodes[n.to_u64()].kind == JN_NUM && jd_is_integral(d.raw(n))
+}

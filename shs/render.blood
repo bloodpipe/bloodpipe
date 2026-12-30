@@ -26,6 +26,8 @@ pub const SL_SQL_DETAILS: u8 = 6
 /// The driver's `totalDuration` and `totalGCTime`. Parameter: the stored
 /// values as two i64.
 pub const SL_DRIVER: u8 = 7
+/// The environment's `resourceProfiles`: every profile by ID.
+pub const SL_PROFILES: u8 = 8
 
 /// The parameter of an SL_REF slot: the member name and the store key.
 pub fn rd_ref_param(member: str, key: StoreKey) -> Vec<u8> {
@@ -139,10 +141,16 @@ pub fn slot_resolve(kind: u8, p: [u8], cat: Catalogue, at: AttemptRef, flags: Re
         }
         return
     }
+    if kind == SL_PROFILES {
+        out.push(Frame.mem(rd_toks { t => t.begin_array() }))
+        out.push(Frame.gen(Gen.of_list(LIST_PROFILES, 0, s.profiles.len(), false)))
+        out.push(Frame.mem(rd_toks { t => t.end_array() }))
+        return
+    }
     if kind == SL_DRIVER {
         let duration = tk_read_i64(p, 0)
         let gc = tk_read_i64(p, 8)
-        let d = driver_overrides(cat, s, duration, gc)?
+        let d = driver_overrides(s, duration, gc, p[16] == 1)?
         out.push(Frame.mem(rd_toks { t =>
             t.field_long("totalDuration", d.0)
             t.field_long("totalGCTime", d.1)

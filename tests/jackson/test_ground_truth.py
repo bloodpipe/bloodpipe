@@ -21,7 +21,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GT = os.path.join(ROOT, "tests", ".out", "gt")
 CORRUPT = os.path.join(ROOT, "tests", ".out", "gt-corrupt")
-FILES = ["doubles.tsv", "longs.tsv", "dates.tsv", "strings.tsv", "lone.tsv", "jsontext.tsv", "compare.tsv", "orders.tsv"]
+FILES = ["doubles.tsv", "longs.tsv", "dates.tsv", "strings.tsv", "lone.tsv", "jsontext.tsv", "compare.tsv", "orders.tsv", "sqlformats.tsv"]
 # Two corrupted lines in each of six files: (file, line number, column).
 PLANTS = [("doubles.tsv", 17, 2), ("doubles.tsv", 500_000, 2), ("longs.tsv", 3, 1), ("longs.tsv", 90_000, 1),
           ("dates.tsv", 8, 1), ("dates.tsv", 400_000, 1), ("strings.tsv", 66, 1), ("strings.tsv", 1_000_000, 1),

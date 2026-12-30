@@ -1,10 +1,15 @@
 namespace bloodpipe
 
-// Executors (task T075).
+// Executors (task T075): `executors`, `allexecutors`, and the driver's
+// totalDuration and totalGCTime as AppStatusStore.replaceExec computes them
+// on read, with "now" the log's modification time (N2).
 
-/// The driver's totalDuration and totalGCTime as the History Server computes them on read.
-pub fn driver_overrides(cat: Catalogue, s: AttemptStore, duration: i64, gc: i64) -> (i64, i64) needs { std.sys.Fs } fails { StoreError } {
-    let _ = cat
-    let _ = s
-    (duration, gc)
+/// The driver's totalDuration and totalGCTime (AppStatusStore.extractAppTime
+/// and extractGcTime). `had_peak`: the stored record held peak metrics.
+pub fn driver_overrides(s: AttemptStore, duration: i64, gc: i64, had_peak: bool) -> (i64, i64) fails { StoreError } {
+    let start = s.app_start ?? 0
+    let end = if s.app_start.is_some() { s.app_end } else { 0 }
+    let d = if end == 0 { duration } else if end < 0 { s.now - start } else { end - start }
+    let g = if had_peak { s.driver_peak_gc ?? gc } else { gc }
+    (d, g)
 }

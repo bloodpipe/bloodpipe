@@ -3,7 +3,7 @@ namespace bloodpipe
 // The command line's help, version and dispatch (contracts/cli.md; CLI-01,
 // CLI-04, CLI-06).
 
-priv fn call(args: Vec<str>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+priv fn call(args: Vec<str>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     run(args, Limits.brief())
 }
 

@@ -1,0 +1,69 @@
+namespace spike_serve
+
+priv fn refused_as_non_loopback(text: str) -> bool {
+    try {
+        let _ = loopback_addr(text, DEFAULT_PORT)?
+        false
+    } catch {
+        NonLoopbackBind { .. } => true,
+        BadBindAddress { .. } => false,
+    }
+}
+
+priv fn refused_as_bad(text: str) -> bool {
+    try {
+        let _ = loopback_addr(text, DEFAULT_PORT)?
+        false
+    } catch {
+        NonLoopbackBind { .. } => false,
+        BadBindAddress { .. } => true,
+    }
+}
+
+test "loopback literals are accepted" {
+    let a = loopback_addr("127.0.0.1", 18080)?
+    assert a.socket_addr() == std.sys.SocketAddr.localhost(18080)
+    let b = loopback_addr("::1", 18080)?
+    assert b.socket_addr() == std.sys.SocketAddr.localhost_v6(18080)
+    let c = loopback_addr("[::1]", 9)?
+    assert c.is_v6()
+    let d = loopback_addr("127.8.9.10", 1)?
+    assert !d.is_v6()
+}
+
+test "non-loopback addresses are refused with a typed error" {
+    assert refused_as_non_loopback("0.0.0.0")
+    assert refused_as_non_loopback("::")
+    assert refused_as_non_loopback("192.168.1.10")
+    assert refused_as_non_loopback("10.0.0.1")
+    assert refused_as_non_loopback("128.0.0.1")
+    assert refused_as_non_loopback("::ffff:127.0.0.1")
+    assert refused_as_non_loopback("fe80::1")
+    assert refused_as_non_loopback("::2")
+}
+
+test "host names and junk are refused without a lookup" {
+    assert refused_as_bad("localhost")
+    assert refused_as_bad("example.com")
+    assert refused_as_bad("")
+    assert refused_as_bad("127.0.0.1:80")
+    assert refused_as_bad("[127.0.0.1")
+}
+
+test "the refusal names the address it refused" {
+    let got = try {
+        let _ = loopback_addr("0.0.0.0", 18080)?
+        ""
+    } catch {
+        NonLoopbackBind { addr } => addr,
+        BadBindAddress { .. } => "bad",
+    }
+    assert got == "0.0.0.0"
+}
+
+test "the defaults are both loopback families on 18080" {
+    let d = default_addrs(DEFAULT_PORT)
+    assert d.len() == 2
+    assert d[0].socket_addr() == std.sys.SocketAddr.localhost(18080)
+    assert d[1].socket_addr() == std.sys.SocketAddr.localhost_v6(18080)
+}

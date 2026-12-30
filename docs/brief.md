@@ -155,6 +155,13 @@
 >   root-cause labels, skewness coefficients, LLM advice, and failing a build on
 >   any finding without an explicit `check` limit.
 
+> **Accepted changes, 30 December 2026 (SP1, ADR 0005):** `serve` runs on a
+> hand-written HTTP/1.1 layer over `std`. It takes an optional, repeatable
+> `--bind ADDR` limited to loopback addresses (default `127.0.0.1` and `::1`);
+> any other address is refused before a socket exists. SIGTERM exits 143
+> (128 + 15) and SIGINT exits 130, both after closing listeners and finishing
+> in-flight responses within a drain deadline; section 5's table gains 143.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.
@@ -278,6 +285,7 @@ Text mode presents coverage first, then wall time and outcomes, resource metrics
 | 5 | Confirmed policy breach, check only | Review regression |
 | 6 | Resource ceiling reached | Reduce input or change documented build limits |
 | 130 | User interrupt | Discard incomplete output |
+| 143 | Terminated by SIGTERM (`serve`) | Discard incomplete output |
 
 Evaluate syntax before I/O, then baseline before candidate. A fatal read or resource failure takes precedence over a previously observed partial condition. A user interrupt or broken output stream may prevent a complete JSON document. Consumers must check process status and parse the whole document. Treat broken pipe as output failure, never a successful check.
 

@@ -1,0 +1,491 @@
+namespace spike_serve
+
+// HTTP/1.1 on bytes only: request heads in, response heads out, shaped like the
+// pinned History Server (Jetty 11 and Jersey under Spark 4.1.4). No sockets here.
+
+/// The largest request head accepted, as Jetty's default `requestHeaderSize`.
+pub const MAX_HEAD: u64 = 8192
+
+/// Jersey's `CommittingOutputStream` buffer: a body that fits is sent with `Content-Length`,
+/// a longer one is committed early and sent chunked. Captured answers agree (750 bytes framed by
+/// length, 13,541 chunked); the exact boundary is for the differential harness to pin.
+pub const BUFFERED_MAX: u64 = 8192
+
+@derive(Eq, Show, Copy)
+pub enum Method {
+    Get,
+    Head,
+    Options,
+    Other,
+}
+
+/// One parsed request head.
+@derive(Eq, Show)
+pub struct RequestHead {
+    pub method: Method,
+    pub raw_path: str,
+    pub raw_query: str,
+    pub http10: bool,
+    /// The client asked for `Connection: close` (HTTP/1.1) or did not ask for
+    /// `Connection: keep-alive` (HTTP/1.0).
+    pub client_close: bool,
+    /// HTTP/1.0 with an explicit `Connection: keep-alive`, which Jetty echoes.
+    pub keep_alive_echo: bool,
+    /// `Content-Length` above zero, or any `Transfer-Encoding`: the body is not read, so the
+    /// connection closes after the answer.
+    pub has_body: bool,
+}
+
+@derive(Eq, Show)
+pub enum HeadParse {
+    /// No blank line yet, and the head is still under [[MAX_HEAD]].
+    Incomplete,
+    /// A whole head of `len` bytes.
+    Done { head: RequestHead, len: u64 },
+    /// A head Jetty would answer with its bare `Bad Message 400` page.
+    Bad { reason: str },
+    /// Longer than [[MAX_HEAD]] without ending.
+    TooLarge,
+}
+
+priv fn line_end(rx: [u8], from: u64) -> u64 {
+    std.bytes.find(rx, from, rx.len(), b"\r\n")
+}
+
+priv fn method_of(rx: [u8], from: u64, to: u64) -> Method {
+    let n = to - from
+    if n == 3 && std.bytes.eq(rx[from..to], b"GET") {
+        .Get
+    } else if n == 4 && std.bytes.eq(rx[from..to], b"HEAD") {
+        .Head
+    } else if n == 7 && std.bytes.eq(rx[from..to], b"OPTIONS") {
+        .Options
+    } else {
+        .Other
+    }
+}
+
+priv fn trim_ows_from(rx: [u8], from: u64, to: u64) -> u64 {
+    loop (i: u64 = from) {
+        if i >= to || (rx[i] != ' ' && rx[i] != '\t') { break i }
+        continue(i + 1)
+    }
+}
+
+priv fn trim_ows_to(rx: [u8], from: u64, to: u64) -> u64 {
+    loop (j: u64 = to) {
+        if j <= from || (rx[j - 1] != ' ' && rx[j - 1] != '\t') { break j }
+        continue(j - 1)
+    }
+}
+
+/// Whether the comma-separated token list `rx[from..to]` holds `token`, ASCII case-insensitive.
+priv fn has_token(rx: [u8], from: u64, to: u64, token: str) -> bool {
+    loop (at: u64 = from) {
+        if at >= to { break false }
+        let comma = std.bytes.find_byte(rx, at, to, ',')
+        let a = trim_ows_from(rx, at, comma)
+        let b = trim_ows_to(rx, a, comma)
+        if b - a == token.len() && std.bytes.eq_ignore_ascii_case(rx, a, b, token) {
+            break true
+        }
+        continue(comma + 1)
+    }
+}
+
+/// Parses the head at the start of `rx`, if it is complete.
+pub fn parse_head(rx: [u8]) -> HeadParse {
+    let end = std.bytes.find(rx, 0, rx.len(), b"\r\n\r\n")
+    if end == rx.len() {
+        if rx.len() > MAX_HEAD { return .TooLarge }
+        return .Incomplete
+    }
+    if end + 4 > MAX_HEAD { return .TooLarge }
+    let first = line_end(rx, 0)
+    let sp1 = std.bytes.find_byte(rx, 0, first, ' ')
+    if sp1 == first || sp1 == 0 { return .Bad { reason: "Bad Request" } }
+    let sp2 = std.bytes.find_byte(rx, sp1 + 1, first, ' ')
+    if sp2 == first || sp2 == sp1 + 1 { return .Bad { reason: "Bad Request" } }
+    let version = rx[sp2 + 1..first]
+    let http10 = if std.bytes.eq(version, b"HTTP/1.1") {
+        false
+    } else if std.bytes.eq(version, b"HTTP/1.0") {
+        true
+    } else {
+        return .Bad { reason: "Unknown Version" }
+    }
+    let target = rx[sp1 + 1..sp2]
+    if target.len() == 0 || target[0] != '/' { return .Bad { reason: "Bad Request" } }
+    for i in 0..target.len() {
+        let c = target[i]
+        if c <= ' ' || c >= 127 { return .Bad { reason: "Bad Request" } }
+    }
+    let q = std.bytes.find_byte(target, 0, target.len(), '?')
+    let raw_path = std.text.from_utf8_lossy(target[0..q])
+    let raw_query = if q < target.len() { std.text.from_utf8_lossy(target[q + 1..]) } else { "" }
+    let close_token = false
+    let keep_token = false
+    let has_body = false
+    let at = first + 2
+    while at < end {
+        let eol = line_end(rx, at)
+        let colon = std.bytes.find_byte(rx, at, eol, ':')
+        if colon == eol || colon == at { return .Bad { reason: "Bad Request" } }
+        let v0 = trim_ows_from(rx, colon + 1, eol)
+        let v1 = trim_ows_to(rx, v0, eol)
+        if std.bytes.eq_ignore_ascii_case(rx, at, colon, "connection") {
+            if has_token(rx, v0, v1, "close") { close_token = true }
+            if has_token(rx, v0, v1, "keep-alive") { keep_token = true }
+        } else if std.bytes.eq_ignore_ascii_case(rx, at, colon, "content-length") {
+            if !(v1 - v0 == 1 && rx[v0] == '0') { has_body = true }
+        } else if std.bytes.eq_ignore_ascii_case(rx, at, colon, "transfer-encoding") {
+            has_body = true
+        }
+        at = eol + 2
+    }
+    let client_close = if http10 { !keep_token } else { close_token }
+    let head = RequestHead {
+        method: method_of(rx, 0, sp1),
+        raw_path,
+        raw_query,
+        http10,
+        client_close,
+        keep_alive_echo: http10 && keep_token && !close_token,
+        has_body,
+    }
+    .Done { head, len: end + 4 }
+}
+
+priv fn hex_value(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' {
+        .Some(c - '0')
+    } else if c >= 'a' && c <= 'f' {
+        .Some(c - 'a' + 10)
+    } else if c >= 'A' && c <= 'F' {
+        .Some(c - 'A' + 10)
+    } else {
+        .None
+    }
+}
+
+/// A target that cannot be decoded: Jetty's `Bad Message 400` with this reason.
+@derive(Eq, Show)
+pub struct BadTarget {
+    pub reason: str,
+}
+
+/// Percent-decodes `s`; `plus_is_space` for query components (Jersey's `decodeQuery`). The
+/// result must be UTF-8.
+pub fn percent_decode(s: str, plus_is_space: bool) -> str fails { BadTarget } {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let c = s.byte(i)
+        if c == '%' {
+            if i + 3 > n { fail BadTarget { reason: "Bad Request" } }
+            let hi = hex_value(s.byte(i + 1))
+            let lo = hex_value(s.byte(i + 2))
+            match (hi, lo) {
+                (.Some(h), .Some(l)) => out.push_byte(h * 16 + l),
+                _ => fail BadTarget { reason: "Bad Request" },
+            }
+            i += 3
+        } else if c == '+' && plus_is_space {
+            out.push_byte(' ')
+            i += 1
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => fail BadTarget { reason: "Bad Request" },
+    }
+}
+
+/// The decoded segments of `raw_path` after its leading `/`. An empty segment other than the
+/// last is Jetty's "Ambiguous URI empty segment"; a trailing `/` adds no segment, as Jersey
+/// matches `/applications/` like `/applications`. A decoded `%2F` stays inside its segment.
+pub fn path_segments(raw_path: str) -> Vec<str> fails { BadTarget } {
+    let segs: Vec<str> = []
+    if raw_path.len() <= 1 { return segs }
+    let rest: str = raw_path[1..].clone()
+    let parts = rest.split("/")
+    let last = parts.len() - 1
+    for i in 0..parts.len() {
+        let p = parts[i]
+        if p.is_empty() {
+            if i == last { continue }
+            fail BadTarget { reason: "Ambiguous URI empty segment" }
+        }
+        segs.push(percent_decode(p, false)?)
+    }
+    segs
+}
+
+/// One decoded query parameter, in request order. Repeated names stay separate entries.
+@derive(Eq, Show)
+pub struct Param {
+    pub name: str,
+    pub value: str,
+}
+
+/// Decodes `raw_query` (`a=1&a=2&b`) into parameters in order.
+pub fn parse_query(raw_query: str) -> Vec<Param> fails { BadTarget } {
+    let out: Vec<Param> = []
+    if raw_query.is_empty() { return out }
+    for part in raw_query.split("&") {
+        if part.is_empty() { continue }
+        let eq = part.find("=") ?? part.len()
+        let name = percent_decode(part[0..eq].clone(), true)?
+        let value = if eq < part.len() { percent_decode(part[eq + 1..].clone(), true)? } else { "" }
+        out.push(Param { name, value })
+    }
+    out
+}
+
+/// Every value of `name` in `params`, in order.
+pub fn params_named(params: Vec<Param>, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in params {
+        if p.name == name { out.push(p.value.clone()) }
+    }
+    out
+}
+
+/// The reason phrase Jetty 11 writes. `500` is Jetty's `Server Error`, not RFC 9110's
+/// `Internal Server Error`.
+pub fn reason(status: u16) -> str {
+    match status {
+        200 => "OK",
+        400 => "Bad Request",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        414 => "URI Too Long",
+        431 => "Request Header Fields Too Large",
+        500 => "Server Error",
+        503 => "Service Unavailable",
+        _ => "Unknown",
+    }
+}
+
+/// Which History Server layer would have written the answer: each has its own header set.
+@derive(Eq, Show, Copy)
+pub enum Style {
+    /// A Jersey resource's answer (JSON, or the `/logs` ZIP).
+    Api,
+    /// Spark's own error (`text/plain`), such as `unknown job: 7`.
+    SparkError,
+    /// Jetty's HTML error page (Jersey 404 or 405, and every 500).
+    JettyError,
+    /// Jetty's bare page for a request it cannot parse; no `Date`, closes.
+    BadMessage,
+}
+
+/// How the body is delimited on the wire.
+@derive(Eq, Show, Copy)
+pub enum Framing {
+    Length(u64),
+    Chunked,
+    /// HTTP/1.0 with no length: the body ends when the connection closes.
+    CloseDelimited,
+}
+
+/// What the connection header says, and where Jetty puts it.
+@derive(Eq, Show, Copy)
+pub enum ConnLine {
+    None,
+    /// The client asked to close: `Connection: close` after `Date`.
+    CloseEarly,
+    /// HTTP/1.0 keep-alive echoed after `Date`.
+    KeepAliveEarly,
+    /// Jetty closing on its own (`500`): `Connection: close` after the framing header.
+    CloseLate,
+}
+
+/// Everything a response head needs.
+pub struct HeadSpec {
+    pub status: u16,
+    pub style: Style,
+    pub content_type: str,
+    pub framing: Framing,
+    pub conn: ConnLine,
+    /// `HEAD`: Jersey drops `Vary` and Jetty sends no body.
+    pub head_only: bool,
+    /// Extra lines between the security headers and `Content-Type` (`Content-Disposition`), or
+    /// `Allow` on a `405`; each ends in CRLF.
+    pub extra: str = "",
+}
+
+/// Writes the status line and headers of `h` into `tx`, then the blank line. `date` is the whole
+/// `Date: ...\r\n` line.
+pub fn write_head(mut tx: std.bytes.Bytes, h: HeadSpec, date: str) {
+    tx.push_str("HTTP/1.1 ")
+    tx.push_u64(h.status.to_u64())
+    tx.push_byte(' ')
+    tx.push_str(reason(h.status))
+    tx.push_str("\r\n")
+    if !(h.style is .BadMessage) {
+        tx.push_str(date)
+    }
+    match h.conn {
+        .CloseEarly => tx.push_str("Connection: close\r\n"),
+        .KeepAliveEarly => tx.push_str("Connection: keep-alive\r\n"),
+        _ => {},
+    }
+    match h.style {
+        .Api | .SparkError => {
+            tx.push_str("Cache-Control: no-cache, no-store, must-revalidate\r\n")
+            push_security(mut tx)
+            tx.push_str(h.extra)
+        },
+        .JettyError => {
+            push_security(mut tx)
+            tx.push_str(h.extra)
+            tx.push_str("Cache-Control: must-revalidate,no-cache,no-store\r\n")
+        },
+        .BadMessage => {},
+    }
+    tx.push_str("Content-Type: ")
+    tx.push_str(h.content_type)
+    tx.push_str("\r\n")
+    if h.style is .Api && !h.head_only {
+        tx.push_str("Vary: Accept-Encoding\r\n")
+    }
+    match h.framing {
+        .Length(n) => {
+            tx.push_str("Content-Length: ")
+            tx.push_u64(n)
+            tx.push_str("\r\n")
+        },
+        .Chunked => {
+            if h.head_only {
+                // Jersey answers HEAD of a body it would have chunked with a zero length.
+                tx.push_str("Content-Length: 0\r\n")
+            } else {
+                tx.push_str("Transfer-Encoding: chunked\r\n")
+            }
+        },
+        .CloseDelimited => {
+            if h.head_only { tx.push_str("Content-Length: 0\r\n") }
+        },
+    }
+    if h.conn is .CloseLate || h.style is .BadMessage {
+        tx.push_str("Connection: close\r\n")
+    }
+    tx.push_str("\r\n")
+}
+
+priv fn push_security(mut tx: std.bytes.Bytes) {
+    tx.push_str("X-Frame-Options: SAMEORIGIN\r\n")
+    tx.push_str("X-XSS-Protection: 1; mode=block\r\n")
+    tx.push_str("X-Content-Type-Options: nosniff\r\n")
+}
+
+/// Appends one chunk of `data` (nothing for an empty slice, which would end the body).
+pub fn push_chunk(mut tx: std.bytes.Bytes, data: [u8]) {
+    if data.len() == 0 { return }
+    tx.push_hex(data.len(), 1, .Lower)
+    tx.push_str("\r\n")
+    tx.push_bytes(data)
+    tx.push_str("\r\n")
+}
+
+/// The last chunk.
+pub fn push_last_chunk(mut tx: std.bytes.Bytes) {
+    tx.push_str("0\r\n\r\n")
+}
+
+/// Escapes `s` for an HTML text node the way Jetty's error page does.
+pub fn html_escape(s: str) -> str {
+    let out: str = ""
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '&' {
+            out.push("&amp;")
+        } else if c == '<' {
+            out.push("&lt;")
+        } else if c == '>' {
+            out.push("&gt;")
+        } else if c == '"' {
+            out.push("&quot;")
+        } else if c == '\'' {
+            out.push("&#39;")
+        } else {
+            out.push(s[i..i + 1])
+        }
+    }
+    out
+}
+
+/// Jetty 11's HTML error page. `servlet` is Jersey's servlet instance name, which carries a
+/// per-process hash in the History Server (parity normalisations N3 and N4).
+pub fn jetty_error_page(uri: str, status: u16, message: str, servlet: str) -> str {
+    let code = "${status}"
+    """
+    <html>
+    <head>
+    <meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+    <title>Error $code ${html_escape(message)}</title>
+    </head>
+    <body><h2>HTTP ERROR $code ${html_escape(message)}</h2>
+    <table>
+    <tr><th>URI:</th><td>${html_escape(uri)}</td></tr>
+    <tr><th>STATUS:</th><td>$code</td></tr>
+    <tr><th>MESSAGE:</th><td>${html_escape(message)}</td></tr>
+    <tr><th>SERVLET:</th><td>${html_escape(servlet)}</td></tr>
+    </table>
+
+    </body>
+    </html>
+
+    """
+}
+
+/// Jetty's page for a request it cannot parse.
+pub fn bad_message_page(reason_text: str) -> str {
+    "<h1>Bad Message 400</h1><pre>reason: ${html_escape(reason_text)}</pre>"
+}
+
+priv const DAY_NAMES: [str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+priv const MONTH_NAMES: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+priv fn push_2(mut s: str, v: u64) {
+    if v < 10 { s.push("0") }
+    s.push_u64(v)
+}
+
+/// The `Date: Wed, 30 Dec 2026 20:45:37 GMT\r\n` line for `secs` after the Unix epoch
+/// (RFC 9110 IMF-fixdate; Hinnant's civil-from-days).
+pub fn date_line(secs: u64) -> str {
+    let days = secs / 86400
+    let rem = secs % 86400
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y = yoe + era * 400 + (if m <= 2 { 1 } else { 0 })
+    let s: str = "Date: "
+    s.push(DAY_NAMES[days % 7])
+    s.push(", ")
+    push_2(mut s, d)
+    s.push(" ")
+    s.push(MONTH_NAMES[m - 1])
+    s.push(" ")
+    s.push_u64(y)
+    s.push(" ")
+    push_2(mut s, rem / 3600)
+    s.push(":")
+    push_2(mut s, rem % 3600 / 60)
+    s.push(":")
+    push_2(mut s, rem % 60)
+    s.push(" GMT\r\n")
+    s
+}

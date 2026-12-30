@@ -1,0 +1,43 @@
+namespace httpprobe
+
+// Probe of the first-party `http` package (Blood 0.0.26) for SP1: what it puts
+// on the wire when asked to answer like the History Server. Not part of
+// `serve`; run ../e2e_httpprobe.py against it.
+
+priv const SEC: str = "Cache-Control: no-cache, no-store, must-revalidate\r\nX-Frame-Options: SAMEORIGIN\r\nX-XSS-Protection: 1; mode=block\r\nX-Content-Type-Options: nosniff\r\nContent-Type: application/json\r\nVary: Accept-Encoding\r\n"
+
+pub layer Probe: http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/api/v1/version", 1)?
+        b.add(.Get, "/api/v1/fail", 2)?
+        b.add(.Get, "/api/v1/applications/{id}/jobs", 3)?
+        b.add(.Get, "/api/v1/close", 4)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        match req.route_id {
+            1 => http.Response { status: 200, content_type: "", headers: SEC, body: .Text("{\n  \"spark\" : \"4.1.4\"\n}") },
+            2 => http.Response { status: 500, content_type: "text/html;charset=iso-8859-1", headers: "Connection: close\r\n", body: .Text("<html>x</html>\n") },
+            3 => http.Response.text(200, "app=${req.param(0) ?? "?"}"),
+            4 => http.Response { status: 200, content_type: "application/json", headers: "Connection: close\r\n", body: .Text("{}") },
+            _ => http.Response.text(404, "none"),
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio } {
+    let code = try {
+        provide { Probe } {
+            let signals = std.sys.Signals.open([.Int, .Term])?
+            defer { std.sys.Signals.close(move signals) ?? () }
+            let listener = http.listen(18182)?
+            defer { std.sys.Net.close(move listener) ?? () }
+            http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue }) ?? ()
+        }
+        0u8
+    } catch {
+        std.sys.IoError { .. } => 1u8,
+    }
+    code
+}

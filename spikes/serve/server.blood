@@ -1,0 +1,402 @@
+namespace spike_serve
+
+// One thread, every socket non-blocking, one readiness queue (kqueue on macOS,
+// epoll on Linux), after the toolchain's examples/kqueue_server.blood. The
+// listeners, every client and the signal watcher share the queue, so SIGINT and
+// SIGTERM are ordinary events and the stop is graceful.
+
+/// Tokens: listener `i` is `LISTENER_BASE + i`, the signal watcher is `SIGNAL_TOKEN`, and a
+/// client is its descriptor plus one (below `2^31`).
+pub const LISTENER_BASE: u64 = 4611686018427387904
+pub const SIGNAL_TOKEN: u64 = 2305843009213693952
+
+/// The most response bytes queued for one client before the producer waits for the socket.
+pub const HIGH_WATER: u64 = 262144
+/// How much one producer step writes.
+pub const FILL_BUDGET: u64 = 65536
+/// How long open answers get to finish after a stop signal.
+pub const DRAIN_NS: u64 = 5000000000
+
+/// One client.
+pub struct Conn {
+    pub inbox: std.bytes.Bytes,
+    pub outbox: std.bytes.Bytes,
+    pub producer: Option<Producer> = .None,
+    pub chunked: bool = false,
+    pub close_after: bool = false,
+}
+
+pub fn Conn.new() -> Conn {
+    Conn { inbox: std.bytes.Bytes.with_capacity(4096), outbox: std.bytes.Bytes.with_capacity(4096) }
+}
+
+pub fn Conn.idle(c: Conn) -> bool {
+    c.producer.is_none() && c.outbox.is_empty() && c.inbox.is_empty()
+}
+
+pub struct Server {
+    pub site: Site,
+    pub conns: Map<i32, Conn>,
+    pub listeners: Vec<i32>,
+    pub stopping: bool = false,
+    pub stop_deadline: u64 = 0,
+    pub signal: Option<std.sys.Signal> = .None,
+    pub scratch: std.bytes.Bytes = std.bytes.Bytes.new(),
+    pub served: u64 = 0,
+}
+
+@derive(Copy, Eq)
+priv enum Step {
+    Moved { n: u64 },
+    Blocked,
+    Ended,
+    Failed,
+}
+
+priv fn step_of(err: std.sys.IoError) -> Step {
+    match err.kind {
+        .WouldBlock => .Blocked,
+        .Other(code) => if code == std.os.EINTR { .Blocked } else { .Failed },
+        _ => .Failed,
+    }
+}
+
+priv fn close_fd(fd: i32) needs { std.sys.Net } {
+    let f = std.os.from_raw(fd)
+    std.sys.Net.close_quiet(move f)
+}
+
+priv fn watch(mut poll: std.sys.Poller, fd: i32, raw: u64, interest: std.sys.Interest) -> bool needs { std.sys.Poll } {
+    let token = std.sys.Token { raw: raw }
+    try {
+        std.sys.Poll.modify(mut poll, fd, token, interest)?
+        true
+    } catch {
+        std.sys.IoError { .. } => {
+            try {
+                std.sys.Poll.register(mut poll, fd, token, interest)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false,
+            }
+        },
+    }
+}
+
+priv fn read_some(fd: i32, mut into: std.bytes.Bytes) -> Step needs { std.sys.Net } {
+    let f = std.os.from_raw(fd)
+    let got: Step = try {
+        let n = std.sys.Net.recv_upto(f, mut into, 16384)?
+        if n == 0 { .Ended } else { .Moved(n) }
+    } catch { err => step_of(err) }
+    let _ = std.os.into_raw(move f)
+    got
+}
+
+priv fn write_some(fd: i32, tx: std.bytes.Bytes) -> Step needs { std.sys.Net } {
+    let f = std.os.from_raw(fd)
+    let put: Step = try {
+        .Moved(std.sys.Net.send_from(f, tx, 0)?)
+    } catch { err => step_of(err) }
+    let _ = std.os.into_raw(move f)
+    put
+}
+
+/// The `Date` line for now.
+priv fn now_date() -> str needs { std.sys.Clock } {
+    let ns = std.time.wall_ns()
+    date_line(if ns > 0 { (ns / 1000000000).to_u64() } else { 0 })
+}
+
+/// Frames `a` for `head` into `c`: head bytes, and the whole body or a producer.
+pub fn emit(mut c: Conn, head: RequestHead, move a: Answer, date: str, stopping: bool) {
+    let head_only = head.method == .Head
+    let streams = a.stream.is_some()
+    let framing: Framing = if !streams && a.body.len() <= BUFFERED_MAX {
+        .Length(a.body.len())
+    } else if head.http10 {
+        .CloseDelimited
+    } else {
+        .Chunked
+    }
+    let conn: ConnLine = if a.server_close {
+        .CloseLate
+    } else if head.http10 {
+        if head.keep_alive_echo && framing != .CloseDelimited { .KeepAliveEarly } else { .None }
+    } else if head.client_close {
+        .CloseEarly
+    } else {
+        .None
+    }
+    let close_after = a.server_close || head.has_body || stopping || framing == .CloseDelimited
+        || (head.http10 && !head.keep_alive_echo) || (!head.http10 && head.client_close)
+    let spec = HeadSpec { status: a.status, style: a.style, content_type: a.content_type.clone(), framing, conn, head_only, extra: a.extra.clone() }
+    write_head(mut c.outbox, spec, date)
+    if !head_only {
+        if streams {
+            c.producer = a.stream
+            c.chunked = framing == .Chunked
+        } else {
+            match framing {
+                .Chunked => {
+                    push_chunk(mut c.outbox, a.body.view_of())
+                    push_last_chunk(mut c.outbox)
+                },
+                _ => c.outbox.push_bytes(a.body.view_of()),
+            }
+        }
+    }
+    c.close_after = close_after
+}
+
+/// Answers whole requests in `c.inbox`, one at a time: a new request is read only once the
+/// previous answer has been queued whole.
+priv fn take_requests(mut s: Server, mut c: Conn) needs { std.sys.Clock } {
+    while c.producer.is_none() && !c.close_after && c.outbox.len() < HIGH_WATER {
+        if c.inbox.is_empty() { return }
+        match parse_head(c.inbox.view_of()) {
+            .Incomplete => return,
+            .TooLarge => {
+                let a = Answer { status: 431, style: .BadMessage, content_type: HTML, body: std.bytes.Bytes.from_vec(std.bytes.of_str(bad_message_page("Request Header Fields Too Large"))), server_close: true }
+                let h = RequestHead { method: .Get, raw_path: "", raw_query: "", http10: false, client_close: true, keep_alive_echo: false, has_body: false }
+                emit(mut c, h, move a, "", true)
+                c.inbox.clear()
+                return
+            },
+            .Bad { reason } => {
+                let h = RequestHead { method: .Get, raw_path: "", raw_query: "", http10: false, client_close: true, keep_alive_echo: false, has_body: false }
+                emit(mut c, h, move bad_message(reason), "", true)
+                c.inbox.clear()
+                return
+            },
+            .Done { head, len } => {
+                c.inbox.consume(len)
+                let a = answer(s.site, head)
+                s.served += 1
+                emit(mut c, head, move a, now_date(), s.stopping)
+            },
+        }
+    }
+}
+
+/// What a client's socket needs next.
+@derive(Copy, Eq)
+priv enum After {
+    Read,
+    Write,
+    Close,
+}
+
+/// Sends queued bytes and refills from the producer until the socket is full, the answer is
+/// done, or the client is gone.
+priv fn pump(mut s: Server, fd: i32, mut c: Conn) -> After needs { std.sys.Net, std.sys.Fs } {
+    loop {
+        if !c.outbox.is_empty() {
+            match write_some(fd, c.outbox) {
+                .Moved(n) => {
+                    c.outbox.consume(n)
+                    continue
+                },
+                .Blocked => break .Write,
+                _ => break .Close,
+            }
+        }
+        if c.producer.is_some() {
+            let done = false
+            let failed = false
+            if c.producer is .Some(_) {
+                let p = c.producer.take() ?? Producer.task_list(0)
+                s.scratch.clear()
+                done = p.fill(mut s.scratch, FILL_BUDGET)
+                failed = p.failed()
+                if !done {
+                    c.producer = .Some(p)
+                }
+            }
+            if c.chunked {
+                push_chunk(mut c.outbox, s.scratch.view_of())
+            } else {
+                c.outbox.push_bytes(s.scratch.view_of())
+            }
+            if done {
+                if failed {
+                    // Cut the body short: no last chunk, and the connection closes, so the client
+                    // sees a truncated answer rather than a complete wrong one.
+                    c.close_after = true
+                } else if c.chunked {
+                    push_last_chunk(mut c.outbox)
+                }
+            }
+            continue
+        }
+        if c.close_after { break .Close }
+        break .Read
+    }
+}
+
+priv fn hang_up(mut s: Server, mut poll: std.sys.Poller, fd: i32) needs { std.sys.Poll, std.sys.Net, std.sys.Fs } {
+    if s.conns.remove(fd) is .Some(c) {
+        let gone = c
+        if gone.producer.take() is .Some(p) {
+            let q = p
+            q.release()
+        }
+    }
+    std.sys.Poll.deregister(mut poll, fd) ?? ()
+    close_fd(fd)
+}
+
+/// Serves client `fd` after a readiness event.
+priv fn on_client(mut s: Server, mut poll: std.sys.Poller, fd: i32, readable: bool, dead: bool) needs { std.sys.Poll, std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    let held = s.conns.remove(fd)
+    let .Some(c) = held else { return }
+    let after: After = if dead && !readable {
+        .Close
+    } else {
+        let ended = false
+        if readable && c.producer.is_none() && !c.close_after {
+            match read_some(fd, mut c.inbox) {
+                .Ended => ended = true,
+                .Failed => ended = true,
+                _ => {},
+            }
+        }
+        if ended && c.outbox.is_empty() && c.producer.is_none() {
+            .Close
+        } else {
+            take_requests(mut s, mut c)
+            pump(mut s, fd, mut c)
+        }
+    }
+    let keep = match after {
+        .Read => watch(mut poll, fd, fd.to_u64() + 1, std.sys.Interest.of(.Readable)),
+        .Write => watch(mut poll, fd, fd.to_u64() + 1, std.sys.Interest.of(.Writable)),
+        .Close => false,
+    }
+    if keep && !(s.stopping && c.idle()) {
+        s.conns.insert(fd, move c)
+    } else {
+        if c.producer.take() is .Some(p) {
+            let q = p
+            q.release()
+        }
+        std.sys.Poll.deregister(mut poll, fd) ?? ()
+        close_fd(fd)
+    }
+}
+
+priv fn accept_all(mut s: Server, mut poll: std.sys.Poller, listener: i32) needs { std.sys.Poll, std.sys.Net } {
+    loop {
+        let l = std.os.from_raw(listener)
+        let next: Option<std.os.Fd> = try {
+            .Some(std.sys.Net.accept_nonblocking(l)?)
+        } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        let _ = std.os.into_raw(move l)
+        match move next {
+            .None => break,
+            .Some(client) => {
+                let fd = std.os.into_raw(move client)
+                if s.stopping {
+                    close_fd(fd)
+                } else if watch(mut poll, fd, fd.to_u64() + 1, std.sys.Interest.of(.Readable)) {
+                    s.conns.insert(fd, Conn.new())
+                } else {
+                    close_fd(fd)
+                }
+                continue
+            },
+        }
+    }
+}
+
+/// Stops taking connections, closes idle clients, and lets the rest finish their answer.
+priv fn begin_stop(mut s: Server, mut poll: std.sys.Poller) needs { std.sys.Poll, std.sys.Net, std.sys.Fs } {
+    s.stopping = true
+    s.stop_deadline = std.perf.now_ns() + DRAIN_NS
+    for l in s.listeners {
+        std.sys.Poll.deregister(mut poll, l) ?? ()
+        close_fd(l)
+    }
+    s.listeners.clear()
+    let idle: Vec<i32> = []
+    s.conns.for_each { fd, c =>
+        if c.producer.is_none() && c.outbox.is_empty() {
+            idle.push(fd)
+        }
+    }
+    for fd in idle {
+        hang_up(mut s, mut poll, fd)
+    }
+    s.conns.for_each_mut { _fd, mut c => c.close_after = true }
+}
+
+/// The exit status for a stop by `sig`: 130 for SIGINT (brief section 5), 143 for SIGTERM.
+pub fn exit_for(sig: Option<std.sys.Signal>) -> u8 {
+    match sig {
+        .Some(.Int) => 130,
+        .Some(.Term) => 143,
+        _ => 1,
+    }
+}
+
+/// Serves on `listeners` until a stop signal, and returns the exit status.
+pub fn run(mut s: Server, mut poll: std.sys.Poller, w: std.sys.SignalWatcher) -> u8 needs { std.sys.Poll, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Signals } {
+    for i in 0..s.listeners.len() {
+        if !watch(mut poll, s.listeners[i], LISTENER_BASE + i, std.sys.Interest.of(.Readable)) {
+            return 1
+        }
+    }
+    let sig_fd: i32 = match std.sys.Signals.poll_fd(w) {
+        .Some(b) => b.raw_fd(),
+        .None => -1,
+    }
+    if sig_fd < 0 || !watch(mut poll, sig_fd, SIGNAL_TOKEN, std.sys.Interest.of(.Readable)) {
+        return 1
+    }
+    let ready = Vec.with_capacity(std.sys.POLL_BATCH)
+    loop {
+        if s.stopping && (s.conns.len() == 0 || std.perf.now_ns() >= s.stop_deadline) {
+            let left: Vec<i32> = []
+            s.conns.for_each { fd, _c => left.push(fd) }
+            for fd in left {
+                hang_up(mut s, mut poll, fd)
+            }
+            std.sys.Poll.deregister(mut poll, sig_fd) ?? ()
+            break exit_for(s.signal)
+        }
+        let timeout: Option<u64> = if s.stopping { .Some(50000000) } else { .None }
+        let waited = try {
+            let _ = std.sys.Poll.wait(mut poll, mut ready, timeout)?
+            true
+        } catch {
+            std.sys.IoError { kind, .. } => kind == std.sys.IoKind.Other(std.os.EINTR),
+        }
+        if !waited {
+            break 1
+        }
+        for i in 0..ready.len() {
+            let ev = ready[i]
+            let raw = ev.token.raw
+            if raw == SIGNAL_TOKEN {
+                let got = std.sys.Signals.try_recv(w) ?? .None
+                if got is .Some(sig) {
+                    if s.signal.is_none() {
+                        s.signal = .Some(sig)
+                    }
+                    if !s.stopping {
+                        begin_stop(mut s, mut poll)
+                    }
+                }
+            } else if raw >= LISTENER_BASE {
+                let idx = raw - LISTENER_BASE
+                if idx < s.listeners.len() {
+                    accept_all(mut s, mut poll, s.listeners[idx])
+                }
+            } else {
+                on_client(mut s, mut poll, (raw - 1).to_i32(), ev.readable, ev.hangup || ev.error)
+            }
+        }
+    }
+}

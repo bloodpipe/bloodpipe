@@ -1,0 +1,38 @@
+# One rawget.py argument per line: one connection each. '||' sends several
+# requests down one connection. {A} is /api/v1/applications/{APP}.
+GET:/api/v1/version
+HEAD:/api/v1/version
+GET:/api/v1/applications
+GET:{A}/jobs||GET:{A}/jobs/0||GET:{A}/environment
+GET:/api/v1/version@HTTP/1.0
+GET:/api/v1/version@HTTP/1.0#Connection: keep-alive
+GET:/api/v1/version#Connection: close
+GET:{A}/jobs/987654
+GET:{A}/stages/987654
+GET:/api/v1/applications/no-such-app/jobs
+GET:{A}/executors/driver/threads
+GET:{A}/jobs?status=done
+GET:/api/v1/no-such-resource
+HEAD:{A}/jobs/987654
+GET:{A}/jobs?status=succeeded&status=failed
+GET:{A}/jobs?status=SUCCEEDED
+GET:/api/v1/applications/local%2D{ID}/jobs/0
+GET:{A}/jobs/%30
+GET:{A}%2Fjobs
+GET:{A}/jobs/0%
+GET:/api/v1//applications
+GET:/api/v1/applications/
+GET:/api/v1/version/
+GET:/api/v1/applications?limit=+1
+GET:/api/v1/applications?limit=%31
+GET:/api/v1/applications/{BAD}/jobs
+GET:{A}/stages/0/0/taskList?length=100000
+HEAD:{A}/stages/0/0/taskList?length=100000
+GET:{A}/stages/0/0/taskList?length=100000@HTTP/1.0
+GET:{A}/environment#Accept-Encoding: gzip
+GET:/api/v1/version#Accept-Encoding: gzip
+GET:{A}/logs
+HEAD:{A}/logs
+GET:{A}/logs||GET:/api/v1/version
+POST:/api/v1/version
+OPTIONS:/api/v1/version

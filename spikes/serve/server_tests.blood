@@ -1,0 +1,62 @@
+namespace spike_serve
+
+priv fn req(method: Method, http10: bool, close: bool, keep: bool) -> RequestHead {
+    RequestHead { method, raw_path: "/api/v1/version", raw_query: "", http10, client_close: close, keep_alive_echo: keep, has_body: false }
+}
+
+priv fn emitted(h: RequestHead, move a: Answer) -> (str, bool, bool) {
+    let c = Conn.new()
+    emit(mut c, h, move a, "Date: x\r\n", false)
+    (c.outbox.to_str() ?? "", c.close_after, c.producer.is_some())
+}
+
+priv fn json(n: u64) -> Answer {
+    let b = std.bytes.Bytes.new()
+    for _ in 0..n { b.push_byte('a') }
+    Answer { status: 200, style: .Api, content_type: JSON, body: b }
+}
+
+test "a body up to the Jersey buffer gets a length, a longer one is chunked" {
+    let (small, close_small, _) = emitted(req(.Get, false, false, false), move json(BUFFERED_MAX))
+    assert small.contains("Content-Length: 8192\r\n")
+    assert !close_small
+    let (big, close_big, _) = emitted(req(.Get, false, false, false), move json(BUFFERED_MAX + 1))
+    assert big.contains("Transfer-Encoding: chunked\r\n\r\n2001\r\n")
+    assert big.ends_with("\r\n0\r\n\r\n")
+    assert !close_big
+}
+
+test "HTTP/1.0 closes unless it asked to keep alive, and never chunks" {
+    let (a, close_a, _) = emitted(req(.Get, true, true, false), move json(10))
+    assert close_a
+    assert !a.contains("Connection:")
+    let (b, close_b, _) = emitted(req(.Get, true, false, true), move json(10))
+    assert !close_b
+    assert b.contains("Date: x\r\nConnection: keep-alive\r\n")
+    let (c, close_c, _) = emitted(req(.Get, true, false, true), move json(BUFFERED_MAX + 1))
+    assert close_c
+    assert !c.contains("Transfer-Encoding")
+    assert !c.contains("Connection: keep-alive")
+}
+
+test "HEAD of a stream writes the head only, with a zero length" {
+    let a = Answer { status: 200, style: .Api, content_type: JSON }
+    a.stream = .Some(Producer.task_list(1000))
+    let (h, close_h, streaming) = emitted(req(.Head, false, false, false), move a)
+    assert h.ends_with("Content-Length: 0\r\n\r\n")
+    assert !close_h
+    assert !streaming
+}
+
+test "a server-side close is written after the framing" {
+    let a = Answer { status: 500, style: .JettyError, content_type: HTML, body: std.bytes.Bytes.from_vec(std.bytes.of_str("x")), server_close: true }
+    let (h, close_h, _) = emitted(req(.Get, false, false, false), move a)
+    assert h.contains("Content-Length: 1\r\nConnection: close\r\n\r\nx")
+    assert close_h
+}
+
+test "the exit status names the signal" {
+    assert exit_for(.Some(.Int)) == 130
+    assert exit_for(.Some(.Term)) == 143
+    assert exit_for(.None) == 1
+}

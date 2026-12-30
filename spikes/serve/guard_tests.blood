@@ -1,0 +1,128 @@
+namespace spike_serve
+
+priv fn check_not_permitted(e: std.sys.IoError) -> bool {
+    e.kind == std.sys.IoKind.NotPermitted
+}
+
+test "connect is refused before any system call" {
+    provide { std.sys.Net.Live, InboundOnly } {
+        // 127.0.0.1:9 (discard): even a loopback target is refused, so nothing is dialled.
+        let refused = try {
+            let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(9), .None)?
+            std.sys.Net.close_quiet(move fd)
+            false
+        } catch {
+            e => check_not_permitted(e),
+        }
+        assert refused
+        let refused_far = try {
+            let far = std.sys.SocketAddr.parse("93.184.215.14:80")?
+            let fd = std.sys.Net.connect(far, .None)?
+            std.sys.Net.close_quiet(move fd)
+            false
+        } catch {
+            std.Malformed { .. } => false,
+            e => check_not_permitted(e),
+        }
+        assert refused_far
+    }
+}
+
+test "non-blocking connect and datagrams are refused" {
+    provide { std.sys.Net.Live, InboundOnly } {
+        let a = try {
+            let started = std.sys.Net.connect_start(std.sys.SocketAddr.localhost(9))?
+            match move started {
+                .Connected { fd } => std.sys.Net.close_quiet(move fd),
+                .InProgress { fd } => std.sys.Net.close_quiet(move fd),
+            }
+            false
+        } catch {
+            e => check_not_permitted(e),
+        }
+        assert a
+        let b = try {
+            let fd = std.sys.Net.socket(.V4, .Datagram)?
+            std.sys.Net.close_quiet(move fd)
+            false
+        } catch {
+            e => check_not_permitted(e),
+        }
+        assert b
+    }
+}
+
+test "listen refuses a non-loopback address and accepts loopback" {
+    provide { std.sys.Net.Live, InboundOnly } {
+        let wide = try {
+            let fd = std.sys.Net.listen(std.sys.SocketAddr.unspecified(0), std.sys.ListenOptions {})?
+            std.sys.Net.close_quiet(move fd)
+            false
+        } catch {
+            e => check_not_permitted(e),
+        }
+        assert wide
+        let wide6 = try {
+            let fd = std.sys.Net.listen(std.sys.SocketAddr.unspecified_v6(0), std.sys.ListenOptions {})?
+            std.sys.Net.close_quiet(move fd)
+            false
+        } catch {
+            e => check_not_permitted(e),
+        }
+        assert wide6
+        let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        let port = std.sys.Net.local_port(fd) ?? 0
+        std.sys.Net.close_quiet(move fd)
+        assert port > 0
+    }
+}
+
+test "no program can be run or spawned under NoSpawn" {
+    provide { std.sys.Host, NoSpawn } {
+        let ran = try {
+            let _ = std.sys.Process.run_status(std.sys.command("/usr/bin/true"))?
+            "ran"
+        } catch {
+            std.sys.IoError { kind, .. } => if kind == std.sys.IoKind.NotPermitted { "refused" } else { "other" },
+        }
+        assert ran == "refused"
+        let spawned = try {
+            let child = std.sys.spawn_io(std.sys.command("/usr/bin/true"), std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false })?
+            let _ = std.sys.IoChild.wait(move child) ?? std.sys.Exit.Code(0)
+            "spawned"
+        } catch {
+            std.sys.IoError { kind, .. } => if kind == std.sys.IoKind.Denied { "denied" } else { "other" },
+        }
+        assert spawned == "denied"
+        let killed = try {
+            std.sys.Process.kill(std.sys.Process.pid().to_u64(), 0)?
+            "signalled"
+        } catch {
+            std.os.Errno { .. } => "refused",
+        }
+        assert killed == "refused"
+    }
+}
+
+test "signals still open under NoSpawn" {
+    provide { std.sys.Host, NoSpawn } {
+        let w = std.sys.Signals.open([.Int, .Term])?
+        let fd = std.sys.Signals.poll_fd(w)
+        let has_fd = fd.is_some()
+        std.sys.Signals.close(move w)?
+        assert has_fd
+    }
+}
+
+test "control: the same spawn succeeds without NoSpawn" {
+    provide { std.sys.Host } {
+        let spawned = try {
+            let child = std.sys.spawn_io(std.sys.command("/usr/bin/true"), std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false })?
+            let _ = std.sys.IoChild.wait(move child) ?? std.sys.Exit.Code(1)
+            "spawned"
+        } catch {
+            std.sys.IoError { .. } => "failed",
+        }
+        assert spawned == "spawned"
+    }
+}

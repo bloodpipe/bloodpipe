@@ -1,0 +1,69 @@
+namespace spike_serve
+
+/// The default `serve` port, the History Server's own.
+pub const DEFAULT_PORT: u16 = 18080
+
+/// A bind address that is not loopback: refused before any socket exists.
+@derive(Eq, Show)
+pub struct NonLoopbackBind {
+    pub addr: str,
+}
+
+/// A bind address that is not an IP literal. Host names are refused too, because resolving one
+/// would be a lookup, and `serve` makes none.
+@derive(Eq, Show)
+pub struct BadBindAddress {
+    pub text: str,
+}
+
+/// An address `serve` may listen on: only ever built by [[loopback_addr]], so holding one proves
+/// the check ran.
+@derive(Eq, Show, Copy)
+pub struct LoopbackAddr {
+    priv addr: std.sys.SocketAddr,
+}
+
+pub fn LoopbackAddr.socket_addr(a: LoopbackAddr) -> std.sys.SocketAddr {
+    a.addr
+}
+
+pub fn LoopbackAddr.is_v6(a: LoopbackAddr) -> bool {
+    a.addr.is_v6()
+}
+
+/// Whether `ip` is loopback: `127.0.0.0/8` or `::1`. An IPv4-mapped IPv6 address
+/// (`::ffff:127.0.0.1`) is refused: on a dual-stack socket it would be an IPv6 bind whose reach
+/// depends on the kernel, and `serve` never needs it.
+pub fn is_loopback(ip: std.sys.IpAddr) -> bool {
+    match ip {
+        .V4(v4) => (v4.bits() >> 24) == 127,
+        .V6(v6) => v6 == std.sys.Ipv6Addr.LOCALHOST,
+    }
+}
+
+/// `text` (an IP literal, IPv6 optionally in brackets) on `port`, if it is loopback.
+pub fn loopback_addr(text: str, port: u16) -> LoopbackAddr fails { NonLoopbackBind, BadBindAddress } {
+    let bare: str = if text.starts_with("[") && text.ends_with("]") && text.len() >= 2 {
+        text[1..text.len() - 1].clone()
+    } else {
+        text.clone()
+    }
+    let ip = try {
+        std.sys.IpAddr.parse(bare)?
+    } catch {
+        std.Malformed { .. } => fail BadBindAddress { text: text.clone() },
+    }
+    if !is_loopback(ip) {
+        fail NonLoopbackBind { addr: ip.text() }
+    }
+    let sa = std.sys.SocketAddr.from_ip(ip, port)
+    LoopbackAddr { addr: sa }
+}
+
+/// The default listeners: `127.0.0.1` and `::1` on `port`.
+pub fn default_addrs(port: u16) -> Vec<LoopbackAddr> {
+    [
+        LoopbackAddr { addr: std.sys.SocketAddr.localhost(port) },
+        LoopbackAddr { addr: std.sys.SocketAddr.localhost_v6(port) },
+    ]
+}

@@ -1,0 +1,129 @@
+namespace spike_serve
+
+// Expected values come from the pinned History Server's own answers in
+// shs/heads.shs.txt, or from Python's email.utils.formatdate for dates.
+
+priv fn parsed(text: str) -> RequestHead {
+    match parse_head(std.bytes.of_str(text)) {
+        .Done { head, len } => head,
+        _ => RequestHead { method: .Other, raw_path: "", raw_query: "", http10: false, client_close: false, keep_alive_echo: false, has_body: false },
+    }
+}
+
+priv fn head_text(h: HeadSpec) -> str {
+    let tx = std.bytes.Bytes.new()
+    write_head(mut tx, h, "Date: Wed, 30 Dec 2026 20:39:54 GMT\r\n")
+    tx.to_str() ?? ""
+}
+
+test "a GET head parses with its path and query" {
+    let h = parsed("GET /api/v1/applications?status=completed&limit=1 HTTP/1.1\r\nHost: x\r\n\r\n")
+    assert h.method == .Get
+    assert h.raw_path == "/api/v1/applications"
+    assert h.raw_query == "status=completed&limit=1"
+    assert !h.http10
+    assert !h.client_close
+}
+
+test "connection tokens decide persistence" {
+    assert parsed("GET / HTTP/1.1\r\nConnection: Close\r\n\r\n").client_close
+    assert parsed("GET / HTTP/1.0\r\n\r\n").client_close
+    let ka = parsed("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n")
+    assert !ka.client_close
+    assert ka.keep_alive_echo
+    assert parsed("HEAD / HTTP/1.1\r\nContent-Length: 3\r\n\r\n").has_body
+    assert !parsed("GET / HTTP/1.1\r\nContent-Length: 0\r\n\r\n").has_body
+}
+
+test "incomplete, oversized and malformed heads" {
+    assert parse_head(std.bytes.of_str("GET / HTTP/1.1\r\nHost: x\r\n")) == .Incomplete
+    let big = std.bytes.Bytes.new()
+    big.push_str("GET / HTTP/1.1\r\nX: ")
+    for _ in 0..9000 { big.push_byte('a') }
+    assert parse_head(big.view_of()) == .TooLarge
+    assert parse_head(std.bytes.of_str("GET /x HTTP/2.0\r\n\r\n")) == .Bad { reason: "Unknown Version" }
+    assert parse_head(std.bytes.of_str("GET x HTTP/1.1\r\n\r\n")) == .Bad { reason: "Bad Request" }
+}
+
+test "path segments are percent-decoded" {
+    let s = path_segments("/api/v1/applications/local%2D1798569272368/jobs/0")?
+    assert s.len() == 6
+    assert s[3] == "local-1798569272368"
+    // The History Server decodes %2F into the application ID: "unknown app: local-.../jobs".
+    let t = path_segments("/api/v1/applications/local-1798569272368%2Fjobs")?
+    assert t.len() == 4
+    assert t[3] == "local-1798569272368/jobs"
+    // A trailing slash adds no segment; `+` in a path is literal.
+    assert path_segments("/api/v1/applications/")?.len() == 3
+    assert path_segments("/a+b")?[0] == "a+b"
+}
+
+test "bad path encodings are Jetty's 400 reasons" {
+    let empty = try { let _ = path_segments("/api/v1//applications")?; "" } catch { BadTarget { reason } => reason }
+    assert empty == "Ambiguous URI empty segment"
+    let pct = try { let _ = path_segments("/api/v1/jobs/0%")?; "" } catch { BadTarget { reason } => reason }
+    assert pct == "Bad Request"
+    let bad_hex = try { let _ = path_segments("/x%zz")?; "" } catch { BadTarget { reason } => reason }
+    assert bad_hex == "Bad Request"
+    let not_utf8 = try { let _ = path_segments("/x%ff")?; "" } catch { BadTarget { reason } => reason }
+    assert not_utf8 == "Bad Request"
+}
+
+test "query parameters keep order and repeats, and decode plus as space" {
+    let p = parse_query("status=succeeded&status=failed&limit=%31&x&details=true")?
+    assert p.len() == 5
+    assert params_named(p, "status") == ["succeeded", "failed"]
+    assert params_named(p, "limit") == ["1"]
+    assert params_named(p, "x") == [""]
+    // `limit=+1` reaches Jersey as " 1", which does not convert: its 404.
+    assert params_named(parse_query("limit=+1")?, "limit") == [" 1"]
+    assert parse_query("")?.len() == 0
+}
+
+test "an API head matches the History Server's GET /version" {
+    let got = head_text(HeadSpec { status: 200, style: .Api, content_type: "application/json", framing: .Length(23), conn: .None, head_only: false })
+    let want = "HTTP/1.1 200 OK\r\nDate: Wed, 30 Dec 2026 20:39:54 GMT\r\nCache-Control: no-cache, no-store, must-revalidate\r\nX-Frame-Options: SAMEORIGIN\r\nX-XSS-Protection: 1; mode=block\r\nX-Content-Type-Options: nosniff\r\nContent-Type: application/json\r\nVary: Accept-Encoding\r\nContent-Length: 23\r\n\r\n"
+    assert got == want
+}
+
+test "HEAD drops Vary and a chunked body's length becomes zero" {
+    let small = head_text(HeadSpec { status: 200, style: .Api, content_type: "application/json", framing: .Length(23), conn: .None, head_only: true })
+    assert !small.contains("Vary")
+    assert small.contains("Content-Length: 23\r\n")
+    let big = head_text(HeadSpec { status: 200, style: .Api, content_type: "application/json", framing: .Chunked, conn: .None, head_only: true })
+    assert big.contains("Content-Length: 0\r\n")
+    assert !big.contains("Transfer-Encoding")
+}
+
+test "a 500 matches Jetty's head, with its reason phrase and late close" {
+    let got = head_text(HeadSpec { status: 500, style: .JettyError, content_type: "text/html;charset=iso-8859-1", framing: .Length(472), conn: .CloseLate, head_only: false })
+    let want = "HTTP/1.1 500 Server Error\r\nDate: Wed, 30 Dec 2026 20:39:54 GMT\r\nX-Frame-Options: SAMEORIGIN\r\nX-XSS-Protection: 1; mode=block\r\nX-Content-Type-Options: nosniff\r\nCache-Control: must-revalidate,no-cache,no-store\r\nContent-Type: text/html;charset=iso-8859-1\r\nContent-Length: 472\r\nConnection: close\r\n\r\n"
+    assert got == want
+}
+
+test "the Jetty error pages are byte for byte the History Server's" {
+    let servlet = "org.glassfish.jersey.servlet.ServletContainer-74fe5966"
+    let p404 = jetty_error_page("/api/v1/no-such-resource", 404, "Not Found", servlet)
+    assert p404.len() == 433
+    assert p404 == "<html>\n<head>\n<meta http-equiv=\"Content-Type\" content=\"text/html;charset=ISO-8859-1\"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/no-such-resource</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n"
+    let p500 = jetty_error_page("/api/v1/applications/local-1798569500442/jobs", 500, "Request failed.", servlet)
+    assert p500.len() == 472
+    assert p500 == "<html>\n<head>\n<meta http-equiv=\"Content-Type\" content=\"text/html;charset=ISO-8859-1\"/>\n<title>Error 500 Request failed.</title>\n</head>\n<body><h2>HTTP ERROR 500 Request failed.</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/applications/local-1798569500442/jobs</td></tr>\n<tr><th>STATUS:</th><td>500</td></tr>\n<tr><th>MESSAGE:</th><td>Request failed.</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n"
+    assert bad_message_page("Ambiguous URI empty segment") == "<h1>Bad Message 400</h1><pre>reason: Ambiguous URI empty segment</pre>"
+}
+
+test "dates are IMF-fixdate" {
+    assert date_line(0) == "Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n"
+    assert date_line(1798569272) == "Date: Tue, 29 Dec 2026 18:34:32 GMT\r\n"
+    assert date_line(951782400) == "Date: Tue, 29 Feb 2000 00:00:00 GMT\r\n"
+    assert date_line(4102444799) == "Date: Thu, 31 Dec 2099 23:59:59 GMT\r\n"
+    assert date_line(1830297600) == "Date: Sat, 01 Jan 2028 00:00:00 GMT\r\n"
+}
+
+test "chunks are lower-case hex framed" {
+    let tx = std.bytes.Bytes.new()
+    push_chunk(mut tx, b"0123456789abcdefXYZ")
+    push_chunk(mut tx, b"")
+    push_last_chunk(mut tx)
+    assert (tx.to_str() ?? "") == "13\r\n0123456789abcdefXYZ\r\n0\r\n\r\n"
+}

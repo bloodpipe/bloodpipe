@@ -1,0 +1,296 @@
+namespace spike_serve
+
+// Bodies produced a piece at a time, so a 200 MB answer never sits in memory
+// whole. Each `fill` appends roughly `budget` bytes and says whether it is done.
+
+/// A synthetic `taskList` answer in the History Server's pretty-printed shape, `count` tasks
+/// long. The content stands in for replay output; the spike tests framing and memory, not
+/// task semantics. `oracle/tasklist.py` writes the same bytes independently.
+pub struct TaskListGen {
+    pub count: u64,
+    pub next: u64 = 0,
+    pub done: bool = false,
+}
+
+priv fn push_task(mut out: std.bytes.Bytes, i: u64) {
+    out.push_str("{\n  \"taskId\" : ")
+    out.push_u64(i)
+    out.push_str(",\n  \"index\" : ")
+    out.push_u64(i)
+    out.push_str(",\n  \"attempt\" : 0,\n  \"partitionId\" : ")
+    out.push_u64(i)
+    out.push_str(",\n  \"launchTime\" : \"2026-12-29T18:34:42.723GMT\",\n  \"duration\" : ")
+    out.push_u64(i * 7919 % 1000)
+    out.push_str(",\n  \"executorId\" : \"driver\",\n  \"host\" : \"spark-fixture\",\n  \"status\" : \"SUCCESS\",\n  \"taskLocality\" : \"PROCESS_LOCAL\",\n  \"speculative\" : false,\n  \"accumulatorUpdates\" : [ ],\n  \"taskMetrics\" : {\n    \"executorRunTime\" : ")
+    out.push_u64(i * 31 % 977)
+    out.push_str(",\n    \"resultSize\" : 1700\n  }\n}")
+}
+
+pub fn TaskListGen.fill(mut g: TaskListGen, mut out: std.bytes.Bytes, budget: u64) -> bool {
+    if g.done { return true }
+    let start = out.len()
+    if g.count == 0 {
+        out.push_str("[ ]")
+        g.done = true
+        return true
+    }
+    while out.len() - start < budget && g.next < g.count {
+        out.push_str(if g.next == 0 { "[ " } else { ", " })
+        push_task(mut out, g.next)
+        g.next += 1
+    }
+    if g.next == g.count {
+        out.push_str(" ]")
+        g.done = true
+    }
+    g.done
+}
+
+// A stored (uncompressed) ZIP written as it streams: each member has a local
+// header with bit 3 set, its bytes, then a data descriptor carrying the CRC-32
+// and sizes, which are known only afterwards. No ZIP64: members and the archive
+// must stay under 4 GiB (a product build needs ZIP64).
+
+/// One finished member, for the central directory.
+@derive(Eq, Show)
+pub struct ZipEntry {
+    pub name: str,
+    pub crc: u32,
+    pub size: u64,
+    pub offset: u64,
+}
+
+/// MS-DOS date of 1980-01-01, the earliest representable; timestamps are not log content (N5).
+priv const DOS_DATE: u16 = 33
+priv const FLAG_DESCRIPTOR: u16 = 8
+priv const FLAG_UTF8: u16 = 2048
+
+pub fn zip_local_header(mut out: std.bytes.Bytes, name: str) {
+    out.push_u32_le(0x04034b50)
+    out.push_u16_le(20)
+    out.push_u16_le(FLAG_DESCRIPTOR | FLAG_UTF8)
+    out.push_u16_le(0)
+    out.push_u16_le(0)
+    out.push_u16_le(DOS_DATE)
+    out.push_u32_le(0)
+    out.push_u32_le(0)
+    out.push_u32_le(0)
+    out.push_u16_le(name.len().to_u16())
+    out.push_u16_le(0)
+    out.push_str(name)
+}
+
+pub fn zip_descriptor(mut out: std.bytes.Bytes, crc: u32, size: u64) {
+    out.push_u32_le(0x08074b50)
+    out.push_u32_le(crc)
+    out.push_u32_le(size.to_u32())
+    out.push_u32_le(size.to_u32())
+}
+
+pub fn zip_central(mut out: std.bytes.Bytes, entries: Vec<ZipEntry>, cd_offset: u64) {
+    let start = out.len()
+    for e in entries {
+        out.push_u32_le(0x02014b50)
+        out.push_u16_le(20)
+        out.push_u16_le(20)
+        out.push_u16_le(FLAG_DESCRIPTOR | FLAG_UTF8)
+        out.push_u16_le(0)
+        out.push_u16_le(0)
+        out.push_u16_le(DOS_DATE)
+        out.push_u32_le(e.crc)
+        out.push_u32_le(e.size.to_u32())
+        out.push_u32_le(e.size.to_u32())
+        out.push_u16_le(e.name.len().to_u16())
+        out.push_u16_le(0)
+        out.push_u16_le(0)
+        out.push_u16_le(0)
+        out.push_u16_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(e.offset.to_u32())
+        out.push_str(e.name)
+    }
+    let cd_size = out.len() - start
+    out.push_u32_le(0x06054b50)
+    out.push_u16_le(0)
+    out.push_u16_le(0)
+    out.push_u16_le(entries.len().to_u16())
+    out.push_u16_le(entries.len().to_u16())
+    out.push_u32_le(cd_size.to_u32())
+    out.push_u32_le(cd_offset.to_u32())
+    out.push_u16_le(0)
+}
+
+/// The size limit without ZIP64.
+pub const ZIP32_MAX: u64 = 4294967295
+
+@derive(Eq, Show, Copy)
+pub enum ZipPhase {
+    Header,
+    Data,
+    Central,
+    Done,
+}
+
+/// Streams the files at `paths` as members named `names`.
+pub struct ZipGen {
+    pub paths: Vec<str>,
+    pub names: Vec<str>,
+    pub idx: u64 = 0,
+    pub phase: ZipPhase = .Header,
+    /// The open member's descriptor, as a raw descriptor because a linear `std.os.Fd` cannot
+    /// live in a map value; `-1` when none.
+    pub fd: i32 = -1,
+    pub crc: u32 = 0,
+    pub size: u64 = 0,
+    pub written: u64 = 0,
+    pub entries: Vec<ZipEntry> = [],
+    /// Set when a member could not be read: the stream is cut short so the client sees a
+    /// truncated body, never a well-formed wrong one.
+    pub failed: bool = false,
+}
+
+pub fn ZipGen.new(move paths: Vec<str>, move names: Vec<str>) -> ZipGen {
+    ZipGen { paths, names }
+}
+
+priv fn close_raw(raw: i32) needs { std.sys.Fs } {
+    if raw >= 0 {
+        let f = std.os.from_raw(raw)
+        std.sys.Fs.close(move f) ?? ()
+    }
+}
+
+/// Releases an open member, for a client that went away mid-stream.
+pub fn ZipGen.release(mut z: ZipGen) needs { std.sys.Fs } {
+    close_raw(z.fd)
+    z.fd = -1
+}
+
+/// Appends about `budget` bytes of archive to `out`; true once the end record is written or
+/// the stream failed (`z.failed`).
+pub fn ZipGen.fill(mut z: ZipGen, mut out: std.bytes.Bytes, budget: u64) -> bool needs { std.sys.Fs } {
+    let start = out.len()
+    loop {
+        if out.len() - start >= budget { break false }
+        match z.phase {
+            .Done => break true,
+            .Header => {
+                if z.idx == z.paths.len() {
+                    z.phase = .Central
+                    continue
+                }
+                let opened: Option<std.os.Fd> = try {
+                    .Some(std.sys.Fs.open(z.paths[z.idx], .Read)?)
+                } catch {
+                    std.sys.IoError { .. } => .None,
+                }
+                match move opened {
+                    .None => {
+                        z.failed = true
+                        z.phase = .Done
+                        break true
+                    },
+                    .Some(f) => z.fd = std.os.into_raw(move f),
+                }
+                let before = out.len()
+                zip_local_header(mut out, z.names[z.idx])
+                z.entries.push(ZipEntry { name: z.names[z.idx].clone(), crc: 0, size: 0, offset: z.written })
+                z.written += out.len() - before
+                z.crc = 0
+                z.size = 0
+                z.phase = .Data
+                continue
+            },
+            .Data => {
+                let before = out.len()
+                let f = std.os.from_raw(z.fd)
+                let want = budget - (out.len() - start)
+                let got: Option<u64> = try {
+                    .Some(std.sys.Fs.read_some_max(f, mut out, std.num.min(want, 1 << 20))?)
+                } catch {
+                    std.sys.IoError { .. } => .None,
+                }
+                z.fd = std.os.into_raw(move f)
+                match got {
+                    .None => {
+                        close_raw(z.fd)
+                        z.fd = -1
+                        z.failed = true
+                        z.phase = .Done
+                        break true
+                    },
+                    .Some(0) => {
+                        close_raw(z.fd)
+                        z.fd = -1
+                        let at = out.len()
+                        zip_descriptor(mut out, z.crc, z.size)
+                        z.written += out.len() - at
+                        let last = z.entries.len() - 1
+                        z.entries[last].crc = z.crc
+                        z.entries[last].size = z.size
+                        z.idx += 1
+                        z.phase = .Header
+                        continue
+                    },
+                    .Some(n) => {
+                        z.crc = std.hash.crc32_from(z.crc, out.view_range(before, before + n))
+                        z.size += n
+                        z.written += n
+                        if z.size > ZIP32_MAX || z.written > ZIP32_MAX {
+                            close_raw(z.fd)
+                            z.fd = -1
+                            z.failed = true
+                            z.phase = .Done
+                            break true
+                        }
+                        continue
+                    },
+                }
+            },
+            .Central => {
+                zip_central(mut out, z.entries, z.written)
+                z.phase = .Done
+                break true
+            },
+        }
+    }
+}
+
+@derive(Eq, Show, Copy)
+pub enum ProducerKind {
+    TaskList,
+    Zip,
+}
+
+/// Whichever producer an answer streams from. A struct with a tag rather than an enum, because
+/// `match` copies an enum's payload and the generators must be advanced in place.
+pub struct Producer {
+    pub kind: ProducerKind,
+    pub tasks: TaskListGen = TaskListGen { count: 0 },
+    pub zip: ZipGen = ZipGen { paths: [], names: [] },
+}
+
+pub fn Producer.task_list(count: u64) -> Producer {
+    Producer { kind: .TaskList, tasks: TaskListGen { count } }
+}
+
+pub fn Producer.zip_of(move paths: Vec<str>, move names: Vec<str>) -> Producer {
+    Producer { kind: .Zip, zip: ZipGen.new(move paths, move names) }
+}
+
+pub fn Producer.fill(mut p: Producer, mut out: std.bytes.Bytes, budget: u64) -> bool needs { std.sys.Fs } {
+    if p.kind == .TaskList {
+        p.tasks.fill(mut out, budget)
+    } else {
+        p.zip.fill(mut out, budget)
+    }
+}
+
+/// True when the producer ended by failing, so the stream must be cut, not finished.
+pub fn Producer.failed(p: Producer) -> bool {
+    p.kind == .Zip && p.zip.failed
+}
+
+pub fn Producer.release(mut p: Producer) needs { std.sys.Fs } {
+    if p.kind == .Zip { p.zip.release() }
+}

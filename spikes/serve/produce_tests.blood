@@ -1,0 +1,70 @@
+namespace spike_serve
+
+priv fn task_list_whole(count: u64, budget: u64) -> str {
+    let g = TaskListGen { count }
+    let out = std.bytes.Bytes.new()
+    let rounds: u64 = 0
+    while !g.fill(mut out, budget) { rounds += 1 }
+    out.to_str() ?? ""
+}
+
+test "an empty task list is Jackson's empty array" {
+    assert task_list_whole(0, 100) == "[ ]"
+}
+
+test "a task list streams the same bytes whatever the budget" {
+    let one = task_list_whole(5, 1)
+    let all = task_list_whole(5, 1 << 20)
+    assert one == all
+    assert one.starts_with("[ {\n  \"taskId\" : 0,\n")
+    assert one.contains("\n}, {\n  \"taskId\" : 1,\n")
+    assert one.ends_with("\n  }\n} ]")
+}
+
+test "a fill stops near its budget" {
+    let g = TaskListGen { count: 100000 }
+    let out = std.bytes.Bytes.new()
+    let done = g.fill(mut out, 65536)
+    assert !done
+    assert out.len() >= 65536
+    assert out.len() < 65536 + 1024
+}
+
+test "a stored zip of no members is a bare end record" {
+    let out = std.bytes.Bytes.new()
+    zip_central(mut out, [], 0)
+    assert out.len() == 22
+    assert out.view_of()[0] == 0x50 && out.view_of()[1] == 0x4b && out.view_of()[2] == 5 && out.view_of()[3] == 6
+}
+
+test "a zip streams its members from files" {
+    provide { std.sys.Host } {
+    let t = std.r#test.TempDir.with_prefix("bp-serve-zip")?
+    defer std.r#test.TempDir.close_quiet(move t)
+    let a = std.path.join(t.path(), "a")
+    let b = std.path.join(t.path(), "b")
+    std.sys.write_text(a, "hello\n")?
+    std.sys.write_text(b, "")?
+    let z = ZipGen.new(move [a.clone(), b.clone()], move ["events_1", "events_2"])
+    let out = std.bytes.Bytes.new()
+    while !z.fill(mut out, 7) {}
+    assert !z.failed
+    assert z.entries.len() == 2
+    assert z.entries[0].crc == std.hash.crc32(b"hello\n")
+    assert z.entries[0].size == 6
+    assert z.entries[1].size == 0
+    assert z.entries[1].offset == 30 + 8 + 6 + 16
+    // 2 local headers, 6 data bytes, 2 descriptors, 2 central entries, end record.
+    assert out.len() == (30 + 8) * 2 + 6 + 16 * 2 + (46 + 8) * 2 + 22
+    }
+}
+
+test "a missing member cuts the stream short" {
+    provide { std.sys.Host } {
+        let z = ZipGen.new(move ["/nonexistent/bp-serve-spike"], move ["x"])
+        let out = std.bytes.Bytes.new()
+        assert z.fill(mut out, 1024)
+        assert z.failed
+        assert out.len() == 0
+    }
+}

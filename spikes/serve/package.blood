@@ -1,0 +1,7 @@
+Package {
+    name: "spike_serve"
+    version: "0.0.0"
+    entry: "spike_serve.main"
+    toolchain: "0.0.26"
+    caps: [.Env, .Stdio, .Net, .Fs, .Clock, .Process]
+}

@@ -114,6 +114,16 @@ separately, by input and ceiling, and they count neither as matches nor as
 mismatches. Raising a ceiling needs a recorded decision, as constitution
 principle V requires.
 
+## HTTP-level differences in `serve`
+
+These come from SP1 (ADR 0005) and concern framing, not JSON bodies:
+
+- **No gzip:** `serve` answers uncompressed even when the client accepts gzip, which HTTP always allows. The History Server compresses some responses.
+- **`OPTIONS`:** `serve` answers `405`; the History Server returns a generated WADL document.
+- **Error-page hash:** Jetty's HTML error pages carry a per-process hash; normalisations N3 and N4 already ignore it.
+- **Chunking threshold:** like the History Server, `serve` sends `Content-Length` up to 8 KiB and chunked transfer above it, so clients see the same framing.
+- **`Date` header:** differs by definition.
+
 ## Parity status
 
 The latest differential run is summarised in `eval/results/U3.md`; `eval/parity/README.md` says how to rerun it.

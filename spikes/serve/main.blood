@@ -1,0 +1,158 @@
+namespace spike_serve
+
+// spike_serve [--port N] [--bind ADDR]... [--app ID] [--log PATH]...
+//
+// Exit status: 0 never (it serves until stopped), 130 after SIGINT, 143 after
+// SIGTERM, 2 for bad usage or a refused bind address (before any socket
+// exists), 1 when it cannot listen.
+
+priv struct Args {
+    port: u16 = DEFAULT_PORT,
+    binds: Vec<str> = [],
+    app: str = "spike-app",
+    logs: Vec<str> = [],
+}
+
+priv fn usage(msg: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("spike_serve: $msg")
+    std.sys.Stdio.eprintln("usage: spike_serve [--port N] [--bind ADDR]... [--app ID] [--log PATH]...")
+    2
+}
+
+/// Parses `argv`, or returns the usage message.
+priv fn parse_args(argv: Vec<str>) -> Result<Args, str> {
+    let a = Args {}
+    let i: u64 = 0
+    while i < argv.len() {
+        let k = argv[i]
+        if i + 1 >= argv.len() {
+            return .Err("missing value for $k")
+        }
+        let v = argv[i + 1]
+        if k == "--port" {
+            let n = std.num.parse_u64(v) ?? 70000
+            if n > 65535 {
+                return .Err("--port must be 0 to 65535")
+            }
+            a.port = n.to_u16()
+        } else if k == "--bind" {
+            a.binds.push(v.clone())
+        } else if k == "--app" {
+            a.app = v.clone()
+        } else if k == "--log" {
+            a.logs.push(v.clone())
+        } else {
+            return .Err("unknown option $k")
+        }
+        i += 2
+    }
+    .Ok(a)
+}
+
+/// The listeners to open: each `--bind`, checked, or both loopback defaults. Every address is
+/// checked before any socket exists.
+priv fn addrs_of(a: Args) -> Result<Vec<LoopbackAddr>, str> {
+    if a.binds.is_empty() {
+        return .Ok(default_addrs(a.port))
+    }
+    let out: Vec<LoopbackAddr> = []
+    for b in a.binds {
+        let got = try {
+            Result<LoopbackAddr, str>.Ok(loopback_addr(b, a.port)?)
+        } catch {
+            NonLoopbackBind { addr } => Result<LoopbackAddr, str>.Err("refusing to listen on $addr: serve binds loopback addresses only (127.0.0.1, ::1)"),
+            BadBindAddress { text } => Result<LoopbackAddr, str>.Err("not an IP address: $text"),
+        }
+        match got {
+            .Ok(x) => out.push(x),
+            .Err(m) => return .Err(m),
+        }
+    }
+    .Ok(out)
+}
+
+priv fn listen_all(addrs: Vec<LoopbackAddr>, explicit: bool) -> Vec<i32> needs { std.sys.Net, std.sys.Stdio } {
+    let out: Vec<i32> = []
+    for a in addrs {
+        let opts = if a.is_v6() { std.sys.ListenOptions { v6_only: .Some(true) } } else { std.sys.ListenOptions {} }
+        let opened: Option<std.os.Fd> = try {
+            let fd = std.sys.Net.listen(a.socket_addr(), opts)?
+            std.sys.Net.set_nonblocking(fd, true) ?? ()
+            .Some(fd)
+        } catch {
+            std.sys.IoError { kind, path } => {
+                // ::1 is absent on hosts with IPv6 disabled: the default keeps going on IPv4.
+                std.sys.Stdio.eprintln("spike_serve: cannot listen on ${a.socket_addr().text()}")
+                .None
+            },
+        }
+        match move opened {
+            .Some(fd) => {
+                let port = std.sys.Net.local_port(fd) ?? 0
+                std.sys.Stdio.eprintln("spike_serve: listening on ${a.socket_addr().with_port(port).text()}")
+                out.push(std.os.into_raw(move fd))
+            },
+            .None => {
+                if explicit || !a.is_v6() {
+                    for raw in out {
+                        let f = std.os.from_raw(raw)
+                        std.sys.Net.close_quiet(move f)
+                    }
+                    return []
+                }
+            },
+        }
+    }
+    out
+}
+
+priv fn file_name_of(p: str) -> str {
+    std.path.file_name(p) ?? p.clone()
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock, std.sys.Signals, std.sys.Process } {
+    let args = match parse_args(std.os.args()) {
+        .Ok(a) => a,
+        .Err(m) => return usage(m),
+    }
+    let addrs = match addrs_of(args) {
+        .Ok(v) => v,
+        .Err(m) => return usage(m),
+    }
+    let names: Vec<str> = []
+    for p in args.logs {
+        names.push(file_name_of(p))
+    }
+    provide { InboundOnly, NoSpawn } {
+        let listeners = listen_all(addrs, !args.binds.is_empty())
+        if listeners.is_empty() {
+            return 1
+        }
+        let watcher = try {
+            Option<std.sys.SignalWatcher>.Some(std.sys.Signals.open([.Int, .Term])?)
+        } catch {
+            std.sys.IoError { .. } => Option<std.sys.SignalWatcher>.None,
+        }
+        let .Some(w) = watcher else {
+            std.sys.Stdio.eprintln("spike_serve: cannot watch signals")
+            return 1
+        }
+        let poll = try {
+            Option<std.sys.Poller>.Some(std.sys.Poll.open()?)
+        } catch {
+            std.sys.IoError { .. } => Option<std.sys.Poller>.None,
+        }
+        let .Some(q) = poll else {
+            std.sys.Signals.close(move w) ?? ()
+            return 1
+        }
+        let site = Site { app_id: args.app.clone(), log_paths: args.logs.clone(), log_names: names }
+        let s = Server { site, conns: Map.new(), listeners }
+        let pq = q
+        let code = run(mut s, mut pq, w)
+        std.sys.Poll.close(mut pq) ?? ()
+        std.sys.Signals.close(move w) ?? ()
+        std.sys.Stdio.eprintln("spike_serve: stopped after ${s.served} requests")
+        code
+    }
+}

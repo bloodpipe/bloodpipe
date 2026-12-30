@@ -1,0 +1,164 @@
+namespace spike_serve
+
+// A stand-in for the `api` replay: just enough routes to exercise every
+// response shape `serve` needs. Pure: no sockets, files or clock.
+
+/// What the spike serves: one application, its log files, and the servlet name its Jetty pages
+/// carry (the History Server's is a per-process hash).
+pub struct Site {
+    pub app_id: str,
+    pub log_paths: Vec<str>,
+    pub log_names: Vec<str>,
+    pub servlet: str = "org.glassfish.jersey.servlet.ServletContainer-00000000",
+}
+
+/// One answer before framing: `body` when it is known whole, or `stream` when it is produced
+/// a piece at a time.
+pub struct Answer {
+    pub status: u16,
+    pub style: Style,
+    pub content_type: str,
+    pub extra: str = "",
+    pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
+    pub stream: Option<Producer> = .None,
+    /// Jetty closes after this answer whatever the client asked (`500`, bad requests).
+    pub server_close: bool = false,
+}
+
+pub const JSON: str = "application/json"
+pub const TEXT: str = "text/plain"
+pub const HTML: str = "text/html;charset=iso-8859-1"
+pub const OCTETS: str = "application/octet-stream"
+
+pub const VERSION_BODY: str = "{\n  \"spark\" : \"4.1.4\"\n}"
+
+priv fn fixed(status: u16, style: Style, content_type: str, body: str) -> Answer {
+    Answer { status, style, content_type: content_type.clone(), body: std.bytes.Bytes.from_vec(std.bytes.of_str(body)) }
+}
+
+/// Jersey's own 404 or 405: Jetty's HTML page.
+pub fn jersey_error(site: Site, raw_path: str, status: u16) -> Answer {
+    let message = reason(status)
+    let a = fixed(status, .JettyError, HTML, jetty_error_page(raw_path, status, message, site.servlet))
+    if status == 405 {
+        a.extra = "Allow: GET,OPTIONS\r\n"
+    }
+    a
+}
+
+/// Jetty's bare `400` for a target it cannot decode; the connection closes.
+pub fn bad_message(reason_text: str) -> Answer {
+    let a = fixed(400, .BadMessage, HTML, bad_message_page(reason_text))
+    a.server_close = true
+    a
+}
+
+/// A JSON string literal for the echo route.
+priv fn push_json_str(mut out: str, s: str) {
+    out.push("\"")
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '"' {
+            out.push("\\\"")
+        } else if c == '\\' {
+            out.push("\\\\")
+        } else if c < ' ' {
+            out.push("\\u00")
+            out.push(if c < 16 { "0" } else { "1" })
+            let lo = c % 16
+            out.push(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"][lo.to_u64()])
+        } else {
+            out.push(s[i..i + 1])
+        }
+    }
+    out.push("\"")
+}
+
+/// The decoded segments and parameters, so the wire tests can see what the server decoded.
+priv fn echo(segs: Vec<str>, params: Vec<Param>) -> str {
+    let out: str = "{\"segments\":["
+    for i in 0..segs.len() {
+        if i > 0 { out.push(",") }
+        push_json_str(mut out, segs[i])
+    }
+    out.push("],\"params\":[")
+    for i in 0..params.len() {
+        if i > 0 { out.push(",") }
+        out.push("[")
+        push_json_str(mut out, params[i].name)
+        out.push(",")
+        push_json_str(mut out, params[i].value)
+        out.push("]")
+    }
+    out.push("]}")
+    out
+}
+
+/// The answer to `head`.
+pub fn answer(site: Site, head: RequestHead) -> Answer {
+    if head.method == .Other || head.method == .Options {
+        return jersey_error(site, head.raw_path, 405)
+    }
+    let decoded = try {
+        let segs = path_segments(head.raw_path)?
+        let params = parse_query(head.raw_query)?
+        Result<(Vec<str>, Vec<Param>), str>.Ok((segs, params))
+    } catch {
+        BadTarget { reason } => Result<(Vec<str>, Vec<Param>), str>.Err(reason),
+    }
+    let (segs, params) = match decoded {
+        .Ok(v) => v,
+        .Err(r) => return bad_message(r),
+    }
+    let n = segs.len()
+    if n < 3 || segs[0] != "api" || segs[1] != "v1" {
+        return jersey_error(site, head.raw_path, 404)
+    }
+    if n == 3 && segs[2] == "version" {
+        return fixed(200, .Api, JSON, VERSION_BODY)
+    }
+    if n == 3 && segs[2] == "echo" {
+        return fixed(200, .Api, JSON, echo(segs, params))
+    }
+    if segs[2] != "applications" || n < 5 {
+        return jersey_error(site, head.raw_path, 404)
+    }
+    let app = segs[3]
+    if app != site.app_id {
+        return fixed(404, .SparkError, TEXT, "no such app: $app")
+    }
+    let rest = segs.view_of()[4..]
+    if rest.len() == 1 && rest[0] == "logs" {
+        let a = Answer { status: 200, style: .Api, content_type: OCTETS }
+        a.extra = "Content-Disposition: attachment; filename=eventLogs-$app.zip\r\n"
+        a.stream = .Some(Producer.zip_of(move site.log_paths.clone(), move site.log_names.clone()))
+        return a
+    }
+    if rest.len() == 4 && rest[0] == "stages" && rest[3] == "taskList" {
+        let lengths = params_named(params, "length")
+        let count: u64 = if lengths.is_empty() {
+            20
+        } else {
+            let text = lengths[lengths.len() - 1]
+            try {
+                std.num.parse_u64(text)?
+            } catch {
+                std.Malformed { .. } => return jersey_error(site, head.raw_path, 404),
+                std.Overflow {} => return jersey_error(site, head.raw_path, 404),
+            }
+        }
+        let a = Answer { status: 200, style: .Api, content_type: JSON }
+        a.stream = .Some(Producer.task_list(count))
+        return a
+    }
+    if rest.len() == 3 && rest[0] == "executors" && rest[2] == "threads" {
+        return fixed(503, .SparkError, TEXT, "Thread dumps not available through the history server.")
+    }
+    if rest.len() == 1 && rest[0] == "fail" {
+        let a = jersey_error(site, head.raw_path, 500)
+        a.body = std.bytes.Bytes.from_vec(std.bytes.of_str(jetty_error_page(head.raw_path, 500, "Request failed.", site.servlet)))
+        a.server_close = true
+        return a
+    }
+    jersey_error(site, head.raw_path, 404)
+}

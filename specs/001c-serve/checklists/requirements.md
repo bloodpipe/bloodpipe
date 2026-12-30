@@ -33,3 +33,4 @@
 
 - Split out of `specs/001-analyse-plain-log/` on 2026-12-30; the stories, requirements, success criteria and clarifications were moved, not copied, and 001a points here.
 - The spec names `docs/shs-compatibility.md`, the parity harness and ADR 0005 because the brief makes them this feature's contract and gate; they are not implementation choices.
+- Updated 2026-12-30 for ADR 0005 and clarified (five questions, answered from ADR 0005, the SP1 findings and Spark 4.1.4's `JettyUtils.scala`): `--bind`, exit 143, the drain, the Jetty-layer answers, and the new SRV-09 to SRV-14 and SO-09. Every item still passes.

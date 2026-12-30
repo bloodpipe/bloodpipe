@@ -162,6 +162,16 @@
 > (128 + 15) and SIGINT exits 130, both after closing listeners and finishing
 > in-flight responses within a drain deadline; section 5's table gains 143.
 
+> **Accepted change, 30 December 2026 (owner decisions on `api`):** slice 001 is
+> split into 001a (`analyse` and shared reading), 001b (`api`, every endpoint
+> including SQL) and 001c (`serve`). `bloodpipe api PATH ENDPOINT` prints the
+> History Server's body on stdout and exits 0 for 2xx, 2 for 400 and 404, and 3
+> for 500 and 503; for Jersey's own 404 it prints an empty body and a fixed note
+> on stderr; on a terminal it refuses a body holding terminal controls, or a
+> ZIP, with `UNSAFE_TERMINAL_OUTPUT`, exit 2. Section 5's synopsis gains
+> `bloodpipe api PATH ENDPOINT` and
+> `bloodpipe serve [--port N] [--bind ADDR]... PATH...`.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.
@@ -267,6 +277,8 @@ bloodpipe analyse PATH [--json] [--top N] [--strict]
 bloodpipe diff BASELINE CANDIDATE [--json] [--strict]
 bloodpipe check BASELINE CANDIDATE --comparable --max-runtime-increase-pct N [--json]
 bloodpipe tui PATH
+bloodpipe api PATH ENDPOINT
+bloodpipe serve [--port N] [--bind ADDR]... PATH...
 ```
 
 `analyse` and `diff` ship by M2. `check` ships at M3 and `tui` at M4. Provide `--help` at root and per command. Use British spelling for the canonical verb. Support `--` before positional paths. No glob expansion by the program. Read one regular file or a recognised application directory per path. Reject URLs, stdin, devices, nested archives and ambiguous directories in v1.

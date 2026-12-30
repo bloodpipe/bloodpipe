@@ -28,7 +28,11 @@ verified it and committed it.
 | S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). | S001. | todo |
 | S003 | Slice 003 (M2): findings and comparison (T15 to T18). | S001. | todo |
 | S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | todo |
-| S005 | Slice 005 (M3): `check` policy, agent and CI recipes (T23 to T25). | S004. | todo |
+| S007 | Slice 007: capacity (core-time, idle share, peak concurrent cores, tasks per core, tiny tasks). | S004. | todo |
+| S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |
+| S009 | Slice 009: stage matching in `diff` with keyed plan hashes, evidence and confidence. | S003, S008. | todo |
+| S010 | Slice 010: critical-path and ideal-parallelism model, behind its own validation gate. | S007. | todo |
+| S005 | Slice 005 (M3): `check` policy with runtime and opt-in metric limits, agent and CI recipes (T23 to T25). | S004. | todo |
 | S006 | Slice 006 (M4): terminal explorer (T26 to T28). | S004. | todo |
 
 ## Questions for `/speckit.clarify` in slice 001

@@ -121,6 +121,40 @@
 >   by a new gate, `docs/utility-gate-2.md`, fixed before any run. The first
 >   gate's results stay published.
 
+> **Accepted changes, 30 December 2026 (owner decisions on the tool survey,
+> `docs/research/existing-tools.md`):** capabilities are reimplemented from
+> other tools' documented behaviour, never from their code.
+>
+> * **Within existing slices:** exact projection of every task counter,
+>   including nanosecond ones (slice 001); Databricks rollover ordering by
+>   `Rollover Number` and codec detection by signature (slice 002); busy and
+>   idle wall time from an exact union of task intervals, separate task-time
+>   ratios that are never stacked to 100%, richer evidence for the three
+>   findings, and a `SHUFFLE_READ_TAIL` finding at Spark's documented adaptive
+>   execution thresholds (slice 003).
+> * **Metric limits in `check` (slice 005):** explicit, opt-in limits on spill,
+>   failed attempts and stage time, each with no default, alongside the runtime
+>   limit. Section 7's runtime-only rule is lifted for these.
+> * **Slice 007, capacity:** exact core-time from executor add and remove
+>   events, the idle core share, peak concurrent cores, tasks per core and a
+>   tiny-task observation. Executor IDs and hosts are never printed in
+>   Bloodpipe's own reports.
+> * **Slice 008, SQL metrics:** numeric SQL operator metrics only (rows, file
+>   and broadcast sizes), sharing the `api` SQL replay. No query or plan text in
+>   Bloodpipe's own reports.
+> * **Slice 009, stage matching in `diff`:** section 7's "no matching in v1"
+>   rule is lifted for this slice only. Matching uses plan hashes keyed with a
+>   per-run random key so no plan text leaks, and every match shows its
+>   evidence and confidence; unmatched stages are listed. Unmatched or
+>   low-confidence stages never produce a stage delta.
+> * **Slice 010, performance models:** a critical-path and ideal-parallelism
+>   estimate in a separate `model` object, always labelled as a model, never as
+>   a measurement or a saving. It ships only after its own validation gate,
+>   fixed before any run, compares its estimates with measured reruns.
+> * **Rejected:** executor-count simulations, severity grades, cost accounting,
+>   root-cause labels, skewness coefficients, LLM advice, and failing a build on
+>   any finding without an explicit `check` limit.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

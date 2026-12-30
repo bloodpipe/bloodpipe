@@ -40,6 +40,26 @@
 > recorded fallback. M0's other decisions are ADRs 0001 to 0003 under
 > `docs/decisions/`.
 
+> **Accepted changes, 30 December 2026 (owner decisions on slice 001):**
+>
+> * **Task ends with no `Task Metrics`:** such an attempt counts towards task
+>   outcomes but is unmeasured. It does not make metric totals null. Totals and
+>   sample counts cover measured attempts only, and the report shows how many
+>   terminal attempts had no metrics. A metric object that is present but lacks
+>   a known counter still follows section 11 (that total becomes null).
+> * **ZIP input from the outset:** `analyse` (and later `diff` and `check`)
+>   accept a ZIP archive such as a History Server `/logs` download or a Fabric
+>   export, read in a bounded, streaming way with no extraction to disk. The
+>   archive is held to the same rules as a directory: its members must form one
+>   recognised application attempt, unsafe member names and nested archives are
+>   refused, and ZIP-bomb ratios count against section 13's decoded ceilings.
+>   Section 5's "nested archives" rejection still applies. Each slice supports
+>   ZIP for the layouts it supports: slice 001 a ZIP holding one plain event
+>   file; slice 002 rolling and compressed members.
+> * **Untested Spark versions:** a report from a Spark version outside the
+>   tested matrix carries an informational `UNTESTED_VERSION` warning. It does
+>   not make the report partial and does not block `check`.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

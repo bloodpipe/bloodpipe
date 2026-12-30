@@ -19,6 +19,17 @@ python3 proto/bloodpipe_proto.py diff BASELINE CANDIDATE [--json]
 It uses the Python 3 standard library only. It was written from the brief alone
 and does not import from or copy `oracle/`.
 
+## Gate tooling
+
+The `agent/` scripts ran the U0 agent arm. Results are in `eval/results/U0.md`:
+
+- `agent/setup.py` writes the fixed run plan, the opaque read-only input copies and the prompts.
+- `agent/shs_up.py` starts and stops the History Server through `eval/run.py`'s own lifecycle.
+- `agent/measure.py` reads each subagent session read-only from opencode's store, then grades it.
+- `agent/score.py` applies `docs/utility-gate.md`.
+
+Working files go under the gitignored `.work/`.
+
 ## Known gaps
 
 The prototype deliberately leaves out the following:

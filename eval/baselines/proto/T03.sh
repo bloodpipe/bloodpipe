@@ -1,0 +1,2 @@
+# T03: long task tails; the slowest task index comes from the worst stage's retained slow tasks.
+"$PROTO" analyse "$LOG" --json --top 100 | jq -c '.result as $r | [$r.findings[] | select(.code=="LONG_TASK_TAIL")] as $f | ($f | max_by(.evidence.max_ms|tonumber)) as $w | {answer:{tail_stage_ids:([$f[].stage_id|tonumber]|unique), slowest_task_index:(if $w==null then null else [$r.stages[] | select(.stage_id==$w.stage_id and .attempt_id==$w.attempt_id) | .slowest_tasks[0].index][0] end)}}'

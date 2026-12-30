@@ -127,7 +127,7 @@ def run_instance(tool, recipe, inst, resmap, env_base, work, timing_file=None, e
     prepare = list(extra_prepare or [])
     for var, ref in inst["inputs"].items():
         r = resmap[ref]
-        if tool == "jq":
+        if tool in ("jq", "proto"):
             path, step = jq_prepare(r, work, var)
             if step:
                 prepare.append(step)
@@ -311,6 +311,16 @@ def main():
         for inst in instances:
             rec = run_instance("jq", os.path.join(HERE, "baselines", "jq", inst["task"] + ".sh"),
                                inst, resmap, env_base, work)
+            results.append(rec)
+            print("  %-22s %s" % (inst["id"], "ok" if rec["correct"] else "WRONG"), flush=True)
+
+    if "proto" in tools:
+        # U0 only: the throwaway prototype, with the same decompression step as jq.
+        print("== proto", flush=True)
+        env = dict(env_base, PROTO=os.path.join(HERE, "baselines", "proto", "proto"))
+        for inst in instances:
+            rec = run_instance("proto", os.path.join(HERE, "baselines", "proto", inst["task"] + ".sh"),
+                               inst, resmap, env, work)
             results.append(rec)
             print("  %-22s %s" % (inst["id"], "ok" if rec["correct"] else "WRONG"), flush=True)
 

@@ -83,9 +83,9 @@ python3 -I tests/limits/test_zip_memory.py
 Expected outcomes:
 
 - Every ZIP vector built by `oracle/vectors/generate.py` (Deflate and Stored, root and one folder, with `__MACOSX/` and `.DS_Store` entries, ZIP64, data descriptors) gives a JSON report byte-identical to the plain vector's.
-- The Sync Computing `emr.zip` and `databricks.zip` (fetched corpus) and the History Server `/logs` ZIP captured from the FX1 image give the reference reducer's report.
+- The History Server `/logs` ZIPs captured from the FX1 3.5.10 image (`fixtures/spark/3.5.10/shs-zip/`, rebuilt by `fixtures/capture/shs-zip.sh`) give the reference reducer's report; so do the Sync Computing `emr.zip` and `databricks.zip` when the opt-in public corpus has been fetched (`fixtures/fetch.py`), and the suite says so when it has not.
 - Two attempts give `AMBIGUOUS_ARCHIVE`; unsafe names `UNSAFE_ARCHIVE_MEMBER`; a nested archive `NESTED_ARCHIVE`; a rolling layout `UNSUPPORTED_LAYOUT`; encryption or another method `UNSUPPORTED_ARCHIVE`; a damaged central directory `CORRUPT_ARCHIVE`, all exit 3; damaged member data after valid records `CORRUPT_ARCHIVE_DATA`, exit 4; a declared size above 64 GiB `RESOURCE_LIMIT`, exit 6.
-- A 4.6 GB member at more than 100 to 1 decodes with peak resident memory under 32 MiB, and no member bytes are extracted to disk.
+- A member of at least 4 GiB at more than 100 to 1 (the test builds a 4.3 GB member at about 229 to 1) decodes with peak resident memory under 32 MiB, and no member bytes are extracted to disk.
 
 ### Use the output in an agent or CI job (US5)
 

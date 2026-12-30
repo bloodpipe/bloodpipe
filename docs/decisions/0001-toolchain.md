@@ -41,6 +41,12 @@ and CI for both targets.
    `--help`, exit **2**. Running with no arguments prints the help to stderr
    and exits 2. A failed write to stdout, including a broken pipe, exits 1.
 
+   **Note, 30 December 2026:** slice 001a (`specs/001-analyse-plain-log/`)
+   implements `analyse` and replaces the placeholder exit 1 for the commands
+   this build lacks with exit **2** and the message `bloodpipe: '<command>' is
+   not available in this build.`, for `api`, `serve`, `diff`, `check` and
+   `tui` (spec CLI-04). Exit 1 now means only an internal or output failure.
+
 ## Evidence
 
 ### Build commands

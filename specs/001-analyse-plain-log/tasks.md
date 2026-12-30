@@ -196,6 +196,22 @@ The root Blood package `bloodpipe` with module folders at the repository root, u
 
 ---
 
+## Phase 5b: reading-layer additions for 001b (N1 to N5)
+
+**Purpose**: The five additions the owner accepted on 30 December 2026 for `api` (`specs/001b-api/plan.md`, "Needed changes in 001a's reading layer"; 001b research R19), recorded in `contracts/reading-layer.md`. None changes `analyse`'s behaviour; every golden suite must stay byte-identical.
+
+- [X] T098 [P] Extend `source/json_tests.blood` for N1: `json_pull_with(bytes, .Replace)` accepts a lone surrogate that `json_pull` refuses, and `json_pull` equals `json_pull_with(bytes, .Reject)` on the RL-03 cases (RL-01, RL-03).
+- [X] T099 [P] Extend `source/lines_tests.blood` and `source/reading_tests.blood` for N2: every `LineItem.start_offset` is the decoded byte offset of the line's first byte, counting a removed byte order mark, for LF, CRLF, blank and oversized lines, and equal for a plain file and its ZIP (RL-01, RL-03).
+- [X] T100 [P] Extend `source/reading_tests.blood` for N3 to N5: `reading_reopen` with an unchanged snapshot gives the same bytes as the first read for a plain file and both ZIP methods without a second verification pass; a changed size, modification time or replaced file gives `INPUT_CHANGED` at reopen; a ZIP member rewritten in place after reopen gives `changed` at `finish`; `input_byte_cursor` with reads of 1, 7 and 1,048,576 bytes gives exactly the bytes of `bytes`, stopping at a damaged member's boundary; `input_size` is the file length or the member's uncompressed size, and `input_member_crc32` the member's CRC or none (RL-01 to RL-03).
+- [X] T101 Implement N1 in `source/json.blood`: `json_pull_with`, with `json_pull` defined through it (RL-01).
+- [X] T102 Implement N2 in `source/lines.blood`: rename `LineItem.offset` to `LineItem.start_offset`, with its meaning unchanged (RL-01).
+- [X] T103 Implement N3 to N5 in `source/reading.blood`: `reading_reopen`, `input_byte_cursor` with `cursor_read` and `cursor_finish` (a pull-form Deflate decoder for ZIP members), `input_size` and `input_member_crc32` (RL-01, RL-02).
+- [X] T104 Record N1 to N5 in `specs/001-analyse-plain-log/contracts/reading-layer.md`, with RL-03 read as "unchanged after N1 to N5".
+
+**Checkpoint**: `blood --frozen check && blood --frozen lint && blood --frozen test && blood --frozen build && python3 -I tests/run.py`
+
+---
+
 ## Phase 6: Polish and cross-cutting concerns
 
 **Purpose**: Offline and policy guards, the full suite, both platforms, and the record of what changed.

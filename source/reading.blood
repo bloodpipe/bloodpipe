@@ -189,3 +189,131 @@ pub fn Input.close(move i: Input) needs { std.sys.Fs, std.sys.Signals } {
 
 /// `json.pull`: the shared parser, re-exported.
 priv fn reading_json_pull(bytes: [u8]) -> std.json.Pull from { bytes } { json_pull(bytes) }
+
+// ---------------------------------------------------------------- N3 to N5 for 001b
+
+/// N3: opens `path` again and refuses INPUT_CHANGED unless the descriptor's
+/// device, inode, size and modification time equal `snapshot`'s. For a ZIP the
+/// central directory is read again but the verification pass is skipped; the
+/// member's bytes are compared with its CRC-32 and size at `finish`. No watcher.
+priv fn reading_reopen(path: str, snapshot: InputSnapshot, limits: Limits) -> Input needs { std.sys.Fs } fails { OpenError } {
+    let inp = open_input(path, limits)?
+    let s = inp.snapshot
+    if s.device != snapshot.device || s.inode != snapshot.inode || s.size != snapshot.size || s.mtime != snapshot.mtime {
+        inp.close()
+        fail OpenError { code: .InputChanged }
+    }
+    let head = std.bytes.Bytes.new()
+    let peek = try inp.read_at(0, 19, mut head)
+    if peek.is_err() {
+        inp.close()
+        fail OpenError { code: .InputUnreadable }
+    }
+    let probe = Sniffer.new(path, false)
+    let _ = probe.feed(head.view_of())
+    let zip: Option<ZipVerified> = .None
+    if probe.finish() is .Zip {
+        let located = try zip_locate(inp, limits)
+        match located {
+            .Ok(m) => {
+                let n = m.uncompressed_size
+                let c = m.crc32
+                zip = .Some(ZipVerified { member: m, damaged: false, replay_bytes: n, replay_crc: c })
+            },
+            .Err(e) => {
+                inp.close()
+                fail e
+            },
+        }
+    }
+    Input { inp, path_s: path.clone(), zip, limits, sent: 0, crc: 0, watcher: .None }
+}
+
+/// N5: the decoded size: the file's length, or the ZIP member's uncompressed size.
+priv fn input_size(i: Input) -> u64 {
+    if i.zip is .Some(v) { v.member.uncompressed_size } else { i.inp.snapshot.size }
+}
+
+/// N5: the CRC-32 the verification pass checked; none for a plain file.
+priv fn input_member_crc32(i: Input) -> Option<u32> {
+    if i.zip is .Some(v) { .Some(v.member.crc32) } else { .None }
+}
+
+/// N4: the pull form of `bytes`. Linear: it owns the input until `cursor_finish`.
+pub linear struct ByteCursor {
+    priv i: Input
+    priv pos: u64
+    priv crc: u32
+    priv decoder: Option<std.compress.gzip.Decoder>
+    priv compressed_at: u64
+    priv pending: Vec<u8>
+    priv pending_at: u64
+    priv done: bool
+}
+
+priv fn input_byte_cursor(move i: Input) -> ByteCursor {
+    let decoder: Option<std.compress.gzip.Decoder> = .None
+    if i.zip is .Some(v) && v.member.method == 8 {
+        let d = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: v.member.uncompressed_size + 1 })
+        let header: [u8; 10] = [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 0xFF]
+        let ignored: Vec<u8> = []
+        let _ = try d.push_bounded(header, 0, mut ignored)
+        decoder = .Some(d)
+    }
+    ByteCursor { i, pos: 0, crc: 0, decoder, compressed_at: 0, pending: [], pending_at: 0, done: false }
+}
+
+/// Appends up to `max` bytes of the log to `out`; answers how many, 0 at the end.
+priv fn cursor_read(mut c: ByteCursor, mut out: std.bytes.Bytes, max: u64) -> u64 needs { std.sys.Fs } fails { OpenError } {
+    let limit = if c.i.zip is .Some(v) { v.replay_bytes } else { c.i.inp.snapshot.size }
+    if max == 0 || c.pos >= limit { return 0 }
+    let want = std.num.min(max, limit - c.pos)
+    let at = c.pos
+    let raw = std.bytes.Bytes.new()
+    let start = out.len()
+    if c.decoder.is_none() {
+        let base = if c.i.zip is .Some(v) { v.member.data_offset } else { 0 }
+        let got = c.i.inp.read_at(base + at, want, mut raw)?
+        out.push_bytes(raw.view_of())
+        c.pos += got
+    } else {
+        while c.pending_at >= c.pending.len() && !c.done {
+            c.pending.clear()
+            c.pending_at = 0
+            let data_offset: u64 = if c.i.zip is .Some(v) { v.member.data_offset } else { 0 }
+            let csize: u64 = if c.i.zip is .Some(v) { v.member.compressed_size } else { 0 }
+            let fed: u64 = std.num.min(65_536, csize - c.compressed_at)
+            if fed > 0 {
+                let got = c.i.inp.read_at(data_offset + c.compressed_at, fed, mut raw)?
+                c.compressed_at += got
+                if got == 0 { c.done = true }
+            } else {
+                raw.clear()
+            }
+            let taken = std.mem.replace(mut c.decoder, .None)
+            match move taken {
+                .Some(d) => {
+                    let r = try d.push_bounded(raw.view_of(), 1_048_576, mut c.pending)
+                    if r.is_err() || (fed == 0 && c.pending.is_empty()) { c.done = true }
+                    c.decoder = .Some(d)
+                },
+                .None => c.done = true,
+            }
+        }
+        let n = std.num.min(want, c.pending.len() - c.pending_at)
+        out.push_bytes(c.pending.view_of()[c.pending_at..c.pending_at + n])
+        c.pending_at += n
+        c.pos += n
+    }
+    let added = out.len() - start
+    c.crc = std.hash.crc32_from(c.crc, out.view_of()[start..out.len()])
+    added
+}
+
+/// Ends the cursor with the facts of `LogSource.finish`.
+priv fn cursor_finish(move c: ByteCursor) -> ReadFinish needs { std.sys.Fs, std.sys.Signals } {
+    let ByteCursor { i, pos, crc, .. } = c
+    i.sent = pos
+    i.crc = crc
+    i.finish()
+}

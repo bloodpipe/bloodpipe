@@ -60,6 +60,39 @@
 >   tested matrix carries an informational `UNTESTED_VERSION` warning. It does
 >   not make the report partial and does not block `check`.
 
+> **Accepted changes, 30 December 2026 (after the failed U0 gate, see
+> `eval/results/U0.md`):**
+>
+> * **Speculative count:** `tasks` gains `speculative`, the number of terminal
+>   attempts whose `Task Info.Speculative` is true, at application and stage
+>   scope.
+> * **Legacy attempt IDs:** when no record in the log carries `Stage Attempt
+>   ID`, every stage and task record defaults to attempt 0 and the report
+>   carries a `LEGACY_ATTEMPT_ID` warning. If any record carries it, records
+>   without it are still quarantined (section 10's ambiguity rule).
+> * **Settings allowlist:** the report gains `settings`, a fixed allowlist of
+>   performance settings read from `SparkListenerEnvironmentUpdate`:
+>   `spark.memory.fraction`, `spark.memory.storageFraction`,
+>   `spark.sql.shuffle.partitions`, `spark.default.parallelism`,
+>   `spark.executor.memory`, `spark.executor.cores`,
+>   `spark.executor.instances`, `spark.driver.memory`, `spark.speculation`,
+>   `spark.sql.adaptive.enabled` and `spark.dynamicAllocation.enabled`. A value
+>   that is not a plain number, size or boolean is null. No other property is
+>   read. `diff` adds `SETTINGS_CHANGED`, which sets comparability to changed.
+>   Job groups, host names and every other property stay excluded.
+> * **Summary output:** `analyse --summary` and `diff --summary` emit a compact
+>   report of at most about 1 KB: status, coverage, runtime, job and task
+>   counts, totals, the three longest stage attempts with only their non-zero
+>   standout metrics, findings and warning counts. `diff --summary` also gives
+>   the change in stage-covered time (the union of stage attempt intervals, never
+>   a sum) and the change outside all stages, plus only the non-zero metric
+>   deltas and the comparability reasons.
+> * **Field selection:** `--fields PATH[,PATH]` emits only the named top-level
+>   result fields, in the normal envelope.
+> * **Self-describing help:** `analyse --help` and `diff --help` list every
+>   JSON field with its unit, so an agent can query the report without reading
+>   it whole.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

@@ -66,3 +66,24 @@ The prototype passes only if all of these hold across the task set:
 - Tasks where U1 expects no benefit stay in the set.
 - The prototype never supplies expected outputs. Ground truth comes only from
   how each case was built and from the brief.
+
+## Accepted correction, 30 December 2026
+
+The first run (`eval/results/U0.md`) exposed two defects in this gate, recorded
+here with the owner's approval. The text above is unchanged and stays in force
+except as follows.
+
+- **Criterion 1 contradicted the honesty rules.** T12 to T14 ask for job
+  groups, configuration values and host names, which the brief excludes for
+  privacy, so no conformant prototype could pass criterion 1. From the second
+  run, criterion 1 applies to every task except T12 to T14. Those three stay in
+  the set, are still run for every tool, and their results stay published and
+  count in criterion 4.
+- **T15's ground truth was wrong for its capture.** The generating SQL
+  expression in the log determines the hot key. T15 is void for every tool in
+  both runs; its runs stay published.
+
+The first run's result stands as a fail. The second run uses the revised
+report contract from the accepted changes at the top of `docs/brief.md`, a
+prototype updated to it, and the same baseline runs, tasks, instances, prompt,
+and run count.

@@ -172,6 +172,20 @@
 > `bloodpipe api PATH ENDPOINT` and
 > `bloodpipe serve [--port N] [--bind ADDR]... PATH...`.
 
+> **Accepted change, 30 December 2026 (ADR 0007):** `serve` limits each client
+> rather than exiting: at most 128 connections (accepting pauses at the
+> limit), 16 large answers at once (a further one waits up to 30 seconds, then
+> its connection closes unanswered), an 8 KiB request head, a 256 KiB send
+> queue per connection and an 8-second idle timeout. Reaching one acts on that
+> connection only and never exits 6. Section 13's ceilings still end `serve`
+> with exit 6 when its inputs reach them at startup.
+
+> **Accepted change, 30 December 2026 (ADR 0008):** section 11's 'Use a
+> monotonic clock only for benchmarks' governs measurement and output. `serve`
+> may read the monotonic clock for its idle timeout, drain deadline, lingering
+> close, accept back-off and large-answer wait, and the wall clock for the
+> HTTP `Date` header; no report or answer body depends on a clock.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

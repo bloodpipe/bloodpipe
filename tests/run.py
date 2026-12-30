@@ -34,6 +34,8 @@ SUITES = [
     ("cli/test_exit_codes.py", "python"),
     ("contract/test_schema.py", "venv"),
     ("determinism/run.sh", "sh"),
+    ("offline/run.sh", "sh"),
+    ("policy/test_source_policy.py", "python"),
 ]
 
 # The `api` suites of slice 001b, in their fixed order (task T003). Each is

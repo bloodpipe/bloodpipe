@@ -1,0 +1,239 @@
+{
+ "note": "Synthetic corner cases of specs/001b-api/research.md R17, written by goldens/synthetic/make_cases.py under goldens/.local/synthetic/<id>/. Their History Server goldens come from goldens/capture.py.",
+ "generator": "goldens/synthetic/make_cases.py",
+ "source": {
+  "path": "fixtures/spark/4.1.4/plain/events/local-1798569272368",
+  "sha256": "a0d5e3ebb8e31b449481471229840bf39046093466d519ca7d84945d7778cb45",
+  "manifest": "fixtures/spark/4.1.4/plain/MANIFEST.json"
+ },
+ "cases": [
+  {
+   "id": "synthetic-text-surrogates",
+   "purpose": "A lone surrogate (escaped) and a supplementary character (escaped pair and raw UTF-8) in App Name, a Spark property and a SQL description.",
+   "refs": "R17; 001b T005; API-11",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359148,
+     "sha256": "dc6f52c45e5706f778e40db7e6bb6d62f42747cf09d0d258975bb2acde5b0a69"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-text-controls",
+   "purpose": "ESC (escaped), DEL and U+009B (raw) in App Name.",
+   "refs": "R17; 001b T005; API-13",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359095,
+     "sha256": "4f5ca37d48a68941bb37fb26f5a5d968d8f176d775c7f7f14485b554304b1d7d"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-task-end-no-metrics",
+   "purpose": "The first task end has no Task Metrics.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2357950,
+     "sha256": "444d69b48aaf4c68693f435c7681d27fc168be2d72d1786b61b6de87ad470e59"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-cpu-time-2p53",
+   "purpose": "Executor CPU Time of 2^53 + 1 in one task of a stage with a taskSummary.",
+   "refs": "R17, R20; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359089,
+     "sha256": "d80ef06934ffed762675e8f6a6c313c60ae304d25824aaee1d4e41cd749c35c9"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-no-user",
+   "purpose": "The application start has no User.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359065,
+     "sha256": "6527f17ecb2f301ba1c227f6b533a02e7e5aee84b7f6dc8fd886f45063a266b4"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-no-app-id",
+   "purpose": "The application start has no App ID.",
+   "refs": "001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359051,
+     "sha256": "ebd0d39d0d949ea04275b87b5c4fbc638c95baa2ba676266be9535c3ea5cd856"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-inprogress-truncated",
+   "purpose": "An .inprogress log without its application end whose last line is cut half way, with no LF.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368.inprogress",
+     "bytes": 2358938,
+     "sha256": "d91d505d88e528b7d21335aff52bfb3605d67ab483a2577adca3944c19b54dde"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-truncated-no-suffix",
+   "purpose": "The same bytes as synthetic-inprogress-truncated, named without .inprogress.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2358938,
+     "sha256": "d91d505d88e528b7d21335aff52bfb3605d67ab483a2577adca3944c19b54dde"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-number-1-0",
+   "purpose": "Executor Deserialize Time written as 1.0 where Spark reads an integer.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359083,
+     "sha256": "a4fd495d31f48c3b4ca81de76d584064b9336caaacf1c73a60e19361b3ac6b83"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-number-1e3",
+   "purpose": "Result Size written as 1e3 where Spark reads an integer.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359081,
+     "sha256": "b850ea730cd467844488aa7baec71842b370b450c61017a9f19b3d466c66781d"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-number-neg-0",
+   "purpose": "JVM GC Time written as -0 where Spark reads an integer.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359083,
+     "sha256": "057f0641804802c46635cdc6984b83e929793ebce76223fa0da460db208e6b66"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-number-fraction",
+   "purpose": "Executor Run Time written as 1.5 where Spark reads an integer (lossy narrowing).",
+   "refs": "R20; 001b T056",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359082,
+     "sha256": "5744060ff021db521e617611679542fc7c7b221aef42fc4db15b787ab6820564"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-value-above-2p63",
+   "purpose": "Executor Run Time of 2^63, above Long.MaxValue.",
+   "refs": "R20; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359098,
+     "sha256": "69c035ec212afe5d7159917d1d5a63f4367a8a3defc22455cd9e048918f5736d"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-total-above-2p63",
+   "purpose": "Two tasks of stage 0 each with Executor Run Time 5 * 10^18, so the stage total exceeds 2^63 - 1.",
+   "refs": "R20; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2359114,
+     "sha256": "6862583c79fe090b68aff0f871d3961b54ada170eae9d96fb08d0fbcaeece4b4"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-sql-plan-deep",
+   "purpose": "An extra SQL execution whose plan is one chain of 70 operators, nested beyond depth 128.",
+   "refs": "docs/shs-compatibility.md (depth ceiling example); 001b T056",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 2366254,
+     "sha256": "5c1e5f66501ceecb109798596f2f2acbcd4c2806d27a55c06e6cfd40d34bbc01"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-retain-jobs-stages",
+   "purpose": "1,001 jobs, each with one stage of one task (1,001 stages): spark.ui.retainedJobs and retainedStages.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 3810394,
+     "sha256": "88fc145e84d08a80aa0709892abdf1e57f218b90fb4fd7cd8dcb64fce1945550"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-retain-sql",
+   "purpose": "1,001 SQL executions: spark.sql.ui.retainedExecutions.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 640425,
+     "sha256": "6b3dfe6ea8b026d340b2715ed2bccbdd350da360ac5e934cab9f7776126f485c"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-retain-tasks",
+   "purpose": "One stage of 100,001 tasks: spark.ui.retainedTasks.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 247127384,
+     "sha256": "2e32f9ba96b33ad7562c5ee8750d41955cfcd147243dcabf3412ee6d6f94b9b1"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-retain-dead-executors",
+   "purpose": "101 executors added and removed: spark.ui.retainedDeadExecutors.",
+   "refs": "R17; 001b T005",
+   "files": [
+    {
+     "name": "local-1798569272368",
+     "bytes": 123930,
+     "sha256": "0691e66b99e2b99d8b8901355c8661adeb76d709fdfdd1733985ffe369837c51"
+    }
+   ]
+  }
+ ]
+}

@@ -60,7 +60,7 @@ The History Server answers every application endpoint from a store built by repl
 - **Values stored by reference.** Peak executor metrics (`peakMemoryMetrics`, `peakExecutorMetrics`) and cached-RDD partitions are stored as references to live objects, so later updates do show.
 - **Order.** Every list comes from the in-memory store, sorted by its index value and then by the natural key, reversed where the resource asks for `reverse()`. Maps (`tasks`, `executorSummary`, `killedTasksSummary`, `executorLogs`, `attributes`, resource requests) are Scala 2.13 maps: up to four entries keep insertion order, larger ones follow the CHAMP hash-trie order; maps decoded from a JSON object pass through a `mutable.HashSet` of pairs first. Bloodpipe reproduces these orders, including MurmurHash3, so the bytes match.
 
-Event decoding follows `JsonProtocol`: a missing optional field takes Spark's default (for example `Stage Attempt ID` 0, `Attempt` 1, `Partition ID` -1, a task end without `Task Metrics` gets an all-zero metrics object), and a missing required field stops the replay at that line, keeping everything replayed so far. An unknown event class is skipped. A line that is not JSON is skipped only when it is the last line of a log whose name marks it as in progress; otherwise the History Server cannot build the application at all.
+Event decoding follows `JsonProtocol`: a missing optional field takes Spark's default (for example `Stage Attempt ID` 0, `Attempt` 1, `Partition ID` -1, a task end without `Task Metrics` gets an all-zero metrics object), and a missing required field stops the replay at that line, keeping everything replayed so far. An unknown event class is skipped. A string holding a lone UTF-16 surrogate escape such as `\uD800`, which Spark accepts, is kept and written back as `\uD800`, so such a log is answered as the History Server answers it and never refused (001b spec API-11; ADR 0006 decision 9). A line that is not JSON is skipped only when it is the last line of a log whose name marks it as in progress; otherwise the History Server cannot build the application at all.
 
 The fields are derived as follows:
 
@@ -86,7 +86,6 @@ Parity compares bodies byte for byte. Where a byte difference is caused by somet
 | N3 | Body of a 404 produced by Jersey itself (no resource matched). | Jersey's HTML page. | Status compared, body ignored. |
 | N4 | Body of a 500 error page. | Jetty's HTML page, which names the servlet instance by a per-process hash. Bloodpipe returns the same status with a plain explanation. | Status compared, body ignored. |
 | N5 | `/logs` ZIP bodies. | ZIP entry timestamps and the server's directory-listing order are not log content. | Compared by member names and member bytes. |
-
 | N6 | Application attempt objects (`/applications`, `/applications/{id}`). | The History Server writes `startTimeEpoch`, `endTimeEpoch` and `lastUpdatedEpoch` in an order that depends on JVM reflection and changes between launches; SP2 saw three orders across U3's runs and two across 30 fresh JVMs (ADR 0006). | These three members are compared as a set within their object; every other member keeps its position. Bloodpipe writes them in one fixed order. |
 
 JSON object member order is otherwise never normalised: it must match, and the
@@ -97,6 +96,7 @@ parity harness compares members in order (ADR 0006).
 These limits are inherent or deliberate:
 
 - **Wall-clock and filesystem values:** N1 and N2 above. Bloodpipe's answers do not depend on when they are asked.
+- **A growing `.inprogress` log:** the History Server rescans its directory, so its answers and its `/logs` ZIP follow the file as Spark appends to it. Bloodpipe answers from the snapshot it took when it loaded the log (brief section 10: appended data is never consumed). Its answers stay those of the loaded bytes, and a `/logs` stream that finds the file grown or changed since the load stops with `INPUT_CHANGED` (exit 3 for `api`; for `serve`, the stream ends without its last chunk) rather than sending bytes it did not load. To see newer data, run `api` again or restart `serve`.
 - **Thread dumps and live executors:** no History Server can give them; Bloodpipe returns the same 503.
 - **DStream streaming endpoints:** the History Server has no data for them either and answers 404, which Bloodpipe reproduces.
 - **Server configuration:** Bloodpipe assumes the History Server defaults listed under "Sources". A server with a different `spark.redaction.regex`, retention limits or ACLs gives different answers. View ACLs are not enforced, because `serve` binds to loopback only.
@@ -115,7 +115,41 @@ exit 6 and the ceiling's code, never with a partial or different answer.
 These refusals are not parity differences: the parity harness records them
 separately, by input and ceiling, and they count neither as matches nor as
 mismatches. Raising a ceiling needs a recorded decision, as constitution
-principle V requires.
+principle V requires. The engine's own ceilings (executors, store entities,
+resident text, PATHs per catalogue and record size) are in
+`docs/decisions/0009-api-ceilings.md`.
+
+**Example: SQL plan depth.** The nesting-depth ceiling of 128 counts every
+JSON object and array a line opens. A SQL execution start nests each plan
+operator inside its parent's `children` array, so each operator costs two
+levels, and a plan deeper than about 63 operators in one chain exceeds the
+ceiling. A long chain of joins can produce such a plan, and the History
+Server loads it (the synthetic golden `synthetic-sql-plan-deep` holds a chain
+of 70 operators); Bloodpipe refuses the log with `RESOURCE_LIMIT`, exit 6.
+
+## Differences in arithmetic
+
+The History Server computes with JVM `Int` and `Long`, which wrap silently on
+overflow, and `JsonProtocol` narrows input numbers with Jackson's `asInt` and
+`asLong`, which truncate. Constitution principle III requires checked
+arithmetic and refuses lossy conversion, so Bloodpipe:
+
+- computes every value derived from input with checked arithmetic at load
+  (sums of task metrics, durations, `abs(v + 1)`, scheduler delay, getting-result
+  time and SQL metric aggregates);
+- refuses a log with `ARITHMETIC_OVERFLOW`, exit 6, where the JVM would wrap or
+  an input number would be narrowed with loss, for example a metric total above
+  2^63 - 1, a value above 2^63 - 1, or a fraction where Spark reads an integer;
+- reproduces exactly the three conversions that belong to the History Server's
+  documents rather than to its arithmetic: a task resource request's `Amount`
+  read with Java's `Double.parseDouble`; a `Long` written as a `Double` in
+  `taskSummary`, `taskMetricsDistributions` and `executorMetricsDistributions`,
+  with Java's `(double)` cast (2^53 + 1 becomes `9.007199254740992E15`); and
+  SQL metric text formatted as Spark's `MetricUtils` and `Utils` format it.
+
+A refused log is a documented difference of the same kind as a ceiling: the
+parity harness records it apart, by input, never as a match or a mismatch
+(001b research R20).
 
 ## HTTP-level differences in `serve`
 
@@ -126,6 +160,10 @@ These come from SP1 (ADR 0005) and concern framing, not JSON bodies:
 - **Error-page hash:** Jetty's HTML error pages carry a per-process hash; normalisations N3 and N4 already ignore it.
 - **Chunking threshold:** like the History Server, `serve` sends `Content-Length` up to 8 KiB and chunked transfer above it, so clients see the same framing.
 - **`Date` header:** differs by definition.
+- **Paths outside `/api/v1`:** `serve` answers them with Jersey's 404 page. The History Server serves its web UI there; the UI pages are out of scope.
+- **Request bodies:** `serve` never reads a request body. It answers the request, discards at most 64 KiB of the body during a lingering close and closes the connection. The History Server's Jetty connector handles the body itself.
+- **Waiting for a large answer:** at most 16 large answers (a task list ordered by run time, a stage's tasks filtered by status, a task summary, a stage with summaries, or `/logs`) are produced at once. A further one waits for a slot, and if none frees within 30 seconds its connection closes without an answer. The History Server's connector would queue the request instead (ADR 0007).
+- **Client limits:** `serve` holds at most 128 connections, pausing accepting at the limit, and closes a connection idle for 8 seconds, as the History Server's connector does (ADR 0007).
 
 ## Parity status
 

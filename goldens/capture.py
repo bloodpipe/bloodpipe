@@ -427,7 +427,7 @@ def store(committable, iid, rec, got, paths):
         if code != 0:
             rec["location"] = "local"
             rec["scan"] = {"passed": False, "report": out}
-            local = os.path.join(LOCAL, it["id"])
+            local = os.path.join(LOCAL, iid)
             if os.path.exists(local):
                 shutil.rmtree(local)
             shutil.move(dest, local)

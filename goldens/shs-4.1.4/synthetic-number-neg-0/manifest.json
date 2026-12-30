@@ -1,0 +1,109 @@
+{
+ "golden_version": 1,
+ "input_id": "synthetic-number-neg-0",
+ "family": "synthetic",
+ "refs": [
+  "synthetic:synthetic-number-neg-0"
+ ],
+ "aliases": [],
+ "origin": {
+  "source": "synthetic corner case",
+  "generator": "goldens/synthetic/make_cases.py",
+  "derived_from": "fixtures/spark/4.1.4/plain/events/local-1798569272368",
+  "derived_from_sha256": "a0d5e3ebb8e31b449481471229840bf39046093466d519ca7d84945d7778cb45",
+  "purpose": "JVM GC Time written as -0 where Spark reads an integer.",
+  "refs": "R17; 001b T005",
+  "synthetic": true,
+  "licence": "MIT (this repository)",
+  "regenerable": true
+ },
+ "input_sha256": "057f0641804802c46635cdc6984b83e929793ebce76223fa0da460db208e6b66",
+ "input_sha256_scheme": "file SHA-256",
+ "input_bytes": 2359083,
+ "committed_input": false,
+ "staged_log_directory": [
+  {
+   "name": "local-1798569272368",
+   "kind": "file",
+   "source": "goldens/.local/synthetic/synthetic-number-neg-0/local-1798569272368",
+   "renamed": false,
+   "files": [
+    {
+     "staged": "local-1798569272368",
+     "source": "goldens/.local/synthetic/synthetic-number-neg-0/local-1798569272368",
+     "bytes": 2359083,
+     "sha256": "057f0641804802c46635cdc6984b83e929793ebce76223fa0da460db208e6b66"
+    }
+   ]
+  }
+ ],
+ "server": {
+  "spark_version": "4.1.4",
+  "image": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "settings": "-Dspark.history.fs.logDirectory=file:/logs -Dspark.history.fs.update.interval=1s -Dspark.history.ui.port=18080 -Dspark.history.retainedApplications=50 (all other settings default)",
+  "container": {
+   "memory": "3g",
+   "daemon_memory": "2g",
+   "network": "none",
+   "cpus": 2,
+   "tz": "UTC",
+   "mount": "the staged log directory only, read-only"
+  },
+  "request_headers": "Python urllib inside the container: Host, User-Agent Python-urllib/3.x, Accept-Encoding identity, Connection close.",
+  "volatile_headers": [
+   "Date"
+  ]
+ },
+ "captured_utc": "2026-12-30T22:34:06Z",
+ "load": {
+  "loaded": true,
+  "listed": true,
+  "listed_app_ids": [
+   "local-1798569272368"
+  ],
+  "listing_scan_finished": true,
+  "attempts_found_by_scan": 1,
+  "ms_to_listing": 2923,
+  "entries": {
+   "local-1798569272368": {
+    "listing": "finished",
+    "errors": []
+   }
+  },
+  "ui": {
+   "/applications/local-1798569272368": {
+    "status": 200
+   }
+  },
+  "server_warnings": []
+ },
+ "incomplete": false,
+ "wall_s": 6.4,
+ "location": "committed",
+ "files": {
+  "responses": "responses.jsonl.zstd",
+  "bodies": "bodies.bin.zstd"
+ },
+ "responses": 1551,
+ "distinct_bodies_stored": 681,
+ "bodies_bytes_decoded": 7388450,
+ "bodies_sha256_decoded": "58e006566d50819159820794d77b1a292783842dcf999b173428ddef3b259728",
+ "normalisations": {
+  "applies": {
+   "N1": 8,
+   "N5": 1,
+   "N3": 4
+  },
+  "documented_in": "docs/shs-compatibility.md#normalisations"
+ },
+ "endpoints": {
+  "count": 1551,
+  "plan": "eval/parity/endpoints.py",
+  "list": "every request, in order, with its status and normalisations, is in responses.jsonl.zstd"
+ },
+ "scan": {
+  "passed": true,
+  "tool": "fixtures/capture/scan.py"
+ }
+}

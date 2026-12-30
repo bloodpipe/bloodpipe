@@ -56,4 +56,4 @@ The exact boundary (8,192 bytes with `Content-Length`, 8,193 framed otherwise) i
 
 ## Documented differences from the History Server
 
-Listed in `docs/shs-compatibility.md`, "HTTP-level differences in `serve`": no `gzip` (identity always); `OPTIONS` gets 405 rather than a WADL document; the servlet name is fixed; `Date` differs by definition. Not yet listed there, and reported to the owner: paths outside `/api/v1` get 404 rather than UI pages; request bodies are discarded rather than read; and a `Large` request that waits 30 seconds for a slot is closed unanswered, where the History Server's connector would queue it.
+Listed in `docs/shs-compatibility.md`, "HTTP-level differences in `serve`": no `gzip` (identity always); `OPTIONS` gets 405 rather than a WADL document; the servlet name is fixed; `Date` differs by definition. Also listed there: paths outside `/api/v1` get 404 rather than UI pages; request bodies are discarded rather than read; and a `Large` request that waits 30 seconds for a slot is closed unanswered, where the History Server's connector would queue it.

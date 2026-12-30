@@ -1,0 +1,822 @@
+{
+ "golden_version": 1,
+ "input_id": "synthetic-truncated-no-suffix",
+ "family": "synthetic",
+ "refs": [
+  "synthetic:synthetic-truncated-no-suffix"
+ ],
+ "aliases": [],
+ "origin": {
+  "source": "synthetic corner case",
+  "generator": "goldens/synthetic/make_cases.py",
+  "derived_from": "fixtures/spark/4.1.4/plain/events/local-1798569272368",
+  "derived_from_sha256": "a0d5e3ebb8e31b449481471229840bf39046093466d519ca7d84945d7778cb45",
+  "purpose": "The same bytes as synthetic-inprogress-truncated, named without .inprogress.",
+  "refs": "R17; 001b T005",
+  "synthetic": true,
+  "licence": "MIT (this repository)",
+  "regenerable": true
+ },
+ "input_sha256": "d91d505d88e528b7d21335aff52bfb3605d67ab483a2577adca3944c19b54dde",
+ "input_sha256_scheme": "file SHA-256",
+ "input_bytes": 2358938,
+ "committed_input": false,
+ "staged_log_directory": [
+  {
+   "name": "local-1798569272368",
+   "kind": "file",
+   "source": "goldens/.local/synthetic/synthetic-truncated-no-suffix/local-1798569272368",
+   "renamed": false,
+   "files": [
+    {
+     "staged": "local-1798569272368",
+     "source": "goldens/.local/synthetic/synthetic-truncated-no-suffix/local-1798569272368",
+     "bytes": 2358938,
+     "sha256": "d91d505d88e528b7d21335aff52bfb3605d67ab483a2577adca3944c19b54dde"
+    }
+   ]
+  }
+ ],
+ "server": {
+  "spark_version": "4.1.4",
+  "image": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "settings": "-Dspark.history.fs.logDirectory=file:/logs -Dspark.history.fs.update.interval=1s -Dspark.history.ui.port=18080 -Dspark.history.retainedApplications=50 (all other settings default)",
+  "container": {
+   "memory": "3g",
+   "daemon_memory": "2g",
+   "network": "none",
+   "cpus": 2,
+   "tz": "UTC",
+   "mount": "the staged log directory only, read-only"
+  },
+  "request_headers": "Python urllib inside the container: Host, User-Agent Python-urllib/3.x, Accept-Encoding identity, Connection close.",
+  "volatile_headers": [
+   "Date"
+  ]
+ },
+ "captured_utc": "2026-12-30T22:33:45Z",
+ "load": {
+  "loaded": false,
+  "listed": true,
+  "listed_app_ids": [
+   "local-1798569272368"
+  ],
+  "listing_scan_finished": true,
+  "attempts_found_by_scan": 1,
+  "ms_to_listing": 2880,
+  "entries": {
+   "local-1798569272368": {
+    "listing": "finished",
+    "errors": [
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     }
+    ]
+   }
+  },
+  "ui": {
+   "/applications/local-1798569272368": {
+    "status": 500
+   }
+  },
+  "server_warnings": [
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/storage/rdd com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/sql com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/jobs/987654 com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages/987654 com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798569272368/stages/987654/0/taskList com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input: was expecting closing quote for a string value"
+   }
+  ]
+ },
+ "incomplete": true,
+ "wall_s": 7.8,
+ "location": "committed",
+ "files": {
+  "responses": "responses.jsonl",
+  "bodies": "bodies.bin"
+ },
+ "responses": 55,
+ "distinct_bodies_stored": 26,
+ "bodies_bytes_decoded": 10559,
+ "bodies_sha256_decoded": "92cd67ff4a2028f3d475b086a1c4de623179a48cfc35c4bae9286b525a66f99b",
+ "normalisations": {
+  "applies": {
+   "N1": 8,
+   "N5": 1,
+   "N4": 37,
+   "N3": 3
+  },
+  "documented_in": "docs/shs-compatibility.md#normalisations"
+ },
+ "endpoints": {
+  "count": 55,
+  "plan": "eval/parity/endpoints.py",
+  "list": "every request, in order, with its status and normalisations, is in responses.jsonl"
+ },
+ "scan": {
+  "passed": true,
+  "tool": "fixtures/capture/scan.py"
+ }
+}

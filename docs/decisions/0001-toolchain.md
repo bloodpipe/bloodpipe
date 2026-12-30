@@ -159,6 +159,14 @@ exits 2.
 - actionlint 1.7.12 reports no findings. shellcheck was not installed, so
   actionlint did not check the shell scripts.
 
+### Linux on real hardware
+
+CI run 52698410207 on GitHub's `ubuntu-24.04` (x86-64) passed every test at
+the default x86-64-v3 level: root 5 of 5, `spikes/file-summary` 11 of 11,
+`spikes/reader` 46 of 46 and `spikes/zstd` 6 of 6. The local failures were
+caused by QEMU emulation, not the compiler, so Linux builds keep the default
+CPU level.
+
 ## Consequences
 
 - A compiler upgrade means changing `BLOOD_VERSION`, every

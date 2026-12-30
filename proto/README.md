@@ -19,6 +19,17 @@ python3 proto/bloodpipe_proto.py diff BASELINE CANDIDATE [--json]
 It uses the Python 3 standard library only. It was written from the brief alone
 and does not import from or copy `oracle/`.
 
+## History Server API mode (U3)
+
+For U3 the prototype also answers the Spark History Server 4.1.4 REST API from a log, a rolling log directory, or a directory of logs, with no JVM:
+
+```sh
+python3 proto/bloodpipe_proto.py api PATH /applications/APP_ID/jobs
+python3 proto/bloodpipe_proto.py serve PATH... --port 18080   # loopback only
+```
+
+The engine is in `shs_replay.py`, `shs_status.py`, `shs_sql.py`, `shs_api.py` and `shs_jackson.py`, ported from Spark's source at `v4.1.4`. The contract is `docs/shs-compatibility.md` and the parity harness is `eval/parity/`.
+
 ## Gate tooling
 
 The `agent/` scripts ran the U0 agent arm. Results are in `eval/results/U0.md`:

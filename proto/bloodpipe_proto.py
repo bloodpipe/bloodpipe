@@ -1046,6 +1046,11 @@ def select(result, fields):
 
 
 def main(argv):
+    if argv and argv[0] in ("api", "serve"):
+        # U3: the History Server REST API answered from the log (docs/shs-compatibility.md).
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import shs_api
+        return shs_api.main_api(argv[1:]) if argv[0] == "api" else shs_api.main_serve(argv[1:])
     as_json = "--json" in argv
     command = argv[0] if argv and argv[0] in ("analyse", "diff") else "unknown"
     try:

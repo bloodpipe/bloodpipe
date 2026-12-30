@@ -1,0 +1,9 @@
+#!/bin/bash
+# GET a Spark History Server REST path from the U3 prototype, for example: api /applications
+# Same shape as eval/baselines/shs/shs: the prototype answers /api/v1 from the
+# event logs in $API_LOGDIR (a History Server log directory) with no JVM and no
+# server. The body goes to stdout.
+set -uo pipefail
+here="$(cd "$(dirname "$0")/../../.." && pwd)"
+python3 -I "$here/proto/bloodpipe_proto.py" api "${API_LOGDIR:?set API_LOGDIR to the log directory}" "$1" 2>/dev/null
+exit 0

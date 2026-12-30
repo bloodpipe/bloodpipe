@@ -1,0 +1,39 @@
+namespace spike_shsjson
+
+priv fn jd(x: f64) -> str {
+    let b = std.bytes.Bytes.new()
+    push_jackson_double(mut b, x)
+    b.to_str() ?? ""
+}
+
+test "doubles: thresholds between plain and scientific" {
+    assert jd(1.0e7) == "1.0E7"
+    assert jd(9999999.0) == "9999999.0"
+    assert jd(0.001) == "0.001"
+    assert jd(0.0009999999999999998) == "9.999999999999998E-4"
+    assert jd(0.1) == "0.1"
+    assert jd(1.23456789e-5) == "1.23456789E-5"
+    assert jd(123456789.0) == "1.23456789E8"
+    assert jd(100.0) == "100.0"
+    assert jd(1234.5) == "1234.5"
+}
+
+test "doubles: signs, zero and non-finite values" {
+    assert jd(-0.0) == "-0.0"
+    assert jd(0.0) == "0.0"
+    assert jd(std.f64.from_bits(0x7ff8_0000_0000_0000)) == "\"NaN\""
+    assert jd(std.f64.from_bits(0x7ff0_0000_0000_0000)) == "\"Infinity\""
+    assert jd(std.f64.from_bits(0xfff0_0000_0000_0000)) == "\"-Infinity\""
+    assert jd(-1.5) == "-1.5"
+}
+
+test "doubles: the two-digit rule and the extremes" {
+    assert jd(std.f64.from_bits(1)) == "4.9E-324"
+    assert jd(std.f64.from_bits(2)) == "9.9E-324"
+    assert jd(std.f64.from_bits(3)) == "1.5E-323"
+    assert jd(std.f64.from_bits(0x7fef_ffff_ffff_ffff)) == "1.7976931348623157E308"
+    assert jd(std.f64.from_bits(0x0010_0000_0000_0000)) == "2.2250738585072014E-308"
+    assert jd(1.0e23) == "1.0E23"
+    assert jd(2.0e23) == "2.0E23"
+    assert jd(9007199254740993.0) == "9.007199254740992E15"
+}

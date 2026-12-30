@@ -1,0 +1,80 @@
+namespace spike_shsjson
+
+// Vectors copied from the JVM ground truth (jvm/run.sh: Temurin 21, Jackson
+// 2.21.2, Scala 2.13.17), never from this code. The full sets are checked by
+// `spike_shsjson verify`.
+
+priv fn date_text(ms: i64) -> str {
+    let b = std.bytes.Bytes.new()
+    push_shs_date(mut b, ms)
+    b.to_str() ?? ""
+}
+
+priv fn esc(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    push_jackson_str(mut b, s)
+    b.to_str() ?? ""
+}
+
+test "dates: epoch, sub-second negatives and four-digit padding" {
+    assert date_text(0) == "\"1970-01-01T00:00:00.000GMT\""
+    assert date_text(-1) == "\"1969-12-31T23:59:59.999GMT\""
+    assert date_text(-1001) == "\"1969-12-31T23:59:58.999GMT\""
+    assert date_text(1_798_613_091_857) == "\"2026-12-30T06:44:51.857GMT\""
+    assert date_text(-30_610_224_000_000) == "\"0999-12-27T00:00:00.000GMT\""
+    assert date_text(253_402_300_800_000) == "\"10000-01-01T00:00:00.000GMT\""
+}
+
+test "dates: the Julian calendar before 15 October 1582" {
+    assert date_text(-12_219_292_800_000) == "\"1582-10-15T00:00:00.000GMT\""
+    assert date_text(-12_219_292_800_001) == "\"1582-10-04T23:59:59.999GMT\""
+    assert date_text(-62_135_596_800_000) == "\"0001-01-03T00:00:00.000GMT\""
+    assert date_text(-62_198_755_200_000) == "\"0002-01-03T00:00:00.000GMT\""
+}
+
+test "dates: the whole i64 range, as year of era" {
+    assert date_text(std.i64.MIN) == "\"292269055-12-02T16:47:04.192GMT\""
+    assert date_text(std.i64.MAX) == "\"292278994-08-17T07:12:55.807GMT\""
+}
+
+test "strings: Jackson's escapes" {
+    assert esc("") == "\"\""
+    assert esc("a\"b\\c/d") == "\"a\\\"b\\\\c/d\""
+    assert esc("\n\t\r") == "\"\\n\\t\\r\""
+    assert esc("\u{8}\u{c}\u{b}\u{0}\u{1f}\u{7f}") == "\"\\b\\f\\u000B\\u0000\\u001F\u{7f}\""
+    assert esc("\u{e9}\u{20ac}\u{ffff}") == "\"\u{e9}\u{20ac}\u{ffff}\""
+    assert esc("x\u{1116e}y") == "\"x\\uD804\\uDD6Ey\""
+    assert esc("\u{10ffff}") == "\"\\uDBFF\\uDFFF\""
+}
+
+test "orders: immutable maps of Long keys" {
+    let few = [3401u32, 3038]
+    assert immutable_map_order(few) == [0u64, 1]
+    let ks: Vec<i64> = [498_482_498_961, 498_482_498_962, 498_482_498_963, 498_482_498_964,
+        498_482_498_965, 498_482_498_966, 498_482_498_967, 498_482_498_968]
+    let hs: Vec<u32> = []
+    for k in ks { hs.push(long_hash(k)) }
+    // Expected: ...961, ...968, ...967, ...964, ...966, ...962, ...963, ...965.
+    assert immutable_map_order(hs) == [0u64, 7, 6, 3, 5, 1, 2, 4]
+}
+
+test "orders: JsonProtocol.mapFromJson, small and large" {
+    let k4: Vec<str> = ["stdout40", "url11", "http45", "307"]
+    let v4: Vec<str> = ["http://host-4:8042/stdout40", "http://host-6:8042/url11", "435", "http://host-63:8042/307"]
+    // Expected: url11, 307, stdout40, http45.
+    assert json_object_map_order(k4, v4) == [1u64, 3, 0, 2]
+    let k7: Vec<str> = ["url47", "log48", "port36", "url36", "host37", "host7", "port20"]
+    let v7: Vec<str> = ["http://host-21:8042/url47", "http://host-85:8042/log48", "1891", "http://host-38:8042/url36",
+        "http://host-57:8042/host37", "http://host-70:8042/host7", "http://host-66:8042/port20"]
+    // Expected: log48, url36, host37, port36, url47, port20, host7.
+    assert json_object_map_order(k7, v7) == [1u64, 3, 4, 2, 0, 6, 5]
+}
+
+test "orders: mutable.HashMap of Long keys across a table resize" {
+    let ks: Vec<i64> = [26_883, -6_157_527_973_298_520_363, 26_870, 26_881, -7_370_084_768_564_847_212, 26_884,
+        -3_315_793_920_186_654_246, -5_480_396_239_976_115_639, -3_038_373_673_744_424_094, 26_853, 26_876, 26_890,
+        26_878, 26_868]
+    let hs: Vec<u32> = []
+    for k in ks { hs.push(long_hash(k)) }
+    assert mutable_hash_order(hs) == [6u64, 3, 0, 5, 9, 7, 11, 4, 13, 1, 2, 8, 10, 12]
+}

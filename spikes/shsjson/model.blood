@@ -1,0 +1,161 @@
+namespace spike_shsjson
+
+// A typed data model, shared with the JVM ground truth (jvm/GroundTruth.java)
+// and the prototype exporter (tools/export_model.py). One JSON value per node:
+//
+//   {"o":[[k,V],...]}            a case class: members in declared order
+//   {"a":[V,...]}                an array
+//   {"s":"text"}                 a string
+//   {"l":"-12"}                  a Long or Int
+//   {"d":"3ff0000000000000"}     a double, as its IEEE 754 bits in hex
+//   {"t":"1798613091857"}        a java.util.Date, as epoch milliseconds
+//   {"m":"L"|"I"|"S","e":[[k,V],...]}  an immutable Scala map, built in this order
+//   {"m":"J","e":[[k,{"s":v}],...]}    JsonProtocol.mapFromJson of an object with these members
+//   {"x":0}                      absent (None): the member is not written
+//   true, false, null
+//
+// Scala maps are written in the order Scala iterates them, which this file
+// computes; the model's own entry order is the insertion order.
+
+pub struct ModelError {
+    pub why: str
+}
+
+priv fn model_tag(k: [u8]) -> u8 {
+    if std.json.key_eq(k, "o") { 'o' }
+    else if std.json.key_eq(k, "a") { 'a' }
+    else if std.json.key_eq(k, "s") { 's' }
+    else if std.json.key_eq(k, "l") { 'l' }
+    else if std.json.key_eq(k, "d") { 'd' }
+    else if std.json.key_eq(k, "t") { 't' }
+    else if std.json.key_eq(k, "m") { 'm' }
+    else if std.json.key_eq(k, "x") { 'x' }
+    else { '?' }
+}
+
+priv fn is_absent(raw: [u8]) -> bool {
+    raw.len() >= 4 && raw[0] == '{' && raw[1] == '"' && raw[2] == 'x' && raw[3] == '"'
+}
+
+priv fn hex_u64(s: str) -> u64 fails { ModelError } {
+    let v: u64 = 0
+    for i in 0..s.len() {
+        let .Some(d) = std.enc.hex_nibble(s.byte(i)) else { fail ModelError { why: "bad hex" } }
+        v = (v << 4) | d.to_u64()
+    }
+    v
+}
+
+priv fn parse_long(s: str) -> i64 fails { ModelError } {
+    std.num.parse_i64(s) catch { _ => fail ModelError { why: "bad integer: $s" } }
+}
+
+/// Serialise one model value (exactly one JSON value in `src`).
+pub fn emit_value(mut w: JWriter, src: [u8]) fails { ModelError } {
+    try {
+        emit_inner(mut w, src)?
+    } catch {
+        std.json.Bad { at, .. } => fail ModelError { why: "bad model JSON at $at" },
+        e => fail e,
+    }
+}
+
+priv fn emit_inner(mut w: JWriter, src: [u8]) fails { ModelError, std.json.Bad } {
+    let p = std.json.Pull.with_surrogates(src, .Reject)
+    let kind = p.peek_kind()?
+    if kind is .Null {
+        p.read_null()?
+        w.null()
+        return
+    }
+    if kind is .Bool {
+        w.bool(p.read_bool()?)
+        return
+    }
+    if !(kind is .Object) { fail ModelError { why: "a model value must be an object" } }
+    p.enter_object()?
+    let .Some(k) = p.next_field_key()? else { fail ModelError { why: "empty model node" } }
+    let tag = model_tag(k)
+    if tag == 'o' {
+        p.enter_array()?
+        w.begin_object()
+        while p.next_elem_kind()? is .Some(_) {
+            p.enter_array()?
+            let _ = p.next_elem_kind()?
+            let key = p.read_str()?
+            let _ = p.next_elem_kind()?
+            let raw = p.read_raw()?
+            if !is_absent(raw) {
+                w.key(key)
+                emit_inner(mut w, raw)?
+            }
+            let _ = p.next_elem_kind()?
+        }
+        w.end_object()
+    } else if tag == 'a' {
+        p.enter_array()?
+        w.begin_array()
+        while p.next_elem_kind()? is .Some(_) {
+            let raw = p.read_raw()?
+            emit_inner(mut w, raw)?
+        }
+        w.end_array()
+    } else if tag == 's' {
+        w.str(p.read_str()?)
+    } else if tag == 'l' {
+        w.long(parse_long(p.read_str()?)?)
+    } else if tag == 'd' {
+        w.double(std.f64.from_bits(hex_u64(p.read_str()?)?))
+    } else if tag == 't' {
+        w.date(parse_long(p.read_str()?)?)
+    } else if tag == 'm' {
+        let mk = p.read_str()?
+        let .Some(_) = p.next_field_key()? else { fail ModelError { why: "map without entries" } }
+        emit_map(mut w, mut p, src, mk)?
+    } else {
+        fail ModelError { why: "unknown model node" }
+    }
+    if p.next_field_key()? is .Some(_) { fail ModelError { why: "extra member in model node" } }
+}
+
+priv fn emit_map(mut w: JWriter, mut p: std.json.Pull, src: [u8], mk: str) fails { ModelError, std.json.Bad } {
+    let keys: Vec<str> = []
+    let starts: Vec<u64> = []
+    let ends: Vec<u64> = []
+    p.enter_array()?
+    while p.next_elem_kind()? is .Some(_) {
+        p.enter_array()?
+        let _ = p.next_elem_kind()?
+        keys.push(p.read_str()?)
+        let _ = p.next_elem_kind()?
+        starts.push(p.offset())
+        let _ = p.read_raw()?
+        ends.push(p.offset())
+        let _ = p.next_elem_kind()?
+    }
+    let order: Vec<u64> = []
+    if mk == "J" {
+        let values: Vec<str> = []
+        for i in 0..keys.len() {
+            let vp = std.json.Pull.with_surrogates(src[starts[i]..ends[i]], .Reject)
+            vp.enter_object()?
+            let _ = vp.next_field_key()?
+            values.push(vp.read_str()?)
+        }
+        order = json_object_map_order(keys, values)
+    } else {
+        let kind: KeyKind = if mk == "L" { .Long } else if mk == "I" { .Int } else { .Str }
+        let hs: Vec<u32> = Vec.with_capacity(keys.len())
+        for k in keys {
+            let h = key_hash(kind, k) catch { _ => fail ModelError { why: "bad map key $k" } }
+            hs.push(h)
+        }
+        order = immutable_map_order(hs)
+    }
+    w.begin_object()
+    for i in order {
+        w.key(keys[i])
+        emit_inner(mut w, src[starts[i]..ends[i]])?
+    }
+    w.end_object()
+}

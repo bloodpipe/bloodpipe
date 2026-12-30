@@ -1,0 +1,366 @@
+namespace spike_shsjson
+
+// Spike CLI. Ground-truth files come from jvm/run.sh (a real JVM), never from
+// this code.
+//
+//   spike_shsjson verify doubles|longs|dates|strings|orders FILE
+//   spike_shsjson shortest FILE        std.text.push_f64_shortest digits against Java's
+//   spike_shsjson models IN_DIR OUT_DIR  serialise every *.model.json
+//   spike_shsjson bench N              stream a taskList of N TaskData to stdout
+
+priv struct Tally {
+    total: u64 = 0
+    bad: u64 = 0
+    shown: str = ""
+}
+
+priv fn Tally.miss(mut t: Tally, line: [u8], got: [u8]) {
+    t.bad += 1
+    if t.bad <= 5 {
+        t.shown.push("  expected line: ")
+        t.shown.push(std.text.from_utf8_lossy(line))
+        t.shown.push("\n  got: ")
+        t.shown.push(std.text.from_utf8_lossy(got))
+        t.shown.push("\n")
+    }
+}
+
+priv fn Tally.report(t: Tally, what: str) -> str {
+    "$what: ${t.total} checked, ${t.bad} mismatches\n${t.shown}"
+}
+
+priv fn hex_val(b: u8) -> u64 {
+    if b >= '0' && b <= '9' { (b - '0').to_u64() }
+    else if b >= 'a' && b <= 'f' { (b - 'a' + 10).to_u64() }
+    else { (b - 'A' + 10).to_u64() }
+}
+
+priv fn hex_to_u64(s: [u8]) -> u64 {
+    let v: u64 = 0
+    for b in s { v = (v << 4) | hex_val(b) }
+    v
+}
+
+priv fn hex_into(mut out: std.bytes.Bytes, s: [u8]) {
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        out.push_byte(((hex_val(s[i]) << 4) | hex_val(s[i + 1])).to_u8())
+        i += 2
+    }
+}
+
+priv fn dec_i64(s: [u8]) -> i64 {
+    let neg = s.len() > 0 && s[0] == '-'
+    let v: i64 = 0
+    let start: u64 = if neg { 1 } else { 0 }
+    // Accumulate negatively so i64::MIN parses.
+    for i in start..s.len() { v = v * 10 - (s[i] - '0').to_i64() }
+    if neg { v } else { - v }
+}
+
+/// Bounds of field `i` (0-based) of a tab-separated line.
+priv fn field(line: [u8], i: u64) -> (u64, u64) {
+    let start: u64 = 0
+    for _ in 0..i {
+        if start > line.len() { return (line.len(), line.len()) }
+        start = std.bytes.find_byte(line, start, line.len(), '\t') + 1
+    }
+    if start > line.len() { return (line.len(), line.len()) }
+    (start, std.bytes.find_byte(line, start, line.len(), '\t'))
+}
+
+priv fn verify_scalars(kind: str, data: [u8]) -> str {
+    let t = Tally {}
+    let got = std.bytes.Bytes.new()
+    let want = std.bytes.Bytes.new()
+    let pos: u64 = 0
+    let n = data.len()
+    while pos < n {
+        let eol = std.bytes.find_byte(data, pos, n, '\n')
+        let line: view [u8] = data[pos..eol]
+        pos = eol + 1
+        let f0 = field(line, 0)
+        let f1 = field(line, 1)
+        let f2 = field(line, 2)
+        got.clear()
+        want.clear()
+        if kind == "doubles" {
+            push_jackson_double(mut got, std.f64.from_bits(hex_to_u64(line[f0.0..f0.1])))
+            want.push_bytes(line[f2.0..f2.1])
+        } else if kind == "longs" {
+            got.push_i64(dec_i64(line[f0.0..f0.1]))
+            want.push_bytes(line[f1.0..f1.1])
+        } else if kind == "dates" {
+            push_shs_date(mut got, dec_i64(line[f0.0..f0.1]))
+            want.push_bytes(line[f1.0..f1.1])
+        } else {
+            let input = std.bytes.Bytes.new()
+            hex_into(mut input, line[f0.0..f0.1])
+            push_jackson_utf8(mut got, input.view_of())
+            hex_into(mut want, line[f1.0..f1.1])
+        }
+        t.total += 1
+        if !got.view_of().eq(want.view_of()) { t.miss(line, got.view_of()) }
+    }
+    t.report(kind)
+}
+
+priv fn hex_str(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    hex_into(mut out, s)
+    out.to_str() ?? ""
+}
+
+priv fn verify_orders(data: str) -> str {
+    let by_kind: Map<str, Tally> = Map.new()
+    for line in data.lines() {
+        if line.is_empty() { continue }
+        let cols = line.split("\t")
+        let kind = cols[0].clone()
+        let expected = cols[2].clone()
+        let got: Vec<str> = []
+        if kind == "json-map" {
+            let halves = cols[1].split("|")
+            let keys: Vec<str> = []
+            let vals: Vec<str> = []
+            for k in halves[0].split(",") { keys.push(hex_str(k)) }
+            for v in halves[1].split(",") { vals.push(hex_str(v)) }
+            let enc = halves[0].split(",")
+            for i in json_object_map_order(keys, vals) { got.push(enc[i].clone()) }
+        } else {
+            let enc = cols[1].split(",")
+            let hs: Vec<u32> = []
+            for k in enc {
+                if kind == "imm-str" {
+                    hs.push(java_string_hash(hex_str(k)))
+                } else if kind == "imm-int" {
+                    hs.push(dec_i64(k).to_u32())
+                } else {
+                    hs.push(long_hash(dec_i64(k)))
+                }
+            }
+            let order = if kind == "mut-long" { mutable_hash_order(hs) } else { immutable_map_order(hs) }
+            for i in order { got.push(enc[i].clone()) }
+        }
+        let g = std.text.join(got, ",")
+        let t = by_kind.get_cloned(kind) ?? Tally {}
+        t.total += 1
+        if g != expected { t.miss(std.bytes.of_str(line).view_of(), std.bytes.of_str(g).view_of()) }
+        by_kind.insert(kind, t)
+    }
+    let out = ""
+    by_kind.for_each { k, t => out.push(t.report("order $k")) }
+    out
+}
+
+/// Compare the digits and exponent of std.text.push_f64_shortest with Java's choice.
+priv fn shortest(data: [u8]) -> str {
+    let t = Tally {}
+    let pos: u64 = 0
+    let n = data.len()
+    while pos < n {
+        let eol = std.bytes.find_byte(data, pos, n, '\n')
+        let line: view [u8] = data[pos..eol]
+        pos = eol + 1
+        let f0 = field(line, 0)
+        let x = std.f64.from_bits(hex_to_u64(line[f0.0..f0.1]))
+        if !(java_double(x) is .Finite { .. }) { continue }
+        t.total += 1
+        let b: str = ""
+        std.text.push_f64_shortest(mut b, x)
+        let java = std.bytes.Bytes.new()
+        push_java_double(mut java, x)
+        if digits_key(b) != digits_key(java.to_str() ?? "") { t.miss(line, std.bytes.of_str(b).view_of()) }
+    }
+    t.report("std.text.push_f64_shortest significant digits vs Java")
+}
+
+/// Significant digits and decimal exponent of a decimal string, for comparison.
+priv fn digits_key(s: str) -> str {
+    let digits = ""
+    let point: i64 = -1
+    let exp: i64 = 0
+    let seen: i64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 'e' || c == 'E' {
+            exp = std.num.parse_i64(s[(i + 1)..]) ?? 0
+            break
+        }
+        if c == '.' { point = seen }
+        else if c >= '0' && c <= '9' {
+            digits.push(s[i..(i + 1)])
+            seen += 1
+        }
+        i += 1
+    }
+    if point < 0 { point = seen }
+    // Strip leading zeros (shifting the point) and trailing zeros.
+    let lead: u64 = 0
+    while lead < digits.len() && digits.byte(lead) == '0' { lead += 1 }
+    let end = digits.len()
+    while end > lead && digits.byte(end - 1) == '0' { end -= 1 }
+    let sig: str = digits[lead..end]
+    "$sig@${point - lead.to_i64() + exp}"
+}
+
+priv fn models(in_dir: str, out_dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ok: u64 = 0
+    let failed = ""
+    for e in std.sys.Fs.list(in_dir)? {
+        if !e.name.ends_with(".model.json") { continue }
+        let src = std.sys.Fs.read(std.path.join(in_dir, e.name))?
+        let w = JWriter.new()
+        let r = try emit_value(mut w, src)
+        match r {
+            .Ok(_) => {
+                let stem: str = e.name[..(e.name.len() - 11)]
+                std.sys.Fs.write(std.path.join(out_dir, "$stem.blood.json"), std.bytes.Bytes.into_vec(move w.out))?
+                ok += 1
+            },
+            .Err(ModelError { why }) => failed.push("${e.name}: $why\n"),
+        }
+    }
+    "models serialised: $ok\n$failed"
+}
+
+/// One TaskData as Spark 4.1.4 writes it, with values derived from `i`.
+priv fn task_data(mut w: JWriter, i: i64) {
+    w.begin_object()
+    w.field_long("taskId", i)
+    w.field_long("index", i)
+    w.field_long("attempt", 0)
+    w.field_long("partitionId", i)
+    w.field_date("launchTime", 1_798_613_095_123 + i * 7)
+    w.field_long("duration", 1_000 + (i % 997))
+    w.field_str("executorId", if i % 2 == 0 { "driver" } else { "1" })
+    w.field_str("host", "spark-fixture")
+    w.field_str("status", "SUCCESS")
+    w.field_str("taskLocality", "PROCESS_LOCAL")
+    w.field_bool("speculative", false)
+    w.key("accumulatorUpdates")
+    w.begin_array()
+    w.end_array()
+    w.key("taskMetrics")
+    w.begin_object()
+    w.field_long("executorDeserializeTime", 98)
+    w.field_long("executorDeserializeCpuTime", 33_451_040 + i)
+    w.field_long("executorRunTime", 896 + (i % 31))
+    w.field_long("executorCpuTime", 261_609_768 + i * 3)
+    w.field_long("resultSize", 2_807)
+    w.field_long("jvmGcTime", 52)
+    w.field_long("resultSerializationTime", 6)
+    w.field_long("memoryBytesSpilled", 0)
+    w.field_long("diskBytesSpilled", 0)
+    w.field_long("peakExecutionMemory", 0)
+    w.key("inputMetrics")
+    w.begin_object()
+    w.field_long("bytesRead", 0)
+    w.field_long("recordsRead", 250_000)
+    w.end_object()
+    w.key("outputMetrics")
+    w.begin_object()
+    w.field_long("bytesWritten", 2_274_422 + i)
+    w.field_long("recordsWritten", 250_000)
+    w.end_object()
+    w.key("shuffleReadMetrics")
+    w.begin_object()
+    w.field_long("remoteBlocksFetched", 0)
+    w.field_long("localBlocksFetched", 0)
+    w.field_long("fetchWaitTime", 0)
+    w.field_long("remoteBytesRead", 0)
+    w.field_long("remoteBytesReadToDisk", 0)
+    w.field_long("localBytesRead", 0)
+    w.field_long("recordsRead", 0)
+    w.field_long("remoteReqsDuration", 0)
+    w.key("shufflePushReadMetrics")
+    w.begin_object()
+    w.field_long("corruptMergedBlockChunks", 0)
+    w.field_long("mergedFetchFallbackCount", 0)
+    w.field_long("remoteMergedBlocksFetched", 0)
+    w.field_long("localMergedBlocksFetched", 0)
+    w.field_long("remoteMergedChunksFetched", 0)
+    w.field_long("localMergedChunksFetched", 0)
+    w.field_long("remoteMergedBytesRead", 0)
+    w.field_long("localMergedBytesRead", 0)
+    w.field_long("remoteMergedReqsDuration", 0)
+    w.end_object()
+    w.end_object()
+    w.key("shuffleWriteMetrics")
+    w.begin_object()
+    w.field_long("bytesWritten", 0)
+    w.field_long("writeTime", 0)
+    w.field_long("recordsWritten", 0)
+    w.end_object()
+    w.end_object()
+    w.key("executorLogs")
+    w.begin_object()
+    w.end_object()
+    w.field_long("schedulerDelay", 51)
+    w.field_long("gettingResultTime", 0)
+    w.end_object()
+}
+
+priv const DRAIN_AT: u64 = 1 << 16
+
+/// Stream a taskList of n elements, draining the writer at 64 KiB.
+priv fn bench(n: i64) -> u64 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let w = JWriter.new()
+    let written: u64 = 0
+    let allocs_before = std.perf.heap_allocs()
+    w.begin_array()
+    for i in 0..n.to_u64() {
+        task_data(mut w, i.to_i64())
+        if w.out.len() >= DRAIN_AT {
+            std.sys.Stdio.write_out(w.out.view_of())?
+            written += w.out.len()
+            w.out.clear()
+        }
+    }
+    w.end_array()
+    let allocs = std.perf.heap_allocs() - allocs_before
+    std.sys.Stdio.write_out(w.out.view_of())?
+    std.sys.Stdio.eprintln("heap allocations while serialising: $allocs")
+    written + w.out.len()
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    let cmd = args.get_cloned(0) ?? ""
+    let r: Result<u8, std.sys.IoError> = try {
+        if cmd == "verify" && args.len() == 3 {
+            let kind = args[1].clone()
+            let data = std.sys.Fs.read(args[2])?
+            let report = if kind == "orders" {
+                verify_orders(std.text.from_utf8_lossy(data))
+            } else {
+                verify_scalars(kind, data)
+            }
+            std.sys.Stdio.write_out(std.bytes.of_str(report).view_of())?
+            0
+        } else if cmd == "shortest" && args.len() == 2 {
+            let data = std.sys.Fs.read(args[1])?
+            std.sys.Stdio.write_out(std.bytes.of_str(shortest(data)).view_of())?
+            0
+        } else if cmd == "models" && args.len() == 3 {
+            std.sys.Stdio.write_out(std.bytes.of_str(models(args[1], args[2])?).view_of())?
+            0
+        } else if cmd == "bench" && args.len() == 2 {
+            let n = std.num.parse_i64(args[1]) ?? 0
+            let bytes = bench(n)?
+            std.sys.Stdio.eprintln("bytes written: $bytes")
+            0
+        } else {
+            std.sys.Stdio.eprintln("usage: spike_shsjson verify doubles|longs|dates|strings|orders FILE | shortest FILE | models IN OUT | bench N")
+            2
+        }
+    }
+    match r {
+        .Ok(code) => code,
+        .Err(std.sys.IoError { path, kind, .. }) => {
+            std.sys.Stdio.eprintln("io error: $kind at $path")
+            1
+        },
+    }
+}

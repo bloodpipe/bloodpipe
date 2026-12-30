@@ -1,0 +1,85 @@
+namespace spike_shsjson
+
+// A JSON string as Jackson 2.21's UTF8JsonGenerator writes it with default
+// features, which is what the History Server sends:
+//
+// * `"` and `\` get a backslash; BS, TAB, LF, FF and CR get \b \t \n \f \r.
+// * Every other byte below 0x20 becomes \u00XX with upper-case hex.
+// * DEL, `/` and every character up to U+FFFF are written as raw UTF-8.
+// * A character above U+FFFF is written as its UTF-16 surrogate pair, each
+//   half as \uXXXX with upper-case hex (COMBINE_UNICODE_SURROGATES_IN_UTF8 is
+//   off by default).
+//
+// A Java string can also hold a lone surrogate, which Jackson writes as one
+// \uXXXX escape. A Blood `str` is always valid UTF-8, so it cannot.
+
+priv fn hex_upper(n: u32) -> u8 {
+    let d = (n & 15).to_u8()
+    if d < 10 { '0' + d } else { 'A' + d - 10 }
+}
+
+priv fn push_u_escape(mut out: std.bytes.Bytes, unit: u32) {
+    out.push_str("\\u")
+    out.push_byte(hex_upper(unit >> 12))
+    out.push_byte(hex_upper(unit >> 8))
+    out.push_byte(hex_upper(unit >> 4))
+    out.push_byte(hex_upper(unit))
+}
+
+/// The escape for an ASCII byte, or 0 when it is written as itself, or 1 for \u00XX.
+priv fn ascii_escape(b: u8) -> u8 {
+    if b == '"' { '"' }
+    else if b == '\\' { '\\' }
+    else if b >= 0x20 { 0 }
+    else if b == 0x08 { 'b' }
+    else if b == 0x09 { 't' }
+    else if b == 0x0a { 'n' }
+    else if b == 0x0c { 'f' }
+    else if b == 0x0d { 'r' }
+    else { 1 }
+}
+
+/// Append `s` as a quoted JSON string, escaped as Jackson does.
+pub fn push_jackson_str(mut out: std.bytes.Bytes, s: str) {
+    push_jackson_utf8(mut out, s)
+}
+
+/// The same for bytes already known to be valid UTF-8.
+pub fn push_jackson_utf8(mut out: std.bytes.Bytes, b: [u8]) {
+    out.push_byte('"')
+    let n = b.len()
+    let run: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let c = b[i]
+        if c < 0x80 {
+            let e = ascii_escape(c)
+            if e == 0 {
+                i += 1
+                continue
+            }
+            out.push_bytes(b[run..i])
+            if e == 1 {
+                push_u_escape(mut out, c.to_u32())
+            } else {
+                out.push_byte('\\')
+                out.push_byte(e)
+            }
+            i += 1
+            run = i
+        } else if c >= 0xf0 {
+            out.push_bytes(b[run..i])
+            let cp = ((c.to_u32() & 0x07) << 18) | ((b[i + 1].to_u32() & 0x3f) << 12)
+                | ((b[i + 2].to_u32() & 0x3f) << 6) | (b[i + 3].to_u32() & 0x3f)
+            let v = cp - 0x1_0000
+            push_u_escape(mut out, 0xd800 + (v >> 10))
+            push_u_escape(mut out, 0xdc00 + (v & 0x3ff))
+            i += 4
+            run = i
+        } else {
+            i += 1
+        }
+    }
+    out.push_bytes(b[run..n])
+    out.push_byte('"')
+}

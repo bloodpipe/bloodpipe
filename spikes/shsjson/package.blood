@@ -1,0 +1,6 @@
+Package {
+    name: "spike_shsjson"
+    version: "0.0.0"
+    entry: "spike_shsjson.main"
+    toolchain: "0.0.26"
+}

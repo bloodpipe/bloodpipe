@@ -87,7 +87,10 @@ Parity compares bodies byte for byte. Where a byte difference is caused by somet
 | N4 | Body of a 500 error page. | Jetty's HTML page, which names the servlet instance by a per-process hash. Bloodpipe returns the same status with a plain explanation. | Status compared, body ignored. |
 | N5 | `/logs` ZIP bodies. | ZIP entry timestamps and the server's directory-listing order are not log content. | Compared by member names and member bytes. |
 
-JSON object member order is never normalised: it matches.
+| N6 | Application attempt objects (`/applications`, `/applications/{id}`). | The History Server writes `startTimeEpoch`, `endTimeEpoch` and `lastUpdatedEpoch` in an order that depends on JVM reflection and changes between launches; SP2 saw three orders across U3's runs and two across 30 fresh JVMs (ADR 0006). | These three members are compared as a set within their object; every other member keeps its position. Bloodpipe writes them in one fixed order. |
+
+JSON object member order is otherwise never normalised: it must match, and the
+parity harness compares members in order (ADR 0006).
 
 ## What event-log-only replay cannot reproduce
 

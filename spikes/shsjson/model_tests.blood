@@ -1,0 +1,23 @@
+namespace spike_shsjson
+
+priv fn render(model: str) -> str {
+    let w = JWriter.new()
+    emit_value(mut w, model) ?? ()
+    w.out.to_str() ?? ""
+}
+
+test "model: the pretty printer's shapes" {
+    assert render("{\"o\":[]}") == "{ }"
+    assert render("{\"a\":[]}") == "[ ]"
+    assert render("{\"a\":[{\"l\":\"1\"},null,{\"s\":\"a\"}]}") == "[ 1, null, \"a\" ]"
+    assert render("{\"o\":[[\"k\",{\"l\":\"1\"}],[\"gone\",{\"x\":0}],[\"e\",{\"o\":[]}]]}") == "{\n  \"k\" : 1,\n  \"e\" : { }\n}"
+    let nested = "{\"a\":[{\"o\":[[\"k\",{\"a\":[{\"a\":[{\"l\":\"1\"},{\"l\":\"2\"}]},{\"a\":[]},{\"o\":[]}]}],[\"o\",{\"o\":[[\"deep\",{\"a\":[{\"o\":[[\"x\",{\"l\":\"1\"}]]},{\"s\":\"s\"}]}]]}]]}]}"
+    assert render(nested) == "[ {\n  \"k\" : [ [ 1, 2 ], [ ], { } ],\n  \"o\" : {\n    \"deep\" : [ {\n      \"x\" : 1\n    }, \"s\" ]\n  }\n} ]"
+}
+
+test "model: dates, doubles and booleans" {
+    assert render("{\"t\":\"1798613091857\"}") == "\"2026-12-30T06:44:51.857GMT\""
+    assert render("{\"t\":\"-1\"}") == "\"1969-12-31T23:59:59.999GMT\""
+    assert render("{\"a\":[{\"d\":\"3ff0000000000000\"},{\"d\":\"3fe0000000000000\"},{\"d\":\"7ff8000000000000\"}]}") == "[ 1.0, 0.5, \"NaN\" ]"
+    assert render("{\"a\":[true,false]}") == "[ true, false ]"
+}

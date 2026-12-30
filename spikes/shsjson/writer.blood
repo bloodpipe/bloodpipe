@@ -1,0 +1,144 @@
+namespace spike_shsjson
+
+// A streaming writer with the output of Jackson's DefaultPrettyPrinter, which
+// the History Server enables through SerializationFeature.INDENT_OUTPUT:
+//
+// * An object member goes on its own line, indented two spaces per enclosing
+//   object, as `"key" : value`, members separated by `,`. The closing brace
+//   goes on its own line at the object's indent. An empty object is `{ }`.
+// * An array stays on one line: `[ a, b ]`, and `[ ]` when empty. Arrays do
+//   not add indentation, so `[ {` opens an object at the array's own level.
+// * No newline at the end of the document.
+//
+// The caller drains `out` whenever it likes, so a document of any size streams
+// through a bounded buffer. Absent fields (Scala None, Java null in a case
+// class) are simply not written: the caller skips the key.
+
+priv const OBJ_EMPTY: u8 = 0
+priv const OBJ_FULL: u8 = 1
+priv const ARR_EMPTY: u8 = 2
+priv const ARR_FULL: u8 = 3
+
+pub struct JWriter {
+    pub out: std.bytes.Bytes
+    priv stack: Vec<u8>
+    priv depth: u64
+    priv after_key: bool
+}
+
+pub fn JWriter.new() -> JWriter {
+    JWriter { out: std.bytes.Bytes.with_capacity(1 << 16), stack: [], depth: 0, after_key: false }
+}
+
+priv fn JWriter.indent(mut w: JWriter) {
+    w.out.push_byte('\n')
+    for _ in 0..w.depth { w.out.push_str("  ") }
+}
+
+priv fn JWriter.before_value(mut w: JWriter) {
+    if w.after_key {
+        w.after_key = false
+        return
+    }
+    let n = w.stack.len()
+    if n == 0 { return }
+    let top = w.stack[n - 1]
+    if top == ARR_EMPTY {
+        w.out.push_byte(' ')
+        w.stack[n - 1] = ARR_FULL
+    } else if top == ARR_FULL {
+        w.out.push_str(", ")
+    }
+}
+
+pub fn JWriter.begin_object(mut w: JWriter) {
+    w.before_value()
+    w.out.push_byte('{')
+    w.stack.push(OBJ_EMPTY)
+    w.depth += 1
+}
+
+pub fn JWriter.end_object(mut w: JWriter) {
+    let top = w.stack[w.stack.len() - 1]
+    w.stack.truncate(w.stack.len() - 1)
+    w.depth -= 1
+    if top == OBJ_FULL {
+        w.indent()
+        w.out.push_byte('}')
+    } else {
+        w.out.push_str(" }")
+    }
+}
+
+pub fn JWriter.begin_array(mut w: JWriter) {
+    w.before_value()
+    w.out.push_byte('[')
+    w.stack.push(ARR_EMPTY)
+}
+
+pub fn JWriter.end_array(mut w: JWriter) {
+    w.stack.truncate(w.stack.len() - 1)
+    w.out.push_str(" ]")
+}
+
+/// Start a member: the key and ` : `. The next value call writes its value.
+pub fn JWriter.key(mut w: JWriter, k: str) {
+    let n = w.stack.len()
+    if w.stack[n - 1] == OBJ_FULL { w.out.push_byte(',') }
+    w.stack[n - 1] = OBJ_FULL
+    w.indent()
+    push_jackson_str(mut w.out, k)
+    w.out.push_str(" : ")
+    w.after_key = true
+}
+
+pub fn JWriter.str(mut w: JWriter, v: str) {
+    w.before_value()
+    push_jackson_str(mut w.out, v)
+}
+
+pub fn JWriter.long(mut w: JWriter, v: i64) {
+    w.before_value()
+    w.out.push_i64(v)
+}
+
+pub fn JWriter.double(mut w: JWriter, v: f64) {
+    w.before_value()
+    push_jackson_double(mut w.out, v)
+}
+
+pub fn JWriter.date(mut w: JWriter, ms: i64) {
+    w.before_value()
+    push_shs_date(mut w.out, ms)
+}
+
+pub fn JWriter.bool(mut w: JWriter, v: bool) {
+    w.before_value()
+    w.out.push_str(if v { "true" } else { "false" })
+}
+
+pub fn JWriter.null(mut w: JWriter) {
+    w.before_value()
+    w.out.push_str("null")
+}
+
+/// Convenience members.
+pub fn JWriter.field_long(mut w: JWriter, k: str, v: i64) {
+    w.key(k)
+    w.long(v)
+}
+
+pub fn JWriter.field_str(mut w: JWriter, k: str, v: str) {
+    w.key(k)
+    w.str(v)
+}
+
+pub fn JWriter.field_bool(mut w: JWriter, k: str, v: bool) {
+    w.key(k)
+    w.bool(v)
+}
+
+pub fn JWriter.field_date(mut w: JWriter, k: str, ms: i64) {
+    w.key(k)
+    w.date(ms)
+}

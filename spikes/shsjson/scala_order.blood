@@ -1,0 +1,174 @@
+namespace spike_shsjson
+
+// Iteration order of the Scala 2.13 collections whose order reaches History
+// Server output. All hashing is 32-bit with wrapping arithmetic, as on the JVM.
+//
+// * immutable.Map: up to four entries keep insertion order (Map1 to Map4).
+//   Larger maps are CHAMP tries keyed on Hashing.improve(key.##): at each node
+//   the single entries come first in 5-bit fragment order, then the sub-nodes
+//   in fragment order, depth first. Keys with equal hashes keep insertion order.
+// * mutable.HashMap and mutable.HashSet: a power-of-two table, 16 at first,
+//   doubled before an insertion that would reach three quarters full, indexed by
+//   h ^ (h >>> 16); a bucket is ordered by that improved hash, signed, and then
+//   by insertion.
+// * JsonProtocol.mapFromJson: properties().asScala.map(e => (k, v)) builds a
+//   mutable.HashSet of Tuple2, whose order then feeds .toMap.
+
+/// Which kind of key an immutable map has. Keys are carried as text.
+@derive(Copy, Eq, std.Show)
+pub enum KeyKind {
+    Long
+    Int
+    Str
+}
+
+/// String.hashCode over UTF-16 code units.
+@overflow(wrap)
+pub fn java_string_hash(s: str) -> u32 {
+    let h: u32 = 0
+    for c in s.chars() {
+        if c >= 0x1_0000 {
+            let v = c - 0x1_0000
+            h = h * 31 + (0xd800 + (v >> 10))
+            h = h * 31 + (0xdc00 + (v & 0x3ff))
+        } else {
+            h = h * 31 + c
+        }
+    }
+    h
+}
+
+/// `k.##` for a Scala Long: the Int value when it fits, else Long.hashCode.
+pub fn long_hash(k: i64) -> u32 {
+    if k >= -2_147_483_648 && k <= 2_147_483_647 {
+        k.to_u32()
+    } else {
+        let u = k.to_u64()
+        (u ^ (u >> 32)).to_u32()
+    }
+}
+
+/// scala.collection.Hashing.improve, used by immutable HashMap and HashSet.
+@overflow(wrap)
+pub fn improve_immutable(h0: u32) -> u32 {
+    let h = h0 + ~(h0 << 9)
+    h = h ^ (h >> 14)
+    h = h + (h << 4)
+    h ^ (h >> 10)
+}
+
+priv fn champ_into(hs: [u32], idx: [u64], shift: u32, mut out: Vec<u64>) {
+    let groups: Vec<Vec<u64>> = []
+    for _ in 0..32 { groups.push([]) }
+    for i in idx {
+        let bit = ((hs[i] >> shift) & 31).to_u64()
+        groups[bit].push(i)
+    }
+    for g in groups {
+        if g.len() == 1 { out.push(g[0]) }
+    }
+    for g in groups {
+        if g.len() < 2 { continue }
+        let same = true
+        for i in g {
+            if hs[i] != hs[g[0]] { same = false }
+        }
+        if same || shift >= 30 {
+            for i in g { out.push(i) }
+        } else {
+            champ_into(hs, g, shift + 5, mut out)
+        }
+    }
+}
+
+/// Order of an immutable map whose keys, in insertion order, have hashes `key_hashes` (`k.##`).
+pub fn immutable_map_order(key_hashes: [u32]) -> Vec<u64> {
+    let n = key_hashes.len()
+    let out: Vec<u64> = Vec.with_capacity(n)
+    if n <= 4 {
+        for i in 0..n { out.push(i) }
+        return out
+    }
+    let improved: Vec<u32> = Vec.with_capacity(n)
+    let idx: Vec<u64> = Vec.with_capacity(n)
+    for i in 0..n {
+        improved.push(improve_immutable(key_hashes[i]))
+        idx.push(i)
+    }
+    champ_into(improved, idx, 0, mut out)
+    out
+}
+
+/// The hash a key of `kind`, written as text, has in Scala.
+pub fn key_hash(kind: KeyKind, k: str) -> u32 fails { std.Malformed, std.Overflow } {
+    match kind {
+        .Long => long_hash(std.num.parse_i64(k)?),
+        .Int => std.num.parse_i64(k)?.to_u32(),
+        .Str => java_string_hash(k),
+    }
+}
+
+/// Order of a mutable.HashMap or mutable.HashSet after inserting distinct elements with these hashes.
+pub fn mutable_hash_order(hashes: [u32]) -> Vec<u64> {
+    let n = hashes.len()
+    let cap: u64 = 16
+    for i in 0..n {
+        if i + 1 >= cap / 4 * 3 { cap = cap * 2 }
+    }
+    let mask = (cap - 1).to_u32()
+    let keyed: Vec<(u32, i32, u64)> = Vec.with_capacity(n)
+    for i in 0..n {
+        let h = hashes[i] ^ (hashes[i] >> 16)
+        keyed.push((h & mask, h.to_i32(), i))
+    }
+    keyed.sort()
+    let out: Vec<u64> = Vec.with_capacity(n)
+    for t in keyed { out.push(t.2) }
+    out
+}
+
+@overflow(wrap)
+priv fn mix_last(h: u32, data: u32) -> u32 {
+    let k = data * 0xcc9e_2d51
+    k = k.rotate_left(15)
+    k = k * 0x1b87_3593
+    h ^ k
+}
+
+@overflow(wrap)
+priv fn mix(h: u32, data: u32) -> u32 {
+    let x = mix_last(h, data).rotate_left(13)
+    x * 5 + 0xe654_6b64
+}
+
+@overflow(wrap)
+priv fn avalanche(h0: u32) -> u32 {
+    let h = h0 ^ (h0 >> 16)
+    h = h * 0x85eb_ca6b
+    h = h ^ (h >> 13)
+    h = h * 0xc2b2_ae35
+    h ^ (h >> 16)
+}
+
+/// Tuple2(a, b).hashCode: MurmurHash3.productHash with the "Tuple2" prefix.
+pub fn tuple2_hash(a: u32, b: u32) -> u32 {
+    let h = mix(0xcafe_babe, java_string_hash("Tuple2"))
+    h = mix(h, a)
+    h = mix(h, b)
+    avalanche(h ^ 2)
+}
+
+/// Order of JsonProtocol.mapFromJson's Map[String, String] for these members.
+pub fn json_object_map_order(keys: [str], values: [str]) -> Vec<u64> {
+    let n = keys.len()
+    let pair_hashes: Vec<u32> = Vec.with_capacity(n)
+    for i in 0..n { pair_hashes.push(tuple2_hash(java_string_hash(keys[i]), java_string_hash(values[i]))) }
+    let set_order = mutable_hash_order(pair_hashes)
+    if n <= 4 { return set_order }
+    let key_hashes: Vec<u32> = Vec.with_capacity(n)
+    for i in set_order { key_hashes.push(java_string_hash(keys[i])) }
+    let map_order = immutable_map_order(key_hashes)
+    let out: Vec<u64> = Vec.with_capacity(n)
+    for j in map_order { out.push(set_order[j]) }
+    out
+}

@@ -1,0 +1,128 @@
+namespace spike_shsjson
+
+// java.util.Date as the History Server writes it: SimpleDateFormat
+// "yyyy-MM-dd'T'HH:mm:ss.SSS'GMT'" in Locale.US over a GregorianCalendar in a
+// GMT SimpleTimeZone. That calendar is a hybrid: the Julian calendar before
+// 1582-10-15 and the Gregorian calendar from it. "yyyy" is the year of the
+// era, zero-padded to four digits and never truncated, so 1 BC prints 0001.
+// Every epoch millisecond in the i64 range is valid.
+
+priv const MS_PER_DAY: i64 = 86_400_000
+/// Fixed day number (day 1 = Gregorian 0001-01-01) of 1970-01-01.
+priv const EPOCH_FIXED: i64 = 719_163
+/// Fixed day number of 1582-10-15, the first Gregorian day.
+priv const CUTOVER_FIXED: i64 = 577_736
+/// Fixed day number of Julian 0001-01-01.
+priv const JULIAN_EPOCH: i64 = -1
+
+/// A calendar date with an astronomical year (0 is 1 BC).
+@derive(Copy, Eq, std.Show)
+pub struct CivilDate {
+    pub year: i64
+    pub month: i64
+    pub day: i64
+}
+
+priv fn floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if (a % b != 0) && ((a < 0) != (b < 0)) { q - 1 } else { q }
+}
+
+// Without a multiplication, so i64::MIN milliseconds cannot overflow.
+priv fn floor_mod(a: i64, b: i64) -> i64 {
+    let r = a % b
+    if r != 0 && ((r < 0) != (b < 0)) { r + b } else { r }
+}
+
+priv fn gregorian_leap(y: i64) -> bool {
+    floor_mod(y, 4) == 0 && (floor_mod(y, 100) != 0 || floor_mod(y, 400) == 0)
+}
+
+priv fn julian_leap(y: i64) -> bool { floor_mod(y, 4) == 0 }
+
+priv fn month_offset(month: i64, leap: bool) -> i64 {
+    if month <= 2 { 0 } else if leap { -1 } else { -2 }
+}
+
+priv fn fixed_from_gregorian(y: i64, m: i64, d: i64) -> i64 {
+    let p = y - 1
+    365 * p + floor_div(p, 4) - floor_div(p, 100) + floor_div(p, 400)
+        + floor_div(367 * m - 362, 12) + month_offset(m, gregorian_leap(y)) + d
+}
+
+priv fn fixed_from_julian(y: i64, m: i64, d: i64) -> i64 {
+    let p = y - 1
+    JULIAN_EPOCH - 1 + 365 * p + floor_div(p, 4)
+        + floor_div(367 * m - 362, 12) + month_offset(m, julian_leap(y)) + d
+}
+
+priv fn gregorian_year(fixed: i64) -> i64 {
+    let d0 = fixed - 1
+    let n400 = floor_div(d0, 146_097)
+    let d1 = floor_mod(d0, 146_097)
+    let n100 = floor_div(d1, 36_524)
+    let d2 = floor_mod(d1, 36_524)
+    let n4 = floor_div(d2, 1_461)
+    let d3 = floor_mod(d2, 1_461)
+    let n1 = floor_div(d3, 365)
+    let y = 400 * n400 + 100 * n100 + 4 * n4 + n1
+    if n100 == 4 || n1 == 4 { y } else { y + 1 }
+}
+
+/// The civil date of a fixed day number in the hybrid calendar.
+pub fn civil_from_fixed(fixed: i64) -> CivilDate {
+    if fixed >= CUTOVER_FIXED {
+        let year = gregorian_year(fixed)
+        let prior = fixed - fixed_from_gregorian(year, 1, 1)
+        let corr: i64 = if fixed < fixed_from_gregorian(year, 3, 1) { 0 } else if gregorian_leap(year) { 1 } else { 2 }
+        let month = floor_div(12 * (prior + corr) + 373, 367)
+        let day = fixed - fixed_from_gregorian(year, month, 1) + 1
+        CivilDate { year, month, day }
+    } else {
+        let year = floor_div(4 * (fixed - JULIAN_EPOCH) + 1_464, 1_461)
+        let prior = fixed - fixed_from_julian(year, 1, 1)
+        let corr: i64 = if fixed < fixed_from_julian(year, 3, 1) { 0 } else if julian_leap(year) { 1 } else { 2 }
+        let month = floor_div(12 * (prior + corr) + 373, 367)
+        let day = fixed - fixed_from_julian(year, month, 1) + 1
+        CivilDate { year, month, day }
+    }
+}
+
+priv fn push_padded(mut out: std.bytes.Bytes, v: i64, width: u64) {
+    let ds: str = ""
+    std.text.push_i64(mut ds, v)
+    let n = ds.len()
+    if n < width {
+        for _ in 0..(width - n) { out.push_byte('0') }
+    }
+    out.push_str(ds)
+}
+
+/// Append the date text (without quotes) for epoch milliseconds `ms`.
+pub fn push_shs_date_text(mut out: std.bytes.Bytes, ms: i64) {
+    let days = floor_div(ms, MS_PER_DAY)
+    let in_day = floor_mod(ms, MS_PER_DAY)
+    let c = civil_from_fixed(days + EPOCH_FIXED)
+    let year_of_era = if c.year > 0 { c.year } else { 1 - c.year }
+    push_padded(mut out, year_of_era, 4)
+    out.push_byte('-')
+    push_padded(mut out, c.month, 2)
+    out.push_byte('-')
+    push_padded(mut out, c.day, 2)
+    out.push_byte('T')
+    push_padded(mut out, in_day / 3_600_000, 2)
+    out.push_byte(':')
+    push_padded(mut out, (in_day / 60_000) % 60, 2)
+    out.push_byte(':')
+    push_padded(mut out, (in_day / 1_000) % 60, 2)
+    out.push_byte('.')
+    push_padded(mut out, in_day % 1_000, 3)
+    out.push_str("GMT")
+}
+
+/// Append a java.util.Date as Jackson writes it with the History Server's format.
+pub fn push_shs_date(mut out: std.bytes.Bytes, ms: i64) {
+    out.push_byte('"')
+    push_shs_date_text(mut out, ms)
+    out.push_byte('"')
+}

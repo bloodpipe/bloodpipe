@@ -1,0 +1,3162 @@
+{
+ "app_id": "app-20261223061320-0002",
+ "spark_version": "4.1.4",
+ "executors": 51,
+ "jobs": [
+  {
+   "job_id": 0,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    0
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 1,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    1,
+    2
+   ],
+   "skipped_stage_ids": [
+    1
+   ]
+  },
+  {
+   "job_id": 2,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    3
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 3,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    4,
+    5
+   ],
+   "skipped_stage_ids": [
+    4
+   ]
+  },
+  {
+   "job_id": 4,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    6
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 5,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    7,
+    8
+   ],
+   "skipped_stage_ids": [
+    7
+   ]
+  },
+  {
+   "job_id": 6,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    9
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 7,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    10,
+    11
+   ],
+   "skipped_stage_ids": [
+    10
+   ]
+  },
+  {
+   "job_id": 8,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    12
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 9,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    13,
+    14
+   ],
+   "skipped_stage_ids": [
+    13
+   ]
+  },
+  {
+   "job_id": 10,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    15
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 11,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    16,
+    17
+   ],
+   "skipped_stage_ids": [
+    16
+   ]
+  },
+  {
+   "job_id": 12,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    18
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 13,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    19,
+    20
+   ],
+   "skipped_stage_ids": [
+    19
+   ]
+  },
+  {
+   "job_id": 14,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    21
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 15,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    22,
+    23
+   ],
+   "skipped_stage_ids": [
+    22
+   ]
+  },
+  {
+   "job_id": 16,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    24
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 17,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    25,
+    26
+   ],
+   "skipped_stage_ids": [
+    25
+   ]
+  },
+  {
+   "job_id": 18,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    27
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 19,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    28,
+    29
+   ],
+   "skipped_stage_ids": [
+    28
+   ]
+  },
+  {
+   "job_id": 20,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    30
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 21,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    31,
+    32
+   ],
+   "skipped_stage_ids": [
+    31
+   ]
+  },
+  {
+   "job_id": 22,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    33
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 23,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    34,
+    35
+   ],
+   "skipped_stage_ids": [
+    34
+   ]
+  },
+  {
+   "job_id": 24,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    36
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 25,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    37,
+    38
+   ],
+   "skipped_stage_ids": [
+    37
+   ]
+  },
+  {
+   "job_id": 26,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    39
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 27,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    40,
+    41
+   ],
+   "skipped_stage_ids": [
+    40
+   ]
+  },
+  {
+   "job_id": 28,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    42
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 29,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    43,
+    44
+   ],
+   "skipped_stage_ids": [
+    43
+   ]
+  },
+  {
+   "job_id": 30,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    45
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 31,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    46,
+    47
+   ],
+   "skipped_stage_ids": [
+    46
+   ]
+  },
+  {
+   "job_id": 32,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    48
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 33,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    49,
+    50
+   ],
+   "skipped_stage_ids": [
+    49
+   ]
+  },
+  {
+   "job_id": 34,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    51
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 35,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    52,
+    53
+   ],
+   "skipped_stage_ids": [
+    52
+   ]
+  },
+  {
+   "job_id": 36,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    54
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 37,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    55,
+    56
+   ],
+   "skipped_stage_ids": [
+    55
+   ]
+  },
+  {
+   "job_id": 38,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    57
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 39,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    58,
+    59
+   ],
+   "skipped_stage_ids": [
+    58
+   ]
+  },
+  {
+   "job_id": 40,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    60
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 41,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    61,
+    62
+   ],
+   "skipped_stage_ids": [
+    61
+   ]
+  },
+  {
+   "job_id": 42,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    63
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 43,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    64,
+    65
+   ],
+   "skipped_stage_ids": [
+    64
+   ]
+  },
+  {
+   "job_id": 44,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    66
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 45,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    67,
+    68
+   ],
+   "skipped_stage_ids": [
+    67
+   ]
+  },
+  {
+   "job_id": 46,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    69
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 47,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    70,
+    71
+   ],
+   "skipped_stage_ids": [
+    70
+   ]
+  },
+  {
+   "job_id": 48,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    72
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 49,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    73,
+    74
+   ],
+   "skipped_stage_ids": [
+    73
+   ]
+  },
+  {
+   "job_id": 50,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    75
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 51,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    76,
+    77
+   ],
+   "skipped_stage_ids": [
+    76
+   ]
+  },
+  {
+   "job_id": 52,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    78
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 53,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    79,
+    80
+   ],
+   "skipped_stage_ids": [
+    79
+   ]
+  },
+  {
+   "job_id": 54,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    81
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 55,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    82,
+    83
+   ],
+   "skipped_stage_ids": [
+    82
+   ]
+  },
+  {
+   "job_id": 56,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    84
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 57,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    85,
+    86
+   ],
+   "skipped_stage_ids": [
+    85
+   ]
+  },
+  {
+   "job_id": 58,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    87
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 59,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    88,
+    89
+   ],
+   "skipped_stage_ids": [
+    88
+   ]
+  },
+  {
+   "job_id": 60,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    90
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 61,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    91,
+    92
+   ],
+   "skipped_stage_ids": [
+    91
+   ]
+  },
+  {
+   "job_id": 62,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    93
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 63,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    94,
+    95
+   ],
+   "skipped_stage_ids": [
+    94
+   ]
+  },
+  {
+   "job_id": 64,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    96
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 65,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    97,
+    98
+   ],
+   "skipped_stage_ids": [
+    97
+   ]
+  },
+  {
+   "job_id": 66,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    99
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 67,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    100,
+    101
+   ],
+   "skipped_stage_ids": [
+    100
+   ]
+  },
+  {
+   "job_id": 68,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    102
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 69,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    103,
+    104
+   ],
+   "skipped_stage_ids": [
+    103
+   ]
+  },
+  {
+   "job_id": 70,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    105
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 71,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    106,
+    107
+   ],
+   "skipped_stage_ids": [
+    106
+   ]
+  },
+  {
+   "job_id": 72,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    108
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 73,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    109,
+    110
+   ],
+   "skipped_stage_ids": [
+    109
+   ]
+  },
+  {
+   "job_id": 74,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    111
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 75,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    112,
+    113
+   ],
+   "skipped_stage_ids": [
+    112
+   ]
+  },
+  {
+   "job_id": 76,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    114
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 77,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    115,
+    116
+   ],
+   "skipped_stage_ids": [
+    115
+   ]
+  },
+  {
+   "job_id": 78,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    117
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 79,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    118,
+    119
+   ],
+   "skipped_stage_ids": [
+    118
+   ]
+  },
+  {
+   "job_id": 80,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    120
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 81,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    121,
+    122
+   ],
+   "skipped_stage_ids": [
+    121
+   ]
+  },
+  {
+   "job_id": 82,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    123
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 83,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    124,
+    125
+   ],
+   "skipped_stage_ids": [
+    124
+   ]
+  },
+  {
+   "job_id": 84,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    126
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 85,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    127,
+    128
+   ],
+   "skipped_stage_ids": [
+    127
+   ]
+  },
+  {
+   "job_id": 86,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    129
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 87,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    130,
+    131
+   ],
+   "skipped_stage_ids": [
+    130
+   ]
+  },
+  {
+   "job_id": 88,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    132
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 89,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    133,
+    134
+   ],
+   "skipped_stage_ids": [
+    133
+   ]
+  },
+  {
+   "job_id": 90,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    135
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 91,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    136,
+    137
+   ],
+   "skipped_stage_ids": [
+    136
+   ]
+  },
+  {
+   "job_id": 92,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    138
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 93,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    139,
+    140
+   ],
+   "skipped_stage_ids": [
+    139
+   ]
+  },
+  {
+   "job_id": 94,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    141
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 95,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    142,
+    143
+   ],
+   "skipped_stage_ids": [
+    142
+   ]
+  },
+  {
+   "job_id": 96,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    144
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 97,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    145,
+    146
+   ],
+   "skipped_stage_ids": [
+    145
+   ]
+  },
+  {
+   "job_id": 98,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    147
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 99,
+   "status": "FAILED",
+   "stage_ids": [
+    148,
+    149
+   ],
+   "skipped_stage_ids": [
+    148
+   ]
+  }
+ ],
+ "stages": [
+  {
+   "stage_id": 0,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9696,
+   "complete": 9696,
+   "failed": 190,
+   "killed": 114,
+   "speculative": 114,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 7411380,
+   "shuffle_write_bytes": 1224873965,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 2,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9711,
+   "complete": 9711,
+   "failed": 201,
+   "killed": 88,
+   "speculative": 88,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 17032600,
+   "shuffle_write_bytes": 40123732,
+   "shuffle_read_bytes": 493559181,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 1,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9696,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 3,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9729,
+   "complete": 9729,
+   "failed": 175,
+   "killed": 96,
+   "speculative": 96,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 4352199,
+   "shuffle_write_bytes": 1223192687,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 5,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9718,
+   "complete": 9718,
+   "failed": 181,
+   "killed": 101,
+   "speculative": 101,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 5138612,
+   "shuffle_write_bytes": 40148807,
+   "shuffle_read_bytes": 493866885,
+   "memory_spill_bytes": 205544480000,
+   "disk_spill_bytes": 61663344000
+  },
+  {
+   "stage_id": 4,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9729,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 6,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9677,
+   "complete": 9677,
+   "failed": 221,
+   "killed": 102,
+   "speculative": 102,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 4092454,
+   "shuffle_write_bytes": 1225049199,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 8,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9737,
+   "complete": 9737,
+   "failed": 170,
+   "killed": 93,
+   "speculative": 93,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3118824,
+   "shuffle_write_bytes": 40094809,
+   "shuffle_read_bytes": 493202735,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 7,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9677,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 9,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9734,
+   "complete": 9734,
+   "failed": 175,
+   "killed": 91,
+   "speculative": 91,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2651327,
+   "shuffle_write_bytes": 1227200697,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 11,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9707,
+   "complete": 9707,
+   "failed": 205,
+   "killed": 88,
+   "speculative": 88,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2862604,
+   "shuffle_write_bytes": 40102532,
+   "shuffle_read_bytes": 493298684,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 10,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9734,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 12,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9711,
+   "complete": 9711,
+   "failed": 204,
+   "killed": 85,
+   "speculative": 85,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 5393763,
+   "shuffle_write_bytes": 1226039928,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 14,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9718,
+   "complete": 9718,
+   "failed": 192,
+   "killed": 90,
+   "speculative": 90,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 19277656,
+   "shuffle_write_bytes": 40080464,
+   "shuffle_read_bytes": 493026848,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 13,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9711,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 15,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9736,
+   "complete": 9736,
+   "failed": 171,
+   "killed": 93,
+   "speculative": 93,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 14904341,
+   "shuffle_write_bytes": 1225897409,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 17,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9724,
+   "complete": 9724,
+   "failed": 182,
+   "killed": 94,
+   "speculative": 94,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 9541507,
+   "shuffle_write_bytes": 40166850,
+   "shuffle_read_bytes": 494089489,
+   "memory_spill_bytes": 381660280000,
+   "disk_spill_bytes": 114498084000
+  },
+  {
+   "stage_id": 16,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9736,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 18,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9714,
+   "complete": 9714,
+   "failed": 184,
+   "killed": 102,
+   "speculative": 102,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3377619,
+   "shuffle_write_bytes": 1223994004,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 20,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9682,
+   "complete": 9682,
+   "failed": 214,
+   "killed": 104,
+   "speculative": 104,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 9937889,
+   "shuffle_write_bytes": 40164954,
+   "shuffle_read_bytes": 494065398,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 19,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9714,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 21,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9700,
+   "complete": 9700,
+   "failed": 201,
+   "killed": 99,
+   "speculative": 99,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 8842355,
+   "shuffle_write_bytes": 1226114494,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 23,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9711,
+   "complete": 9711,
+   "failed": 199,
+   "killed": 90,
+   "speculative": 90,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2963785,
+   "shuffle_write_bytes": 40121297,
+   "shuffle_read_bytes": 493529211,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 22,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9700,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 24,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9688,
+   "complete": 9688,
+   "failed": 204,
+   "killed": 108,
+   "speculative": 108,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3668296,
+   "shuffle_write_bytes": 1226787021,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 26,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9714,
+   "complete": 9714,
+   "failed": 180,
+   "killed": 106,
+   "speculative": 106,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2746693,
+   "shuffle_write_bytes": 40117487,
+   "shuffle_read_bytes": 493482290,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 25,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9688,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 27,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9711,
+   "complete": 9711,
+   "failed": 188,
+   "killed": 101,
+   "speculative": 101,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 7864847,
+   "shuffle_write_bytes": 1224379177,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 29,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9709,
+   "complete": 9709,
+   "failed": 179,
+   "killed": 112,
+   "speculative": 112,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3951895,
+   "shuffle_write_bytes": 40115786,
+   "shuffle_read_bytes": 493461195,
+   "memory_spill_bytes": 158075800000,
+   "disk_spill_bytes": 47422740000
+  },
+  {
+   "stage_id": 28,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9711,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 30,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9725,
+   "complete": 9725,
+   "failed": 186,
+   "killed": 89,
+   "speculative": 89,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 19843825,
+   "shuffle_write_bytes": 1223881180,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 32,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9718,
+   "complete": 9718,
+   "failed": 185,
+   "killed": 97,
+   "speculative": 97,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 5344939,
+   "shuffle_write_bytes": 40190024,
+   "shuffle_read_bytes": 494374640,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 31,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9725,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 33,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9710,
+   "complete": 9710,
+   "failed": 201,
+   "killed": 89,
+   "speculative": 89,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 18781579,
+   "shuffle_write_bytes": 1224363000,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 35,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9706,
+   "complete": 9706,
+   "failed": 189,
+   "killed": 105,
+   "speculative": 105,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3119255,
+   "shuffle_write_bytes": 40096526,
+   "shuffle_read_bytes": 493224657,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 34,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9710,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 36,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9711,
+   "complete": 9711,
+   "failed": 203,
+   "killed": 86,
+   "speculative": 86,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 20510466,
+   "shuffle_write_bytes": 1224288737,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 38,
+   "attempt_id": 0,
+   "status": "FAILED",
+   "num_tasks": 9697,
+   "complete": 969,
+   "failed": 15,
+   "killed": 9,
+   "speculative": 9,
+   "terminal_attempts": 993,
+   "executor_run_ms": 1084222,
+   "shuffle_write_bytes": 3966121,
+   "shuffle_read_bytes": 48786971,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 38,
+   "attempt_id": 1,
+   "status": "COMPLETE",
+   "num_tasks": 8728,
+   "complete": 8728,
+   "failed": 201,
+   "killed": 78,
+   "speculative": 78,
+   "terminal_attempts": 9007,
+   "executor_run_ms": 9827423,
+   "shuffle_write_bytes": 36140838,
+   "shuffle_read_bytes": 444565829,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 37,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9711,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 39,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9741,
+   "complete": 9741,
+   "failed": 173,
+   "killed": 86,
+   "speculative": 86,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 19444562,
+   "shuffle_write_bytes": 1223883743,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 41,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9731,
+   "complete": 9731,
+   "failed": 181,
+   "killed": 88,
+   "speculative": 88,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2929152,
+   "shuffle_write_bytes": 40096113,
+   "shuffle_read_bytes": 493218896,
+   "memory_spill_bytes": 117166080000,
+   "disk_spill_bytes": 35149824000
+  },
+  {
+   "stage_id": 40,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9741,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 42,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9691,
+   "complete": 9691,
+   "failed": 196,
+   "killed": 113,
+   "speculative": 113,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2423751,
+   "shuffle_write_bytes": 1223430211,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 44,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9700,
+   "complete": 9700,
+   "failed": 221,
+   "killed": 79,
+   "speculative": 79,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 6643008,
+   "shuffle_write_bytes": 40100660,
+   "shuffle_read_bytes": 493274882,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 43,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9691,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 45,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9686,
+   "complete": 9686,
+   "failed": 227,
+   "killed": 87,
+   "speculative": 87,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 4186657,
+   "shuffle_write_bytes": 1224332723,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 47,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9722,
+   "complete": 9722,
+   "failed": 185,
+   "killed": 93,
+   "speculative": 93,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2783335,
+   "shuffle_write_bytes": 40150440,
+   "shuffle_read_bytes": 493887299,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 46,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9686,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 48,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9709,
+   "complete": 9709,
+   "failed": 204,
+   "killed": 87,
+   "speculative": 87,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 10474309,
+   "shuffle_write_bytes": 1224160923,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 50,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9682,
+   "complete": 9682,
+   "failed": 199,
+   "killed": 119,
+   "speculative": 119,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2587355,
+   "shuffle_write_bytes": 40142927,
+   "shuffle_read_bytes": 493794900,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 49,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9709,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 51,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9712,
+   "complete": 9712,
+   "failed": 203,
+   "killed": 85,
+   "speculative": 85,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2988366,
+   "shuffle_write_bytes": 1224160020,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 53,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9693,
+   "complete": 9693,
+   "failed": 193,
+   "killed": 114,
+   "speculative": 114,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 8972093,
+   "shuffle_write_bytes": 40185033,
+   "shuffle_read_bytes": 494312941,
+   "memory_spill_bytes": 358883720000,
+   "disk_spill_bytes": 107665116000
+  },
+  {
+   "stage_id": 52,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9712,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 54,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9690,
+   "complete": 9690,
+   "failed": 216,
+   "killed": 94,
+   "speculative": 94,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 4014365,
+   "shuffle_write_bytes": 1226220397,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 56,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9729,
+   "complete": 9729,
+   "failed": 199,
+   "killed": 72,
+   "speculative": 72,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 12757460,
+   "shuffle_write_bytes": 40201419,
+   "shuffle_read_bytes": 494514471,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 55,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9690,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 57,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9704,
+   "complete": 9704,
+   "failed": 195,
+   "killed": 101,
+   "speculative": 101,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 4283110,
+   "shuffle_write_bytes": 1225394649,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 59,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9699,
+   "complete": 9699,
+   "failed": 181,
+   "killed": 120,
+   "speculative": 120,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2841954,
+   "shuffle_write_bytes": 40211121,
+   "shuffle_read_bytes": 494633164,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 58,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9704,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 60,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9731,
+   "complete": 9731,
+   "failed": 181,
+   "killed": 88,
+   "speculative": 88,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 6744443,
+   "shuffle_write_bytes": 1226368984,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 62,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9722,
+   "complete": 9722,
+   "failed": 186,
+   "killed": 92,
+   "speculative": 92,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 12676195,
+   "shuffle_write_bytes": 40159694,
+   "shuffle_read_bytes": 494001071,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 61,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9731,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 63,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9710,
+   "complete": 9710,
+   "failed": 190,
+   "killed": 100,
+   "speculative": 100,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 7369240,
+   "shuffle_write_bytes": 1224871710,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 65,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9730,
+   "complete": 9730,
+   "failed": 176,
+   "killed": 94,
+   "speculative": 94,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3661925,
+   "shuffle_write_bytes": 40171530,
+   "shuffle_read_bytes": 494146755,
+   "memory_spill_bytes": 146477000000,
+   "disk_spill_bytes": 43943100000
+  },
+  {
+   "stage_id": 64,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9710,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 66,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9730,
+   "complete": 9730,
+   "failed": 184,
+   "killed": 86,
+   "speculative": 86,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2964203,
+   "shuffle_write_bytes": 1224719387,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 68,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9719,
+   "complete": 9719,
+   "failed": 188,
+   "killed": 93,
+   "speculative": 93,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3181067,
+   "shuffle_write_bytes": 40140591,
+   "shuffle_read_bytes": 493766587,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 67,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9730,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 69,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9734,
+   "complete": 9734,
+   "failed": 177,
+   "killed": 89,
+   "speculative": 89,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3265440,
+   "shuffle_write_bytes": 1226771974,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 71,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9695,
+   "complete": 9695,
+   "failed": 210,
+   "killed": 95,
+   "speculative": 95,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 11653043,
+   "shuffle_write_bytes": 40148067,
+   "shuffle_read_bytes": 493858020,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 70,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9734,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 72,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9703,
+   "complete": 9703,
+   "failed": 208,
+   "killed": 89,
+   "speculative": 89,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 5790342,
+   "shuffle_write_bytes": 1221144759,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 74,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9710,
+   "complete": 9710,
+   "failed": 187,
+   "killed": 103,
+   "speculative": 103,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 4633436,
+   "shuffle_write_bytes": 40113437,
+   "shuffle_read_bytes": 493432175,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 73,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9703,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 75,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9703,
+   "complete": 9703,
+   "failed": 197,
+   "killed": 100,
+   "speculative": 100,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 6223536,
+   "shuffle_write_bytes": 1225757144,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 77,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9738,
+   "complete": 9738,
+   "failed": 173,
+   "killed": 89,
+   "speculative": 89,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2274195,
+   "shuffle_write_bytes": 40145324,
+   "shuffle_read_bytes": 493824650,
+   "memory_spill_bytes": 90967800000,
+   "disk_spill_bytes": 27290340000
+  },
+  {
+   "stage_id": 76,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9703,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 78,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9700,
+   "complete": 9700,
+   "failed": 207,
+   "killed": 93,
+   "speculative": 93,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 6949309,
+   "shuffle_write_bytes": 1222600134,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 80,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9705,
+   "complete": 9705,
+   "failed": 185,
+   "killed": 110,
+   "speculative": 110,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 7510323,
+   "shuffle_write_bytes": 40130145,
+   "shuffle_read_bytes": 493637592,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 79,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9700,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 81,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9687,
+   "complete": 9687,
+   "failed": 207,
+   "killed": 106,
+   "speculative": 106,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 7503862,
+   "shuffle_write_bytes": 1225252924,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 83,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9698,
+   "complete": 9698,
+   "failed": 211,
+   "killed": 91,
+   "speculative": 91,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 7852761,
+   "shuffle_write_bytes": 40138954,
+   "shuffle_read_bytes": 493746492,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 82,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9687,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 84,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9704,
+   "complete": 9704,
+   "failed": 195,
+   "killed": 101,
+   "speculative": 101,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3667343,
+   "shuffle_write_bytes": 1225441871,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 86,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9689,
+   "complete": 9689,
+   "failed": 194,
+   "killed": 117,
+   "speculative": 117,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 21860044,
+   "shuffle_write_bytes": 40125117,
+   "shuffle_read_bytes": 493575935,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 85,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9704,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 87,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9709,
+   "complete": 9709,
+   "failed": 201,
+   "killed": 90,
+   "speculative": 90,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 14966393,
+   "shuffle_write_bytes": 1228813361,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 89,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9730,
+   "complete": 9730,
+   "failed": 184,
+   "killed": 86,
+   "speculative": 86,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3979169,
+   "shuffle_write_bytes": 40137459,
+   "shuffle_read_bytes": 493728082,
+   "memory_spill_bytes": 159166760000,
+   "disk_spill_bytes": 47750028000
+  },
+  {
+   "stage_id": 88,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9709,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 90,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9700,
+   "complete": 9700,
+   "failed": 196,
+   "killed": 104,
+   "speculative": 104,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2357789,
+   "shuffle_write_bytes": 1223870111,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 92,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9715,
+   "complete": 9715,
+   "failed": 180,
+   "killed": 105,
+   "speculative": 105,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 5612713,
+   "shuffle_write_bytes": 40203118,
+   "shuffle_read_bytes": 494535287,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 91,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9700,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 93,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9706,
+   "complete": 9706,
+   "failed": 187,
+   "killed": 107,
+   "speculative": 107,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 10605186,
+   "shuffle_write_bytes": 1226494095,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 95,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9690,
+   "complete": 9690,
+   "failed": 211,
+   "killed": 99,
+   "speculative": 99,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 18790506,
+   "shuffle_write_bytes": 40162300,
+   "shuffle_read_bytes": 494033337,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 94,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9706,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 96,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9700,
+   "complete": 9700,
+   "failed": 209,
+   "killed": 91,
+   "speculative": 91,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 7330731,
+   "shuffle_write_bytes": 1224779079,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 98,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9694,
+   "complete": 9694,
+   "failed": 198,
+   "killed": 108,
+   "speculative": 108,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 17495210,
+   "shuffle_write_bytes": 40102205,
+   "shuffle_read_bytes": 493294664,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 97,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9700,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 99,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9739,
+   "complete": 9739,
+   "failed": 162,
+   "killed": 99,
+   "speculative": 99,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3508305,
+   "shuffle_write_bytes": 1225599591,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 101,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9717,
+   "complete": 9717,
+   "failed": 196,
+   "killed": 87,
+   "speculative": 87,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2277571,
+   "shuffle_write_bytes": 40178405,
+   "shuffle_read_bytes": 494231444,
+   "memory_spill_bytes": 91102840000,
+   "disk_spill_bytes": 27330852000
+  },
+  {
+   "stage_id": 100,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9739,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 102,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9700,
+   "complete": 9700,
+   "failed": 212,
+   "killed": 88,
+   "speculative": 88,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 4085970,
+   "shuffle_write_bytes": 1223712674,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 104,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9725,
+   "complete": 9725,
+   "failed": 195,
+   "killed": 80,
+   "speculative": 80,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3611873,
+   "shuffle_write_bytes": 40180731,
+   "shuffle_read_bytes": 494260080,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 103,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9700,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 105,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9691,
+   "complete": 9691,
+   "failed": 216,
+   "killed": 93,
+   "speculative": 93,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3279208,
+   "shuffle_write_bytes": 1227678116,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 107,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9691,
+   "complete": 9691,
+   "failed": 207,
+   "killed": 102,
+   "speculative": 102,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2976870,
+   "shuffle_write_bytes": 40160304,
+   "shuffle_read_bytes": 494008578,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 106,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9691,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 108,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9719,
+   "complete": 9719,
+   "failed": 202,
+   "killed": 79,
+   "speculative": 79,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 14274704,
+   "shuffle_write_bytes": 1223644593,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 110,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9714,
+   "complete": 9714,
+   "failed": 197,
+   "killed": 89,
+   "speculative": 89,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 5976541,
+   "shuffle_write_bytes": 40175038,
+   "shuffle_read_bytes": 494189852,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 109,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9719,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 111,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9693,
+   "complete": 9693,
+   "failed": 216,
+   "killed": 91,
+   "speculative": 91,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3410141,
+   "shuffle_write_bytes": 1226125852,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 113,
+   "attempt_id": 0,
+   "status": "FAILED",
+   "num_tasks": 9700,
+   "complete": 970,
+   "failed": 12,
+   "killed": 12,
+   "speculative": 12,
+   "terminal_attempts": 994,
+   "executor_run_ms": 1231741,
+   "shuffle_write_bytes": 3999700,
+   "shuffle_read_bytes": 49199820,
+   "memory_spill_bytes": 49269640000,
+   "disk_spill_bytes": 14780892000
+  },
+  {
+   "stage_id": 113,
+   "attempt_id": 1,
+   "status": "COMPLETE",
+   "num_tasks": 8730,
+   "complete": 8730,
+   "failed": 177,
+   "killed": 99,
+   "speculative": 99,
+   "terminal_attempts": 9006,
+   "executor_run_ms": 11093488,
+   "shuffle_write_bytes": 36188599,
+   "shuffle_read_bytes": 445153321,
+   "memory_spill_bytes": 443739520000,
+   "disk_spill_bytes": 133121856000
+  },
+  {
+   "stage_id": 112,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9693,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 114,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9664,
+   "complete": 9664,
+   "failed": 213,
+   "killed": 123,
+   "speculative": 123,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2333297,
+   "shuffle_write_bytes": 1224382733,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 116,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9694,
+   "complete": 9694,
+   "failed": 216,
+   "killed": 90,
+   "speculative": 90,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 4057422,
+   "shuffle_write_bytes": 40238979,
+   "shuffle_read_bytes": 494976311,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 115,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9664,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 117,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9721,
+   "complete": 9721,
+   "failed": 186,
+   "killed": 93,
+   "speculative": 93,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 14443369,
+   "shuffle_write_bytes": 1225790426,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 119,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9683,
+   "complete": 9683,
+   "failed": 205,
+   "killed": 112,
+   "speculative": 112,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2264192,
+   "shuffle_write_bytes": 40198765,
+   "shuffle_read_bytes": 494481434,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 118,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9721,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 120,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9699,
+   "complete": 9699,
+   "failed": 190,
+   "killed": 111,
+   "speculative": 111,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 11307814,
+   "shuffle_write_bytes": 1222134045,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 122,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9730,
+   "complete": 9730,
+   "failed": 176,
+   "killed": 94,
+   "speculative": 94,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 9901047,
+   "shuffle_write_bytes": 40121284,
+   "shuffle_read_bytes": 493528789,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 121,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9699,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 123,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9723,
+   "complete": 9723,
+   "failed": 185,
+   "killed": 92,
+   "speculative": 92,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3033677,
+   "shuffle_write_bytes": 1225480908,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 125,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9730,
+   "complete": 9730,
+   "failed": 179,
+   "killed": 91,
+   "speculative": 91,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3504945,
+   "shuffle_write_bytes": 40178008,
+   "shuffle_read_bytes": 494225823,
+   "memory_spill_bytes": 140197800000,
+   "disk_spill_bytes": 42059340000
+  },
+  {
+   "stage_id": 124,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9723,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 126,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9702,
+   "complete": 9702,
+   "failed": 192,
+   "killed": 106,
+   "speculative": 106,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 10433877,
+   "shuffle_write_bytes": 1224311551,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 128,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9711,
+   "complete": 9711,
+   "failed": 169,
+   "killed": 120,
+   "speculative": 120,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 12469088,
+   "shuffle_write_bytes": 40129526,
+   "shuffle_read_bytes": 493630046,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 127,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9702,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 129,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9706,
+   "complete": 9706,
+   "failed": 180,
+   "killed": 114,
+   "speculative": 114,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 18545872,
+   "shuffle_write_bytes": 1224631371,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 131,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9714,
+   "complete": 9714,
+   "failed": 199,
+   "killed": 87,
+   "speculative": 87,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 9327189,
+   "shuffle_write_bytes": 40167334,
+   "shuffle_read_bytes": 494095224,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 130,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9706,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 132,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9720,
+   "complete": 9720,
+   "failed": 187,
+   "killed": 93,
+   "speculative": 93,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 14985660,
+   "shuffle_write_bytes": 1223935246,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 134,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9677,
+   "complete": 9677,
+   "failed": 211,
+   "killed": 112,
+   "speculative": 112,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 4640829,
+   "shuffle_write_bytes": 40119095,
+   "shuffle_read_bytes": 493502254,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 133,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9720,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 135,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9687,
+   "complete": 9687,
+   "failed": 204,
+   "killed": 109,
+   "speculative": 109,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3222153,
+   "shuffle_write_bytes": 1225382752,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 137,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9704,
+   "complete": 9704,
+   "failed": 201,
+   "killed": 95,
+   "speculative": 95,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2532107,
+   "shuffle_write_bytes": 40143345,
+   "shuffle_read_bytes": 493800108,
+   "memory_spill_bytes": 101284280000,
+   "disk_spill_bytes": 30385284000
+  },
+  {
+   "stage_id": 136,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9687,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 138,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9704,
+   "complete": 9704,
+   "failed": 180,
+   "killed": 116,
+   "speculative": 116,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3000928,
+   "shuffle_write_bytes": 1225301541,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 140,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9721,
+   "complete": 9721,
+   "failed": 181,
+   "killed": 98,
+   "speculative": 98,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 4757805,
+   "shuffle_write_bytes": 40123605,
+   "shuffle_read_bytes": 493557421,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 139,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9704,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 141,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9717,
+   "complete": 9717,
+   "failed": 199,
+   "killed": 84,
+   "speculative": 84,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 3235326,
+   "shuffle_write_bytes": 1224590559,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 143,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9704,
+   "complete": 9704,
+   "failed": 191,
+   "killed": 105,
+   "speculative": 105,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 6023603,
+   "shuffle_write_bytes": 40180162,
+   "shuffle_read_bytes": 494253002,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 142,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9717,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 144,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9689,
+   "complete": 9689,
+   "failed": 204,
+   "killed": 107,
+   "speculative": 107,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 2383023,
+   "shuffle_write_bytes": 1223259163,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 146,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9709,
+   "complete": 9709,
+   "failed": 203,
+   "killed": 88,
+   "speculative": 88,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 6142982,
+   "shuffle_write_bytes": 40139985,
+   "shuffle_read_bytes": 493758618,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 145,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9689,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  },
+  {
+   "stage_id": 147,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 9732,
+   "complete": 9732,
+   "failed": 185,
+   "killed": 83,
+   "speculative": 83,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 7022130,
+   "shuffle_write_bytes": 1225378552,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 149,
+   "attempt_id": 0,
+   "status": "FAILED",
+   "num_tasks": 9696,
+   "complete": 9695,
+   "failed": 184,
+   "killed": 121,
+   "speculative": 121,
+   "terminal_attempts": 10000,
+   "executor_run_ms": 16136120,
+   "shuffle_write_bytes": 40121243,
+   "shuffle_read_bytes": 493528231,
+   "memory_spill_bytes": 645444800000,
+   "disk_spill_bytes": 193633440000
+  },
+  {
+   "stage_id": 148,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 9732,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  }
+ ],
+ "sql_executions": 50,
+ "totals": {
+  "terminal_attempts": 1000000,
+  "complete": 970860,
+  "failed": 19403,
+  "killed": 9737,
+  "speculative": 9737,
+  "stage_attempts": 102,
+  "stage_ids": 100,
+  "skipped_stages": 50,
+  "jobs": 100,
+  "failed_jobs": 1,
+  "stage_retries": 2,
+  "decoded_lines": 2000860,
+  "decoded_bytes": 6418133836,
+  "decoded_sha256": "3bd85497485237372bee19502a343b2a6d4a37d73ce678eca024e0de21629f93"
+ },
+ "largest_stage_attempt": {
+  "stage_id": 0,
+  "attempt_id": 0
+ }
+}

@@ -1,0 +1,116 @@
+{
+ "manifest_version": 1,
+ "generator": "bench/gen/generate.py",
+ "generator_version": 1,
+ "case": "smoke",
+ "seed": 20261230,
+ "rng": "random.Random('20261230:smoke')",
+ "python": "3.15.3",
+ "spark_version": "4.1.4",
+ "app_id": "app-20261223061320-0000",
+ "intended_terminal_attempts": 2000,
+ "hot_stage": false,
+ "stages_per_million": 100,
+ "executors": 50,
+ "cores_per_executor": 4,
+ "rates": {
+  "task_retry": 0.02,
+  "speculative": 0.01,
+  "speculative_copy_wins": 0.5,
+  "stage_retry_every": 50,
+  "stage_retry_completed_share": 0.1,
+  "spill_every": 4,
+  "final_job_fails": true,
+  "long_tail": 0.002
+ },
+ "zstd_level": 1,
+ "templates": {
+  "main": {
+   "path": "fixtures/spark/4.1.4/plain/events/local-1798569272368",
+   "sha256": "a0d5e3ebb8e31b449481471229840bf39046093466d519ca7d84945d7778cb45",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7"
+  },
+  "speculation": {
+   "path": "eval/cases/4.1.4/speculation/events/app-20261230064623-0000",
+   "sha256": "3ccfc19cbd5685a4891dc47cc56e01fc1b72f08bbdd968909a29031c130de272",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7"
+  },
+  "retry": {
+   "path": "eval/cases/4.1.4/retry/events/local-1798613139129",
+   "sha256": "547d8aadb9f16316a4c7c99ec1883905cdd18afefa3c86507a33612fd2894685",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7"
+  }
+ },
+ "counts": {
+  "terminal_attempts": 2000,
+  "complete": 1941,
+  "failed": 37,
+  "killed": 22,
+  "speculative": 22,
+  "stage_attempts": 3,
+  "stage_ids": 2,
+  "skipped_stages": 1,
+  "jobs": 2,
+  "failed_jobs": 1,
+  "stage_retries": 1,
+  "decoded_lines": 4123,
+  "decoded_bytes": 12850225,
+  "decoded_sha256": "a7b3077aa9dd54d5bc59def149d32bf1fb9e35819f548397740cc9f0b65c512c"
+ },
+ "generation_seconds": 0.1,
+ "outputs": [
+  {
+   "variant": "plain",
+   "layout": "single-file",
+   "files": [
+    {
+     "path": ".out/gen/smoke/plain/app-20261223061320-0000",
+     "bytes": 12850225,
+     "sha256": "a7b3077aa9dd54d5bc59def149d32bf1fb9e35819f548397740cc9f0b65c512c",
+     "decoded_bytes": 12850225,
+     "decoded_sha256": "a7b3077aa9dd54d5bc59def149d32bf1fb9e35819f548397740cc9f0b65c512c",
+     "decoded_lines": 4123,
+     "verified": true
+    }
+   ],
+   "decodes_to_stream_sha256": "a7b3077aa9dd54d5bc59def149d32bf1fb9e35819f548397740cc9f0b65c512c"
+  },
+  {
+   "variant": "zstd",
+   "layout": "single-file",
+   "files": [
+    {
+     "path": ".out/gen/smoke/zstd/app-20261223061320-0000.zstd",
+     "bytes": 592987,
+     "sha256": "bfbbc6e34e3d4c904e2698a17dd2e5ed1f701517a9aa6c4c795118359418ba7b",
+     "decoded_bytes": 12850225,
+     "decoded_sha256": "a7b3077aa9dd54d5bc59def149d32bf1fb9e35819f548397740cc9f0b65c512c",
+     "decoded_lines": 4123,
+     "frames": 119,
+     "verified": true
+    }
+   ],
+   "decodes_to_stream_sha256": "a7b3077aa9dd54d5bc59def149d32bf1fb9e35819f548397740cc9f0b65c512c"
+  },
+  {
+   "variant": "rolling",
+   "layout": "rolling-directory",
+   "directory": ".out/gen/smoke/rolling/eventlog_v2_app-20261223061320-0000",
+   "segments": 1,
+   "roll_max_bytes": 134217728,
+   "files": [
+    {
+     "path": ".out/gen/smoke/rolling/eventlog_v2_app-20261223061320-0000/events_1_app-20261223061320-0000.zstd",
+     "bytes": 592987,
+     "sha256": "bfbbc6e34e3d4c904e2698a17dd2e5ed1f701517a9aa6c4c795118359418ba7b",
+     "decoded_bytes": 12850225,
+     "decoded_sha256": "a7b3077aa9dd54d5bc59def149d32bf1fb9e35819f548397740cc9f0b65c512c",
+     "decoded_lines": 4123,
+     "frames": 119,
+     "verified": true
+    }
+   ],
+   "decodes_to_stream_sha256": "a7b3077aa9dd54d5bc59def149d32bf1fb9e35819f548397740cc9f0b65c512c"
+  }
+ ]
+}

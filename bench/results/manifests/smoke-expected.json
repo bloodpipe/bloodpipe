@@ -1,0 +1,108 @@
+{
+ "app_id": "app-20261223061320-0000",
+ "spark_version": "4.1.4",
+ "executors": 51,
+ "jobs": [
+  {
+   "job_id": 0,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    0
+   ],
+   "skipped_stage_ids": []
+  },
+  {
+   "job_id": 1,
+   "status": "FAILED",
+   "stage_ids": [
+    1,
+    2
+   ],
+   "skipped_stage_ids": [
+    1
+   ]
+  }
+ ],
+ "stages": [
+  {
+   "stage_id": 0,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 976,
+   "complete": 976,
+   "failed": 13,
+   "killed": 11,
+   "speculative": 11,
+   "terminal_attempts": 1000,
+   "executor_run_ms": 383044,
+   "shuffle_write_bytes": 122655843,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 2,
+   "attempt_id": 0,
+   "status": "FAILED",
+   "num_tasks": 966,
+   "complete": 96,
+   "failed": 1,
+   "killed": 1,
+   "speculative": 1,
+   "terminal_attempts": 98,
+   "executor_run_ms": 23860,
+   "shuffle_write_bytes": 390767,
+   "shuffle_read_bytes": 4806768,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 2,
+   "attempt_id": 1,
+   "status": "FAILED",
+   "num_tasks": 870,
+   "complete": 869,
+   "failed": 23,
+   "killed": 10,
+   "speculative": 10,
+   "terminal_attempts": 902,
+   "executor_run_ms": 217546,
+   "shuffle_write_bytes": 3621852,
+   "shuffle_read_bytes": 44552129,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  },
+  {
+   "stage_id": 1,
+   "attempt_id": 0,
+   "status": "SKIPPED",
+   "num_tasks": 976,
+   "complete": 0,
+   "failed": 0,
+   "killed": 0,
+   "speculative": 0,
+   "terminal_attempts": 0
+  }
+ ],
+ "sql_executions": 1,
+ "totals": {
+  "terminal_attempts": 2000,
+  "complete": 1941,
+  "failed": 37,
+  "killed": 22,
+  "speculative": 22,
+  "stage_attempts": 3,
+  "stage_ids": 2,
+  "skipped_stages": 1,
+  "jobs": 2,
+  "failed_jobs": 1,
+  "stage_retries": 1,
+  "decoded_lines": 4123,
+  "decoded_bytes": 12850225,
+  "decoded_sha256": "a7b3077aa9dd54d5bc59def149d32bf1fb9e35819f548397740cc9f0b65c512c"
+ },
+ "largest_stage_attempt": {
+  "stage_id": 0,
+  "attempt_id": 0
+ }
+}

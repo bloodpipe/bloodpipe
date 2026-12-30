@@ -1,0 +1,5559 @@
+{
+ "arm": "shs",
+ "case": "n100k",
+ "variant": "plain",
+ "config": {
+  "heap": "2g",
+  "mem": "2560m",
+  "cpus": "2",
+  "store": "memory",
+  "nice": 10,
+  "warm_passes": 10,
+  "timeout": 3600
+ },
+ "image": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+ "spark_history_opts": "-Dspark.history.fs.logDirectory=file:/logs -Dspark.history.fs.update.interval=1s -Dspark.history.ui.port=18080 -Dspark.history.retainedApplications=50 -Dspark.history.fs.cleaner.enabled=false",
+ "log": {
+  "case": "n100k",
+  "variant": "plain",
+  "app_id": "app-20261223061320-0001",
+  "terminal_attempts": 100000,
+  "stage_attempts": 11,
+  "decoded_bytes": 638322435,
+  "decoded_sha256": "71b4165c45c3e3ef4231741fb11861fe5d2a025edda9a58a15a804501f4871e4",
+  "encoded_bytes": 638322435,
+  "files": 1,
+  "file_sha256": [
+   "71b4165c45c3e3ef4231741fb11861fe5d2a025edda9a58a15a804501f4871e4"
+  ],
+  "generator_version": 1,
+  "seed": 20261230
+ },
+ "host": {
+  "recorded_utc": "2026-12-30T12:22:27+00:00",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "python": "3.15.3",
+  "load_average": [
+   5.76,
+   5.7,
+   5.84
+  ],
+  "cpu_count": 8,
+  "cpu": "Apple M2",
+  "model": "Mac14,2",
+  "performance_cores": "4",
+  "efficiency_cores": "4",
+  "memory_bytes": 25769803776,
+  "os": "macOS 27.2.1 26B131",
+  "kernel": "27.2.0",
+  "power_source": "AC Power",
+  "low_power_mode": false,
+  "storage_solid_state": "Yes",
+  "storage_protocol": "Apple Fabric",
+  "storage_file_system": "APFS",
+  "memory_free_bytes_approx": 3571580928,
+  "out_dir_free_bytes": 118266302464
+ },
+ "docker": {
+  "image": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "docker_server": "27.4.0",
+  "docker_client": "29.1.4",
+  "vm_cpus": 4,
+  "vm_memory_bytes": 4096176128,
+  "vm_os": "Ubuntu 24.04.1 LTS",
+  "vm_kernel": "6.8.0-50-generic",
+  "docker_name": "colima",
+  "cgroup_version": "2",
+  "docker_context": "colima",
+  "colima": {
+   "name": "default",
+   "status": "Running",
+   "arch": "aarch64",
+   "cpus": 4,
+   "memory": 4294967296,
+   "disk": 64424509440,
+   "runtime": "docker"
+  },
+  "vm_home_mount": "sshfs (logs are staged into a Docker volume on the VM's disk instead)",
+  "other_running_containers": 6
+ },
+ "staging_seconds": 2.9,
+ "waited_for_other_spark_s": 0,
+ "queries": [
+  [
+   "Q01",
+   "applications",
+   "/applications"
+  ],
+  [
+   "Q02",
+   "application",
+   "/applications/app-20261223061320-0001"
+  ],
+  [
+   "Q03",
+   "jobs",
+   "/applications/app-20261223061320-0001/jobs"
+  ],
+  [
+   "Q04",
+   "stages",
+   "/applications/app-20261223061320-0001/stages"
+  ],
+  [
+   "Q05",
+   "all executors",
+   "/applications/app-20261223061320-0001/allexecutors"
+  ],
+  [
+   "Q06",
+   "environment",
+   "/applications/app-20261223061320-0001/environment"
+  ],
+  [
+   "Q07",
+   "largest stage attempt",
+   "/applications/app-20261223061320-0001/stages/0/0?details=false"
+  ],
+  [
+   "Q08",
+   "task summary",
+   "/applications/app-20261223061320-0001/stages/0/0/taskSummary"
+  ],
+  [
+   "Q09",
+   "five slowest tasks",
+   "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5"
+  ],
+  [
+   "Q10",
+   "SQL executions",
+   "/applications/app-20261223061320-0001/sql?details=false&length=1000000"
+  ]
+ ],
+ "runs": [
+  {
+   "rep": 0,
+   "kind": "first",
+   "load_before": [
+    5.76,
+    5.7,
+    5.84
+   ],
+   "docker_run_ms": 111.3,
+   "fetcher_ready_ms": 186.7,
+   "listed": true,
+   "listed_ms": 2056.3,
+   "cold_first_answer_ms": 7745.7,
+   "first_answer_request_ms": 5687.8,
+   "first_pass_ms": {
+    "Q04": 5687.8,
+    "Q01": 3.0,
+    "Q02": 2.2,
+    "Q03": 6.9,
+    "Q05": 20.9,
+    "Q06": 20.9,
+    "Q07": 10.6,
+    "Q08": 173.4,
+    "Q09": 17.1,
+    "Q10": 9.2
+   },
+   "cold_all_answers_ms": 8018.7,
+   "warm_ms": {
+    "Q01": [
+     2.3,
+     1.7,
+     1.7,
+     1.6,
+     1.4,
+     1.4,
+     2.5,
+     1.4,
+     1.3,
+     1.5
+    ],
+    "Q02": [
+     1.6,
+     3.1,
+     1.3,
+     1.3,
+     1.3,
+     1.1,
+     1.2,
+     1.0,
+     1.1,
+     1.2
+    ],
+    "Q03": [
+     3.0,
+     1.7,
+     1.4,
+     1.3,
+     1.3,
+     1.3,
+     1.3,
+     1.1,
+     1.2,
+     1.1
+    ],
+    "Q04": [
+     3.5,
+     2.7,
+     2.4,
+     2.3,
+     2.0,
+     1.9,
+     1.7,
+     1.7,
+     1.6,
+     1.6
+    ],
+    "Q05": [
+     5.7,
+     4.1,
+     3.3,
+     3.0,
+     3.0,
+     2.8,
+     2.6,
+     2.4,
+     2.4,
+     2.3
+    ],
+    "Q06": [
+     4.9,
+     4.7,
+     4.4,
+     4.1,
+     4.3,
+     3.9,
+     3.9,
+     3.8,
+     3.2,
+     3.4
+    ],
+    "Q07": [
+     2.0,
+     2.1,
+     1.9,
+     1.8,
+     2.4,
+     1.8,
+     1.8,
+     1.4,
+     1.3,
+     1.5
+    ],
+    "Q08": [
+     18.6,
+     7.7,
+     7.4,
+     7.6,
+     7.8,
+     7.7,
+     6.1,
+     5.9,
+     5.8,
+     5.9
+    ],
+    "Q09": [
+     6.5,
+     5.6,
+     15.1,
+     5.4,
+     5.7,
+     5.3,
+     5.0,
+     4.7,
+     4.8,
+     4.8
+    ],
+    "Q10": [
+     2.6,
+     1.9,
+     2.6,
+     1.6,
+     1.5,
+     1.6,
+     1.5,
+     1.4,
+     1.4,
+     1.4
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 1166585856,
+    "cgroup_current_bytes": 1166020608,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 706531328,
+     "file": 454946816,
+     "kernel": 4063232,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 719200256,
+    "jvm_rss_bytes": 719200256,
+    "fetcher_peak_rss_bytes": 17588224,
+    "sampled_peak_cgroup_bytes": 1165258752,
+    "sampled_peak_anon_bytes": 705409024,
+    "docker_stats_peak_bytes": 628935884,
+    "docker_stats_samples": 4,
+    "cgroup_samples": 33
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633348135,
+     38449152,
+     32358400,
+     3239936
+    ],
+    [
+     1798633348387,
+     100921344,
+     71708672,
+     25722880
+    ],
+    [
+     1798633348639,
+     145092608,
+     107757568,
+     33861632
+    ],
+    [
+     1798633348890,
+     170127360,
+     126849024,
+     39870464
+    ],
+    [
+     1798633349144,
+     208216064,
+     158318592,
+     46305280
+    ],
+    [
+     1798633349396,
+     243974144,
+     187355136,
+     52633600
+    ],
+    [
+     1798633349648,
+     264536064,
+     190242816,
+     70197248
+    ],
+    [
+     1798633349899,
+     278073344,
+     198475776,
+     75640832
+    ],
+    [
+     1798633350151,
+     295772160,
+     212471808,
+     79376384
+    ],
+    [
+     1798633350403,
+     306397184,
+     220241920,
+     82341888
+    ],
+    [
+     1798633350687,
+     335388672,
+     237830144,
+     93614080
+    ],
+    [
+     1798633350939,
+     385683456,
+     272379904,
+     108949504
+    ],
+    [
+     1798633351193,
+     404639744,
+     272781312,
+     127823872
+    ],
+    [
+     1798633351446,
+     451002368,
+     297447424,
+     148664320
+    ],
+    [
+     1798633351699,
+     488472576,
+     306749440,
+     177631232
+    ],
+    [
+     1798633351951,
+     552120320,
+     340996096,
+     206671872
+    ],
+    [
+     1798633352203,
+     612630528,
+     380534784,
+     227516416
+    ],
+    [
+     1798633352455,
+     642523136,
+     380866560,
+     257400832
+    ],
+    [
+     1798633352707,
+     724873216,
+     428138496,
+     292265984
+    ],
+    [
+     1798633352963,
+     819654656,
+     484057088,
+     330801152
+    ],
+    [
+     1798633353215,
+     852987904,
+     484225024,
+     364093440
+    ],
+    [
+     1798633353475,
+     888426496,
+     484827136,
+     399220736
+    ],
+    [
+     1798633353727,
+     992677888,
+     551268352,
+     436445184
+    ],
+    [
+     1798633353983,
+     1013841920,
+     554405888,
+     454926336
+    ],
+    [
+     1798633354235,
+     1013780480,
+     554409984,
+     454926336
+    ],
+    [
+     1798633354487,
+     1084534784,
+     625004544,
+     454926336
+    ],
+    [
+     1798633354741,
+     1084981248,
+     625045504,
+     454926336
+    ],
+    [
+     1798633354993,
+     1085059072,
+     625119232,
+     454926336
+    ],
+    [
+     1798633355245,
+     1085026304,
+     625147904,
+     454926336
+    ],
+    [
+     1798633355500,
+     1084813312,
+     625164288,
+     454926336
+    ],
+    [
+     1798633355752,
+     1154781184,
+     694779904,
+     454946816
+    ],
+    [
+     1798633356004,
+     1158471680,
+     698200064,
+     454946816
+    ],
+    [
+     1798633356257,
+     1165258752,
+     705409024,
+     454946816
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.21,
+     "151.5MiB / 2.5GiB",
+     "147.81%"
+    ],
+    [
+     3.21,
+     "263.1MiB / 2.5GiB",
+     "198.77%"
+    ],
+    [
+     5.21,
+     "465.2MiB / 2.5GiB",
+     "175.00%"
+    ],
+    [
+     7.22,
+     "599.8MiB / 2.5GiB",
+     "108.40%"
+    ]
+   ]
+  },
+  {
+   "rep": 1,
+   "kind": "warm",
+   "load_before": [
+    5.63,
+    5.68,
+    5.83
+   ],
+   "docker_run_ms": 86.9,
+   "fetcher_ready_ms": 141.5,
+   "listed": true,
+   "listed_ms": 1612.7,
+   "cold_first_answer_ms": 6971.1,
+   "first_answer_request_ms": 5356.5,
+   "first_pass_ms": {
+    "Q04": 5356.5,
+    "Q01": 3.1,
+    "Q02": 2.3,
+    "Q03": 7.2,
+    "Q05": 21.2,
+    "Q06": 19.5,
+    "Q07": 11.1,
+    "Q08": 168.0,
+    "Q09": 16.3,
+    "Q10": 9.3
+   },
+   "cold_all_answers_ms": 7239.6,
+   "warm_ms": {
+    "Q01": [
+     2.5,
+     1.7,
+     1.6,
+     1.5,
+     1.6,
+     1.6,
+     2.1,
+     1.5,
+     1.3,
+     1.3
+    ],
+    "Q02": [
+     1.5,
+     1.4,
+     1.3,
+     1.2,
+     1.1,
+     1.2,
+     1.3,
+     1.0,
+     1.2,
+     1.1
+    ],
+    "Q03": [
+     3.0,
+     1.6,
+     1.4,
+     1.4,
+     1.4,
+     1.3,
+     1.2,
+     1.2,
+     1.3,
+     1.6
+    ],
+    "Q04": [
+     5.6,
+     2.7,
+     2.7,
+     2.3,
+     2.1,
+     1.8,
+     1.8,
+     1.6,
+     1.7,
+     1.7
+    ],
+    "Q05": [
+     5.4,
+     4.0,
+     3.3,
+     3.2,
+     3.1,
+     3.1,
+     2.6,
+     2.4,
+     2.4,
+     2.4
+    ],
+    "Q06": [
+     5.4,
+     4.9,
+     4.2,
+     4.2,
+     4.3,
+     3.9,
+     3.6,
+     3.8,
+     3.7,
+     3.5
+    ],
+    "Q07": [
+     1.9,
+     1.9,
+     1.6,
+     1.7,
+     1.6,
+     1.5,
+     1.5,
+     1.5,
+     1.8,
+     1.5
+    ],
+    "Q08": [
+     11.2,
+     15.6,
+     7.0,
+     6.3,
+     6.1,
+     5.9,
+     5.6,
+     5.8,
+     5.9,
+     5.9
+    ],
+    "Q09": [
+     6.6,
+     16.8,
+     7.7,
+     4.9,
+     4.8,
+     4.6,
+     4.8,
+     4.8,
+     4.9,
+     5.0
+    ],
+    "Q10": [
+     2.6,
+     2.3,
+     2.2,
+     1.7,
+     1.7,
+     1.4,
+     1.6,
+     1.7,
+     1.5,
+     1.5
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 664535040,
+    "cgroup_current_bytes": 664281088,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 659779584,
+     "file": 32768,
+     "kernel": 3952640,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 672256000,
+    "jvm_rss_bytes": 672256000,
+    "fetcher_peak_rss_bytes": 17625088,
+    "sampled_peak_cgroup_bytes": 663252992,
+    "sampled_peak_anon_bytes": 658702336,
+    "docker_stats_peak_bytes": 663748608,
+    "docker_stats_samples": 4,
+    "cgroup_samples": 30
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633356682,
+     37437440,
+     33701888,
+     32768
+    ],
+    [
+     1798633356934,
+     112599040,
+     109182976,
+     32768
+    ],
+    [
+     1798633357186,
+     149401600,
+     145465344,
+     32768
+    ],
+    [
+     1798633357476,
+     189202432,
+     185257984,
+     32768
+    ],
+    [
+     1798633357727,
+     211197952,
+     207372288,
+     32768
+    ],
+    [
+     1798633357979,
+     229134336,
+     224989184,
+     32768
+    ],
+    [
+     1798633358231,
+     250871808,
+     246747136,
+     32768
+    ],
+    [
+     1798633358483,
+     262901760,
+     258863104,
+     32768
+    ],
+    [
+     1798633358735,
+     273829888,
+     269037568,
+     32768
+    ],
+    [
+     1798633358987,
+     295026688,
+     290988032,
+     32768
+    ],
+    [
+     1798633359239,
+     295387136,
+     291581952,
+     32768
+    ],
+    [
+     1798633359491,
+     315965440,
+     312025088,
+     32768
+    ],
+    [
+     1798633359743,
+     343736320,
+     339558400,
+     32768
+    ],
+    [
+     1798633359995,
+     335212544,
+     330862592,
+     32768
+    ],
+    [
+     1798633360249,
+     347508736,
+     342999040,
+     32768
+    ],
+    [
+     1798633360501,
+     347324416,
+     343130112,
+     32768
+    ],
+    [
+     1798633360759,
+     368971776,
+     364662784,
+     32768
+    ],
+    [
+     1798633361010,
+     384417792,
+     380125184,
+     32768
+    ],
+    [
+     1798633361268,
+     384389120,
+     380174336,
+     32768
+    ],
+    [
+     1798633361525,
+     453029888,
+     448819200,
+     32768
+    ],
+    [
+     1798633361778,
+     513159168,
+     508612608,
+     32768
+    ],
+    [
+     1798633362029,
+     513212416,
+     508784640,
+     32768
+    ],
+    [
+     1798633362281,
+     583950336,
+     579379200,
+     32768
+    ],
+    [
+     1798633362540,
+     584060928,
+     579403776,
+     32768
+    ],
+    [
+     1798633362802,
+     654028800,
+     648937472,
+     32768
+    ],
+    [
+     1798633363063,
+     653881344,
+     649043968,
+     32768
+    ],
+    [
+     1798633363316,
+     654155776,
+     649052160,
+     32768
+    ],
+    [
+     1798633363571,
+     657444864,
+     652771328,
+     32768
+    ],
+    [
+     1798633363823,
+     660180992,
+     655331328,
+     32768
+    ],
+    [
+     1798633364075,
+     663252992,
+     658702336,
+     32768
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.63,
+     "232.6MiB / 2.5GiB",
+     "185.59%"
+    ],
+    [
+     3.64,
+     "320.1MiB / 2.5GiB",
+     "199.32%"
+    ],
+    [
+     5.64,
+     "556.2MiB / 2.5GiB",
+     "138.06%"
+    ],
+    [
+     7.65,
+     "633MiB / 2.5GiB",
+     "173.34%"
+    ]
+   ]
+  },
+  {
+   "rep": 2,
+   "kind": "warm",
+   "load_before": [
+    5.53,
+    5.66,
+    5.82
+   ],
+   "docker_run_ms": 93.6,
+   "fetcher_ready_ms": 146.9,
+   "listed": true,
+   "listed_ms": 1630.9,
+   "cold_first_answer_ms": 6912.3,
+   "first_answer_request_ms": 5279.8,
+   "first_pass_ms": {
+    "Q04": 5279.8,
+    "Q01": 2.7,
+    "Q02": 2.1,
+    "Q03": 6.6,
+    "Q05": 17.8,
+    "Q06": 40.3,
+    "Q07": 10.0,
+    "Q08": 163.2,
+    "Q09": 27.5,
+    "Q10": 9.5
+   },
+   "cold_all_answers_ms": 7201.3,
+   "warm_ms": {
+    "Q01": [
+     2.2,
+     2.0,
+     1.6,
+     1.4,
+     1.6,
+     1.4,
+     2.2,
+     1.5,
+     1.5,
+     1.4
+    ],
+    "Q02": [
+     1.5,
+     1.4,
+     1.3,
+     1.3,
+     1.0,
+     1.1,
+     1.2,
+     1.9,
+     1.1,
+     1.1
+    ],
+    "Q03": [
+     2.9,
+     1.7,
+     1.4,
+     1.3,
+     1.4,
+     1.3,
+     1.3,
+     1.2,
+     1.2,
+     1.1
+    ],
+    "Q04": [
+     3.5,
+     3.6,
+     2.7,
+     2.2,
+     2.4,
+     1.7,
+     1.9,
+     2.0,
+     1.7,
+     1.7
+    ],
+    "Q05": [
+     5.6,
+     4.5,
+     9.0,
+     3.1,
+     2.9,
+     2.6,
+     2.6,
+     2.6,
+     2.3,
+     2.2
+    ],
+    "Q06": [
+     6.2,
+     5.9,
+     4.4,
+     4.2,
+     11.0,
+     4.0,
+     3.9,
+     3.7,
+     3.6,
+     3.7
+    ],
+    "Q07": [
+     1.9,
+     1.7,
+     1.5,
+     1.6,
+     1.8,
+     1.6,
+     1.5,
+     1.5,
+     1.4,
+     1.5
+    ],
+    "Q08": [
+     35.7,
+     8.2,
+     8.0,
+     7.2,
+     7.3,
+     6.7,
+     6.4,
+     11.6,
+     5.9,
+     5.9
+    ],
+    "Q09": [
+     24.5,
+     6.1,
+     8.4,
+     5.4,
+     5.6,
+     5.1,
+     8.4,
+     5.2,
+     4.7,
+     4.8
+    ],
+    "Q10": [
+     3.1,
+     2.0,
+     2.2,
+     1.8,
+     1.7,
+     1.5,
+     1.5,
+     1.6,
+     1.7,
+     1.4
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 697212928,
+    "cgroup_current_bytes": 696700928,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 692187136,
+     "file": 32768,
+     "kernel": 4022272,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 704774144,
+    "jvm_rss_bytes": 704774144,
+    "fetcher_peak_rss_bytes": 17645568,
+    "sampled_peak_cgroup_bytes": 695582720,
+    "sampled_peak_anon_bytes": 690515968,
+    "docker_stats_peak_bytes": 682937548,
+    "docker_stats_samples": 3,
+    "cgroup_samples": 30
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633364504,
+     43167744,
+     40177664,
+     32768
+    ],
+    [
+     1798633364757,
+     117407744,
+     113803264,
+     32768
+    ],
+    [
+     1798633365011,
+     154910720,
+     151080960,
+     32768
+    ],
+    [
+     1798633365263,
+     182734848,
+     178827264,
+     32768
+    ],
+    [
+     1798633365515,
+     205127680,
+     201285632,
+     32768
+    ],
+    [
+     1798633365767,
+     215756800,
+     211709952,
+     32768
+    ],
+    [
+     1798633366018,
+     239124480,
+     235208704,
+     32768
+    ],
+    [
+     1798633366270,
+     253939712,
+     249774080,
+     32768
+    ],
+    [
+     1798633366543,
+     258289664,
+     253980672,
+     32768
+    ],
+    [
+     1798633366795,
+     337158144,
+     332689408,
+     32768
+    ],
+    [
+     1798633367047,
+     337465344,
+     333389824,
+     32768
+    ],
+    [
+     1798633367299,
+     374001664,
+     369467392,
+     32768
+    ],
+    [
+     1798633367551,
+     419360768,
+     415072256,
+     32768
+    ],
+    [
+     1798633367804,
+     420970496,
+     416632832,
+     32768
+    ],
+    [
+     1798633368056,
+     473477120,
+     468897792,
+     32768
+    ],
+    [
+     1798633368308,
+     475217920,
+     470528000,
+     32768
+    ],
+    [
+     1798633368559,
+     538624000,
+     533868544,
+     32768
+    ],
+    [
+     1798633368820,
+     538746880,
+     534134784,
+     32768
+    ],
+    [
+     1798633369073,
+     610770944,
+     605773824,
+     32768
+    ],
+    [
+     1798633369325,
+     612335616,
+     607281152,
+     32768
+    ],
+    [
+     1798633369577,
+     615239680,
+     610357248,
+     32768
+    ],
+    [
+     1798633369828,
+     615075840,
+     610435072,
+     32768
+    ],
+    [
+     1798633370090,
+     684068864,
+     678907904,
+     32768
+    ],
+    [
+     1798633370343,
+     683855872,
+     679022592,
+     32768
+    ],
+    [
+     1798633370596,
+     684175360,
+     679174144,
+     32768
+    ],
+    [
+     1798633370848,
+     684216320,
+     679206912,
+     32768
+    ],
+    [
+     1798633371101,
+     684175360,
+     679243776,
+     32768
+    ],
+    [
+     1798633371352,
+     689766400,
+     684937216,
+     32768
+    ],
+    [
+     1798633371604,
+     692506624,
+     687689728,
+     32768
+    ],
+    [
+     1798633371856,
+     695582720,
+     690515968,
+     32768
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.85,
+     "235.2MiB / 2.5GiB",
+     "187.87%"
+    ],
+    [
+     3.85,
+     "450.9MiB / 2.5GiB",
+     "198.19%"
+    ],
+    [
+     5.86,
+     "651.3MiB / 2.5GiB",
+     "132.38%"
+    ]
+   ]
+  },
+  {
+   "rep": 3,
+   "kind": "warm",
+   "load_before": [
+    5.57,
+    5.66,
+    5.82
+   ],
+   "docker_run_ms": 89.9,
+   "fetcher_ready_ms": 145.3,
+   "listed": true,
+   "listed_ms": 1592.8,
+   "cold_first_answer_ms": 7325.2,
+   "first_answer_request_ms": 5730.9,
+   "first_pass_ms": {
+    "Q04": 5730.9,
+    "Q01": 2.8,
+    "Q02": 2.1,
+    "Q03": 6.7,
+    "Q05": 17.8,
+    "Q06": 19.5,
+    "Q07": 10.1,
+    "Q08": 182.0,
+    "Q09": 16.4,
+    "Q10": 20.7
+   },
+   "cold_all_answers_ms": 7612.5,
+   "warm_ms": {
+    "Q01": [
+     2.4,
+     1.8,
+     1.6,
+     1.6,
+     1.6,
+     1.7,
+     2.2,
+     1.7,
+     1.3,
+     1.5
+    ],
+    "Q02": [
+     1.4,
+     1.3,
+     1.3,
+     1.4,
+     1.1,
+     1.3,
+     1.3,
+     1.1,
+     1.0,
+     1.2
+    ],
+    "Q03": [
+     2.8,
+     1.5,
+     1.6,
+     1.3,
+     1.4,
+     1.7,
+     1.3,
+     1.2,
+     1.1,
+     1.2
+    ],
+    "Q04": [
+     3.4,
+     2.8,
+     2.6,
+     2.2,
+     2.0,
+     2.8,
+     1.8,
+     1.8,
+     1.7,
+     1.6
+    ],
+    "Q05": [
+     6.0,
+     4.9,
+     3.6,
+     5.2,
+     3.0,
+     3.8,
+     2.8,
+     2.6,
+     2.2,
+     2.2
+    ],
+    "Q06": [
+     5.5,
+     5.0,
+     4.3,
+     4.2,
+     4.1,
+     5.0,
+     3.8,
+     3.6,
+     3.3,
+     3.6
+    ],
+    "Q07": [
+     2.0,
+     2.0,
+     2.0,
+     1.5,
+     1.6,
+     1.9,
+     1.7,
+     1.5,
+     1.3,
+     1.6
+    ],
+    "Q08": [
+     11.0,
+     7.2,
+     7.3,
+     6.1,
+     6.1,
+     6.1,
+     6.1,
+     5.8,
+     5.7,
+     6.1
+    ],
+    "Q09": [
+     7.2,
+     5.4,
+     8.2,
+     10.9,
+     7.5,
+     5.2,
+     5.1,
+     4.6,
+     5.1,
+     5.1
+    ],
+    "Q10": [
+     2.4,
+     2.2,
+     2.5,
+     1.8,
+     1.9,
+     1.6,
+     1.8,
+     1.4,
+     1.6,
+     1.7
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 696475648,
+    "cgroup_current_bytes": 695595008,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 691060736,
+     "file": 32768,
+     "kernel": 4022272,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 703574016,
+    "jvm_rss_bytes": 703574016,
+    "fetcher_peak_rss_bytes": 17666048,
+    "sampled_peak_cgroup_bytes": 696320000,
+    "sampled_peak_anon_bytes": 691097600,
+    "docker_stats_peak_bytes": 684824985,
+    "docker_stats_samples": 4,
+    "cgroup_samples": 32
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633372327,
+     46551040,
+     41472000,
+     32768
+    ],
+    [
+     1798633372579,
+     114941952,
+     111435776,
+     32768
+    ],
+    [
+     1798633372831,
+     156651520,
+     152985600,
+     32768
+    ],
+    [
+     1798633373083,
+     185978880,
+     180715520,
+     32768
+    ],
+    [
+     1798633373335,
+     216305664,
+     212123648,
+     32768
+    ],
+    [
+     1798633373587,
+     234754048,
+     230445056,
+     32768
+    ],
+    [
+     1798633373839,
+     252366848,
+     248279040,
+     32768
+    ],
+    [
+     1798633374092,
+     266739712,
+     262959104,
+     32768
+    ],
+    [
+     1798633374352,
+     272814080,
+     268447744,
+     32768
+    ],
+    [
+     1798633374606,
+     301707264,
+     297517056,
+     32768
+    ],
+    [
+     1798633374857,
+     302350336,
+     297779200,
+     32768
+    ],
+    [
+     1798633375109,
+     317571072,
+     313552896,
+     32768
+    ],
+    [
+     1798633375361,
+     317906944,
+     313659392,
+     32768
+    ],
+    [
+     1798633375613,
+     347013120,
+     342880256,
+     32768
+    ],
+    [
+     1798633375864,
+     336736256,
+     332201984,
+     32768
+    ],
+    [
+     1798633376117,
+     370827264,
+     366575616,
+     32768
+    ],
+    [
+     1798633376369,
+     358014976,
+     353898496,
+     32768
+    ],
+    [
+     1798633376621,
+     377544704,
+     372224000,
+     32768
+    ],
+    [
+     1798633376875,
+     419688448,
+     415211520,
+     32768
+    ],
+    [
+     1798633377127,
+     472489984,
+     467947520,
+     32768
+    ],
+    [
+     1798633377384,
+     510660608,
+     505184256,
+     32768
+    ],
+    [
+     1798633377640,
+     544854016,
+     540205056,
+     32768
+    ],
+    [
+     1798633377896,
+     616808448,
+     612130816,
+     32768
+    ],
+    [
+     1798633378155,
+     617287680,
+     612192256,
+     32768
+    ],
+    [
+     1798633378408,
+     617316352,
+     612220928,
+     32768
+    ],
+    [
+     1798633378661,
+     617078784,
+     612282368,
+     32768
+    ],
+    [
+     1798633378915,
+     617193472,
+     612290560,
+     32768
+    ],
+    [
+     1798633379170,
+     685977600,
+     680783872,
+     32768
+    ],
+    [
+     1798633379422,
+     686841856,
+     681877504,
+     32768
+    ],
+    [
+     1798633379673,
+     690098176,
+     685023232,
+     32768
+    ],
+    [
+     1798633379925,
+     693407744,
+     688279552,
+     32768
+    ],
+    [
+     1798633380177,
+     696320000,
+     691097600,
+     32768
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.17,
+     "204.9MiB / 2.5GiB",
+     "193.14%"
+    ],
+    [
+     3.17,
+     "302.3MiB / 2.5GiB",
+     "201.09%"
+    ],
+    [
+     5.17,
+     "450MiB / 2.5GiB",
+     "152.86%"
+    ],
+    [
+     7.18,
+     "653.1MiB / 2.5GiB",
+     "108.23%"
+    ]
+   ]
+  },
+  {
+   "rep": 4,
+   "kind": "warm",
+   "load_before": [
+    6.54,
+    5.87,
+    5.89
+   ],
+   "docker_run_ms": 85.5,
+   "fetcher_ready_ms": 142.2,
+   "listed": true,
+   "listed_ms": 1626.9,
+   "cold_first_answer_ms": 7058.4,
+   "first_answer_request_ms": 5430.0,
+   "first_pass_ms": {
+    "Q04": 5430.0,
+    "Q01": 2.8,
+    "Q02": 2.1,
+    "Q03": 7.0,
+    "Q05": 17.8,
+    "Q06": 38.6,
+    "Q07": 9.9,
+    "Q08": 176.4,
+    "Q09": 15.7,
+    "Q10": 9.3
+   },
+   "cold_all_answers_ms": 7347.2,
+   "warm_ms": {
+    "Q01": [
+     2.3,
+     11.5,
+     1.6,
+     1.7,
+     1.5,
+     1.6,
+     2.1,
+     1.6,
+     1.3,
+     1.3
+    ],
+    "Q02": [
+     1.4,
+     1.4,
+     1.2,
+     1.2,
+     1.3,
+     1.2,
+     1.2,
+     1.1,
+     1.2,
+     1.8
+    ],
+    "Q03": [
+     2.7,
+     1.7,
+     1.4,
+     1.4,
+     1.3,
+     1.4,
+     1.1,
+     1.2,
+     1.2,
+     1.2
+    ],
+    "Q04": [
+     3.4,
+     3.5,
+     2.5,
+     2.3,
+     2.3,
+     1.9,
+     1.9,
+     1.9,
+     1.7,
+     1.6
+    ],
+    "Q05": [
+     5.6,
+     4.5,
+     3.9,
+     3.0,
+     2.8,
+     2.6,
+     2.8,
+     2.5,
+     2.2,
+     2.4
+    ],
+    "Q06": [
+     5.0,
+     4.5,
+     4.4,
+     4.2,
+     4.3,
+     4.2,
+     3.7,
+     3.8,
+     3.4,
+     3.4
+    ],
+    "Q07": [
+     1.9,
+     1.8,
+     1.7,
+     1.7,
+     1.6,
+     1.5,
+     1.9,
+     1.6,
+     1.3,
+     1.4
+    ],
+    "Q08": [
+     11.8,
+     7.8,
+     7.3,
+     7.2,
+     7.0,
+     12.0,
+     6.4,
+     6.0,
+     5.9,
+     6.2
+    ],
+    "Q09": [
+     6.8,
+     6.1,
+     8.4,
+     5.7,
+     5.0,
+     5.3,
+     5.8,
+     4.8,
+     4.9,
+     5.1
+    ],
+    "Q10": [
+     2.6,
+     2.0,
+     11.6,
+     1.7,
+     1.5,
+     1.4,
+     2.2,
+     1.4,
+     1.6,
+     1.6
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 646881280,
+    "cgroup_current_bytes": 646246400,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 641966080,
+     "file": 32768,
+     "kernel": 3928064,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 654487552,
+    "jvm_rss_bytes": 654487552,
+    "fetcher_peak_rss_bytes": 17784832,
+    "sampled_peak_cgroup_bytes": 646516736,
+    "sampled_peak_anon_bytes": 641609728,
+    "docker_stats_peak_bytes": 638582784,
+    "docker_stats_samples": 4,
+    "cgroup_samples": 31
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633380504,
+     39206912,
+     35377152,
+     32768
+    ],
+    [
+     1798633380756,
+     100864000,
+     97513472,
+     32768
+    ],
+    [
+     1798633381008,
+     144089088,
+     140840960,
+     32768
+    ],
+    [
+     1798633381261,
+     180989952,
+     175820800,
+     32768
+    ],
+    [
+     1798633381514,
+     225382400,
+     221446144,
+     32768
+    ],
+    [
+     1798633381766,
+     234934272,
+     231268352,
+     32768
+    ],
+    [
+     1798633382018,
+     251666432,
+     247599104,
+     32768
+    ],
+    [
+     1798633382271,
+     264179712,
+     259747840,
+     32768
+    ],
+    [
+     1798633382523,
+     270778368,
+     266731520,
+     32768
+    ],
+    [
+     1798633382776,
+     292282368,
+     287752192,
+     32768
+    ],
+    [
+     1798633383029,
+     310013952,
+     305774592,
+     32768
+    ],
+    [
+     1798633383280,
+     343965696,
+     339709952,
+     32768
+    ],
+    [
+     1798633383533,
+     331878400,
+     327856128,
+     32768
+    ],
+    [
+     1798633383786,
+     368947200,
+     364953600,
+     32768
+    ],
+    [
+     1798633384038,
+     413151232,
+     409116672,
+     32768
+    ],
+    [
+     1798633384289,
+     413659136,
+     409370624,
+     32768
+    ],
+    [
+     1798633384541,
+     560599040,
+     556027904,
+     32768
+    ],
+    [
+     1798633384793,
+     560889856,
+     556158976,
+     32768
+    ],
+    [
+     1798633385045,
+     561012736,
+     556281856,
+     32768
+    ],
+    [
+     1798633385297,
+     561500160,
+     556720128,
+     32768
+    ],
+    [
+     1798633385548,
+     632205312,
+     627367936,
+     32768
+    ],
+    [
+     1798633385800,
+     635244544,
+     630296576,
+     32768
+    ],
+    [
+     1798633386052,
+     635269120,
+     630321152,
+     32768
+    ],
+    [
+     1798633386310,
+     635150336,
+     630349824,
+     32768
+    ],
+    [
+     1798633386562,
+     635363328,
+     630431744,
+     32768
+    ],
+    [
+     1798633386816,
+     635142144,
+     630444032,
+     32768
+    ],
+    [
+     1798633387069,
+     635346944,
+     630452224,
+     32768
+    ],
+    [
+     1798633387321,
+     635183104,
+     630476800,
+     32768
+    ],
+    [
+     1798633387573,
+     639787008,
+     634925056,
+     32768
+    ],
+    [
+     1798633387825,
+     643350528,
+     638251008,
+     32768
+    ],
+    [
+     1798633388076,
+     646516736,
+     641609728,
+     32768
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.16,
+     "214.2MiB / 2.5GiB",
+     "196.76%"
+    ],
+    [
+     3.16,
+     "316.1MiB / 2.5GiB",
+     "197.83%"
+    ],
+    [
+     5.17,
+     "601.8MiB / 2.5GiB",
+     "138.61%"
+    ],
+    [
+     7.18,
+     "609MiB / 2.5GiB",
+     "126.79%"
+    ]
+   ]
+  },
+  {
+   "rep": 5,
+   "kind": "warm",
+   "load_before": [
+    6.58,
+    5.89,
+    5.89
+   ],
+   "docker_run_ms": 89.5,
+   "fetcher_ready_ms": 144.5,
+   "listed": true,
+   "listed_ms": 1609.6,
+   "cold_first_answer_ms": 6872.6,
+   "first_answer_request_ms": 5259.2,
+   "first_pass_ms": {
+    "Q04": 5259.2,
+    "Q01": 12.5,
+    "Q02": 2.3,
+    "Q03": 6.8,
+    "Q05": 20.2,
+    "Q06": 18.6,
+    "Q07": 9.8,
+    "Q08": 168.3,
+    "Q09": 16.2,
+    "Q10": 9.5
+   },
+   "cold_all_answers_ms": 7147.1,
+   "warm_ms": {
+    "Q01": [
+     2.4,
+     1.6,
+     1.8,
+     1.4,
+     1.6,
+     1.6,
+     2.2,
+     1.6,
+     1.3,
+     1.4
+    ],
+    "Q02": [
+     1.6,
+     1.3,
+     1.3,
+     1.1,
+     1.4,
+     1.1,
+     1.2,
+     1.3,
+     1.2,
+     1.1
+    ],
+    "Q03": [
+     2.9,
+     1.5,
+     1.5,
+     1.2,
+     1.5,
+     1.4,
+     1.3,
+     1.2,
+     1.2,
+     1.1
+    ],
+    "Q04": [
+     3.4,
+     2.6,
+     2.5,
+     2.3,
+     2.4,
+     2.0,
+     1.8,
+     2.0,
+     1.8,
+     1.7
+    ],
+    "Q05": [
+     5.9,
+     4.2,
+     3.3,
+     3.2,
+     3.1,
+     2.7,
+     2.5,
+     2.6,
+     2.3,
+     2.2
+    ],
+    "Q06": [
+     7.6,
+     4.7,
+     4.4,
+     4.3,
+     4.4,
+     3.9,
+     4.0,
+     3.8,
+     3.5,
+     3.5
+    ],
+    "Q07": [
+     2.0,
+     1.9,
+     7.1,
+     1.9,
+     1.7,
+     1.7,
+     1.9,
+     1.5,
+     1.3,
+     1.6
+    ],
+    "Q08": [
+     22.5,
+     7.5,
+     7.1,
+     7.4,
+     10.4,
+     6.4,
+     13.2,
+     5.9,
+     5.6,
+     6.2
+    ],
+    "Q09": [
+     6.7,
+     6.4,
+     8.3,
+     6.0,
+     15.5,
+     5.0,
+     5.2,
+     4.8,
+     4.6,
+     5.1
+    ],
+    "Q10": [
+     2.6,
+     2.1,
+     2.2,
+     2.1,
+     1.9,
+     1.5,
+     1.9,
+     1.5,
+     1.6,
+     1.7
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 723140608,
+    "cgroup_current_bytes": 723120128,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 718270464,
+     "file": 32768,
+     "kernel": 4075520,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 730861568,
+    "jvm_rss_bytes": 730861568,
+    "fetcher_peak_rss_bytes": 17715200,
+    "sampled_peak_cgroup_bytes": 722497536,
+    "sampled_peak_anon_bytes": 717434880,
+    "docker_stats_peak_bytes": 718064844,
+    "docker_stats_samples": 4,
+    "cgroup_samples": 30
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633388429,
+     35123200,
+     31363072,
+     32768
+    ],
+    [
+     1798633388681,
+     115294208,
+     111947776,
+     32768
+    ],
+    [
+     1798633388932,
+     152915968,
+     148959232,
+     32768
+    ],
+    [
+     1798633389184,
+     182775808,
+     179040256,
+     32768
+    ],
+    [
+     1798633389455,
+     220811264,
+     216719360,
+     32768
+    ],
+    [
+     1798633389707,
+     233488384,
+     229208064,
+     32768
+    ],
+    [
+     1798633389960,
+     249708544,
+     245866496,
+     32768
+    ],
+    [
+     1798633390212,
+     263598080,
+     259330048,
+     32768
+    ],
+    [
+     1798633390464,
+     268492800,
+     264200192,
+     32768
+    ],
+    [
+     1798633390717,
+     296054784,
+     292159488,
+     32768
+    ],
+    [
+     1798633390969,
+     334245888,
+     330432512,
+     32768
+    ],
+    [
+     1798633391223,
+     371986432,
+     367894528,
+     32768
+    ],
+    [
+     1798633391479,
+     372686848,
+     368381952,
+     32768
+    ],
+    [
+     1798633391731,
+     418922496,
+     414113792,
+     32768
+    ],
+    [
+     1798633391984,
+     471707648,
+     467107840,
+     32768
+    ],
+    [
+     1798633392236,
+     472104960,
+     467513344,
+     32768
+    ],
+    [
+     1798633392488,
+     569016320,
+     564322304,
+     32768
+    ],
+    [
+     1798633392740,
+     569294848,
+     564617216,
+     32768
+    ],
+    [
+     1798633392993,
+     569257984,
+     564711424,
+     32768
+    ],
+    [
+     1798633393245,
+     570417152,
+     565653504,
+     32768
+    ],
+    [
+     1798633393496,
+     641916928,
+     637014016,
+     32768
+    ],
+    [
+     1798633393757,
+     642043904,
+     637140992,
+     32768
+    ],
+    [
+     1798633394009,
+     641982464,
+     637231104,
+     32768
+    ],
+    [
+     1798633394261,
+     642330624,
+     637345792,
+     32768
+    ],
+    [
+     1798633394514,
+     642134016,
+     637386752,
+     32768
+    ],
+    [
+     1798633394776,
+     690548736,
+     684617728,
+     32768
+    ],
+    [
+     1798633395030,
+     709824512,
+     704835584,
+     32768
+    ],
+    [
+     1798633395282,
+     715751424,
+     710627328,
+     32768
+    ],
+    [
+     1798633395534,
+     719101952,
+     714194944,
+     32768
+    ],
+    [
+     1798633395786,
+     722497536,
+     717434880,
+     32768
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.26,
+     "211.3MiB / 2.5GiB",
+     "196.51%"
+    ],
+    [
+     3.26,
+     "354.6MiB / 2.5GiB",
+     "198.06%"
+    ],
+    [
+     5.26,
+     "611.3MiB / 2.5GiB",
+     "145.67%"
+    ],
+    [
+     7.27,
+     "684.8MiB / 2.5GiB",
+     "150.01%"
+    ]
+   ]
+  },
+  {
+   "rep": 6,
+   "kind": "warm",
+   "load_before": [
+    6.1,
+    5.81,
+    5.87
+   ],
+   "docker_run_ms": 86.6,
+   "fetcher_ready_ms": 139.7,
+   "listed": true,
+   "listed_ms": 1599.7,
+   "cold_first_answer_ms": 6675.7,
+   "first_answer_request_ms": 5074.5,
+   "first_pass_ms": {
+    "Q04": 5074.5,
+    "Q01": 2.9,
+    "Q02": 2.0,
+    "Q03": 6.6,
+    "Q05": 17.8,
+    "Q06": 18.0,
+    "Q07": 10.1,
+    "Q08": 174.7,
+    "Q09": 24.1,
+    "Q10": 9.7
+   },
+   "cold_all_answers_ms": 6950.8,
+   "warm_ms": {
+    "Q01": [
+     2.4,
+     1.7,
+     6.0,
+     1.6,
+     1.4,
+     1.5,
+     2.2,
+     1.3,
+     1.3,
+     1.5
+    ],
+    "Q02": [
+     1.6,
+     1.4,
+     1.3,
+     1.2,
+     1.1,
+     1.2,
+     1.1,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "Q03": [
+     2.8,
+     1.7,
+     1.4,
+     1.3,
+     1.4,
+     1.3,
+     1.2,
+     1.1,
+     1.2,
+     1.1
+    ],
+    "Q04": [
+     3.5,
+     2.8,
+     2.5,
+     2.2,
+     8.0,
+     1.9,
+     1.9,
+     1.9,
+     1.7,
+     1.6
+    ],
+    "Q05": [
+     22.7,
+     4.5,
+     3.6,
+     3.3,
+     3.0,
+     2.8,
+     2.5,
+     2.6,
+     2.3,
+     2.4
+    ],
+    "Q06": [
+     5.8,
+     5.2,
+     4.2,
+     4.1,
+     4.6,
+     4.2,
+     3.6,
+     3.7,
+     3.5,
+     3.4
+    ],
+    "Q07": [
+     2.1,
+     2.0,
+     1.8,
+     1.6,
+     1.7,
+     1.8,
+     1.6,
+     1.5,
+     1.5,
+     1.5
+    ],
+    "Q08": [
+     12.3,
+     8.0,
+     7.2,
+     7.0,
+     6.5,
+     6.1,
+     5.9,
+     5.8,
+     6.0,
+     6.1
+    ],
+    "Q09": [
+     6.4,
+     6.3,
+     8.4,
+     5.2,
+     5.3,
+     5.3,
+     4.9,
+     4.7,
+     5.1,
+     5.0
+    ],
+    "Q10": [
+     2.4,
+     2.0,
+     2.3,
+     1.6,
+     1.8,
+     1.7,
+     1.7,
+     1.5,
+     1.7,
+     1.6
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 745230336,
+    "cgroup_current_bytes": 744824832,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 739983360,
+     "file": 32768,
+     "kernel": 4120576,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 752533504,
+    "jvm_rss_bytes": 752533504,
+    "fetcher_peak_rss_bytes": 17784832,
+    "sampled_peak_cgroup_bytes": 742817792,
+    "sampled_peak_anon_bytes": 738107392,
+    "docker_stats_peak_bytes": 666055475,
+    "docker_stats_samples": 3,
+    "cgroup_samples": 29
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633396182,
+     37617664,
+     33988608,
+     32768
+    ],
+    [
+     1798633396434,
+     112726016,
+     109338624,
+     32768
+    ],
+    [
+     1798633396687,
+     150061056,
+     146817024,
+     32768
+    ],
+    [
+     1798633396942,
+     186302464,
+     180719616,
+     32768
+    ],
+    [
+     1798633397196,
+     209567744,
+     205893632,
+     32768
+    ],
+    [
+     1798633397448,
+     228184064,
+     223928320,
+     32768
+    ],
+    [
+     1798633397699,
+     250986496,
+     246878208,
+     32768
+    ],
+    [
+     1798633397951,
+     266330112,
+     262270976,
+     32768
+    ],
+    [
+     1798633398203,
+     298340352,
+     293883904,
+     32768
+    ],
+    [
+     1798633398455,
+     299618304,
+     295673856,
+     32768
+    ],
+    [
+     1798633398707,
+     346763264,
+     342380544,
+     32768
+    ],
+    [
+     1798633398959,
+     345755648,
+     341336064,
+     32768
+    ],
+    [
+     1798633399211,
+     361349120,
+     356876288,
+     32768
+    ],
+    [
+     1798633399463,
+     338653184,
+     334368768,
+     32768
+    ],
+    [
+     1798633399717,
+     523218944,
+     518406144,
+     32768
+    ],
+    [
+     1798633399969,
+     523849728,
+     519516160,
+     32768
+    ],
+    [
+     1798633400221,
+     524177408,
+     519733248,
+     32768
+    ],
+    [
+     1798633400483,
+     596078592,
+     591466496,
+     32768
+    ],
+    [
+     1798633400736,
+     596893696,
+     592064512,
+     32768
+    ],
+    [
+     1798633400988,
+     596893696,
+     592187392,
+     32768
+    ],
+    [
+     1798633401242,
+     666886144,
+     662093824,
+     32768
+    ],
+    [
+     1798633401494,
+     666992640,
+     662159360,
+     32768
+    ],
+    [
+     1798633401746,
+     666943488,
+     662200320,
+     32768
+    ],
+    [
+     1798633401998,
+     667582464,
+     662204416,
+     32768
+    ],
+    [
+     1798633402250,
+     667017216,
+     662294528,
+     32768
+    ],
+    [
+     1798633402512,
+     733376512,
+     728580096,
+     32768
+    ],
+    [
+     1798633402764,
+     737124352,
+     732209152,
+     32768
+    ],
+    [
+     1798633403016,
+     740392960,
+     734969856,
+     32768
+    ],
+    [
+     1798633403267,
+     742817792,
+     738107392,
+     32768
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.51,
+     "228.6MiB / 2.5GiB",
+     "184.78%"
+    ],
+    [
+     3.52,
+     "336.5MiB / 2.5GiB",
+     "195.60%"
+    ],
+    [
+     5.52,
+     "635.2MiB / 2.5GiB",
+     "140.91%"
+    ]
+   ]
+  },
+  {
+   "rep": 7,
+   "kind": "warm",
+   "load_before": [
+    5.93,
+    5.78,
+    5.85
+   ],
+   "docker_run_ms": 85.4,
+   "fetcher_ready_ms": 142.9,
+   "listed": true,
+   "listed_ms": 1614.8,
+   "cold_first_answer_ms": 6806.0,
+   "first_answer_request_ms": 5189.8,
+   "first_pass_ms": {
+    "Q04": 5189.8,
+    "Q01": 2.7,
+    "Q02": 2.0,
+    "Q03": 6.5,
+    "Q05": 35.3,
+    "Q06": 17.7,
+    "Q07": 9.9,
+    "Q08": 170.9,
+    "Q09": 15.8,
+    "Q10": 8.9
+   },
+   "cold_all_answers_ms": 7084.8,
+   "warm_ms": {
+    "Q01": [
+     2.3,
+     1.9,
+     1.5,
+     1.6,
+     1.5,
+     1.5,
+     2.2,
+     1.5,
+     1.3,
+     1.5
+    ],
+    "Q02": [
+     1.4,
+     1.4,
+     1.2,
+     1.5,
+     1.2,
+     1.1,
+     1.2,
+     1.1,
+     1.1,
+     1.1
+    ],
+    "Q03": [
+     2.8,
+     1.6,
+     1.3,
+     1.3,
+     1.3,
+     1.5,
+     1.4,
+     1.3,
+     1.2,
+     1.1
+    ],
+    "Q04": [
+     3.4,
+     3.3,
+     2.3,
+     2.1,
+     2.1,
+     1.9,
+     1.9,
+     1.8,
+     1.7,
+     1.6
+    ],
+    "Q05": [
+     6.0,
+     4.6,
+     3.5,
+     3.2,
+     3.2,
+     2.8,
+     2.6,
+     2.4,
+     2.4,
+     2.4
+    ],
+    "Q06": [
+     6.5,
+     5.1,
+     4.3,
+     4.5,
+     4.7,
+     4.0,
+     3.9,
+     4.0,
+     3.2,
+     3.4
+    ],
+    "Q07": [
+     2.1,
+     1.8,
+     1.6,
+     1.8,
+     1.6,
+     1.7,
+     1.7,
+     1.4,
+     1.2,
+     1.5
+    ],
+    "Q08": [
+     11.9,
+     7.3,
+     7.1,
+     6.5,
+     6.0,
+     6.3,
+     5.7,
+     5.6,
+     5.4,
+     6.5
+    ],
+    "Q09": [
+     21.1,
+     5.7,
+     9.1,
+     5.3,
+     4.9,
+     5.3,
+     4.7,
+     4.9,
+     4.4,
+     5.2
+    ],
+    "Q10": [
+     2.7,
+     1.9,
+     2.0,
+     1.8,
+     1.6,
+     1.6,
+     1.7,
+     1.6,
+     1.4,
+     1.6
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 663195648,
+    "cgroup_current_bytes": 662757376,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 657907712,
+     "file": 32768,
+     "kernel": 4554752,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 670715904,
+    "jvm_rss_bytes": 670715904,
+    "fetcher_peak_rss_bytes": 17661952,
+    "sampled_peak_cgroup_bytes": 662663168,
+    "sampled_peak_anon_bytes": 658092032,
+    "docker_stats_peak_bytes": 657457152,
+    "docker_stats_samples": 4,
+    "cgroup_samples": 30
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633403722,
+     37588992,
+     33759232,
+     32768
+    ],
+    [
+     1798633403976,
+     114159616,
+     111116288,
+     32768
+    ],
+    [
+     1798633404228,
+     153735168,
+     150376448,
+     32768
+    ],
+    [
+     1798633404499,
+     187645952,
+     183111680,
+     32768
+    ],
+    [
+     1798633404753,
+     219811840,
+     215814144,
+     32768
+    ],
+    [
+     1798633405005,
+     233193472,
+     229101568,
+     32768
+    ],
+    [
+     1798633405257,
+     247922688,
+     243556352,
+     32768
+    ],
+    [
+     1798633405509,
+     262979584,
+     258625536,
+     32768
+    ],
+    [
+     1798633405760,
+     267452416,
+     263507968,
+     32768
+    ],
+    [
+     1798633406012,
+     302215168,
+     298020864,
+     32768
+    ],
+    [
+     1798633406265,
+     303153152,
+     299147264,
+     32768
+    ],
+    [
+     1798633406520,
+     318050304,
+     313917440,
+     32768
+    ],
+    [
+     1798633406771,
+     320925696,
+     317071360,
+     32768
+    ],
+    [
+     1798633407023,
+     335675392,
+     331161600,
+     32768
+    ],
+    [
+     1798633407275,
+     336265216,
+     332410880,
+     32768
+    ],
+    [
+     1798633407527,
+     381136896,
+     376872960,
+     32768
+    ],
+    [
+     1798633407779,
+     449929216,
+     445513728,
+     32768
+    ],
+    [
+     1798633408030,
+     461025280,
+     455467008,
+     32768
+    ],
+    [
+     1798633408285,
+     509460480,
+     504893440,
+     32768
+    ],
+    [
+     1798633408539,
+     580894720,
+     576065536,
+     32768
+    ],
+    [
+     1798633408794,
+     581259264,
+     576458752,
+     32768
+    ],
+    [
+     1798633409050,
+     617906176,
+     612257792,
+     32768
+    ],
+    [
+     1798633409302,
+     651268096,
+     646340608,
+     32768
+    ],
+    [
+     1798633409554,
+     651341824,
+     646393856,
+     32768
+    ],
+    [
+     1798633409810,
+     651309056,
+     646434816,
+     32768
+    ],
+    [
+     1798633410062,
+     651268096,
+     646475776,
+     32768
+    ],
+    [
+     1798633410315,
+     652484608,
+     647790592,
+     32768
+    ],
+    [
+     1798633410568,
+     655663104,
+     651137024,
+     32768
+    ],
+    [
+     1798633410819,
+     660008960,
+     655118336,
+     32768
+    ],
+    [
+     1798633411072,
+     662663168,
+     658092032,
+     32768
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.16,
+     "208.4MiB / 2.5GiB",
+     "192.36%"
+    ],
+    [
+     3.16,
+     "303.7MiB / 2.5GiB",
+     "197.17%"
+    ],
+    [
+     5.17,
+     "553.4MiB / 2.5GiB",
+     "166.02%"
+    ],
+    [
+     7.17,
+     "627MiB / 2.5GiB",
+     "145.36%"
+    ]
+   ]
+  },
+  {
+   "rep": 8,
+   "kind": "warm",
+   "load_before": [
+    5.63,
+    5.72,
+    5.83
+   ],
+   "docker_run_ms": 90.6,
+   "fetcher_ready_ms": 146.0,
+   "listed": true,
+   "listed_ms": 1555.1,
+   "cold_first_answer_ms": 6958.3,
+   "first_answer_request_ms": 5401.5,
+   "first_pass_ms": {
+    "Q04": 5401.5,
+    "Q01": 2.7,
+    "Q02": 2.1,
+    "Q03": 6.4,
+    "Q05": 18.6,
+    "Q06": 18.7,
+    "Q07": 10.3,
+    "Q08": 175.1,
+    "Q09": 16.1,
+    "Q10": 9.6
+   },
+   "cold_all_answers_ms": 7226.6,
+   "warm_ms": {
+    "Q01": [
+     2.4,
+     1.9,
+     1.7,
+     1.6,
+     1.4,
+     1.6,
+     2.3,
+     1.3,
+     1.3,
+     1.4
+    ],
+    "Q02": [
+     1.6,
+     1.4,
+     1.3,
+     1.2,
+     1.1,
+     1.1,
+     1.2,
+     1.1,
+     1.0,
+     1.5
+    ],
+    "Q03": [
+     2.8,
+     1.6,
+     1.5,
+     1.4,
+     1.4,
+     1.3,
+     1.2,
+     1.2,
+     1.2,
+     1.2
+    ],
+    "Q04": [
+     3.4,
+     2.7,
+     2.3,
+     2.3,
+     2.1,
+     2.0,
+     1.8,
+     1.7,
+     1.9,
+     1.6
+    ],
+    "Q05": [
+     5.8,
+     4.1,
+     3.5,
+     3.2,
+     3.2,
+     2.9,
+     2.5,
+     2.4,
+     2.3,
+     2.3
+    ],
+    "Q06": [
+     5.8,
+     4.6,
+     4.4,
+     4.2,
+     4.6,
+     10.8,
+     4.1,
+     3.9,
+     3.8,
+     3.4
+    ],
+    "Q07": [
+     2.0,
+     1.9,
+     1.7,
+     1.6,
+     1.9,
+     1.8,
+     1.8,
+     1.5,
+     1.3,
+     1.4
+    ],
+    "Q08": [
+     36.2,
+     28.2,
+     17.8,
+     7.2,
+     7.1,
+     6.2,
+     5.7,
+     6.1,
+     5.6,
+     8.0
+    ],
+    "Q09": [
+     17.1,
+     17.0,
+     8.4,
+     5.4,
+     5.7,
+     5.3,
+     5.0,
+     10.7,
+     13.0,
+     5.0
+    ],
+    "Q10": [
+     2.8,
+     2.4,
+     2.4,
+     1.8,
+     1.7,
+     1.9,
+     1.4,
+     1.9,
+     1.8,
+     1.5
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 706977792,
+    "cgroup_current_bytes": 706240512,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 701915136,
+     "file": 32768,
+     "kernel": 4042752,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 714579968,
+    "jvm_rss_bytes": 714579968,
+    "fetcher_peak_rss_bytes": 17633280,
+    "sampled_peak_cgroup_bytes": 704761856,
+    "sampled_peak_anon_bytes": 699781120,
+    "docker_stats_peak_bytes": 704223641,
+    "docker_stats_samples": 4,
+    "cgroup_samples": 30
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633411375,
+     38014976,
+     35135488,
+     32768
+    ],
+    [
+     1798633411628,
+     117268480,
+     113995776,
+     32768
+    ],
+    [
+     1798633411881,
+     155799552,
+     152260608,
+     32768
+    ],
+    [
+     1798633412134,
+     182816768,
+     178962432,
+     32768
+    ],
+    [
+     1798633412386,
+     203100160,
+     199012352,
+     32768
+    ],
+    [
+     1798633412638,
+     221396992,
+     216907776,
+     32768
+    ],
+    [
+     1798633412889,
+     246128640,
+     241860608,
+     32768
+    ],
+    [
+     1798633413141,
+     256368640,
+     252014592,
+     32768
+    ],
+    [
+     1798633413393,
+     281907200,
+     277934080,
+     32768
+    ],
+    [
+     1798633413647,
+     283320320,
+     278798336,
+     32768
+    ],
+    [
+     1798633413899,
+     309813248,
+     305721344,
+     32768
+    ],
+    [
+     1798633414153,
+     311119872,
+     307195904,
+     32768
+    ],
+    [
+     1798633414406,
+     351531008,
+     347500544,
+     32768
+    ],
+    [
+     1798633414659,
+     369938432,
+     365334528,
+     32768
+    ],
+    [
+     1798633414911,
+     384643072,
+     380080128,
+     32768
+    ],
+    [
+     1798633415163,
+     431267840,
+     426704896,
+     32768
+    ],
+    [
+     1798633415417,
+     486084608,
+     481636352,
+     32768
+    ],
+    [
+     1798633415670,
+     486309888,
+     481796096,
+     32768
+    ],
+    [
+     1798633415923,
+     552865792,
+     548184064,
+     32768
+    ],
+    [
+     1798633416181,
+     553467904,
+     548966400,
+     32768
+    ],
+    [
+     1798633416437,
+     626302976,
+     621137920,
+     32768
+    ],
+    [
+     1798633416693,
+     626028544,
+     621412352,
+     32768
+    ],
+    [
+     1798633416945,
+     626610176,
+     621449216,
+     32768
+    ],
+    [
+     1798633417198,
+     626642944,
+     621461504,
+     32768
+    ],
+    [
+     1798633417450,
+     694628352,
+     689975296,
+     32768
+    ],
+    [
+     1798633417710,
+     694673408,
+     690036736,
+     32768
+    ],
+    [
+     1798633417963,
+     695300096,
+     690049024,
+     32768
+    ],
+    [
+     1798633418215,
+     698466304,
+     693456896,
+     32768
+    ],
+    [
+     1798633418472,
+     701915136,
+     696709120,
+     32768
+    ],
+    [
+     1798633418726,
+     704761856,
+     699781120,
+     32768
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.52,
+     "221.1MiB / 2.5GiB",
+     "184.38%"
+    ],
+    [
+     3.53,
+     "365.7MiB / 2.5GiB",
+     "201.03%"
+    ],
+    [
+     5.53,
+     "596.2MiB / 2.5GiB",
+     "137.69%"
+    ],
+    [
+     7.53,
+     "671.6MiB / 2.5GiB",
+     "165.89%"
+    ]
+   ]
+  },
+  {
+   "rep": 9,
+   "kind": "warm",
+   "load_before": [
+    6.41,
+    5.89,
+    5.89
+   ],
+   "docker_run_ms": 93.4,
+   "fetcher_ready_ms": 146.0,
+   "listed": true,
+   "listed_ms": 1592.9,
+   "cold_first_answer_ms": 7008.0,
+   "first_answer_request_ms": 5413.4,
+   "first_pass_ms": {
+    "Q04": 5413.4,
+    "Q01": 2.7,
+    "Q02": 2.1,
+    "Q03": 7.1,
+    "Q05": 34.3,
+    "Q06": 19.7,
+    "Q07": 10.0,
+    "Q08": 165.8,
+    "Q09": 15.6,
+    "Q10": 9.6
+   },
+   "cold_all_answers_ms": 7285.9,
+   "warm_ms": {
+    "Q01": [
+     2.4,
+     1.7,
+     1.5,
+     1.6,
+     1.6,
+     1.5,
+     2.2,
+     1.5,
+     1.2,
+     1.5
+    ],
+    "Q02": [
+     1.5,
+     1.4,
+     1.3,
+     1.2,
+     2.4,
+     1.2,
+     1.1,
+     1.1,
+     1.1,
+     1.2
+    ],
+    "Q03": [
+     2.9,
+     1.4,
+     2.1,
+     1.7,
+     1.4,
+     1.3,
+     1.2,
+     1.2,
+     1.1,
+     1.2
+    ],
+    "Q04": [
+     3.6,
+     2.6,
+     2.6,
+     2.5,
+     2.2,
+     1.9,
+     1.7,
+     1.8,
+     1.8,
+     1.7
+    ],
+    "Q05": [
+     5.4,
+     4.3,
+     3.6,
+     3.1,
+     2.9,
+     2.6,
+     2.6,
+     2.6,
+     2.4,
+     2.4
+    ],
+    "Q06": [
+     7.0,
+     4.9,
+     4.3,
+     4.3,
+     4.2,
+     3.9,
+     4.0,
+     3.7,
+     3.4,
+     3.4
+    ],
+    "Q07": [
+     1.9,
+     1.7,
+     1.6,
+     1.7,
+     1.6,
+     1.5,
+     1.8,
+     1.5,
+     1.4,
+     1.5
+    ],
+    "Q08": [
+     24.4,
+     7.1,
+     13.7,
+     7.3,
+     6.0,
+     6.9,
+     6.0,
+     6.0,
+     6.0,
+     6.0
+    ],
+    "Q09": [
+     8.2,
+     5.4,
+     7.9,
+     11.4,
+     4.8,
+     5.1,
+     5.1,
+     4.9,
+     5.0,
+     4.9
+    ],
+    "Q10": [
+     2.5,
+     1.8,
+     2.4,
+     2.1,
+     1.6,
+     1.5,
+     1.6,
+     1.6,
+     1.8,
+     1.4
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 710516736,
+    "cgroup_current_bytes": 709754880,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 705220608,
+     "file": 32768,
+     "kernel": 4038656,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 717742080,
+    "jvm_rss_bytes": 717742080,
+    "fetcher_peak_rss_bytes": 17670144,
+    "sampled_peak_cgroup_bytes": 707248128,
+    "sampled_peak_anon_bytes": 702590976,
+    "docker_stats_peak_bytes": 708837376,
+    "docker_stats_samples": 4,
+    "cgroup_samples": 30
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633419273,
+     44290048,
+     40517632,
+     32768
+    ],
+    [
+     1798633419525,
+     117035008,
+     113688576,
+     32768
+    ],
+    [
+     1798633419777,
+     158416896,
+     155357184,
+     32768
+    ],
+    [
+     1798633420033,
+     186306560,
+     181264384,
+     32768
+    ],
+    [
+     1798633420285,
+     210198528,
+     206495744,
+     32768
+    ],
+    [
+     1798633420537,
+     225939456,
+     221978624,
+     32768
+    ],
+    [
+     1798633420789,
+     252129280,
+     247771136,
+     32768
+    ],
+    [
+     1798633421041,
+     266911744,
+     262504448,
+     32768
+    ],
+    [
+     1798633421293,
+     273174528,
+     269045760,
+     32768
+    ],
+    [
+     1798633421544,
+     302559232,
+     298582016,
+     32768
+    ],
+    [
+     1798633421796,
+     327200768,
+     323125248,
+     32768
+    ],
+    [
+     1798633422048,
+     344870912,
+     340746240,
+     32768
+    ],
+    [
+     1798633422300,
+     364523520,
+     360357888,
+     32768
+    ],
+    [
+     1798633422554,
+     365318144,
+     361017344,
+     32768
+    ],
+    [
+     1798633422805,
+     378916864,
+     374427648,
+     32768
+    ],
+    [
+     1798633423057,
+     423309312,
+     419012608,
+     32768
+    ],
+    [
+     1798633423319,
+     423464960,
+     419295232,
+     32768
+    ],
+    [
+     1798633423571,
+     484610048,
+     480518144,
+     32768
+    ],
+    [
+     1798633423823,
+     485036032,
+     480686080,
+     32768
+    ],
+    [
+     1798633424075,
+     551235584,
+     546574336,
+     32768
+    ],
+    [
+     1798633424330,
+     551133184,
+     546643968,
+     32768
+    ],
+    [
+     1798633424584,
+     630366208,
+     625647616,
+     32768
+    ],
+    [
+     1798633424837,
+     630439936,
+     625729536,
+     32768
+    ],
+    [
+     1798633425091,
+     630456320,
+     625766400,
+     32768
+    ],
+    [
+     1798633425343,
+     698920960,
+     694181888,
+     32768
+    ],
+    [
+     1798633425595,
+     699121664,
+     694362112,
+     32768
+    ],
+    [
+     1798633425847,
+     698900480,
+     694374400,
+     32768
+    ],
+    [
+     1798633426099,
+     701169664,
+     696139776,
+     32768
+    ],
+    [
+     1798633426351,
+     703737856,
+     699080704,
+     32768
+    ],
+    [
+     1798633426603,
+     707248128,
+     702590976,
+     32768
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.65,
+     "231.6MiB / 2.5GiB",
+     "182.24%"
+    ],
+    [
+     3.65,
+     "360.2MiB / 2.5GiB",
+     "196.45%"
+    ],
+    [
+     5.66,
+     "600.3MiB / 2.5GiB",
+     "135.16%"
+    ],
+    [
+     7.66,
+     "676MiB / 2.5GiB",
+     "171.06%"
+    ]
+   ]
+  },
+  {
+   "rep": 10,
+   "kind": "warm",
+   "load_before": [
+    6.21,
+    5.86,
+    5.88
+   ],
+   "docker_run_ms": 90.0,
+   "fetcher_ready_ms": 145.4,
+   "listed": true,
+   "listed_ms": 1570.4,
+   "cold_first_answer_ms": 6798.5,
+   "first_answer_request_ms": 5226.6,
+   "first_pass_ms": {
+    "Q04": 5226.6,
+    "Q01": 2.9,
+    "Q02": 2.1,
+    "Q03": 6.9,
+    "Q05": 17.7,
+    "Q06": 18.9,
+    "Q07": 9.7,
+    "Q08": 170.3,
+    "Q09": 16.1,
+    "Q10": 9.2
+   },
+   "cold_all_answers_ms": 7061.6,
+   "warm_ms": {
+    "Q01": [
+     2.3,
+     1.8,
+     6.7,
+     1.6,
+     1.6,
+     1.5,
+     2.2,
+     1.5,
+     1.3,
+     1.5
+    ],
+    "Q02": [
+     1.5,
+     1.3,
+     1.3,
+     1.3,
+     1.3,
+     1.2,
+     1.3,
+     1.1,
+     1.0,
+     1.4
+    ],
+    "Q03": [
+     3.0,
+     1.6,
+     1.4,
+     1.4,
+     1.4,
+     1.5,
+     1.3,
+     1.3,
+     1.2,
+     1.5
+    ],
+    "Q04": [
+     3.4,
+     2.7,
+     2.5,
+     2.1,
+     1.9,
+     1.9,
+     1.8,
+     1.7,
+     1.7,
+     1.7
+    ],
+    "Q05": [
+     14.3,
+     4.2,
+     3.5,
+     3.1,
+     2.9,
+     2.7,
+     2.5,
+     2.7,
+     2.4,
+     2.6
+    ],
+    "Q06": [
+     5.6,
+     4.8,
+     4.2,
+     4.2,
+     4.2,
+     3.9,
+     3.9,
+     3.9,
+     3.3,
+     4.4
+    ],
+    "Q07": [
+     2.1,
+     1.7,
+     2.0,
+     1.8,
+     1.7,
+     1.5,
+     1.9,
+     1.5,
+     1.3,
+     3.5
+    ],
+    "Q08": [
+     14.1,
+     7.2,
+     7.0,
+     7.5,
+     7.0,
+     6.0,
+     6.3,
+     5.9,
+     5.5,
+     10.4
+    ],
+    "Q09": [
+     9.2,
+     5.6,
+     8.1,
+     11.7,
+     5.3,
+     4.9,
+     5.3,
+     4.7,
+     4.8,
+     9.4
+    ],
+    "Q10": [
+     2.7,
+     2.0,
+     2.1,
+     5.5,
+     1.7,
+     1.6,
+     1.8,
+     1.7,
+     1.6,
+     2.6
+    ]
+   },
+   "memory": {
+    "cgroup_peak_bytes": 684601344,
+    "cgroup_current_bytes": 683843584,
+    "cgroup_max": "2684354560",
+    "cgroup_stat": {
+     "anon": 679378944,
+     "file": 32768,
+     "kernel": 4005888,
+     "sock": 0,
+     "shmem": 0
+    },
+    "cgroup_oom_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "jvm_peak_rss_bytes": 691687424,
+    "jvm_rss_bytes": 691687424,
+    "fetcher_peak_rss_bytes": 17620992,
+    "sampled_peak_cgroup_bytes": 684376064,
+    "sampled_peak_anon_bytes": 679501824,
+    "docker_stats_peak_bytes": 671193497,
+    "docker_stats_samples": 3,
+    "cgroup_samples": 30
+   },
+   "jvm_cmdline": [
+    "/opt/java/openjdk/bin/java",
+    "-cp",
+    "/opt/spark/conf:/opt/spark/jars/slf4j-api-2.0.17.jar:/opt/spark/jars/*",
+    "-Dspark.history.fs.logDirectory=file:/logs",
+    "-Dspark.history.fs.update.interval=1s",
+    "-Dspark.history.ui.port=18080",
+    "-Dspark.history.retainedApplications=50",
+    "-Dspark.history.fs.cleaner.enabled=false",
+    "-Xmx2g",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "--add-modules=jdk.incubator.vector",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.net=ALL-UNNAMED",
+    "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+    "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+    "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+    "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+    "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+    "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+    "-Djdk.reflect.useDirectMethodHandle=false",
+    "-Dio.netty.tryReflectionSetAccessible=true",
+    "-Dio.netty.allocator.type=pooled",
+    "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+    "--enable-native-access=ALL-UNNAMED",
+    "org.apache.spark.deploy.history.HistoryServer"
+   ],
+   "validated": true,
+   "validation_errors": [],
+   "answers": {
+    "Q01": {
+     "path": "/applications",
+     "status": 200,
+     "bytes": 466,
+     "canonical_sha256": "0d36dee37999d4aab1f1e16faec5d38b6092684189d6354838ed2ba455fcdac6"
+    },
+    "Q02": {
+     "path": "/applications/app-20261223061320-0001",
+     "status": 200,
+     "bytes": 462,
+     "canonical_sha256": "0065f3ec12e5dfef30521a566b1233f63d1ba0e25d0cfbb8bc3a31f9be329bd6"
+    },
+    "Q03": {
+     "path": "/applications/app-20261223061320-0001/jobs",
+     "status": 200,
+     "bytes": 8073,
+     "canonical_sha256": "5f32465f457be4e4bf112352164d42061e526952756c7c54067b08d76fa27fdb"
+    },
+    "Q04": {
+     "path": "/applications/app-20261223061320-0001/stages",
+     "status": 200,
+     "bytes": 52942,
+     "canonical_sha256": "115e450609dca91cc6380577c033907a532787ba1ddc123e4904a0589081d0e9"
+    },
+    "Q05": {
+     "path": "/applications/app-20261223061320-0001/allexecutors",
+     "status": 200,
+     "bytes": 91664,
+     "canonical_sha256": "2022ab14a26f85612c1b888dab382dae420ce435b9b77b87bea8edfff4d52340"
+    },
+    "Q06": {
+     "path": "/applications/app-20261223061320-0001/environment",
+     "status": 200,
+     "bytes": 98692,
+     "canonical_sha256": "dde1acdfda4c6fce2e63640eded24abdcc8f78be16cd75dd82d347c4ef4c6f4e"
+    },
+    "Q07": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0?details=false",
+     "status": 200,
+     "bytes": 3087,
+     "canonical_sha256": "3a4c1d92a0810b4ed7519b77959bc50049c76dc96993c4939a3abd82d23d3926"
+    },
+    "Q08": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskSummary",
+     "status": 200,
+     "bytes": 2506,
+     "canonical_sha256": "0e7dbfcd35c8bf87b8ed4baf3ded30e1919eb2f85e9b1527f346914f5f752300"
+    },
+    "Q09": {
+     "path": "/applications/app-20261223061320-0001/stages/0/0/taskList?sortBy=-runtime&length=5",
+     "status": 200,
+     "bytes": 9672,
+     "canonical_sha256": "35c1adc94f9ccca4230620da21c86d3f4e8bf1d9e727598c24dae2e8815f051c"
+    },
+    "Q10": {
+     "path": "/applications/app-20261223061320-0001/sql?details=false&length=1000000",
+     "status": 200,
+     "bytes": 23397,
+     "canonical_sha256": "dec0c5d0510648a7b53a2cf3765c78bb02bc7e3f46639e553b1058e15003bb64"
+    }
+   },
+   "samples": [
+    [
+     1798633427136,
+     43577344,
+     40452096,
+     32768
+    ],
+    [
+     1798633427388,
+     117272576,
+     113696768,
+     32768
+    ],
+    [
+     1798633427640,
+     155504640,
+     152182784,
+     32768
+    ],
+    [
+     1798633427893,
+     183554048,
+     178823168,
+     32768
+    ],
+    [
+     1798633428145,
+     203280384,
+     199163904,
+     32768
+    ],
+    [
+     1798633428397,
+     215658496,
+     211750912,
+     32768
+    ],
+    [
+     1798633428649,
+     238604288,
+     234401792,
+     32768
+    ],
+    [
+     1798633428901,
+     254066688,
+     249999360,
+     32768
+    ],
+    [
+     1798633429153,
+     279269376,
+     275189760,
+     32768
+    ],
+    [
+     1798633429406,
+     280576000,
+     276287488,
+     32768
+    ],
+    [
+     1798633429658,
+     315432960,
+     311025664,
+     32768
+    ],
+    [
+     1798633429911,
+     315482112,
+     311484416,
+     32768
+    ],
+    [
+     1798633430163,
+     332709888,
+     328404992,
+     32768
+    ],
+    [
+     1798633430415,
+     330502144,
+     326676480,
+     32768
+    ],
+    [
+     1798633430667,
+     372199424,
+     367599616,
+     32768
+    ],
+    [
+     1798633430919,
+     416280576,
+     411770880,
+     32768
+    ],
+    [
+     1798633431174,
+     468975616,
+     464465920,
+     32768
+    ],
+    [
+     1798633431425,
+     469336064,
+     464662528,
+     32768
+    ],
+    [
+     1798633431678,
+     532430848,
+     527872000,
+     32768
+    ],
+    [
+     1798633431935,
+     577679360,
+     571817984,
+     32768
+    ],
+    [
+     1798633432191,
+     603414528,
+     598769664,
+     32768
+    ],
+    [
+     1798633432443,
+     603504640,
+     598786048,
+     32768
+    ],
+    [
+     1798633432696,
+     620761088,
+     614608896,
+     32768
+    ],
+    [
+     1798633432948,
+     672518144,
+     667344896,
+     32768
+    ],
+    [
+     1798633433210,
+     672575488,
+     667385856,
+     32768
+    ],
+    [
+     1798633433462,
+     672133120,
+     667410432,
+     32768
+    ],
+    [
+     1798633433714,
+     673263616,
+     668450816,
+     32768
+    ],
+    [
+     1798633433966,
+     677584896,
+     672423936,
+     32768
+    ],
+    [
+     1798633434219,
+     681218048,
+     676397056,
+     32768
+    ],
+    [
+     1798633434472,
+     684376064,
+     679501824,
+     32768
+    ]
+   ],
+   "docker_stats": [
+    [
+     1.8,
+     "234.3MiB / 2.5GiB",
+     "183.11%"
+    ],
+    [
+     3.8,
+     "354MiB / 2.5GiB",
+     "199.49%"
+    ],
+    [
+     5.81,
+     "640.1MiB / 2.5GiB",
+     "129.27%"
+    ]
+   ]
+  }
+ ],
+ "summary": {
+  "valid_runs": 11,
+  "invalid_runs": 0,
+  "first": {
+   "listed_ms": {
+    "n": 1,
+    "median": 2056.3,
+    "min": 2056.3,
+    "max": 2056.3
+   },
+   "cold_first_answer_ms": {
+    "n": 1,
+    "median": 7745.7,
+    "min": 7745.7,
+    "max": 7745.7
+   },
+   "cold_all_answers_ms": {
+    "n": 1,
+    "median": 8018.7,
+    "min": 8018.7,
+    "max": 8018.7
+   },
+   "jvm_peak_rss_bytes": {
+    "n": 1,
+    "median": 719200256,
+    "min": 719200256,
+    "max": 719200256
+   },
+   "cgroup_peak_bytes": {
+    "n": 1,
+    "median": 1166585856,
+    "min": 1166585856,
+    "max": 1166585856
+   },
+   "docker_stats_peak_bytes": {
+    "n": 1,
+    "median": 628935884,
+    "min": 628935884,
+    "max": 628935884
+   }
+  },
+  "warm": {
+   "listed_ms": {
+    "n": 10,
+    "median": 1604.65,
+    "min": 1555.1,
+    "max": 1630.9
+   },
+   "cold_first_answer_ms": {
+    "n": 10,
+    "median": 6935.3,
+    "min": 6675.7,
+    "max": 7325.2
+   },
+   "cold_all_answers_ms": {
+    "n": 10,
+    "median": 7213.950000000001,
+    "min": 6950.8,
+    "max": 7612.5
+   },
+   "jvm_peak_rss_bytes": {
+    "n": 10,
+    "median": 704174080.0,
+    "min": 654487552,
+    "max": 752533504
+   },
+   "cgroup_peak_bytes": {
+    "n": 10,
+    "median": 696844288.0,
+    "min": 646881280,
+    "max": 745230336
+   },
+   "docker_stats_peak_bytes": {
+    "n": 10,
+    "median": 677065522.5,
+    "min": 638582784,
+    "max": 718064844
+   }
+  },
+  "warm_retrieval_ms": {
+   "Q01": {
+    "n": 110,
+    "median": 1.6,
+    "min": 1.2,
+    "max": 11.5
+   },
+   "Q02": {
+    "n": 110,
+    "median": 1.2,
+    "min": 1.0,
+    "max": 3.1
+   },
+   "Q03": {
+    "n": 110,
+    "median": 1.3,
+    "min": 1.1,
+    "max": 3.0
+   },
+   "Q04": {
+    "n": 110,
+    "median": 2.0,
+    "min": 1.6,
+    "max": 8.0
+   },
+   "Q05": {
+    "n": 110,
+    "median": 2.9,
+    "min": 2.2,
+    "max": 22.7
+   },
+   "Q06": {
+    "n": 110,
+    "median": 4.2,
+    "min": 3.2,
+    "max": 11.0
+   },
+   "Q07": {
+    "n": 110,
+    "median": 1.7,
+    "min": 1.2,
+    "max": 7.1
+   },
+   "Q08": {
+    "n": 110,
+    "median": 6.6,
+    "min": 5.4,
+    "max": 36.2
+   },
+   "Q09": {
+    "n": 110,
+    "median": 5.3,
+    "min": 4.4,
+    "max": 24.5
+   },
+   "Q10": {
+    "n": 110,
+    "median": 1.7,
+    "min": 1.4,
+    "max": 11.6
+   }
+  },
+  "first_pass_ms": {
+   "Q04": {
+    "n": 11,
+    "median": 5356.5,
+    "min": 5074.5,
+    "max": 5730.9
+   },
+   "Q01": {
+    "n": 11,
+    "median": 2.8,
+    "min": 2.7,
+    "max": 12.5
+   },
+   "Q02": {
+    "n": 11,
+    "median": 2.1,
+    "min": 2.0,
+    "max": 2.3
+   },
+   "Q03": {
+    "n": 11,
+    "median": 6.8,
+    "min": 6.4,
+    "max": 7.2
+   },
+   "Q05": {
+    "n": 11,
+    "median": 18.6,
+    "min": 17.7,
+    "max": 35.3
+   },
+   "Q06": {
+    "n": 11,
+    "median": 19.5,
+    "min": 17.7,
+    "max": 40.3
+   },
+   "Q07": {
+    "n": 11,
+    "median": 10.0,
+    "min": 9.7,
+    "max": 11.1
+   },
+   "Q08": {
+    "n": 11,
+    "median": 170.9,
+    "min": 163.2,
+    "max": 182.0
+   },
+   "Q09": {
+    "n": 11,
+    "median": 16.2,
+    "min": 15.6,
+    "max": 27.5
+   },
+   "Q10": {
+    "n": 11,
+    "median": 9.5,
+    "min": 8.9,
+    "max": 20.7
+   }
+  }
+ }
+}

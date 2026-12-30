@@ -1,0 +1,54 @@
+{
+ "app_id": "app-20261223061320-0004",
+ "spark_version": "4.1.4",
+ "executors": 51,
+ "jobs": [
+  {
+   "job_id": 0,
+   "status": "SUCCEEDED",
+   "stage_ids": [
+    0
+   ],
+   "skipped_stage_ids": []
+  }
+ ],
+ "stages": [
+  {
+   "stage_id": 0,
+   "attempt_id": 0,
+   "status": "COMPLETE",
+   "num_tasks": 971121,
+   "complete": 971121,
+   "failed": 19190,
+   "killed": 9689,
+   "speculative": 9689,
+   "terminal_attempts": 1000000,
+   "executor_run_ms": 1421832843,
+   "shuffle_write_bytes": 122505480359,
+   "shuffle_read_bytes": 0,
+   "memory_spill_bytes": 0,
+   "disk_spill_bytes": 0
+  }
+ ],
+ "sql_executions": 1,
+ "totals": {
+  "terminal_attempts": 1000000,
+  "complete": 971121,
+  "failed": 19190,
+  "killed": 9689,
+  "speculative": 9689,
+  "stage_attempts": 1,
+  "stage_ids": 1,
+  "skipped_stages": 0,
+  "jobs": 1,
+  "failed_jobs": 0,
+  "stage_retries": 0,
+  "decoded_lines": 2000114,
+  "decoded_bytes": 4762288080,
+  "decoded_sha256": "181bd87a675f188336c447d3b684fe68c592b9c441cdae63ea002a0c7848f143"
+ },
+ "largest_stage_attempt": {
+  "stage_id": 0,
+  "attempt_id": 0
+ }
+}

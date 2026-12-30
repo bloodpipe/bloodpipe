@@ -1,0 +1,949 @@
+#!/usr/bin/env python3
+"""Bloodpipe scale benchmark harness (brief section 14). Python standard library and Docker.
+
+Usage:
+    run.py host                               print the host facts recorded with every run
+    run.py validate CASE [--variant V]        load a generated log in the pinned History Server
+                                              and check its counts against expected.json
+    run.py shs CASE [--variant V] [options]   arm (a): the History Server, cold start and warm retrieval
+    run.py bloodpipe CASE [--mode api|analyse] [--bin PATH] [options]
+                                              arm (b): the Bloodpipe binary; skipped until it answers
+    run.py proto CASE [options]               arm (c): proto/bloodpipe_proto.py api, a non-claim reference
+
+CASE is a generator case (bench/gen/generate.py list) that has been generated.
+V is plain, zstd or rolling. Results go to bench/.out/runs/<stamp>-<arm>-<case>-<variant>/.
+See bench/README.md for the method and the honesty rules.
+"""
+
+import argparse
+import base64
+import datetime
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+OUT = os.path.join(HERE, ".out")
+GEN = os.path.join(OUT, "gen")
+DOCKER = os.environ.get("DOCKER") or shutil.which("docker") or "docker"
+
+# FX1's pinned image (fixtures/README.md), the same one eval/run.py uses.
+SHS_IMAGE = ("apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@"
+             "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7")
+SHS_NAME = "bloodpipe-bench-shs"
+STAGE_NAME = "bloodpipe-bench-stage"
+VOLUME_PREFIX = "bloodpipe-bench-logs-"
+
+# The fixed query set. {app}, {s} and {a} come from the case's expected.json;
+# {s}/{a} is the stage attempt with the most terminal task attempts.
+QUERIES = [
+    ("Q01", "applications", "/applications"),
+    ("Q02", "application", "/applications/{app}"),
+    ("Q03", "jobs", "/applications/{app}/jobs"),
+    ("Q04", "stages", "/applications/{app}/stages"),
+    ("Q05", "all executors", "/applications/{app}/allexecutors"),
+    ("Q06", "environment", "/applications/{app}/environment"),
+    ("Q07", "largest stage attempt", "/applications/{app}/stages/{s}/{a}?details=false"),
+    ("Q08", "task summary", "/applications/{app}/stages/{s}/{a}/taskSummary"),
+    ("Q09", "five slowest tasks", "/applications/{app}/stages/{s}/{a}/taskList?sortBy=-runtime&length=5"),
+    ("Q10", "SQL executions", "/applications/{app}/sql?details=false&length=1000000"),
+]
+FIRST = "Q04"  # The first answer: needs the full replay in the History Server.
+
+# Fields the History Server fills from the file system or the clock, not from
+# the log. They are dropped before answers are compared.
+VOLATILE = {"lastUpdated", "lastUpdatedEpoch"}
+
+# Runs inside the History Server container: one JSON command per stdin line,
+# one JSON reply per stdout line. Times are taken in the container, so the
+# docker exec round trip is not counted in per-request latencies.
+FETCHER = r'''
+import base64, json, os, sys, time, urllib.error, urllib.request
+BASE = "http://127.0.0.1:18080/api/v1"
+def get(p):
+    t = time.monotonic()
+    try:
+        r = urllib.request.urlopen(BASE + p, timeout=7200)
+        st, body = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        st, body = e.code, e.read()
+    except Exception as e:
+        return {"path": p, "status": None, "error": repr(e)[:300], "ms": (time.monotonic() - t) * 1000}
+    return {"path": p, "status": st, "ms": (time.monotonic() - t) * 1000, "bytes": len(body),
+            "body": base64.b64encode(body).decode()}
+def status(pid):
+    out = {}
+    try:
+        for l in open("/proc/%s/status" % pid):
+            k = l.split(":")[0]
+            if k in ("VmRSS", "VmHWM", "Name"):
+                out[k] = l.split()[1] if k == "Name" else int(l.split()[1]) * 1024
+    except OSError:
+        pass
+    return out
+def java():
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                c = open("/proc/%s/cmdline" % d, "rb").read().split(b"\0")
+            except OSError:
+                continue
+            if any(x.endswith(b"HistoryServer") for x in c) and c and c[0].endswith(b"java"):
+                return d, [x.decode() for x in c if x]
+    return None, []
+def cg(name):
+    try:
+        return open("/sys/fs/cgroup/" + name).read()
+    except OSError:
+        return None
+print(json.dumps({"ready": True, "t": time.monotonic()}), flush=True)
+for line in sys.stdin:
+    c = json.loads(line)
+    if c["op"] == "wait_listed":
+        t, n, ok = time.monotonic(), 0, False
+        while time.monotonic() - t < c["timeout"]:
+            n += 1
+            try:
+                body = urllib.request.urlopen(BASE + "/applications", timeout=10).read()
+                if any(a.get("id") == c["app"] for a in json.loads(body)):
+                    ok = True
+                    break
+            except Exception:
+                pass
+            time.sleep(0.05)
+        print(json.dumps({"listed": ok, "ms": (time.monotonic() - t) * 1000, "polls": n}), flush=True)
+    elif c["op"] == "get":
+        print(json.dumps(get(c["path"])), flush=True)
+    elif c["op"] == "mem":
+        pid, cmd = java()
+        stat = {}
+        for l in (cg("memory.stat") or "").splitlines():
+            k, v = l.split()
+            if k in ("anon", "file", "kernel", "sock", "shmem"):
+                stat[k] = int(v)
+        print(json.dumps({"java_pid": pid, "java": status(pid) if pid else {}, "java_cmdline": cmd,
+                          "fetcher": status("self"), "cgroup_current": int((cg("memory.current") or "0").strip()),
+                          "cgroup_peak": int((cg("memory.peak") or "0").strip() or 0), "cgroup_max": (cg("memory.max") or "").strip(),
+                          "cgroup_stat": stat, "cgroup_events": cg("memory.events")}), flush=True)
+'''
+
+# Samples the container's cgroup every 250 ms; runs inside the container.
+SAMPLER = (r'while :; do set -- $(grep -E "^(anon|file) " /sys/fs/cgroup/memory.stat | tr "\n" " "); '
+           r'echo "$(date +%s%N) $(cat /sys/fs/cgroup/memory.current) $2 $4"; sleep 0.25; done')
+
+
+# ------------------------------------------------------------------ helpers
+
+def now_stamp():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def sh(*cmd, check=False, timeout=60):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None if not check else sys.exit("%s: %s" % (cmd[0], e))
+    if check and p.returncode:
+        sys.exit("%s failed: %s" % (" ".join(cmd), p.stderr.strip()[-500:]))
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def docker(*a, check=False, timeout=600):
+    p = subprocess.run([DOCKER, *a], capture_output=True, text=True, timeout=timeout)
+    if check and p.returncode:
+        raise RuntimeError("docker %s: %s" % (" ".join(a[:3]), p.stderr.strip()[-800:]))
+    return p
+
+
+def summarise(xs):
+    xs = [x for x in xs if x is not None]
+    if not xs:
+        return None
+    return {"n": len(xs), "median": statistics.median(xs), "min": min(xs), "max": max(xs)}
+
+
+def canonical(body):
+    """Parse a JSON answer, drop volatile fields, and serialise it canonically."""
+    def strip(o):
+        if isinstance(o, dict):
+            return {k: strip(v) for k, v in o.items() if k not in VOLATILE}
+        if isinstance(o, list):
+            return [strip(v) for v in o]
+        return o
+    return json.dumps(strip(json.loads(body)), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def scrub(text):
+    """Keep host paths out of published results: the repository and home become placeholders."""
+    if not isinstance(text, str):
+        return text
+    return text.replace(REPO, "<repo>").replace(os.path.expanduser("~"), "<home>")
+
+
+def digest(s):
+    return hashlib.sha256(s.encode("utf-8") if isinstance(s, str) else s).hexdigest()
+
+
+def load_case(case):
+    root = os.path.join(GEN, case)
+    try:
+        man = json.load(open(os.path.join(root, "manifest.json")))
+        exp = json.load(open(os.path.join(root, "expected.json")))
+    except OSError:
+        sys.exit("case %s has not been generated: run bench/gen/generate.py %s" % (case, case))
+    return root, man, exp
+
+
+def variant_entry(man, variant):
+    for o in man["outputs"]:
+        if o["variant"] == variant:
+            return o
+    sys.exit("case %s has no %s variant" % (man["case"], variant))
+
+
+def log_path(man, variant):
+    """The path a CLI is given: the file, or the rolling directory."""
+    o = variant_entry(man, variant)
+    return os.path.join(HERE, o["directory"] if "directory" in o else o["files"][0]["path"])
+
+
+def queries(exp):
+    la = exp["largest_stage_attempt"]
+    return [(qid, name, path.format(app=exp["app_id"], s=la["stage_id"], a=la["attempt_id"]))
+            for qid, name, path in QUERIES]
+
+
+# ------------------------------------------------------------------ host facts
+
+def host_facts():
+    f = {"recorded_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+         "platform": platform.platform(), "machine": platform.machine(), "python": sys.version.split()[0],
+         "load_average": [round(x, 2) for x in os.getloadavg()], "cpu_count": os.cpu_count()}
+    if sys.platform == "darwin":
+        q = lambda k: sh("sysctl", "-n", k)
+        f.update(cpu=q("machdep.cpu.brand_string"), model=q("hw.model"),
+                 performance_cores=q("hw.perflevel0.physicalcpu"), efficiency_cores=q("hw.perflevel1.physicalcpu"),
+                 memory_bytes=int(q("hw.memsize") or 0),
+                 os=" ".join(filter(None, [sh("sw_vers", "-productName"), sh("sw_vers", "-productVersion"),
+                                           sh("sw_vers", "-buildVersion")])),
+                 kernel=sh("uname", "-r"))
+        batt = sh("pmset", "-g", "batt") or ""
+        m = re.search(r"Now drawing from '([^']+)'", batt)
+        f["power_source"] = m.group(1) if m else None
+        pm = sh("pmset", "-g") or ""
+        m = re.search(r"lowpowermode\s+(\d)", pm)
+        f["low_power_mode"] = (m.group(1) == "1") if m else None
+        disk = sh("diskutil", "info", "/") or ""
+        for key, label in (("storage_solid_state", "Solid State"), ("storage_protocol", "Protocol"),
+                           ("storage_file_system", "File System Personality")):
+            m = re.search(r"%s:\s+(.+)" % re.escape(label), disk)
+            f[key] = m.group(1).strip() if m else None
+        vm = sh("vm_stat") or ""
+        m = re.search(r"page size of (\d+)", vm)
+        if m:
+            pg = int(m.group(1))
+            free = sum(int(x) for x in re.findall(r"Pages (?:free|speculative):\s+(\d+)", vm))
+            f["memory_free_bytes_approx"] = free * pg
+    else:
+        try:
+            cpu = open("/proc/cpuinfo").read()
+            m = re.search(r"model name\s*:\s*(.+)", cpu)
+            f["cpu"] = m.group(1) if m else None
+            mem = open("/proc/meminfo").read()
+            f["memory_bytes"] = int(re.search(r"MemTotal:\s+(\d+)", mem).group(1)) * 1024
+            f["memory_available_bytes"] = int(re.search(r"MemAvailable:\s+(\d+)", mem).group(1)) * 1024
+            osr = dict(l.split("=", 1) for l in open("/etc/os-release").read().splitlines() if "=" in l)
+            f["os"] = osr.get("PRETTY_NAME", "").strip('"')
+        except OSError:
+            pass
+        f["kernel"] = sh("uname", "-r")
+        f["governor"] = sh("cat", "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+    st = shutil.disk_usage(OUT if os.path.isdir(OUT) else HERE)
+    f["out_dir_free_bytes"] = st.free
+    return f
+
+
+def docker_facts():
+    f = {"image": SHS_IMAGE}
+    v = docker("version", "--format", "{{json .}}")
+    if v.returncode == 0:
+        d = json.loads(v.stdout)
+        f["docker_server"] = d.get("Server", {}).get("Version")
+        f["docker_client"] = d.get("Client", {}).get("Version")
+    i = docker("info", "--format", "{{json .}}")
+    if i.returncode == 0:
+        d = json.loads(i.stdout)
+        f.update(vm_cpus=d.get("NCPU"), vm_memory_bytes=d.get("MemTotal"), vm_os=d.get("OperatingSystem"),
+                 vm_kernel=d.get("KernelVersion"), docker_name=d.get("Name"), cgroup_version=d.get("CgroupVersion"))
+    ctx = docker("context", "show")
+    f["docker_context"] = ctx.stdout.strip() if ctx.returncode == 0 else None
+    if f.get("docker_context", "").startswith("colima") and shutil.which("colima"):
+        cl = sh("colima", "list", "--json")
+        if cl:
+            for line in cl.splitlines():
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if d.get("name") == f["docker_context"].replace("colima-", "") or \
+                        (f["docker_context"] == "colima" and d.get("name") == "default"):
+                    f["colima"] = {k: d.get(k) for k in ("name", "status", "arch", "cpus", "memory", "disk", "runtime")}
+        f["vm_home_mount"] = "sshfs (logs are staged into a Docker volume on the VM's disk instead)"
+    others = docker("ps", "--format", "{{.Names}}")
+    f["other_running_containers"] = len([l for l in others.stdout.splitlines() if l and not l.startswith("bloodpipe-bench")])
+    return f
+
+
+# ------------------------------------------------------------------ History Server arm
+
+def wait_for_quiet():
+    """One Spark container at a time on this machine: wait for any other to finish."""
+    waited = 0
+    while True:
+        p = docker("ps", "--format", "{{.Image}} {{.Names}}")
+        busy = [l for l in p.stdout.splitlines() if l.startswith("apache/spark") and SHS_NAME not in l]
+        if not busy:
+            return waited
+        if waited % 60 == 0:
+            print("  waiting for another Spark container: %s" % busy[0].split()[-1], flush=True)
+        time.sleep(5)
+        waited += 5
+
+
+def stage_volume(man, variant):
+    """Copy one log into a fresh Docker volume on the VM's own disk (untimed)."""
+    vol = VOLUME_PREFIX + man["case"] + "-" + variant
+    docker("volume", "rm", "-f", vol)
+    docker("volume", "create", vol, check=True)
+    src = os.path.dirname(log_path(man, variant))
+    # Only the variant's own directory is mounted, read-only; it holds the one log.
+    docker("rm", "-f", STAGE_NAME)
+    t = time.monotonic()
+    docker("run", "--rm", "--name", STAGE_NAME, "--network", "none", "--memory", "512m", "--user", "0",
+           "-v", "%s:/src:ro" % src, "-v", "%s:/logs" % vol, "--entrypoint", "sh", SHS_IMAGE,
+           "-c", "cp -R /src/. /logs/ && chmod -R a+rX /logs && sync", check=True, timeout=7200)
+    return vol, time.monotonic() - t
+
+
+class Container:
+    def __init__(self, vol, cfg):
+        self.vol, self.cfg = vol, cfg
+        self.samples, self.stats = [], []
+        self.stop = threading.Event()
+
+    def opts(self):
+        o = ["-Dspark.history.fs.logDirectory=file:/logs", "-Dspark.history.fs.update.interval=1s",
+             "-Dspark.history.ui.port=18080", "-Dspark.history.retainedApplications=50",
+             "-Dspark.history.fs.cleaner.enabled=false"]
+        if self.cfg["store"] == "disk":
+            o.append("-Dspark.history.store.path=/tmp/shs-store")
+        return " ".join(o)
+
+    def start(self):
+        docker("rm", "-f", SHS_NAME)
+        cmd = ["run", "-d", "--name", SHS_NAME, "--platform", "linux/arm64", "--network", "none",
+               "--hostname", "spark-fixture", "--add-host", "spark-fixture:127.0.0.1",
+               "-e", "SPARK_LOCAL_IP=127.0.0.1", "-e", "SPARK_LOCAL_HOSTNAME=spark-fixture",
+               "--memory", self.cfg["mem"], "--memory-swap", self.cfg["mem"], "--cpus", str(self.cfg["cpus"]),
+               "-e", "SPARK_HISTORY_OPTS=" + self.opts(), "-e", "SPARK_DAEMON_MEMORY=" + self.cfg["heap"],
+               "-e", "SPARK_NO_DAEMONIZE=1", "-e", "TZ=UTC", "-v", "%s:/logs:ro" % self.vol,
+               "--entrypoint", "/usr/bin/nice", SHS_IMAGE, "-n", str(self.cfg["nice"]),
+               "/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+        self.t0 = time.monotonic()
+        docker(*cmd, check=True)
+        self.t_running = time.monotonic()
+        self.fetcher = subprocess.Popen([DOCKER, "exec", "-i", SHS_NAME, "python3", "-u", "-c", FETCHER],
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        hello = json.loads(self.fetcher.stdout.readline())
+        assert hello.get("ready")
+        self.t_fetcher = time.monotonic()
+        self.sampler = subprocess.Popen([DOCKER, "exec", SHS_NAME, "sh", "-c", SAMPLER],
+                                        stdout=subprocess.PIPE, text=True, bufsize=1)
+        threading.Thread(target=self._read_samples, daemon=True).start()
+        threading.Thread(target=self._docker_stats, daemon=True).start()
+
+    def _read_samples(self):
+        for line in self.sampler.stdout:
+            p = line.split()
+            if len(p) == 4:
+                self.samples.append([int(p[0]) // 1_000_000, int(p[1]), int(p[2]), int(p[3])])
+
+    def _docker_stats(self):
+        while not self.stop.is_set():
+            p = docker("stats", "--no-stream", "--format", "{{json .}}", SHS_NAME, timeout=30)
+            if p.returncode == 0 and p.stdout.strip():
+                try:
+                    d = json.loads(p.stdout)
+                    self.stats.append([round(time.monotonic() - self.t0, 2), d.get("MemUsage"), d.get("CPUPerc")])
+                except ValueError:
+                    pass
+            self.stop.wait(0.5)
+
+    def call(self, **cmd):
+        self.fetcher.stdin.write(json.dumps(cmd) + "\n")
+        line = self.fetcher.stdout.readline()
+        if not line:
+            raise RuntimeError("fetcher exited; container log: " + docker("logs", "--tail", "20", SHS_NAME).stderr[-1500:])
+        return json.loads(line)
+
+    def close(self):
+        self.stop.set()
+        for p in (getattr(self, "fetcher", None), getattr(self, "sampler", None)):
+            if p and p.poll() is None:
+                p.kill()
+        docker("rm", "-f", SHS_NAME)
+
+
+def parse_mem_usage(s):
+    """docker stats MemUsage "1.2GiB / 2.5GiB" -> bytes of the first figure."""
+    if not s:
+        return None
+    m = re.match(r"([\d.]+)\s*([KMGT]?i?B)", s)
+    if not m:
+        return None
+    mult = {"B": 1, "KiB": 2**10, "MiB": 2**20, "GiB": 2**30, "TiB": 2**40, "kB": 1e3, "MB": 1e6, "GB": 1e9}
+    return int(float(m.group(1)) * mult.get(m.group(2), 1))
+
+
+def validate_answers(exp, got, qs):
+    """Check the History Server's answers against what the generator intended."""
+    errs = []
+    body = {}
+    for qid, name, path in qs:
+        r = got.get(qid)
+        if not r or r.get("status") != 200:
+            errs.append("%s %s: status %s %s" % (qid, path, r and r.get("status"), r and r.get("error", "")))
+            continue
+        try:
+            body[qid] = json.loads(base64.b64decode(r["body"]))
+        except ValueError:
+            errs.append("%s: not JSON" % qid)
+    if errs:
+        return errs
+    apps = [a for a in body["Q01"] if a.get("id") == exp["app_id"]]
+    if len(apps) != 1 or not apps[0]["attempts"][0].get("completed"):
+        errs.append("Q01: application not listed as completed")
+    jobs = {j["jobId"]: j["status"] for j in body["Q03"]}
+    want_jobs = {j["job_id"]: j["status"] for j in exp["jobs"]}
+    if jobs != want_jobs:
+        errs.append("Q03: jobs differ: %d listed, %d intended" % (len(jobs), len(want_jobs)))
+    stages = {(s["stageId"], s["attemptId"]): s for s in body["Q04"]}
+    want = {(s["stage_id"], s["attempt_id"]): s for s in exp["stages"]}
+    if set(stages) != set(want):
+        errs.append("Q04: %d stage attempts listed, %d intended" % (len(stages), len(want)))
+    fields = [("status", "status"), ("num_tasks", "numTasks"), ("complete", "numCompleteTasks"),
+              ("failed", "numFailedTasks"), ("killed", "numKilledTasks"), ("executor_run_ms", "executorRunTime"),
+              ("shuffle_write_bytes", "shuffleWriteBytes"), ("shuffle_read_bytes", "shuffleReadBytes"),
+              ("memory_spill_bytes", "memoryBytesSpilled"), ("disk_spill_bytes", "diskBytesSpilled")]
+    bad = 0
+    for k, w in want.items():
+        s = stages.get(k)
+        if not s:
+            continue
+        for ek, sk in fields:
+            if ek in w and s.get(sk) != w[ek]:
+                bad += 1
+                if bad <= 5:
+                    errs.append("Q04: stage %d.%d %s = %r, intended %r" % (k[0], k[1], sk, s.get(sk), w[ek]))
+    total = sum(s["numCompleteTasks"] + s["numFailedTasks"] + s["numKilledTasks"] for s in body["Q04"])
+    if total != exp["totals"]["terminal_attempts"]:
+        errs.append("Q04: %d terminal task attempts, intended %d" % (total, exp["totals"]["terminal_attempts"]))
+    if len(body["Q05"]) != exp["executors"]:
+        errs.append("Q05: %d executors, intended %d" % (len(body["Q05"]), exp["executors"]))
+    la = exp["largest_stage_attempt"]
+    q7 = body["Q07"]
+    if (q7.get("stageId"), q7.get("attemptId")) != (la["stage_id"], la["attempt_id"]):
+        errs.append("Q07: wrong stage attempt")
+    q9 = body["Q09"]
+    if len(q9) != min(5, want[(la["stage_id"], la["attempt_id"])]["terminal_attempts"]) or \
+            [t["duration"] for t in q9] != sorted((t["duration"] for t in q9), reverse=True):
+        errs.append("Q09: not the five slowest tasks in order")
+    if len(body["Q10"]) != exp["sql_executions"]:
+        errs.append("Q10: %d SQL executions, intended %d" % (len(body["Q10"]), exp["sql_executions"]))
+    return errs
+
+
+def shs_once(vol, exp, cfg, rep, kind):
+    qs = queries(exp)
+    c = Container(vol, cfg)
+    rec = {"rep": rep, "kind": kind, "load_before": [round(x, 2) for x in os.getloadavg()]}
+    try:
+        c.start()
+        rec["docker_run_ms"] = round((c.t_running - c.t0) * 1000, 1)
+        rec["fetcher_ready_ms"] = round((c.t_fetcher - c.t0) * 1000, 1)
+        lst = c.call(op="wait_listed", app=exp["app_id"], timeout=cfg["timeout"])
+        rec["listed"] = lst["listed"]
+        rec["listed_ms"] = round((time.monotonic() - c.t0) * 1000, 1)
+        if not lst["listed"]:
+            rec["error"] = "not listed within %d s" % cfg["timeout"]
+            rec["container_log_tail"] = docker("logs", "--tail", "40", SHS_NAME).stderr[-4000:]
+            return rec, None
+        first_path = dict((q[0], q[2]) for q in qs)[FIRST]
+        r = c.call(op="get", path=first_path)
+        rec["cold_first_answer_ms"] = round((time.monotonic() - c.t0) * 1000, 1)
+        rec["first_answer_request_ms"] = round(r["ms"], 1)
+        answers = {FIRST: r}
+        rec["first_pass_ms"] = {FIRST: round(r["ms"], 1)}
+        for qid, _, path in qs:
+            if qid == FIRST:
+                continue
+            a = c.call(op="get", path=path)
+            answers[qid] = a
+            rec["first_pass_ms"][qid] = round(a["ms"], 1)
+        rec["cold_all_answers_ms"] = round((time.monotonic() - c.t0) * 1000, 1)
+        errs = validate_answers(exp, answers, qs)
+        canon = {}
+        for qid, a in answers.items():
+            if a.get("status") == 200:
+                canon[qid] = canonical(base64.b64decode(a["body"]))
+        warm = {qid: [] for qid, _, _ in qs}
+        for _ in range(cfg["warm_passes"]):
+            for qid, _, path in qs:
+                a = c.call(op="get", path=path)
+                warm[qid].append(round(a["ms"], 1))
+                if a.get("status") != 200 or canonical(base64.b64decode(a["body"])) != canon.get(qid):
+                    errs.append("%s: warm answer differs from the first answer" % qid)
+        rec["warm_ms"] = warm
+        mem = c.call(op="mem")
+        rec["memory"] = {
+            "cgroup_peak_bytes": mem["cgroup_peak"], "cgroup_current_bytes": mem["cgroup_current"],
+            "cgroup_max": mem["cgroup_max"], "cgroup_stat": mem["cgroup_stat"],
+            "cgroup_oom_events": mem["cgroup_events"],
+            "jvm_peak_rss_bytes": mem["java"].get("VmHWM"), "jvm_rss_bytes": mem["java"].get("VmRSS"),
+            "fetcher_peak_rss_bytes": mem["fetcher"].get("VmHWM"),
+            "sampled_peak_cgroup_bytes": max((s[1] for s in c.samples), default=None),
+            "sampled_peak_anon_bytes": max((s[2] for s in c.samples), default=None),
+            "docker_stats_peak_bytes": max((parse_mem_usage(s[1]) or 0 for s in c.stats), default=None),
+            "docker_stats_samples": len(c.stats), "cgroup_samples": len(c.samples)}
+        rec["jvm_cmdline"] = mem["java_cmdline"]
+        rec["validated"] = not errs
+        rec["validation_errors"] = errs[:20]
+        if errs:
+            logs = docker("logs", SHS_NAME).stderr
+            rec["container_log_errors"] = [l[:400] for l in logs.splitlines()
+                                           if "Error" in l or "Exception" in l][:20]
+            for qid, a in answers.items():
+                if a.get("status") not in (200, None) and a.get("body"):
+                    rec.setdefault("error_bodies", {})[qid] = base64.b64decode(a["body"]).decode("utf-8", "replace")[:600]
+        rec["answers"] = {qid: {"path": answers[qid]["path"], "status": answers[qid].get("status"),
+                                "bytes": answers[qid].get("bytes"),
+                                "canonical_sha256": digest(canon[qid]) if qid in canon else None}
+                          for qid, _, _ in qs}
+        rec["samples"] = c.samples
+        rec["docker_stats"] = c.stats
+        return rec, canon
+    except Exception as e:  # recorded, never hidden
+        rec["error"] = repr(e)[:2000]
+        rec["container_log_tail"] = docker("logs", "--tail", "40", SHS_NAME).stderr[-4000:]
+        st = docker("inspect", "-f", "{{.State.OOMKilled}} {{.State.ExitCode}}", SHS_NAME)
+        rec["container_state"] = st.stdout.strip()
+        return rec, None
+    finally:
+        c.close()
+
+
+def run_shs(a, validate_only=False):
+    root, man, exp = load_case(a.case)
+    cfg = {"heap": a.heap, "mem": a.mem, "cpus": a.cpus, "store": a.store, "nice": a.nice,
+           "warm_passes": 0 if validate_only else a.warm_passes, "timeout": a.timeout}
+    reps = 1 if validate_only else 1 + a.reps
+    run_dir = make_run_dir("validate" if validate_only else "shs", a.case, a.variant)
+    print("History Server, %s/%s: %d run(s), heap %s, container cap %s, %s CPUs, %s store" % (
+        a.case, a.variant, reps, a.heap, a.mem, a.cpus, a.store), flush=True)
+    waited = wait_for_quiet()
+    vol, stage_s = stage_volume(man, a.variant)
+    results = {"arm": "shs", "case": a.case, "variant": a.variant, "config": cfg, "image": SHS_IMAGE,
+               "spark_history_opts": Container(vol, cfg).opts(), "log": log_summary(man, a.variant),
+               "host": host_facts(), "docker": docker_facts(), "staging_seconds": round(stage_s, 1),
+               "waited_for_other_spark_s": waited, "queries": queries(exp), "runs": []}
+    ref = None
+    try:
+        for i in range(reps):
+            wait_for_quiet()
+            kind = "first" if i == 0 else "warm"
+            rec, canon = shs_once(vol, exp, cfg, i, kind)
+            results["runs"].append(rec)
+            ok = rec.get("validated")
+            print("  run %d (%s): listed %s ms, first answer %s ms, all %s ms, JVM peak %s, cgroup peak %s, %s" % (
+                i, kind, rec.get("listed_ms"), rec.get("cold_first_answer_ms"), rec.get("cold_all_answers_ms"),
+                mib(rec.get("memory", {}).get("jvm_peak_rss_bytes")), mib(rec.get("memory", {}).get("cgroup_peak_bytes")),
+                "valid" if ok else "INVALID: %s" % (rec.get("error") or rec.get("validation_errors"))), flush=True)
+            if ok and ref is None:
+                ref = canon
+                save_reference(a.case, a.variant, exp, canon)
+            if not ok and i == 0:
+                break
+    finally:
+        docker("volume", "rm", "-f", vol)
+    results["summary"] = summarise_shs(results["runs"])
+    write_results(run_dir, results)
+    return results
+
+
+def save_reference(case, variant, exp, canon):
+    d = os.path.join(OUT, "answers")
+    os.makedirs(d, exist_ok=True)
+    qs = queries(exp)
+    ref = {"case": case, "variant": variant, "app_id": exp["app_id"],
+           "answers": {qid: {"path": path, "canonical": canon[qid], "canonical_sha256": digest(canon[qid])}
+                       for qid, _, path in qs if qid in canon}}
+    with open(os.path.join(d, "%s-%s.json" % (case, variant)), "w") as f:
+        json.dump(ref, f)
+
+
+def load_reference(case, variant):
+    d = os.path.join(OUT, "answers")
+    for v in (variant, "plain", "zstd", "rolling"):
+        p = os.path.join(d, "%s-%s.json" % (case, v))
+        if os.path.exists(p):
+            return json.load(open(p))
+    return None
+
+
+def summarise_shs(runs):
+    ok = [r for r in runs if r.get("validated")]
+    first = [r for r in ok if r["kind"] == "first"]
+    warm = [r for r in ok if r["kind"] == "warm"]
+    s = {"valid_runs": len(ok), "invalid_runs": len(runs) - len(ok)}
+    for label, rs in (("first", first), ("warm", warm)):
+        s[label] = {
+            "listed_ms": summarise([r["listed_ms"] for r in rs]),
+            "cold_first_answer_ms": summarise([r["cold_first_answer_ms"] for r in rs]),
+            "cold_all_answers_ms": summarise([r["cold_all_answers_ms"] for r in rs]),
+            "jvm_peak_rss_bytes": summarise([r["memory"]["jvm_peak_rss_bytes"] for r in rs]),
+            "cgroup_peak_bytes": summarise([r["memory"]["cgroup_peak_bytes"] for r in rs]),
+            "docker_stats_peak_bytes": summarise([r["memory"]["docker_stats_peak_bytes"] for r in rs]),
+        }
+    if ok:
+        s["warm_retrieval_ms"] = {qid: summarise([x for r in ok for x in r["warm_ms"][qid]]) for qid in ok[0]["warm_ms"]}
+        s["first_pass_ms"] = {qid: summarise([r["first_pass_ms"][qid] for r in ok]) for qid in ok[0]["first_pass_ms"]}
+    return s
+
+
+# ------------------------------------------------------------------ CLI arms (Bloodpipe and the prototype)
+
+def time_cmd():
+    if sys.platform == "darwin":
+        return ["/usr/bin/time", "-l"]
+    return ["/usr/bin/time", "-v"]
+
+
+def parse_time(stderr):
+    """Peak RSS in bytes from /usr/bin/time, normalised across platforms."""
+    m = re.search(r"(\d+)\s+maximum resident set size", stderr)   # macOS: bytes
+    if m:
+        out = {"peak_rss_bytes": int(m.group(1))}
+        m2 = re.search(r"(\d+)\s+peak memory footprint", stderr)
+        if m2:
+            out["peak_footprint_bytes"] = int(m2.group(1))
+        return out
+    m = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", stderr)  # Linux: KiB
+    if m:
+        return {"peak_rss_bytes": int(m.group(1)) * 1024}
+    return {"peak_rss_bytes": None}
+
+
+def strip_time(stderr):
+    """Remove /usr/bin/time's own report from a process's stderr."""
+    if sys.platform == "darwin":
+        i = stderr.rfind("real")
+        j = stderr.rfind("\n", 0, i)
+        return stderr[:j + 1] if i >= 0 else stderr
+    i = stderr.find("\tCommand being timed:")
+    return stderr[:i] if i >= 0 else stderr
+
+
+class ScratchWatch:
+    """Track the high-water mark of bytes under a private temporary directory."""
+
+    def __init__(self, path):
+        self.path, self.peak, self.stop = path, 0, threading.Event()
+
+    def size(self):
+        total = 0
+        for dp, _, fs in os.walk(self.path):
+            for f in fs:
+                try:
+                    total += os.lstat(os.path.join(dp, f)).st_size
+                except OSError:
+                    pass
+        return total
+
+    def run(self):
+        while not self.stop.is_set():
+            self.peak = max(self.peak, self.size())
+            self.stop.wait(0.05)
+
+    def __enter__(self):
+        self.t = threading.Thread(target=self.run, daemon=True)
+        self.t.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        self.t.join()
+        self.peak = max(self.peak, self.size())
+
+
+def run_cli(argv, nice, timeout):
+    scratch = tempfile.mkdtemp(prefix="scratch-", dir=os.path.join(OUT, "tmp"))
+    os.chmod(scratch, 0o700)
+    env = {"PATH": "/usr/bin:/bin", "TMPDIR": scratch, "LC_ALL": "C", "TZ": "UTC"}
+    cmd = ["nice", "-n", str(nice)] + time_cmd() + argv
+    rec = {"load_before": [round(x, 2) for x in os.getloadavg()]}
+    with ScratchWatch(scratch) as sw:
+        t0 = time.monotonic()
+        try:
+            p = subprocess.run(cmd, capture_output=True, env=env, timeout=timeout)
+            rec["wall_ms"] = round((time.monotonic() - t0) * 1000, 1)
+            rec["exit"] = p.returncode
+            err = p.stderr.decode("utf-8", "replace")
+            rec.update(parse_time(err))
+            rec["stderr_tail"] = scrub(strip_time(err)[-600:])
+            out = p.stdout
+        except subprocess.TimeoutExpired:
+            rec["wall_ms"] = None
+            rec["exit"] = "timeout"
+            out = b""
+    rec["scratch_peak_bytes"] = sw.peak
+    rec["scratch_left_bytes"] = sw.size()
+    shutil.rmtree(scratch, ignore_errors=True)
+    return rec, out
+
+
+def probe(argv_prefix, mode):
+    """True if the binary answers on a small committed fixture; else the reason."""
+    fx = os.path.join(REPO, "fixtures", "spark", "4.1.4", "plain", "events", "local-1798569272368")
+    argv = argv_prefix + (["api", fx, "/applications"] if mode == "api" else ["analyse", fx, "--json"])
+    try:
+        p = subprocess.run(argv, capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return "cannot run: %s" % scrub(str(e))
+    if p.returncode != 0:
+        return "exit %d on the probe (%s)" % (p.returncode, scrub(p.stderr.decode("utf-8", "replace").strip()[:200]))
+    try:
+        json.loads(p.stdout)
+    except ValueError:
+        return "probe output is not JSON"
+    return True
+
+
+def validate_analyse(exp, out):
+    try:
+        d = json.loads(out)
+    except ValueError:
+        return ["output is not JSON"]
+    errs = []
+    r = d.get("result") or {}
+    t = exp["totals"]
+    tasks = r.get("tasks") or {}
+    if d.get("status") != "complete":
+        errs.append("status %s" % d.get("status"))
+    if tasks.get("success") != t["complete"]:
+        errs.append("tasks.success %s, intended %d" % (tasks.get("success"), t["complete"]))
+    if tasks.get("killed") != t["killed"]:
+        errs.append("tasks.killed %s, intended %d" % (tasks.get("killed"), t["killed"]))
+    if (tasks.get("failed") or 0) + (tasks.get("other") or 0) != t["failed"]:
+        errs.append("tasks.failed+other %s, intended %d" % ((tasks.get("failed") or 0) + (tasks.get("other") or 0), t["failed"]))
+    if tasks.get("speculative") != t["speculative"]:
+        errs.append("tasks.speculative %s, intended %d" % (tasks.get("speculative"), t["speculative"]))
+    jobs = r.get("jobs") or {}
+    if jobs.get("succeeded") != t["jobs"] - t["failed_jobs"] or jobs.get("failed") != t["failed_jobs"]:
+        errs.append("jobs %s, intended %d succeeded and %d failed" % (jobs, t["jobs"] - t["failed_jobs"], t["failed_jobs"]))
+    return errs
+
+
+def run_cli_arm(a, arm):
+    root, man, exp = load_case(a.case)
+    os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
+    if arm == "bloodpipe":
+        prefix = [os.path.abspath(a.bin)]
+        mode = a.mode
+    else:
+        prefix = [sys.executable, "-I", os.path.join(REPO, "proto", "bloodpipe_proto.py")]
+        mode = "api"
+        if a.variant != "plain":
+            sys.exit("the prototype reads plain single-file logs only")
+    run_dir = make_run_dir(arm + ("-" + mode if arm == "bloodpipe" else ""), a.case, a.variant)
+    results = {"arm": arm, "mode": mode, "case": a.case, "variant": a.variant, "command": [scrub(x) for x in prefix],
+               "claim": arm == "bloodpipe", "log": log_summary(man, a.variant), "host": host_facts(),
+               "nice": a.nice, "runs": []}
+    if arm == "proto":
+        results["note"] = "Non-claim reference only: a throwaway Python prototype, never a Bloodpipe result."
+    ok = probe(prefix, mode)
+    if ok is not True:
+        results["skipped"] = ok
+        print("%s %s: skipped: %s" % (arm, mode, ok), flush=True)
+        write_results(run_dir, results)
+        return results
+    path = log_path(man, a.variant)
+    ref = None
+    if mode == "api":
+        ref = load_reference(a.case, a.variant)
+        if ref is None:
+            sys.exit("no History Server reference answers for %s: run `run.py shs %s` first; "
+                     "no timing is accepted without them" % (a.case, a.case))
+        results["reference"] = {"variant": ref["variant"],
+                                "digests": {q: v["canonical_sha256"] for q, v in ref["answers"].items()}}
+    qs = queries(exp)
+    decoded = man["counts"]["decoded_bytes"]
+    for i in range(1 + a.reps):
+        rec = {"rep": i, "kind": "first" if i == 0 else "warm"}
+        errs = []
+        if mode == "analyse":
+            r, out = run_cli(prefix + ["analyse", path, "--json"], a.nice, a.timeout)
+            rec.update(r)
+            if r["exit"] not in (0,):
+                errs.append("exit %s" % r["exit"])
+            errs += validate_analyse(exp, out)
+            rec["output_sha256"] = digest(out)
+        else:
+            order = [FIRST] + [q for q, _, _ in qs if q != FIRST]
+            paths = dict((q, p) for q, _, p in qs)
+            rec["queries"] = {}
+            for qid in order:
+                r, out = run_cli(prefix + ["api", path, paths[qid]], a.nice, a.timeout)
+                if r["exit"] != 0:
+                    errs.append("%s exit %s" % (qid, r["exit"]))
+                else:
+                    try:
+                        c = canonical(out)
+                        if c != ref["answers"][qid]["canonical"]:
+                            errs.append("%s differs from the History Server" % qid)
+                    except (ValueError, KeyError):
+                        errs.append("%s is not JSON or has no reference" % qid)
+                r["output_sha256"] = digest(out)
+                rec["queries"][qid] = r
+            first = rec["queries"][FIRST]
+            rec.update(wall_ms=first["wall_ms"], exit=first["exit"], peak_rss_bytes=first.get("peak_rss_bytes"),
+                       scratch_peak_bytes=first["scratch_peak_bytes"])
+            rec["all_queries_wall_ms"] = round(sum(q["wall_ms"] or 0 for q in rec["queries"].values()), 1)
+            rec["max_query_peak_rss_bytes"] = max((q.get("peak_rss_bytes") or 0) for q in rec["queries"].values())
+        rec["validated"] = not errs
+        rec["validation_errors"] = errs[:20]
+        if rec.get("wall_ms"):
+            rec["throughput_decoded_mib_s"] = round(decoded / 2**20 / (rec["wall_ms"] / 1000), 1)
+            rec["throughput_attempts_s"] = round(man["counts"]["terminal_attempts"] / (rec["wall_ms"] / 1000))
+        results["runs"].append(rec)
+        print("  %s %s run %d: %s ms, peak RSS %s, scratch %s, exit %s, %s" % (
+            arm, mode, i, rec.get("wall_ms"), mib(rec.get("peak_rss_bytes")), mib(rec.get("scratch_peak_bytes")),
+            rec.get("exit"), "valid" if rec["validated"] else "INVALID: %s" % errs[:3]), flush=True)
+        if not rec["validated"] and i == 0:
+            break
+    ok = [r for r in results["runs"] if r["validated"]]
+    results["summary"] = {
+        "valid_runs": len(ok), "invalid_runs": len(results["runs"]) - len(ok),
+        "first": {k: summarise([r.get(k) for r in ok if r["kind"] == "first"])
+                  for k in ("wall_ms", "peak_rss_bytes", "scratch_peak_bytes", "all_queries_wall_ms", "max_query_peak_rss_bytes")},
+        "warm": {k: summarise([r.get(k) for r in ok if r["kind"] == "warm"])
+                 for k in ("wall_ms", "peak_rss_bytes", "scratch_peak_bytes", "all_queries_wall_ms", "max_query_peak_rss_bytes",
+                           "throughput_decoded_mib_s", "throughput_attempts_s")},
+        "exit_statuses": sorted({str(r.get("exit")) for r in results["runs"]}),
+    }
+    write_results(run_dir, results)
+    return results
+
+
+# ------------------------------------------------------------------ results
+
+def mib(b):
+    return "%.1f MiB" % (b / 2**20) if b else "n/a"
+
+
+def log_summary(man, variant):
+    o = variant_entry(man, variant)
+    return {"case": man["case"], "variant": variant, "app_id": man["app_id"],
+            "terminal_attempts": man["counts"]["terminal_attempts"], "stage_attempts": man["counts"]["stage_attempts"],
+            "decoded_bytes": man["counts"]["decoded_bytes"], "decoded_sha256": man["counts"]["decoded_sha256"],
+            "encoded_bytes": sum(f["bytes"] for f in o["files"]), "files": len(o["files"]),
+            "file_sha256": [f["sha256"] for f in o["files"]], "generator_version": man["generator_version"],
+            "seed": man["seed"]}
+
+
+def make_run_dir(arm, case, variant):
+    d = os.path.join(OUT, "runs", "%s-%s-%s-%s" % (now_stamp(), arm, case, variant))
+    os.makedirs(d)
+    return d
+
+
+def write_results(run_dir, results):
+    with open(os.path.join(run_dir, "results.json"), "w") as f:
+        json.dump(results, f, indent=1)
+    print("results: %s" % os.path.relpath(os.path.join(run_dir, "results.json"), REPO), flush=True)
+
+
+# ------------------------------------------------------------------ main
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("host")
+
+    def common(p, variant="plain"):
+        p.add_argument("case")
+        p.add_argument("--variant", default=variant, choices=["plain", "zstd", "rolling"])
+        p.add_argument("--reps", type=int, default=10, help="warm repetitions after the first run (default 10)")
+        p.add_argument("--nice", type=int, default=10)
+        p.add_argument("--timeout", type=int, default=3600)
+
+    for name in ("validate", "shs"):
+        p = sub.add_parser(name)
+        common(p)
+        p.add_argument("--heap", default="2g", help="SPARK_DAEMON_MEMORY, the JVM -Xmx (default 2g)")
+        p.add_argument("--mem", default="2560m", help="container memory cap, no swap (default 2560m)")
+        p.add_argument("--cpus", default="2")
+        p.add_argument("--store", default="memory", choices=["memory", "disk"],
+                       help="memory: the default in-memory KV store; disk: spark.history.store.path")
+        p.add_argument("--warm-passes", type=int, default=10, help="query-set passes per container after the first")
+    p = sub.add_parser("bloodpipe")
+    common(p)
+    p.add_argument("--bin", default=os.path.join(REPO, "bloodpipe"))
+    p.add_argument("--mode", default="api", choices=["api", "analyse"])
+    p = sub.add_parser("proto")
+    common(p)
+    a = ap.parse_args()
+
+    def stop(*_):
+        docker("rm", "-f", SHS_NAME)
+        sys.exit(130)
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+
+    if a.cmd == "host":
+        print(json.dumps({"host": host_facts(), "docker": docker_facts()}, indent=1))
+    elif a.cmd == "validate":
+        r = run_shs(a, validate_only=True)
+        run = r["runs"][0] if r["runs"] else {}
+        ok = bool(run.get("validated"))
+        root, man, exp = load_case(a.case)
+        out = os.path.join(root, "validation-%s.json" % a.variant)
+        with open(out, "w") as f:
+            json.dump({"case": a.case, "variant": a.variant, "loaded": run.get("listed"), "validated": ok,
+                       "errors": run.get("validation_errors") or run.get("error"),
+                       "stage_attempts_listed": exp["totals"]["stage_attempts"] + exp["totals"]["skipped_stages"] if ok else None,
+                       "terminal_attempts": exp["totals"]["terminal_attempts"] if ok else None,
+                       "image": SHS_IMAGE, "listed_ms": run.get("listed_ms"),
+                       "cold_first_answer_ms": run.get("cold_first_answer_ms")}, f, indent=1)
+        print("%s/%s: %s" % (a.case, a.variant, "History Server counts equal the generator's" if ok else "FAILED"))
+        sys.exit(0 if ok else 1)
+    elif a.cmd == "shs":
+        r = run_shs(a)
+        sys.exit(0 if r["summary"]["invalid_runs"] == 0 and r["summary"]["valid_runs"] else 1)
+    else:
+        r = run_cli_arm(a, a.cmd)
+        sys.exit(0 if r.get("skipped") or (r["summary"]["invalid_runs"] == 0) else 1)
+
+
+if __name__ == "__main__":
+    main()

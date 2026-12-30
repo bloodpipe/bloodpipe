@@ -1,0 +1,52 @@
+namespace bloodpipe
+
+// The ceilings of brief section 13 (spec LIM-01; data-model.md Limits;
+// research R9). The binary always uses `Limits.brief()`; only tests build
+// smaller values, through the library entry point, so no runtime switch or
+// environment variable can change a limit.
+
+@derive(Copy, Eq, std.Show)
+pub struct Limits {
+    /// Decoded bytes per line; a longer line is OVERSIZED_RECORD.
+    pub max_line_bytes: u64 = 16_777_216
+    /// JSON nesting depth, counting the record's own object as level 1. Fixed by
+    /// `std.json.MAX_DEPTH`, which `std.json.Pull` enforces.
+    pub max_depth: u64 = 128
+    /// Bytes of the input file (plain file or ZIP archive), checked at open.
+    pub max_input_bytes: u64 = 68_719_476_736
+    /// Decoded bytes per application (a ZIP member's declared and decoded size).
+    pub max_decoded_bytes: u64 = 68_719_476_736
+    /// ZIP central-directory entries, checked against the end record.
+    pub max_archive_entries: u64 = 10_000
+    /// ZIP central-directory bytes, checked against the end record.
+    pub max_central_directory_bytes: u64 = 16_777_216
+    /// ZIP member name bytes; a longer name is UNSAFE_ARCHIVE_MEMBER.
+    pub max_member_name_bytes: u64 = 1_024
+    /// Staged compressed input the Deflate decoder may hold before it is drained.
+    pub inflate_stage_high_bytes: u64 = 262_144
+    /// Distinct job IDs.
+    pub max_jobs: u64 = 100_000
+    /// Distinct stage attempts, provisional legacy keys included.
+    pub max_stage_attempts: u64 = 100_000
+    /// Task-end records stored, repeats included (plan item 6).
+    pub max_task_ends: u64 = 10_000_000
+    /// Task-start records stored, repeats included.
+    pub max_task_starts: u64 = 10_000_000
+    /// Scratch storage, charged before each run is written.
+    pub max_scratch_bytes: u64 = 4_294_967_296
+    /// Records held in memory before a sorted run is written (ADR 0004).
+    pub spill_buffer_records: u64 = 262_144
+    /// Findings returned; the rest are counted in findings_omitted.
+    pub max_findings: u64 = 50
+    /// Warning groups returned; the rest are counted in warnings_omitted.
+    pub max_warning_groups: u64 = 50
+    /// Slow tasks per stage attempt.
+    pub max_slow_tasks: u64 = 5
+    /// Spark Version bytes; a longer value is INVALID_VERSION.
+    pub max_version_bytes: u64 = 64
+    /// App ID and App Attempt ID bytes; a longer value is INVALID_RECORD.
+    pub max_identity_bytes: u64 = 1_024
+}
+
+/// The brief's defaults. Only `main.blood` calls this in the product.
+pub fn Limits.brief() -> Limits { Limits {} }

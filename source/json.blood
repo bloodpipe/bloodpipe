@@ -1,0 +1,28 @@
+namespace bloodpipe
+
+// The shared JSON pull parser of the reading layer (contracts/reading-layer.md
+// `json.pull`; RL-01; research R6). It has no event semantics: `analyse`
+// projects approved keys through it, and 001b's `api` applies Spark's own
+// number coercions to `json_raw`.
+
+/// A strict RFC 8259 pull parser over one record: lone UTF-16 surrogates are
+/// refused, and nesting is limited to `std.json.MAX_DEPTH` (128) levels.
+pub fn json_pull(bytes: [u8]) -> std.json.Pull from { bytes } {
+    std.json.Pull.with_surrogates(bytes, .Reject)
+}
+
+/// Reads the value at the parser's position as an exact u64 counter. A value
+/// that is not a number, or a number `parse_counter` refuses, fails with the
+/// reason; JSON syntax errors fail `std.json.Bad`.
+pub fn json_counter(mut p: std.json.Pull) -> u64 fails { std.json.Bad, NumError } {
+    if !(p.peek_kind()? is .Number) {
+        p.skip_value()?
+        fail NumError { why: .NotNumber }
+    }
+    parse_counter(json_raw(mut p)?)?
+}
+
+/// The raw text of the number at the parser's position, unchanged.
+pub fn json_raw(mut p: std.json.Pull) -> [u8] from { p } fails { std.json.Bad } {
+    p.read_raw()?
+}

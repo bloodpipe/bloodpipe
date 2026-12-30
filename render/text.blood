@@ -1,0 +1,213 @@
+namespace bloodpipe
+
+// Text mode (contracts/text-output.md; TXT-01 to TXT-03). Plain ASCII and LF,
+// no colour or control sequence, independent of terminal width, locale and
+// time zone. Every value is a number, a registry code, a fixed label, or the
+// Spark version and allowlisted settings after their grammars. All arithmetic
+// is exact integer arithmetic; rounding is half away from zero.
+
+const BYTE_UNITS: [str; 8] = ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB"]
+
+/// Hundredths as "W.HH".
+priv fn hundredths(h: Sum) -> str fails { std.DivByZero } {
+    let (whole, cents) = sum_div_rem(h, 100)?
+    let s = whole.to_dec()
+    s.push(".")
+    if cents < 10 { s.push("0") }
+    std.text.push_u64(mut s, cents)
+    s
+}
+
+priv fn sum_div_rem(a: Sum, d: u64) -> (Sum, u64) fails { std.DivByZero } {
+    let (q, r) = uint.U128.div_rem_u64(uint.U128.from_halves(a.high(), a.low()), d)?
+    (Sum.from_halves(uint.U128.high_u64(q), uint.U128.low_u64(q)), r)
+}
+
+priv fn sum_div(a: Sum, b: Sum) -> Sum fails { std.DivByZero } {
+    let q = uint.U128.div(uint.U128.from_halves(a.high(), a.low()), uint.U128.from_halves(b.high(), b.low()))?
+    Sum.from_halves(uint.U128.high_u64(q), uint.U128.low_u64(q))
+}
+
+/// A duration given as twice its milliseconds: `850 ms`, `999.5 ms`, `12.00 s`.
+pub fn duration_text_twice(twice: Sum) -> str fails { ArithOverflow, std.DivByZero } {
+    if twice.lt(Sum.of(2000)) { return "${half_ms(twice)} ms" }
+    // Seconds to two places: round(twice / 20) hundredths.
+    let h = sum_div(twice.plus(Sum.of(10))?, Sum.of(20))?
+    "${hundredths(h)?} s"
+}
+
+pub fn duration_text(ms: Sum) -> str fails { ArithOverflow, std.DivByZero } {
+    duration_text_twice(ms.times(2)?)?
+}
+
+pub fn duration_text_u64(ms: u64) -> str fails { ArithOverflow, std.DivByZero } {
+    duration_text(Sum.of(ms))?
+}
+
+/// Bytes: whole below 1 KiB, else the largest IEC unit not above the value.
+pub fn bytes_text(v: Sum) -> str fails { ArithOverflow, std.DivByZero } {
+    if v.lt(Sum.of(1024)) { return "${v.to_dec()} B" }
+    let unit = Sum.of(1024)
+    let k: u64 = 0
+    while k < 7 {
+        let next = unit.times(1024)?
+        if v.lt(next) { break }
+        unit = next
+        k += 1
+    }
+    // round(v * 100 / unit) = floor((200 v + unit) / (2 unit)).
+    let h = sum_div(v.times(200)?.plus(unit)?, unit.times(2)?)?
+    "${hundredths(h)?} ${BYTE_UNITS[k]}"
+}
+
+pub fn plural(n: u64, word: str) -> str {
+    if n == 1 { "1 $word" } else { "$n ${word}s" }
+}
+
+priv fn opt_duration(v: Option<Sum>) -> str fails { ArithOverflow, std.DivByZero } {
+    match v {
+        .Some(x) => duration_text(x)?,
+        .None => "n/a",
+    }
+}
+
+priv fn opt_bytes(v: Option<Sum>) -> str fails { ArithOverflow, std.DivByZero } {
+    match v {
+        .Some(x) => bytes_text(x)?,
+        .None => "n/a",
+    }
+}
+
+/// One metric's value as text, by key: the first two are durations.
+pub fn metric_text(m: Metrics, k: u64) -> str fails { ArithOverflow, std.DivByZero } {
+    if k == K_RUN || k == K_GC { opt_duration(m.value(k))? } else { opt_bytes(m.value(k))? }
+}
+
+pub const METRIC_LABELS: [str; 8] = [
+    "executor run time", "JVM GC time", "input", "shuffle read", "shuffle write",
+    "disk spill", "memory spill", "max task peak execution memory",
+]
+
+pub fn tasks_line(c: TaskCounts, unmeasured: u64) -> str {
+    "${c.success} success, ${c.failed} failed, ${c.killed} killed, ${c.other} other; ${c.speculative} speculative; $unmeasured without metrics"
+}
+
+pub fn outcome_label(o: StageOutcome) -> str {
+    match o {
+        .Succeeded => "succeeded",
+        .Failed => "FAILED",
+        .Unresolved => "unresolved",
+    }
+}
+
+pub fn finding_sentence(f: Finding) -> str fails { ArithOverflow, std.DivByZero } {
+    match f.evidence {
+        .LongTaskTail { duration_samples, median_twice, max, slowest_task_id } => {
+            "slowest task $slowest_task_id took ${duration_text_u64(max)?}, ${tail_ratio(max, median_twice)?} times the median ${duration_text_twice(median_twice)?}, across ${plural(duration_samples, "sample")}"
+        },
+        .DiskSpill { bytes, measured_attempts } => {
+            "disk spill ${bytes_text(bytes)?} (${bytes.to_dec()} B) across $measured_attempts measured attempts"
+        },
+        .FailedAttempts { failed_count, total_attempts } => {
+            "$failed_count failed of $total_attempts task attempts"
+        },
+    }
+}
+
+pub fn coverage_line(a: Analysis) -> str {
+    let c = a.coverage
+    "Coverage: ${a.status.name()}, ${c.records} records, ${c.ignored} ignored, ${c.invalid} invalid, ${c.unknown} unknown\n"
+}
+
+pub fn wall_time_line(a: Analysis) -> str fails { ArithOverflow, std.DivByZero } {
+    let w = match a.runtime {
+        .Some(ms) => duration_text_u64(ms)?,
+        .None => "n/a",
+    }
+    "Wall time: $w\n"
+}
+
+pub fn jobs_line(a: Analysis) -> str {
+    "Jobs: ${a.jobs.succeeded} succeeded, ${a.jobs.failed} failed, ${a.jobs.unresolved} unresolved\n"
+}
+
+priv fn stage_block(mut s: str, row: StageRow) fails { ArithOverflow, std.DivByZero } {
+    let d = match row.duration {
+        .Some(ms) => duration_text_u64(ms)?,
+        .None => "n/a",
+    }
+    s.push("  stage ${row.stage_id} attempt ${row.attempt_id}: ${outcome_label(row.outcome)}, $d\n")
+    s.push("    tasks: ${tasks_line(row.tasks, row.metrics.unmeasured)}\n")
+    let median = match row.median_twice {
+        .Some(t) => duration_text_twice(t)?,
+        .None => "n/a",
+    }
+    let max = match row.max {
+        .Some(m) => duration_text_u64(m)?,
+        .None => "n/a",
+    }
+    s.push("    durations: median $median, max $max (${plural(row.duration_samples, "sample")})\n")
+    let m = row.metrics
+    s.push("    executor run time ${metric_text(m, K_RUN)?}, shuffle read ${metric_text(m, K_SHUFFLE_READ)?}, shuffle write ${metric_text(m, K_SHUFFLE_WRITE)?}, disk spill ${metric_text(m, K_DISK_SPILL)?}, memory spill ${metric_text(m, K_MEMORY_SPILL)?}\n")
+    if !row.slowest.is_empty() {
+        let parts: Vec<str> = []
+        for t in row.slowest {
+            let p = "task ${t.task_id} ${duration_text_u64(t.duration)?}"
+            if t.speculative == .Some(true) { p.push(" (speculative)") }
+            parts.push(p)
+        }
+        s.push("    slowest: ${std.text.join(parts, ", ")}\n")
+    }
+}
+
+/// The full text report.
+pub fn report_text(a: Analysis, top: u64, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
+    let s = coverage_line(a)
+    let v = a.spark_version.clone() ?? "n/a"
+    s.push("Source: spark, Spark version $v, 1 segment\n")
+    s.push(wall_time_line(a)?)
+    s.push(jobs_line(a))
+    s.push("Tasks: ${tasks_line(a.tasks, a.metrics.unmeasured)}\n\nResource metrics:\n")
+    for k in 0..N_METRICS {
+        s.push("  ${METRIC_LABELS[k]}: ${metric_text(a.metrics, k)?} (${plural(a.metrics.samples[k], "sample")})\n")
+    }
+    s.push("\nSettings:\n")
+    for i in 0..N_SETTINGS {
+        s.push("  ${SETTING_KEYS[i]}: ${a.settings.get(i) ?? "n/a"}\n")
+    }
+    s.push("\n")
+    let (shown, omitted) = capped(a.stages.len(), top)
+    if a.stages.is_empty() {
+        s.push("Stage attempts: none\n")
+    } else {
+        s.push("Stage attempts: $shown shown of ${a.stages.len()}, longest first\n")
+        for i in 0..shown { stage_block(mut s, a.stages[i])? }
+        if omitted > 0 { s.push("  and $omitted more stage attempts\n") }
+    }
+    s.push("\n")
+    let (fshown, fomitted) = capped(a.findings.len(), limits.max_findings)
+    if a.findings.is_empty() {
+        s.push("Findings: none\n")
+    } else {
+        s.push("Findings: ${a.findings.len()}\n")
+        for i in 0..fshown {
+            let f = a.findings[i]
+            s.push("  stage ${f.stage_id} attempt ${f.attempt_id}, ${f.code.name()}: ${finding_sentence(f)?}\n")
+        }
+        if fomitted > 0 { s.push("  and $fomitted more findings\n") }
+    }
+    s.push("\n")
+    let (wshown, womitted) = capped(a.warnings.len(), limits.max_warning_groups)
+    if a.warnings.is_empty() {
+        s.push("Warnings: none\n")
+    } else {
+        s.push("Warnings: ${a.warnings.len()}\n")
+        for i in 0..wshown {
+            let g = a.warnings[i]
+            let where_at = if g.line is .Some(l) { " (first at line $l)" } else { "" }
+            s.push("  ${g.code.name()}: ${plural(g.count, "occurrence")}$where_at\n")
+        }
+        if womitted > 0 { s.push("  and $womitted more warning groups\n") }
+    }
+    s
+}

@@ -1,0 +1,71 @@
+namespace bloodpipe
+
+// The Spark Version grammar and the tested matrix (spec RP-08, RP-10;
+// data-model.md ApplicationState.spark_version):
+// ^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){1,3}(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$
+// at most 64 bytes. It admits only ASCII letters, digits, `.` and `-`.
+
+pub const MAX_VERSION_BYTES: u64 = 64
+
+/// `TESTED_SPARK_VERSIONS`: the versions FX1 pins, compared byte for byte.
+pub const TESTED_SPARK_VERSIONS: [str; 2] = ["3.5.10", "4.1.4"]
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn is_alnum(c: u8) -> bool {
+    is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+/// Reads one numeric part at `at`: `0` or 1 to 9 digits without a leading
+/// zero. Answers the index after it, or `std.u64.MAX` when none is there.
+priv fn numeric_part(v: [u8], at: u64) -> u64 {
+    let n = v.len()
+    if at >= n || !is_digit(v[at]) { return std.u64.MAX }
+    if v[at] == '0' { return at + 1 }
+    let i = at
+    while i < n && is_digit(v[i]) { i += 1 }
+    if i - at > 9 { return std.u64.MAX }
+    i
+}
+
+pub fn valid_spark_version(v: [u8]) -> bool {
+    let n = v.len()
+    if n == 0 || n > MAX_VERSION_BYTES { return false }
+    let i = numeric_part(v, 0)
+    if i == std.u64.MAX { return false }
+    let parts: u64 = 1
+    while i < n && v[i] == '.' && parts < 4 {
+        let j = numeric_part(v, i + 1)
+        if j == std.u64.MAX { return false }
+        i = j
+        parts += 1
+    }
+    if parts < 2 { return false }
+    if i == n { return true }
+    if v[i] != '-' { return false }
+    // The suffix: alphanumeric runs separated by single `.` or `-`.
+    i += 1
+    loop {
+        let start = i
+        while i < n && is_alnum(v[i]) { i += 1 }
+        if i == start { return false }
+        if i == n { return true }
+        if v[i] != '.' && v[i] != '-' { return false }
+        i += 1
+    }
+}
+
+/// Whether a valid version is in the tested matrix; outside it, the version
+/// raises the informational UNTESTED_VERSION.
+pub fn is_tested_version(v: [u8]) -> bool {
+    for t in TESTED_SPARK_VERSIONS {
+        if v.len() == t.len() {
+            let same = true
+            for i in 0..v.len() {
+                if v[i] != t.byte(i) { same = false }
+            }
+            if same { return true }
+        }
+    }
+    false
+}

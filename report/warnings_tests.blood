@@ -1,0 +1,131 @@
+namespace bloodpipe
+
+// Warning tally, grouping and strict detection order (tasks.md T014;
+// FR-02.2, FR-02.3; contracts/registry.md; oracle OQ-15).
+
+test "occurrences group by code with a count and the smallest located line" {
+    let t = Tally.new()
+    t.add(.InvalidRecord, .Read, 12)
+    t.add(.InvalidRecord, .Read, 5)
+    t.add(.InvalidRecord, .Read, 9)
+    t.add(.DuplicateEvent, .Read, 22)
+    let (groups, omitted) = tally_groups(t, 50)
+    assert omitted == 0
+    assert groups == [
+        WarningGroup { code: .DuplicateEvent, line: .Some(22), count: 1 },
+        WarningGroup { code: .InvalidRecord, line: .Some(5), count: 3 },
+    ]
+}
+
+test "end-of-input codes carry a null segment and line" {
+    let t = Tally.new()
+    t.add_eof(.UnresolvedStage)
+    t.add_eof(.UnresolvedStage)
+    t.add_eof(.MissingApplicationEnd)
+    let (groups, _) = tally_groups(t, 50)
+    assert groups == [
+        WarningGroup { code: .MissingApplicationEnd, line: .None, count: 1 },
+        WarningGroup { code: .UnresolvedStage, line: .None, count: 2 },
+    ]
+}
+
+test "groups sort by code name in byte order, not registry order" {
+    let t = Tally.new()
+    t.add_eof(.UnmatchedTaskStart)
+    t.add(.ConflictingEvent, .Read, 3)
+    t.add_eof(.InputChanged)
+    t.add(.LegacyAttemptId, .Read, 1)
+    let (groups, _) = tally_groups(t, 50)
+    let names: Vec<str> = []
+    for g in groups { names.push(g.code.name()) }
+    assert names == ["CONFLICTING_EVENT", "INPUT_CHANGED", "LEGACY_ATTEMPT_ID", "UNMATCHED_TASK_START"]
+}
+
+test "a lowered Limits.max_warning_groups gives warnings_omitted" {
+    let t = Tally.new()
+    t.add(.InvalidRecord, .Read, 2)
+    t.add(.DuplicateEvent, .Read, 4)
+    t.add_eof(.UnresolvedJob)
+    t.add_eof(.UnresolvedJob)
+    let limits = Limits { max_warning_groups: 2, ..Limits.brief() }
+    let (groups, omitted) = tally_groups(t, limits.max_warning_groups)
+    assert groups.len() == 2
+    assert omitted == 1
+    assert groups[0].code == Code.DuplicateEvent
+    assert groups[1].code == Code.InvalidRecord
+    assert tally_groups(t, 50).0.len() == 3
+}
+
+test "partial status needs a partial-marking code" {
+    let t = Tally.new()
+    t.add(.DuplicateEvent, .Read, 4)
+    t.add(.InvalidVersion, .Read, 1)
+    t.add(.UntestedVersion, .Read, 1)
+    t.add(.LegacyAttemptId, .Read, 2)
+    assert !t.is_partial()
+    t.add_eof(.UnresolvedStage)
+    assert t.is_partial()
+}
+
+test "strict detection follows line order, then registry order on one line" {
+    let t = Tally.new()
+    t.add(.ConflictingEvent, .Read, 30)
+    t.add(.UnknownTaskEndReason, .Read, 14)
+    t.add(.InvalidRecord, .Read, 14)
+    t.add(.DuplicateEvent, .Read, 2)
+    t.add_eof(.UnresolvedStage)
+    assert t.strict_defect(.None) == .Some(.InvalidRecord)
+}
+
+test "strict detection takes quarantines after located defects, then end-of-input codes in registry order" {
+    let t = Tally.new()
+    t.add_eof(.UntimedSuccess)
+    t.add_eof(.MissingApplicationEnd)
+    assert t.strict_defect(.None) == .Some(.MissingApplicationEnd)
+    t.add(.InvalidRecord, .Quarantine, 40)
+    assert t.strict_defect(.None) == .Some(.InvalidRecord)
+    t.add(.ConflictingEvent, .Read, 50)
+    assert t.strict_defect(.None) == .Some(.ConflictingEvent)
+    let none = Tally.new()
+    none.add(.DuplicateEvent, .Read, 3)
+    assert none.strict_defect(.None).is_none()
+}
+
+test "strict detection and a fatal condition (OQ-15)" {
+    let t = Tally.new()
+    t.add(.InvalidRecord, .Read, 30)
+    // A fatal found while reading line 23 wins over a defect after it...
+    assert t.strict_defect(.Some(Fatal { code: .MultipleApplications, phase: .Read, line: 23 })) == .Some(.MultipleApplications)
+    // ...and loses to a defect before it.
+    t.add(.TruncatedRecord, .Read, 7)
+    assert t.strict_defect(.Some(Fatal { code: .MultipleApplications, phase: .Read, line: 23 })) == .Some(.TruncatedRecord)
+    // A fatal found before any record always wins.
+    assert t.strict_defect(.Some(Fatal { code: .UnsupportedCodec, phase: .Source, line: 0 })) == .Some(.UnsupportedCodec)
+    // An end-of-input fatal comes after located defects and before quarantines.
+    let u = Tally.new()
+    u.add(.InvalidRecord, .Quarantine, 3)
+    u.add_eof(.UnresolvedJob)
+    assert u.strict_defect(.Some(Fatal { code: .NoUsableEvents, phase: .Eof, line: 0 })) == .Some(.NoUsableEvents)
+    u.add(.OversizedRecord, .Read, 9)
+    assert u.strict_defect(.Some(Fatal { code: .NoUsableEvents, phase: .Eof, line: 0 })) == .Some(.OversizedRecord)
+}
+
+test "counts add in bulk, as LEGACY_ATTEMPT_ID does" {
+    let t = Tally.new()
+    t.add_count(.LegacyAttemptId, .Read, 3, 17)
+    let (groups, _) = tally_groups(t, 50)
+    assert groups == [WarningGroup { code: .LegacyAttemptId, line: .Some(3), count: 17 }]
+    assert tally_count(t, .LegacyAttemptId) == 17
+}
+
+/// Occurrences of one code.
+priv fn tally_count(t: Tally, code: Code) -> u64 { t.count[code.order()] }
+
+/// The first `max` groups and how many more, as the renderers cap them.
+priv fn tally_groups(t: Tally, max: u64) -> (Vec<WarningGroup>, u64) {
+    let all = t.all_groups()
+    let (shown, omitted) = capped(all.len(), max)
+    let kept: Vec<WarningGroup> = []
+    for i in 0..shown { kept.push(all[i]) }
+    (kept, omitted)
+}

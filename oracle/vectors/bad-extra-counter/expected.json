@@ -1,0 +1,30 @@
+{
+  "vector": "bad-extra-counter",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec CNT-01, IN-04 and registry.md.",
+  "brief_states": [
+    "Spec CNT-01: a malformed value in any of the 27 further Task Metrics counters makes the whole task end an invalid record.",
+    "Spec IN-04: a negative value, a fraction or a value above 2^64 - 1 in an approved field makes the record invalid, never coerced."
+  ],
+  "hand_derived": [
+    "Lines 23 to 25 are task ends for a new task 99 in stage 7 attempt 0, each with every reported counter valid and one further counter malformed: Executor CPU Time -1 (line 23), Shuffle Write Metrics.Shuffle Write Time 1.5 (line 24), and Shuffle Read Metrics.Push Based Shuffle.Merged Remote Bytes Read 18446744073709551616 (line 25).",
+    "All three records are rejected, so they change no total, count or sample: every other value is B's.",
+    "coverage.records 25 and coverage.invalid 3; one INVALID_RECORD group, first at line 23, count 3; status partial; --strict gives INVALID_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 25,
+    "result.coverage.invalid": 3,
+    "warnings": [
+      {
+        "code": "INVALID_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 3
+      }
+    ]
+  },
+  "strict": "INVALID_RECORD"
+}

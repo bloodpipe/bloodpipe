@@ -1,0 +1,166 @@
+namespace bloodpipe
+
+// The pipeline end to end in-process (tasks.md T043, T047; V02; LIM-01;
+// SO-03). Every reference is an oracle file, never another Bloodpipe run.
+
+/// The "expect" envelope of an oracle expected.json, re-serialised compactly
+/// in its own key order, followed by LF. Python's json.dump writes ASCII with
+/// escapes, so copying each token's raw text is exact.
+priv fn oracle_compact(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, NotFound } {
+    let doc = std.sys.Fs.read(path)?
+    let p = std.json.Pull.new(doc.view_of())
+    p.enter_object()?
+    while p.next_field_key()? is .Some(k) {
+        if std.json.key_eq(k, "expect") {
+            let out = std.bytes.Bytes.new()
+            copy_value(mut p, mut out)?
+            out.push_byte('\n')
+            return out.to_str() ?? ""
+        }
+        p.skip_value()?
+    }
+    fail NotFound {}
+}
+
+priv fn copy_value(mut p: std.json.Pull, mut out: std.bytes.Bytes) fails { std.json.Bad } {
+    match p.peek_kind()? {
+        .Object => {
+            p.enter_object()?
+            out.push_byte('{')
+            let first = true
+            while p.next_field_key()? is .Some(k) {
+                if !first { out.push_byte(',') }
+                first = false
+                out.push_byte('"')
+                out.push_bytes(k)
+                out.push_str("\":")
+                copy_value(mut p, mut out)?
+            }
+            out.push_byte('}')
+        },
+        .Array => {
+            p.enter_array()?
+            out.push_byte('[')
+            let first = true
+            while p.next_elem_kind()? is .Some(_) {
+                if !first { out.push_byte(',') }
+                first = false
+                copy_value(mut p, mut out)?
+            }
+            out.push_byte(']')
+        },
+        .Str => {
+            out.push_byte('"')
+            out.push_bytes(p.read_str_raw()?)
+            out.push_byte('"')
+        },
+        _ => out.push_bytes(p.read_raw()?),
+    }
+}
+
+priv fn json_cl() -> CommandLine { CommandLine { command: .Analyse, json: true } }
+
+priv const BASELINE_B: str = "oracle/vectors/baseline-b/events.jsonl"
+
+test "baseline B gives the oracle's report however its bytes are split (V02)" {
+    provide { std.sys.Host } {
+        let want = oracle_compact("oracle/vectors/baseline-b/expected.json")?
+        let data = std.sys.Fs.read(BASELINE_B)?
+        let whole = analyse_bytes(json_cl(), Limits.brief(), data.view_of(), [])
+        assert whole.out == want && whole.code == 0
+        let ones: Vec<u64> = []
+        for k in 1..data.len() { ones.push(k) }
+        assert analyse_bytes(json_cl(), Limits.brief(), data.view_of(), ones.view_of()).out == want
+        for k in 0..=data.len() {
+            let cut: [u64; 1] = [k]
+            assert analyse_bytes(json_cl(), Limits.brief(), data.view_of(), cut).out == want
+        }
+    }
+}
+
+test "baseline B with its task ends in reverse order gives the oracle's report" {
+    provide { std.sys.Host } {
+        let want = oracle_compact("oracle/vectors/baseline-b/expected.json")?
+        let text = std.sys.Fs.read_text(BASELINE_B)?
+        let lines = text.lines()
+        let ends: Vec<str> = []
+        for l in lines {
+            if l.contains("\"SparkListenerTaskEnd\"") { ends.push(l.clone()) }
+        }
+        let out = std.bytes.Bytes.new()
+        let next_end = ends.len()
+        for l in lines {
+            if l.contains("\"SparkListenerTaskEnd\"") {
+                next_end -= 1
+                out.push_str(ends[next_end])
+            } else {
+                out.push_str(l)
+            }
+            out.push_byte('\n')
+        }
+        assert analyse_bytes(json_cl(), Limits.brief(), out.view_of(), []).out == want
+    }
+}
+
+priv fn scratch_dirs(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let n: u64 = 0
+    for e in std.sys.Fs.list(dir)? {
+        if e.name.starts_with("bloodpipe-") { n += 1 }
+    }
+    n
+}
+
+test "lowered store ceilings end the run with RESOURCE_LIMIT, exit 6, no report and no scratch left" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("run")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            let base = Limits { spill_buffer_records: 4, ..Limits.brief() }
+            let cases = [
+                Limits { max_task_ends: 3, ..base },
+                Limits { max_task_starts: 2, ..base },
+                Limits { max_scratch_bytes: 1000, ..base },
+            ]
+            for limits in cases {
+                let json = run(["analyse", "--json", "oracle/vectors/variant-r/events.jsonl"], limits)
+                assert json.code == 6
+                assert json.out == error_envelope(.ResourceLimit)
+                let text = run(["analyse", "oracle/vectors/variant-r/events.jsonl"], limits)
+                assert text.code == 6
+                assert text.out == ""
+                assert text.err == error_line(.ResourceLimit)
+                assert scratch_dirs(t.path())? == 0
+            }
+            let small = Limits { max_input_bytes: 100, ..Limits.brief() }
+            let r = run(["analyse", "--json", BASELINE_B], small)
+            assert r.code == 6 && r.out == error_envelope(.ResourceLimit)
+            assert scratch_dirs(t.path())? == 0
+            // Spilling for real still leaves nothing behind.
+            let ok = run(["analyse", "--json", "oracle/vectors/variant-r/events.jsonl"], base)
+            assert ok.code == 0
+            assert scratch_dirs(t.path())? == 0
+        }
+    }
+}
+
+/// Runs `analyse` on bytes already in memory, fed to the line reader in the
+/// pieces between `cuts`: the V02 invariance tests use it.
+priv fn analyse_bytes(cl: CommandLine, limits: Limits, data: [u8], cuts: [u64]) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let made = try Reducer.new(limits)
+    let .Ok(r) = made else { return error_outcome(.InternalError, cl.json) }
+    let reader = LineReader.new(limits.max_line_bytes)
+    let from: u64 = 0
+    for c in cuts {
+        if r.fatal.is_none() { reader.feed(data[from..c], { item, body => r.feed(item, body) }) }
+        from = c
+    }
+    if r.fatal.is_none() { reader.feed(data[from..data.len()], { item, body => r.feed(item, body) }) }
+    if r.fatal.is_none() { reader.finish({ item, body => r.feed(item, body) }) }
+    let result = try complete(cl, limits, mut r)
+    r.scratch.cleanup()
+    match result {
+        .Ok(out) => out,
+        .Err(f) => error_outcome(f.code, cl.json),
+    }
+}
+

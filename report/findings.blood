@@ -1,0 +1,52 @@
+namespace bloodpipe
+
+// The three section 11 findings (FR-04; data-model.md Finding). Observations,
+// never causes. All comparisons are exact: the median is held doubled, so
+// `max >= 3 × median` is `2 × max >= 3 × twice` and `max - median >= 1000` is
+// `2 × max - twice >= 2000`.
+
+/// The findings of one stage attempt, in code byte order.
+pub fn stage_findings(row: StageRow, untimed_success: bool) -> Vec<Finding> fails { ArithOverflow } {
+    let out: Vec<Finding> = []
+    if row.metrics.value(K_DISK_SPILL) is .Some(spill) && spill.is_positive() {
+        out.push(Finding {
+            code: .DiskSpill, stage_id: row.stage_id, attempt_id: row.attempt_id,
+            evidence: .DiskSpill { bytes: spill, measured_attempts: row.metrics.samples[K_DISK_SPILL] },
+        })
+    }
+    if row.tasks.failed > 0 {
+        out.push(Finding {
+            code: .FailedAttempts, stage_id: row.stage_id, attempt_id: row.attempt_id,
+            evidence: .FailedAttempts { failed_count: row.tasks.failed, total_attempts: row.tasks.total() },
+        })
+    }
+    if long_task_tail(row, untimed_success)? {
+        let twice = row.median_twice ?? Sum.zero()
+        out.push(Finding {
+            code: .LongTaskTail, stage_id: row.stage_id, attempt_id: row.attempt_id,
+            evidence: .LongTaskTail {
+                duration_samples: row.duration_samples, median_twice: twice,
+                max: row.max ?? 0, slowest_task_id: row.slowest[0].task_id,
+            },
+        })
+    }
+    out
+}
+
+/// LONG_TASK_TAIL: no untimed success, at least 8 winners, median above 0,
+/// max at least 3 × median and at least 1,000 ms above it.
+pub fn long_task_tail(row: StageRow, untimed_success: bool) -> bool fails { ArithOverflow } {
+    if untimed_success || row.duration_samples < 8 { return false }
+    let .Some(twice) = row.median_twice else { return false }
+    let .Some(max) = row.max else { return false }
+    if !twice.is_positive() { return false }
+    let max2 = double_u64(max)
+    if max2.lt(twice.times(3)?) { return false }
+    if max2.lt(twice) { return false }
+    !max2.minus(twice)?.lt(Sum.of(2000))
+}
+
+/// The ratio evidence, `max / median` to two places.
+pub fn tail_ratio(max: u64, median_twice: Sum) -> str fails { std.DivByZero, ArithOverflow } {
+    ratio_2dp(double_u64(max), median_twice, false)?
+}

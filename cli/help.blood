@@ -1,0 +1,41 @@
+namespace bloodpipe
+
+// The root and `analyse` help (contracts/cli.md "Help text"; CLI-04, CLI-06).
+// Neither mentions a path from the user's system or an environment value.
+
+pub const ANALYSE_SYNOPSIS: str = "bloodpipe analyse [--json] [--top N] [--summary | --fields NAME[,NAME...]] [--strict] [--] PATH"
+
+priv const EXIT_SUMMARY: str = "Exit codes: 0 complete, 1 internal or output failure, 2 usage error or unavailable\ncommand, 3 input unavailable, unsupported, unsafe, ambiguous, corrupt, without usable\nevents or a strict rejection, 4 partial, 6 resource ceiling or overflow, 130 interrupted.\n"
+
+/// The root `--help` text.
+pub fn root_help() -> str {
+    let s = "bloodpipe $VERSION: analyse Spark event logs offline.\n\nUsage:\n"
+    s.push("  bloodpipe --version\n")
+    s.push("  bloodpipe --help\n")
+    s.push("  $ANALYSE_SYNOPSIS\n")
+    for name in UNAVAILABLE_COMMANDS {
+        s.push("  bloodpipe $name  (not available in this build)\n")
+    }
+    s.push("\n")
+    s.push(EXIT_SUMMARY)
+    s
+}
+
+/// The `analyse --help` text.
+pub fn analyse_help() -> str {
+    let s = "Usage: $ANALYSE_SYNOPSIS\n\n"
+    s.push("Reports where one Spark application attempt spent its time, from its event log.\n\n")
+    s.push("Options:\n")
+    s.push("  --json            Write one compact JSON document (schema 1.0) instead of text.\n")
+    s.push("  --top N           Return the N longest stage attempts, 1 to 100 (default 5).\n")
+    s.push("  --summary         Write the short summary view; not with --top or --fields.\n")
+    s.push("  --fields NAMES    Write only these top-level result keys, comma-separated; needs --json.\n")
+    s.push("  --strict          Refuse the input at its first defect instead of reporting partial.\n")
+    s.push("  --                End options; a PATH that starts with '-' may follow.\n")
+    s.push("  -h, --help        Show this help.\n\n")
+    s.push("Inputs: one regular local file, either a plain Spark listener JSON Lines event log or a\n")
+    s.push("ZIP archive holding one. Compressed logs, directories, standard input and URLs are refused.\n\n")
+    s.push(EXIT_SUMMARY)
+    s.push(analyse_fields_help())
+    s
+}

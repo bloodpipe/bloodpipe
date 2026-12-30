@@ -1,0 +1,80 @@
+namespace bloodpipe
+
+// The code registry (tasks.md T018; FR-08.5, FR-08.6). tests/contract/
+// test_registry.py checks it row by row against contracts/registry.md.
+
+test "every code has an effect, an exit and a message" {
+    let rows = REGISTRY
+    assert rows.len() == 45
+    for row in rows {
+        assert !row.name.is_empty()
+        assert row.code.name() == row.name
+        if row.effect is .Fatal | .StderrOnly | .Partial | .Info {
+            assert !row.message.is_empty()
+        }
+        if row.effect is .Fatal | .StderrOnly {
+            assert row.exit == 1 || row.exit == 2 || row.exit == 3 || row.exit == 6 || row.exit == 130
+        }
+    }
+}
+
+test "every message is printable ASCII of at most 200 bytes with no path characters" {
+    for row in REGISTRY {
+        let m = std.bytes.of_str(row.message)
+        assert m.len() <= 200
+        for c in m {
+            assert c >= 0x20 && c < 0x7F
+            assert c != '/' && c != '\\' && c != '%'
+        }
+    }
+}
+
+test "names are unique and code names are upper-case identifiers" {
+    let names: Vec<str> = []
+    for row in REGISTRY {
+        assert !names.contains(row.name)
+        names.push(row.name.clone())
+        for c in std.bytes.of_str(row.name) {
+            assert (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+        }
+    }
+}
+
+test "the outcome-to-exit mapping matches data-model.md" {
+    assert exit_for_status(.Complete) == 0
+    assert exit_for_status(.Partial) == 4
+    // A --strict rejection carries the warning's code and exits 3.
+    assert Code.TruncatedRecord.error_exit() == 3
+    assert Code.InvalidRecord.error_exit() == 3
+    // Refused, ambiguous or unusable input exits 3.
+    assert Code.InputNotFound.error_exit() == 3
+    assert Code.NoUsableEvents.error_exit() == 3
+    assert Code.MultipleApplications.error_exit() == 3
+    assert Code.CorruptArchive.error_exit() == 3
+    assert Code.Usage.error_exit() == 2
+    assert Code.ResourceLimit.error_exit() == 6
+    assert Code.ArithmeticOverflow.error_exit() == 6
+    assert Code.InternalError.error_exit() == 1
+    assert Code.OutputFailed.error_exit() == 1
+    assert Code.Interrupted.error_exit() == 130
+}
+
+test "effects say which warnings mark the report partial" {
+    assert Code.InvalidRecord.is_partial()
+    assert Code.ConflictingEvent.is_partial()
+    assert Code.CorruptArchiveData.is_partial()
+    assert !Code.DuplicateEvent.is_partial()
+    assert !Code.InvalidVersion.is_partial()
+    assert !Code.UntestedVersion.is_partial()
+    assert !Code.LegacyAttemptId.is_partial()
+    assert REGISTRY[Code.InvalidRecord.order()].located
+    assert !REGISTRY[Code.UnresolvedJob.order()].located
+    assert Code.Usage.message() == "The command line is not valid. Run 'bloodpipe analyse --help' for usage."
+}
+
+test "registry order puts the located warnings before the end-of-input ones" {
+    assert Code.InvalidRecord.order() < Code.MissingApplicationStart.order()
+    assert Code.MissingApplicationStart.order() < Code.UnresolvedJob.order()
+    assert Code.UnmatchedTaskStart.order() < Code.UntimedSuccess.order()
+    assert Code.CorruptArchiveData.order() < Code.InputChanged.order()
+}

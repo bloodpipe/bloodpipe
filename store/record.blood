@@ -1,0 +1,267 @@
+namespace bloodpipe
+
+// The fixed-width task record of the spill store (data-model.md TaskRecord;
+// research R8; ADR 0004). Every identifier and time keeps its full u64 width,
+// as spec IN-04 accepts any value up to 2^64 - 1. In memory a record is one
+// flat value; on disk it has one encoding per sort order:
+//
+// - task end, identity order: 144 bytes (eight u64 fields, nine u64 metric
+//   values, then kind, reason, flags, a spare byte, the 16-bit metric mask and
+//   two spare bytes);
+// - task start, identity order: 64 bytes (seven u64 fields, then kind, flags
+//   and six spare bytes);
+// - winner and duration orders: 64 bytes (stage, attempt, task, index,
+//   attempt number, launch and finish, then flags and seven spare bytes).
+//
+// Research R8 estimated 56 bytes for the later orders. Seven u64 fields fill
+// 56 bytes, and the presence of `Attempt` and `Speculative` needs flag bits
+// beside them, so these encodings are 64 bytes; spill.blood's header records
+// the measured scratch use.
+
+pub const KIND_START: u8 = 0
+pub const KIND_END: u8 = 1
+
+pub const F_HAS_INDEX: u8 = 1
+pub const F_HAS_ATTEMPT: u8 = 2
+pub const F_HAS_LAUNCH: u8 = 4
+pub const F_HAS_FINISH: u8 = 8
+pub const F_SPEC_PRESENT: u8 = 16
+pub const F_SPEC_TRUE: u8 = 32
+pub const F_LEGACY: u8 = 64
+pub const F_METRICS: u8 = 128
+
+@derive(Copy, Eq, std.Show)
+pub struct TaskRecord {
+    pub stage_id: u64 = 0
+    pub attempt_id: u64 = 0
+    pub task_id: u64 = 0
+    /// The physical line: orders repeats and locates their warnings.
+    pub arrival: u64 = 0
+    pub index: u64 = 0
+    pub attempt: u64 = 0
+    pub launch: u64 = 0
+    pub finish: u64 = 0
+    pub metric_values: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    pub kind: u8 = 1
+    /// `TaskReason.code()`, task ends only.
+    pub reason: u8 = 0
+    pub flags: u8 = 0
+    pub metric_mask: u16 = 0
+}
+
+/// Builds the store record for a projected task start or end at `line`.
+pub fn TaskRecord.from_projection(p: Projection, line: u64) -> TaskRecord {
+    let r = TaskRecord {
+        stage_id: p.stage_id ?? 0,
+        attempt_id: p.attempt_id ?? 0,
+        task_id: p.task_id ?? 0,
+        arrival: line,
+        kind: if p.kind is .TaskStart { KIND_START } else { KIND_END },
+    }
+    if p.index is .Some(v) {
+        r.index = v
+        r.flags |= F_HAS_INDEX
+    }
+    if p.attempt is .Some(v) {
+        r.attempt = v
+        r.flags |= F_HAS_ATTEMPT
+    }
+    if p.launch is .Some(v) {
+        r.launch = v
+        r.flags |= F_HAS_LAUNCH
+    }
+    if p.legacy { r.flags |= F_LEGACY }
+    if p.kind is .TaskEnd {
+        if p.finish is .Some(v) {
+            r.finish = v
+            r.flags |= F_HAS_FINISH
+        }
+        if p.speculative is .Some(b) {
+            r.flags |= F_SPEC_PRESENT
+            if b { r.flags |= F_SPEC_TRUE }
+        }
+        r.reason = p.reason.code()
+        if p.metrics_present {
+            r.flags |= F_METRICS
+            r.metric_mask = p.metric_mask.to_u16()
+            r.metric_values = p.metric_values
+        }
+    }
+    r
+}
+
+pub fn TaskRecord.has(r: TaskRecord, flag: u8) -> bool { r.flags & flag != 0 }
+
+pub fn TaskRecord.is_legacy(r: TaskRecord) -> bool { r.flags & F_LEGACY != 0 }
+
+pub fn TaskRecord.metric(r: TaskRecord, slot: u64) -> Option<u64> {
+    if (r.metric_mask.to_u64() >> slot) & 1 == 1 { .Some(r.metric_values[slot]) } else { .None }
+}
+
+pub fn TaskRecord.opt_index(r: TaskRecord) -> Option<u64> { if r.has(F_HAS_INDEX) { .Some(r.index) } else { .None } }
+
+pub fn TaskRecord.opt_attempt(r: TaskRecord) -> Option<u64> { if r.has(F_HAS_ATTEMPT) { .Some(r.attempt) } else { .None } }
+
+pub fn TaskRecord.speculative(r: TaskRecord) -> Option<bool> {
+    if r.has(F_SPEC_PRESENT) { .Some(r.has(F_SPEC_TRUE)) } else { .None }
+}
+
+/// Timed: a launch, a nonzero finish no earlier than the launch (spec RP-09).
+pub fn TaskRecord.is_timed(r: TaskRecord) -> bool {
+    r.has(F_HAS_LAUNCH) && r.has(F_HAS_FINISH) && r.finish != 0 && r.finish >= r.launch
+}
+
+/// The duration of a timed record.
+pub fn TaskRecord.duration(r: TaskRecord) -> u64 { r.finish - r.launch }
+
+/// `shuffle_read_bytes` for one measured attempt: both counters, summed
+/// exactly; `.None` when either is missing.
+pub fn TaskRecord.shuffle_read(r: TaskRecord) -> Option<Sum> {
+    let .Some(local) = r.metric(M_LOCAL) else { return .None }
+    let .Some(remote) = r.metric(M_REMOTE) else { return .None }
+    .Some(Sum.of(local).plus(Sum.of(remote)) ?? Sum.max_value())
+}
+
+/// Exact projection equality for duplicate detection: every projected field
+/// except the arrival line. Metrics compare as the section 11 values they
+/// give, so `Local Bytes Read` and `Remote Bytes Read` compare through their
+/// sum, as the reference reducer does.
+pub fn same_projection(a: TaskRecord, b: TaskRecord) -> bool {
+    if a.kind != b.kind || a.stage_id != b.stage_id || a.attempt_id != b.attempt_id || a.task_id != b.task_id { return false }
+    if a.opt_index() != b.opt_index() || a.opt_attempt() != b.opt_attempt() { return false }
+    let la: Option<u64> = if a.has(F_HAS_LAUNCH) { .Some(a.launch) } else { .None }
+    let lb: Option<u64> = if b.has(F_HAS_LAUNCH) { .Some(b.launch) } else { .None }
+    if la != lb { return false }
+    if a.kind == KIND_START { return true }
+    let fa: Option<u64> = if a.has(F_HAS_FINISH) { .Some(a.finish) } else { .None }
+    let fb: Option<u64> = if b.has(F_HAS_FINISH) { .Some(b.finish) } else { .None }
+    if fa != fb || a.speculative() != b.speculative() || a.reason != b.reason { return false }
+    if a.has(F_METRICS) != b.has(F_METRICS) { return false }
+    if !a.has(F_METRICS) { return true }
+    for slot in [M_RUN, M_GC, M_INPUT, M_WRITE, M_DISK, M_MEMORY, M_PEAK] {
+        if a.metric(slot) != b.metric(slot) { return false }
+    }
+    a.shuffle_read() == b.shuffle_read()
+}
+
+@inline
+pub fn cmp_u64(a: u64, b: u64) -> Ordering {
+    if a < b { .Less } else if a > b { .Greater } else { .Equal }
+}
+
+/// The store's sort orders.
+@derive(Copy, Eq, std.Show)
+pub enum SortOrder {
+    /// Task ends by (legacy, stage, attempt, task ID, kind, arrival).
+    IdentityEnd
+    /// Task starts in the same identity order.
+    IdentityStart
+    /// Timed successes by (stage, attempt, index, finish, task ID).
+    Winner
+    /// Winners by (stage, attempt, duration descending, task ID).
+    Duration
+}
+
+/// Identity order. Legacy records sort after ordinary ones, so the two never
+/// meet as repeats; starts sort before ends of the same task.
+pub fn cmp_identity(a: TaskRecord, b: TaskRecord) -> Ordering {
+    let la = a.is_legacy()
+    let lb = b.is_legacy()
+    if la != lb { return if lb { .Less } else { .Greater } }
+    if a.stage_id != b.stage_id { return cmp_u64(a.stage_id, b.stage_id) }
+    if a.attempt_id != b.attempt_id { return cmp_u64(a.attempt_id, b.attempt_id) }
+    if a.task_id != b.task_id { return cmp_u64(a.task_id, b.task_id) }
+    if a.kind != b.kind { return cmp_u64(a.kind.to_u64(), b.kind.to_u64()) }
+    cmp_u64(a.arrival, b.arrival)
+}
+
+pub fn cmp_winner(a: TaskRecord, b: TaskRecord) -> Ordering {
+    if a.stage_id != b.stage_id { return cmp_u64(a.stage_id, b.stage_id) }
+    if a.attempt_id != b.attempt_id { return cmp_u64(a.attempt_id, b.attempt_id) }
+    if a.index != b.index { return cmp_u64(a.index, b.index) }
+    if a.finish != b.finish { return cmp_u64(a.finish, b.finish) }
+    cmp_u64(a.task_id, b.task_id)
+}
+
+pub fn cmp_duration(a: TaskRecord, b: TaskRecord) -> Ordering {
+    if a.stage_id != b.stage_id { return cmp_u64(a.stage_id, b.stage_id) }
+    if a.attempt_id != b.attempt_id { return cmp_u64(a.attempt_id, b.attempt_id) }
+    let da = a.duration()
+    let db = b.duration()
+    if da != db { return cmp_u64(db, da) }
+    cmp_u64(a.task_id, b.task_id)
+}
+
+pub fn cmp_order(order: SortOrder, a: TaskRecord, b: TaskRecord) -> Ordering {
+    match order {
+        .IdentityEnd | .IdentityStart => cmp_identity(a, b),
+        .Winner => cmp_winner(a, b),
+        .Duration => cmp_duration(a, b),
+    }
+}
+
+/// Bytes per record on disk for each order.
+pub fn record_bytes(order: SortOrder) -> u64 {
+    if order is .IdentityEnd { 144 } else { 64 }
+}
+
+pub fn encode_record(order: SortOrder, r: TaskRecord, mut out: std.bytes.Bytes) {
+    out.push_u64_le(r.stage_id)
+    out.push_u64_le(r.attempt_id)
+    out.push_u64_le(r.task_id)
+    if order is .IdentityEnd | .IdentityStart { out.push_u64_le(r.arrival) }
+    out.push_u64_le(r.index)
+    out.push_u64_le(r.attempt)
+    out.push_u64_le(r.launch)
+    match order {
+        .IdentityEnd => {
+            out.push_u64_le(r.finish)
+            for i in 0..9 { out.push_u64_le(r.metric_values[i]) }
+            out.push_u64_le(r.kind.to_u64() | (r.reason.to_u64() << 8) | (r.flags.to_u64() << 16) | (r.metric_mask.to_u64() << 32))
+        },
+        .IdentityStart => {
+            out.push_u64_le(r.kind.to_u64() | (r.flags.to_u64() << 16))
+        },
+        _ => {
+            out.push_u64_le(r.finish)
+            out.push_u64_le(r.kind.to_u64() | (r.reason.to_u64() << 8) | (r.flags.to_u64() << 16))
+        },
+    }
+}
+
+pub fn decode_record(order: SortOrder, b: [u8], at: u64) -> TaskRecord {
+    let r = TaskRecord {
+        stage_id: std.bytes.load_u64_le(b, at),
+        attempt_id: std.bytes.load_u64_le(b, at + 8),
+        task_id: std.bytes.load_u64_le(b, at + 16),
+    }
+    let p = at + 24
+    if order is .IdentityEnd | .IdentityStart {
+        r.arrival = std.bytes.load_u64_le(b, p)
+        p += 8
+    }
+    r.index = std.bytes.load_u64_le(b, p)
+    r.attempt = std.bytes.load_u64_le(b, p + 8)
+    r.launch = std.bytes.load_u64_le(b, p + 16)
+    p += 24
+    let w: u64 = 0
+    match order {
+        .IdentityEnd => {
+            r.finish = std.bytes.load_u64_le(b, p)
+            for i in 0..9 { r.metric_values[i] = std.bytes.load_u64_le(b, p + 8 + i * 8) }
+            w = std.bytes.load_u64_le(b, p + 80)
+        },
+        .IdentityStart => {
+            w = std.bytes.load_u64_le(b, p)
+        },
+        _ => {
+            r.finish = std.bytes.load_u64_le(b, p)
+            w = std.bytes.load_u64_le(b, p + 8)
+        },
+    }
+    r.kind = (w & 0xFF).to_u8()
+    r.reason = ((w >> 8) & 0xFF).to_u8()
+    r.flags = ((w >> 16) & 0xFF).to_u8()
+    r.metric_mask = ((w >> 32) & 0xFFFF).to_u16()
+    r
+}

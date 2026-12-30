@@ -1,0 +1,184 @@
+namespace bloodpipe
+
+// The private scratch directory of the spill store (PRV-02, LIM-01; research
+// R8). It is created only when the first run spills, under TMPDIR when that is
+// an absolute path to an existing directory and /tmp otherwise, named
+// `bloodpipe-` plus 16 random bytes in hex, exclusively, with mode 0700. Each
+// run file is created with O_CREAT | O_EXCL and mode 0600. Every byte is
+// charged to the budget before it is written; ENOSPC and EDQUOT are
+// RESOURCE_LIMIT. Bloodpipe removes only the files it created and the
+// directory itself, and never lists or removes anything else.
+
+/// Why the store stopped.
+@derive(Copy, Eq, std.Show)
+pub enum StoreError {
+    /// A ceiling, the scratch budget or the disk ran out: RESOURCE_LIMIT.
+    Limit
+    /// Any other scratch I/O failure: INTERNAL_ERROR.
+    Io
+}
+
+/// One finished run on disk.
+@derive(Eq, std.Show)
+pub struct RunFile {
+    pub path: str
+    pub bytes: u64
+}
+
+pub struct Scratch {
+    priv budget: u64
+    priv used_bytes: u64
+    priv high: u64
+    priv dir: Option<str>
+    priv files: u64
+    priv live: Vec<str>
+    priv open_now: u64
+    priv open_max: u64
+}
+
+pub fn Scratch.new(budget: u64) -> Scratch {
+    Scratch { budget, used_bytes: 0, high: 0, dir: .None, files: 0, live: [], open_now: 0, open_max: 0 }
+}
+
+/// The parent directory: TMPDIR when it names an absolute, existing directory.
+pub fn scratch_parent() -> str needs { std.sys.Env, std.sys.Fs } {
+    let .Some(t) = std.sys.Env.var("TMPDIR") else { return "/tmp" }
+    if !t.starts_with("/") { return "/tmp" }
+    let st = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(t))
+    if st is .Ok(s) && s.kind == std.sys.FileKind.Dir { t } else { "/tmp" }
+}
+
+priv fn hex_name(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let s = "bloodpipe-"
+    for b in bytes {
+        let hi = (b >> 4).to_u64()
+        let lo = (b & 15).to_u64()
+        s.push(digits[hi..hi + 1])
+        s.push(digits[lo..lo + 1])
+    }
+    s
+}
+
+/// ENOSPC and EDQUOT (69 on Darwin, 122 on Linux) are out of space.
+priv fn out_of_space(e: std.sys.IoError) -> bool {
+    if e.kind is .Other { code } {
+        if code == std.os.ENOSPC { return true }
+        if std.os.target() is .MacOs { return code == 69 }
+        return code == 122
+    }
+    false
+}
+
+priv fn store_error(e: std.sys.IoError) -> StoreError {
+    if out_of_space(e) { StoreError.Limit } else { StoreError.Io }
+}
+
+priv fn Scratch.ensure_dir(mut sc: Scratch) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    if sc.dir is .Some(d) { return d.clone() }
+    let parent = scratch_parent()
+    // A name collision is astronomically unlikely; a few tries cover it.
+    for _ in 0..4 {
+        let rnd = std.sys.Random.bytes(16) catch { _ => fail StoreError.Io }
+        let path = std.path.join(parent, hex_name(rnd.view_of()))
+        let made = try std.sys.Fs.create_dir_mode(path, 0o700)
+        match made {
+            .Ok(_) => {
+                sc.dir = .Some(path.clone())
+                return path
+            },
+            .Err(e) => {
+                if !(e.kind is .Exists) { fail store_error(e) }
+            },
+        }
+    }
+    fail StoreError.Io
+}
+
+/// Charges `bytes` against the budget before they are written.
+pub fn Scratch.charge(mut sc: Scratch, bytes: u64) fails { StoreError } {
+    let r = try std.u64.checked_add(sc.used_bytes, bytes)
+    let .Ok(n) = r else { fail StoreError.Limit }
+    if n > sc.budget { fail StoreError.Limit }
+    sc.used_bytes = n
+    if n > sc.high { sc.high = n }
+}
+
+pub fn Scratch.release(mut sc: Scratch, bytes: u64) {
+    sc.used_bytes = if bytes > sc.used_bytes { 0 } else { sc.used_bytes - bytes }
+}
+
+/// A run file being written. Linear: it must be finished or abandoned.
+pub linear struct RunWriter {
+    priv fd: std.os.Fd
+    priv file: str
+    priv written: u64
+}
+
+/// Creates the next run file, and the directory first when it is missing.
+pub fn Scratch.new_run(mut sc: Scratch) -> RunWriter needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let dir = sc.ensure_dir()?
+    let path = std.path.join(dir, "run-${sc.files}")
+    sc.files += 1
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNew, 0o600) catch {
+        e => fail store_error(e),
+    }
+    sc.live.push(path.clone())
+    RunWriter { fd, file: path, written: 0 }
+}
+
+/// Charges and writes one block of a run.
+pub fn RunWriter.write(mut w: RunWriter, data: [u8], mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
+    sc.charge(data.len())?
+    let r = try std.sys.Fs.write_all(w.fd, data)
+    if r is .Err(e) {
+        sc.release(data.len())
+        fail store_error(e)
+    }
+    w.written += data.len()
+}
+
+/// Closes a complete run and hands back its file.
+pub fn Scratch.finish_run(mut sc: Scratch, move w: RunWriter) -> RunFile needs { std.sys.Fs } fails { StoreError } {
+    let RunWriter { fd, file, written } = w
+    std.sys.Fs.close(move fd) catch { e => fail store_error(e) }
+    RunFile { path: file, bytes: written }
+}
+
+/// Closes and removes a run that will never be finished.
+pub fn Scratch.abandon_run(mut sc: Scratch, move w: RunWriter) needs { std.sys.Fs } {
+    let RunWriter { fd, file, written } = w
+    std.sys.Fs.close_quiet(move fd)
+    sc.remove_run(file, written)
+}
+
+/// Removes one run file and returns its bytes to the budget.
+pub fn Scratch.remove_run(mut sc: Scratch, path: str, bytes: u64) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(path)
+    sc.release(bytes)
+    let keep: Vec<str> = []
+    for p in sc.live {
+        if p != path { keep.push(p.clone()) }
+    }
+    sc.live = keep
+}
+
+/// Notes a run file opened or closed for a merge, for the open-run bound.
+pub fn Scratch.note_open(mut sc: Scratch, delta_open: u64, delta_closed: u64) {
+    sc.open_now = sc.open_now + delta_open - delta_closed
+    if sc.open_now > sc.open_max { sc.open_max = sc.open_now }
+}
+
+/// Removes every run file this scratch created and the directory itself. Safe
+/// to call more than once and on every exit path.
+pub fn Scratch.cleanup(mut sc: Scratch) needs { std.sys.Fs } {
+    for p in sc.live {
+        let _ = try std.sys.Fs.remove(p)
+    }
+    sc.live = []
+    sc.used_bytes = 0
+    if sc.dir is .Some(d) {
+        let _ = try std.sys.Fs.remove(d)
+    }
+    sc.dir = .None
+}

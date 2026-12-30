@@ -1,0 +1,103 @@
+namespace bloodpipe
+
+// Opening the input (tasks.md T046; IN-03, CLI-05, LIM-01). A FIFO and a UNIX
+// socket need host calls the root package does not grant, so their prompt
+// UNSUPPORTED_INPUT is tested end to end by tests/inputs/test_damaged.py.
+
+priv fn open_code(path: str, limits: Limits) -> Option<Code> needs { std.sys.Fs } {
+    let r = try open_input(path, limits)
+    match move r {
+        .Ok(inp) => {
+            inp.close()
+            .None
+        },
+        .Err(OpenError { code }) => .Some(code),
+    }
+}
+
+test "- and scheme:// paths are refused before any open" {
+    assert is_refused_path("-")
+    assert is_refused_path("https://example.invalid/x")
+    assert is_refused_path("s3a://bucket/log")
+    assert is_refused_path("x+y.z-1://a")
+    assert !is_refused_path("relative/file")
+    assert !is_refused_path("/abs:path")
+    assert !is_refused_path("1x://no")
+    assert !is_refused_path("--")
+    provide { std.sys.Host } {
+        assert open_code("-", Limits.brief()) == .Some(.UnsupportedInput)
+        assert open_code("file:///etc/hosts", Limits.brief()) == .Some(.UnsupportedInput)
+    }
+}
+
+test "a directory and a device are UNSUPPORTED_INPUT, a missing path INPUT_NOT_FOUND" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("open")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        assert open_code(t.path(), Limits.brief()) == .Some(.UnsupportedInput)
+        assert open_code("/dev/null", Limits.brief()) == .Some(.UnsupportedInput)
+        assert open_code(std.path.join(t.path(), "missing"), Limits.brief()) == .Some(.InputNotFound)
+        assert open_code(std.path.join(t.path(), "missing/below"), Limits.brief()) == .Some(.InputNotFound)
+    }
+}
+
+test "a file without read permission is INPUT_UNREADABLE" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("open")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "locked")
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(p), .ReadWriteCreateNew, 0o000)?
+        std.sys.Fs.close(move fd)?
+        assert open_code(p, Limits.brief()) == .Some(.InputUnreadable)
+    }
+}
+
+test "a size above a lowered Limits.max_input_bytes is RESOURCE_LIMIT before any read" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("open")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "big")
+        std.sys.write_text(p, "0123456789")?
+        assert open_code(p, Limits { max_input_bytes: 9, ..Limits.brief() }) == .Some(.ResourceLimit)
+        assert open_code(p, Limits { max_input_bytes: 10, ..Limits.brief() }).is_none()
+    }
+}
+
+test "reading stops at the size recorded at open, and a change is detected" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("open")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "grows")
+        std.sys.write_text(p, "abc")?
+        let inp = open_input(p, Limits.brief()) catch { _ => fail NotFound {} }
+        let grew = try std.sys.write_text(p, "abcdef")
+        let buf = std.bytes.Bytes.new()
+        let first = try inp.read_chunk(mut buf)
+        let seen = buf.len()
+        let second = try inp.read_chunk(mut buf)
+        let changed = inp.changed()
+        let snapshot = inp.snapshot
+        inp.close()
+        assert grew.is_ok()
+        assert first is .Ok(3) && seen == 3
+        assert second is .Ok(0)
+        assert changed
+        assert snapshot.size == 3
+        assert !snapshot.in_progress
+    }
+}
+
+test "a .inprogress name is marked in the snapshot" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("open")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "app-1.inprogress")
+        std.sys.write_text(p, "{}\n")?
+        let inp = open_input(p, Limits.brief()) catch { _ => fail NotFound {} }
+        let marked = inp.snapshot.in_progress
+        let changed = inp.changed()
+        inp.close()
+        assert marked
+        assert !changed
+    }
+}

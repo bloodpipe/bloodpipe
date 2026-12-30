@@ -20,7 +20,13 @@ ROOT = os.path.dirname(TESTS)
 
 # (path relative to tests/, how to run it). Suites are added in the phase
 # that writes them, so every listed suite exists and is expected to pass.
-SUITES = []
+SUITES = [
+    ("contract/test_registry.py", "python"),
+    ("golden/test_vectors.py", "python"),
+    ("golden/test_captures.py", "python"),
+    ("limits/test_ceilings.py", "python"),
+    ("privacy/test_canaries.py", "python"),
+]
 
 
 def command(path, how):

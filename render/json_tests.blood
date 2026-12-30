@@ -1,0 +1,71 @@
+namespace bloodpipe
+
+// The compact JSON writer and the error envelope (tasks.md T015; FR-08.1,
+// FR-08.2, FR-08.6). The writer part is ported from
+// spikes/reader/emit_tests.blood; the expected envelopes are the hand-written
+// files in contracts/examples/, never Bloodpipe output.
+
+test "the writer emits compact objects in the order fields are written" {
+    let o = JsonOut.new()
+    o.open()
+    o.key("b")
+    o.count(2)
+    o.key("a")
+    o.exact(18446744073709551615)
+    o.key("n")
+    o.null()
+    o.key("s")
+    o.text("x")
+    o.key("t")
+    o.boolean(true)
+    o.key("l")
+    o.open_array()
+    o.count(1)
+    o.open()
+    o.close()
+    o.open_array()
+    o.close_array()
+    o.close_array()
+    o.key("w")
+    o.exact_sum(Sum.of(std.u64.MAX).plus(Sum.of(1))?)
+    o.close()
+    assert o.into_str() == r#"{"b":2,"a":"18446744073709551615","n":null,"s":"x","t":true,"l":[1,{},[]],"w":"18446744073709551616"}"#
+}
+
+test "optional values write null when absent" {
+    let o = JsonOut.new()
+    o.open_array()
+    o.opt_exact(.Some(0))
+    o.opt_exact(.None)
+    o.opt_text(.Some("4g"))
+    o.opt_text(.None)
+    o.opt_bool(.Some(false))
+    o.opt_bool(.None)
+    o.close_array()
+    assert o.into_str() == r#"["0",null,"4g",null,false,null]"#
+}
+
+test "control bytes, ESC and DEL are escaped, and nothing else is coerced" {
+    let o = JsonOut.new()
+    o.text("a\u{1b}[31mb\u{7f}c\"d\\e\nf")
+    assert o.into_str() == r#""a\u001b[31mb\u007fc\"d\\e\nf""#
+}
+
+priv fn example(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("specs/001-analyse-plain-log/contracts/examples/$name")?
+}
+
+test "each error envelope in contracts/examples is reproduced byte for byte" {
+    provide { std.sys.Host } {
+        assert error_envelope(.Usage) == example("usage.json")?
+        assert error_envelope(.NoUsableEvents) == example("no-usable-events.json")?
+        assert error_envelope(.MultipleApplications) == example("multiple-applications.json")?
+        assert error_envelope(.UnsupportedCodec) == example("unsupported-codec.json")?
+        assert error_envelope(.ResourceLimit) == example("resource-limit.json")?
+        assert error_envelope(.AmbiguousArchive) == example("ambiguous-archive.json")?
+        assert error_envelope(.UnsafeArchiveMember) == example("unsafe-archive-member.json")?
+        assert error_envelope(.CorruptArchive) == example("corrupt-archive.json")?
+        // A --strict rejection carries the warning code and its meaning.
+        assert error_envelope(.TruncatedRecord) == example("strict-truncated-record.json")?
+    }
+}

@@ -107,7 +107,9 @@ file, or a ZIP archive holding one:
   for an unterminated final line that does not parse.
 - **Records.** Per-line UTF-8, depth 128, lone surrogates, duplicate approved
   keys, exact unsigned 64-bit counters (no `-0`, fractions, exponents or
-  values above 2^64 - 1), and type checks on every approved key.
+  values above 2^64 - 1), and type checks on every approved key, including
+  the 27 further `Task Metrics` counters that are validated but not reported
+  (spec CNT-01).
 - **Replay.** Used, ignored and unknown events, metadata that is not usable on
   its own, application identity rules, duplicates and conflicts, legacy attempt
   IDs (held until end of input, then accepted or quarantined), the settings

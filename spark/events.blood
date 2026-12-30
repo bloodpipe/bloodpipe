@@ -1,0 +1,185 @@
+namespace bloodpipe
+
+// Event classes and enumerations (data-model.md RecordClass and Enumerations;
+// RP-02, FR-01.2, FR-01.3). Names are matched on the raw JSON string with
+// `std.json.key_eq`, which decodes escapes without allocating.
+
+/// What one valid record's `Event` names.
+@derive(Copy, Eq, std.Show)
+pub enum EventKind {
+    LogStart
+    EnvironmentUpdate
+    ApplicationStart
+    ApplicationEnd
+    JobStart
+    JobEnd
+    StageSubmitted
+    StageCompleted
+    TaskStart
+    TaskEnd
+    Ignored
+    Unknown
+}
+
+/// Every nonblank physical line is exactly one of these (spec IN-04, RP-02).
+@derive(Copy, Eq, std.Show)
+pub enum RecordClass {
+    Used
+    Ignored
+    Unknown
+    Invalid
+}
+
+/// The recognised events Bloodpipe does not use; a standard event missing
+/// from this list counts as unknown (data-model.md RecordClass).
+const IGNORED_EVENTS: [str; 24] = [
+    "SparkListenerBlockManagerAdded", "SparkListenerBlockManagerRemoved",
+    "SparkListenerUnpersistRDD", "SparkListenerExecutorAdded",
+    "SparkListenerExecutorRemoved", "SparkListenerExecutorMetricsUpdate",
+    "SparkListenerStageExecutorMetrics", "SparkListenerBlockUpdated",
+    "SparkListenerResourceProfileAdded", "SparkListenerTaskGettingResult",
+    "SparkListenerExecutorBlacklisted", "SparkListenerExecutorExcluded",
+    "SparkListenerExecutorUnexcluded", "SparkListenerNodeExcluded",
+    "SparkListenerNodeUnexcluded", "SparkListenerSpeculativeTaskSubmitted",
+    "SparkListenerUnschedulableTaskSetAdded", "SparkListenerUnschedulableTaskSetRemoved",
+    "SparkListenerMiscellaneousProcessAdded",
+    "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionStart",
+    "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionEnd",
+    "org.apache.spark.sql.execution.ui.SparkListenerSQLAdaptiveExecutionUpdate",
+    "org.apache.spark.sql.execution.ui.SparkListenerSQLAdaptiveSQLMetricUpdates",
+    "org.apache.spark.sql.execution.ui.SparkListenerDriverAccumUpdates",
+]
+
+/// Classifies a raw (still escaped) `Event` string.
+pub fn event_kind(raw: [u8]) -> EventKind {
+    if std.json.key_eq(raw, "SparkListenerTaskEnd") { return .TaskEnd }
+    if std.json.key_eq(raw, "SparkListenerTaskStart") { return .TaskStart }
+    if std.json.key_eq(raw, "SparkListenerStageSubmitted") { return .StageSubmitted }
+    if std.json.key_eq(raw, "SparkListenerStageCompleted") { return .StageCompleted }
+    if std.json.key_eq(raw, "SparkListenerJobStart") { return .JobStart }
+    if std.json.key_eq(raw, "SparkListenerJobEnd") { return .JobEnd }
+    if std.json.key_eq(raw, "SparkListenerApplicationStart") { return .ApplicationStart }
+    if std.json.key_eq(raw, "SparkListenerApplicationEnd") { return .ApplicationEnd }
+    if std.json.key_eq(raw, "SparkListenerLogStart") { return .LogStart }
+    if std.json.key_eq(raw, "SparkListenerEnvironmentUpdate") { return .EnvironmentUpdate }
+    for name in IGNORED_EVENTS {
+        if std.json.key_eq(raw, name) { return .Ignored }
+    }
+    .Unknown
+}
+
+pub fn EventKind.record_class(k: EventKind) -> RecordClass {
+    match k {
+        .Ignored => .Ignored,
+        .Unknown => .Unknown,
+        _ => .Used,
+    }
+}
+
+/// `SparkListenerLogStart` and `SparkListenerEnvironmentUpdate` do not by
+/// themselves make a log usable (spec RP-07).
+pub fn EventKind.is_metadata(k: EventKind) -> bool {
+    k is .LogStart | .EnvironmentUpdate
+}
+
+/// `Job Result`.`Result`.
+@derive(Copy, Eq, std.Show)
+pub enum JobResult {
+    Succeeded
+    Failed
+    Unclassified
+}
+
+pub fn job_result(raw: [u8]) -> JobResult {
+    if std.json.key_eq(raw, "JobSucceeded") { .Succeeded }
+    else if std.json.key_eq(raw, "JobFailed") { .Failed }
+    else { .Unclassified }
+}
+
+/// `Task End Reason`.`Reason`. Every unrecognised string is the one value
+/// `Unrecognised`, so two such repeats compare equal (OQ-21).
+@derive(Copy, Eq, std.Show)
+pub enum TaskReason {
+    Success
+    TaskKilled
+    ExceptionFailure
+    FetchFailed
+    ExecutorLostFailure
+    TaskResultLost
+    TaskCommitDenied
+    Resubmitted
+    UnknownReason
+    Unrecognised
+}
+
+/// The task outcomes that partition distinct terminal attempts.
+@derive(Copy, Eq, std.Show)
+pub enum TaskOutcome {
+    Success
+    Failed
+    Killed
+    Other
+}
+
+pub fn task_reason(raw: [u8]) -> TaskReason {
+    if std.json.key_eq(raw, "Success") { .Success }
+    else if std.json.key_eq(raw, "TaskKilled") { .TaskKilled }
+    else if std.json.key_eq(raw, "ExceptionFailure") { .ExceptionFailure }
+    else if std.json.key_eq(raw, "FetchFailed") { .FetchFailed }
+    else if std.json.key_eq(raw, "ExecutorLostFailure") { .ExecutorLostFailure }
+    else if std.json.key_eq(raw, "TaskResultLost") { .TaskResultLost }
+    else if std.json.key_eq(raw, "TaskCommitDenied") { .TaskCommitDenied }
+    else if std.json.key_eq(raw, "Resubmitted") { .Resubmitted }
+    else if std.json.key_eq(raw, "UnknownReason") { .UnknownReason }
+    else { .Unrecognised }
+}
+
+pub fn TaskReason.outcome(r: TaskReason) -> TaskOutcome {
+    match r {
+        .Success => .Success,
+        .TaskKilled => .Killed,
+        .ExceptionFailure | .FetchFailed | .ExecutorLostFailure | .TaskResultLost => .Failed,
+        _ => .Other,
+    }
+}
+
+/// Only a reason outside the list raises UNKNOWN_TASK_END_REASON.
+pub fn TaskReason.is_unrecognised(r: TaskReason) -> bool { r is .Unrecognised }
+
+/// The one-byte code a reason has in the spill store's records.
+pub fn TaskReason.code(r: TaskReason) -> u8 {
+    match r {
+        .Success => 0, .TaskKilled => 1, .ExceptionFailure => 2, .FetchFailed => 3,
+        .ExecutorLostFailure => 4, .TaskResultLost => 5, .TaskCommitDenied => 6,
+        .Resubmitted => 7, .UnknownReason => 8, .Unrecognised => 9,
+    }
+}
+
+pub fn TaskReason.from_code(c: u8) -> TaskReason {
+    match c {
+        0 => .Success, 1 => .TaskKilled, 2 => .ExceptionFailure, 3 => .FetchFailed,
+        4 => .ExecutorLostFailure, 5 => .TaskResultLost, 6 => .TaskCommitDenied,
+        7 => .Resubmitted, 8 => .UnknownReason, _ => .Unrecognised,
+    }
+}
+
+@derive(Copy, Eq, std.Show)
+pub enum StageOutcome {
+    Succeeded
+    Failed
+    Unresolved
+}
+
+/// Succeeded when a completion was seen without `Failure Reason`, failed when
+/// with it, unresolved otherwise.
+pub fn stage_outcome(completion_seen: bool, failure_reason_present: bool) -> StageOutcome {
+    if !completion_seen { .Unresolved } else if failure_reason_present { .Failed } else { .Succeeded }
+}
+
+pub fn StageOutcome.name(o: StageOutcome) -> str {
+    match o {
+        .Succeeded => "succeeded",
+        .Failed => "failed",
+        .Unresolved => "unresolved",
+    }
+}

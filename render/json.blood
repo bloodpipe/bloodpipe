@@ -1,0 +1,424 @@
+namespace bloodpipe
+
+// The compact JSON writer (ADR 0002 decision 6), ported from
+// spikes/reader/emit.blood: no insignificant whitespace, and fields appear in
+// the order the caller writes them, so output order is fixed by code. Exact
+// values go out as base-10 strings, counts as bare integers; nothing passes
+// through a float. Strings escape every control byte, and DEL, as \uXXXX.
+
+pub const SCHEMA_VERSION: str = "1.0"
+
+pub struct JsonOut {
+    priv b: std.bytes.Bytes
+    priv comma: bool
+}
+
+pub fn JsonOut.new() -> JsonOut { JsonOut { b: std.bytes.Bytes.new(), comma: false } }
+
+priv fn JsonOut.sep(mut o: JsonOut) {
+    if o.comma { o.b.push_byte(',') }
+    o.comma = true
+}
+
+pub fn JsonOut.open(mut o: JsonOut) {
+    o.sep()
+    o.b.push_byte('{')
+    o.comma = false
+}
+
+pub fn JsonOut.close(mut o: JsonOut) {
+    o.b.push_byte('}')
+    o.comma = true
+}
+
+pub fn JsonOut.open_array(mut o: JsonOut) {
+    o.sep()
+    o.b.push_byte('[')
+    o.comma = false
+}
+
+pub fn JsonOut.close_array(mut o: JsonOut) {
+    o.b.push_byte(']')
+    o.comma = true
+}
+
+pub fn JsonOut.key(mut o: JsonOut, k: str) {
+    o.sep()
+    std.json.push_str_with(mut o.b, k, std.json.PutStrOptions { escape_del: true })
+    o.b.push_byte(':')
+    o.comma = false
+}
+
+pub fn JsonOut.text(mut o: JsonOut, v: str) {
+    o.sep()
+    std.json.push_str_with(mut o.b, v, std.json.PutStrOptions { escape_del: true })
+}
+
+/// An exact u64 as a base-10 string, as section 6 requires for durations,
+/// bytes and identifiers.
+pub fn JsonOut.exact(mut o: JsonOut, v: u64) {
+    o.sep()
+    o.b.push_byte('"')
+    o.b.push_u64(v)
+    o.b.push_byte('"')
+}
+
+/// An exact U128 total as a base-10 string.
+pub fn JsonOut.exact_sum(mut o: JsonOut, v: Sum) {
+    o.text(v.to_dec())
+}
+
+/// A bounded count as a bare JSON integer.
+pub fn JsonOut.count(mut o: JsonOut, v: u64) {
+    o.sep()
+    o.b.push_u64(v)
+}
+
+pub fn JsonOut.boolean(mut o: JsonOut, v: bool) {
+    o.sep()
+    o.b.push_str(if v { "true" } else { "false" })
+}
+
+pub fn JsonOut.null(mut o: JsonOut) {
+    o.sep()
+    o.b.push_str("null")
+}
+
+pub fn JsonOut.opt_exact(mut o: JsonOut, v: Option<u64>) {
+    match v {
+        .Some(x) => o.exact(x),
+        .None => o.null(),
+    }
+}
+
+pub fn JsonOut.opt_text(mut o: JsonOut, v: Option<str>) {
+    match v {
+        .Some(x) => o.text(x),
+        .None => o.null(),
+    }
+}
+
+pub fn JsonOut.opt_bool(mut o: JsonOut, v: Option<bool>) {
+    match v {
+        .Some(x) => o.boolean(x),
+        .None => o.null(),
+    }
+}
+
+/// Appends LF and hands the bytes over.
+pub fn JsonOut.finish_line(move o: JsonOut) -> std.bytes.Bytes {
+    let JsonOut { b, .. } = o
+    b.push_byte('\n')
+    b
+}
+
+pub fn JsonOut.into_str(move o: JsonOut) -> str {
+    let JsonOut { b, .. } = o
+    b.to_str() ?? ""
+}
+
+/// The envelope's first four keys, in section 6 order.
+pub fn JsonOut.envelope_head(mut o: JsonOut, status: Status) {
+    o.open()
+    o.key("schema_version")
+    o.text(SCHEMA_VERSION)
+    o.key("tool_version")
+    o.text(VERSION)
+    o.key("command")
+    o.text("analyse")
+    o.key("status")
+    o.text(status.name())
+}
+
+/// The error envelope (data-model.md Report entities): status error, a null
+/// result, no warnings, and the code with its fixed registry message.
+pub fn error_envelope(code: Code) -> str {
+    let o = JsonOut.new()
+    o.envelope_head(.Error)
+    o.key("result")
+    o.null()
+    o.key("warnings")
+    o.open_array()
+    o.close_array()
+    o.key("warnings_omitted")
+    o.count(0)
+    o.key("error")
+    o.open()
+    o.key("code")
+    o.text(code.name())
+    o.key("message")
+    o.text(code.message())
+    o.close()
+    o.close()
+    let s = o.into_str()
+    s.push("\n")
+    s
+}
+
+// ---------------------------------------------------------------- report body
+
+/// The top-level result keys in section 6 order (data-model.md Result).
+pub const RESULT_KEYS: [str; 14] = [
+    "source", "settings", "coverage", "runtime_ms", "jobs", "tasks", "metrics",
+    "samples", "unmeasured_attempts", "stage_count", "stages_omitted", "stages",
+    "findings_omitted", "findings",
+]
+
+/// Every result key: the full view.
+pub const ALL_RESULT_KEYS: u64 = 0x3FFF
+
+priv fn JsonOut.task_counts(mut o: JsonOut, c: TaskCounts) {
+    o.open()
+    o.key("success")
+    o.count(c.success)
+    o.key("failed")
+    o.count(c.failed)
+    o.key("killed")
+    o.count(c.killed)
+    o.key("other")
+    o.count(c.other)
+    o.key("speculative")
+    o.count(c.speculative)
+    o.close()
+}
+
+pub fn JsonOut.metric_values(mut o: JsonOut, m: Metrics) {
+    o.open()
+    for k in 0..N_METRICS {
+        o.key(METRIC_KEYS[k])
+        match m.value(k) {
+            .Some(v) => o.exact_sum(v),
+            .None => o.null(),
+        }
+    }
+    o.close()
+}
+
+priv fn JsonOut.metric_samples(mut o: JsonOut, m: Metrics) {
+    o.open()
+    for k in 0..N_METRICS {
+        o.key(METRIC_KEYS[k])
+        o.count(m.samples[k])
+    }
+    o.close()
+}
+
+priv fn JsonOut.opt_median(mut o: JsonOut, twice: Option<Sum>) {
+    match twice {
+        .Some(t) => o.text(half_ms(t)),
+        .None => o.null(),
+    }
+}
+
+priv fn JsonOut.stage_row(mut o: JsonOut, row: StageRow) {
+    o.open()
+    o.key("stage_id")
+    o.exact(row.stage_id)
+    o.key("attempt_id")
+    o.exact(row.attempt_id)
+    o.key("outcome")
+    o.text(row.outcome.name())
+    o.key("duration_ms")
+    o.opt_exact(row.duration)
+    o.key("tasks")
+    o.task_counts(row.tasks)
+    o.key("metrics")
+    o.metric_values(row.metrics)
+    o.key("samples")
+    o.metric_samples(row.metrics)
+    o.key("unmeasured_attempts")
+    o.count(row.metrics.unmeasured)
+    o.key("duration_samples")
+    o.count(row.duration_samples)
+    o.key("median_ms")
+    o.opt_median(row.median_twice)
+    o.key("max_ms")
+    o.opt_exact(row.max)
+    o.key("slowest_tasks")
+    o.open_array()
+    for t in row.slowest {
+        o.open()
+        o.key("task_id")
+        o.exact(t.task_id)
+        o.key("index")
+        o.opt_exact(t.index)
+        o.key("attempt")
+        o.opt_exact(t.attempt)
+        o.key("duration_ms")
+        o.exact(t.duration)
+        o.key("speculative")
+        o.opt_bool(t.speculative)
+        o.close()
+    }
+    o.close_array()
+    o.close()
+}
+
+priv fn JsonOut.finding(mut o: JsonOut, f: Finding) fails { ArithOverflow, std.DivByZero } {
+    o.open()
+    o.key("code")
+    o.text(f.code.name())
+    o.key("stage_id")
+    o.exact(f.stage_id)
+    o.key("attempt_id")
+    o.exact(f.attempt_id)
+    o.key("evidence")
+    o.open()
+    match f.evidence {
+        .LongTaskTail { duration_samples, median_twice, max, slowest_task_id } => {
+            o.key("duration_samples")
+            o.count(duration_samples)
+            o.key("median_ms")
+            o.text(half_ms(median_twice))
+            o.key("max_ms")
+            o.exact(max)
+            o.key("ratio")
+            o.text(tail_ratio(max, median_twice)?)
+            o.key("slowest_task_id")
+            o.exact(slowest_task_id)
+        },
+        .DiskSpill { bytes, measured_attempts } => {
+            o.key("disk_spill_bytes")
+            o.exact_sum(bytes)
+            o.key("measured_attempts")
+            o.count(measured_attempts)
+        },
+        .FailedAttempts { failed_count, total_attempts } => {
+            o.key("failed_count")
+            o.count(failed_count)
+            o.key("total_attempts")
+            o.count(total_attempts)
+        },
+    }
+    o.close()
+    o.close()
+}
+
+/// The `result` object: the keys selected by `mask` (bit i is RESULT_KEYS[i]),
+/// in section 6 order, with at most `top` stage rows and `max_findings` findings.
+pub fn JsonOut.result(mut o: JsonOut, a: Analysis, mask: u64, top: u64, max_findings: u64) fails { ArithOverflow, std.DivByZero } {
+    o.open()
+    for k in 0..14 {
+        if (mask >> k) & 1 == 1 {
+            o.key(RESULT_KEYS[k])
+            o.result_value(a, k, top, max_findings)?
+        }
+    }
+    o.close()
+}
+
+priv fn JsonOut.result_value(mut o: JsonOut, a: Analysis, k: u64, top: u64, max_findings: u64) fails { ArithOverflow, std.DivByZero } {
+    let (shown, omitted) = capped(a.stages.len(), top)
+    let (fshown, fomitted) = capped(a.findings.len(), max_findings)
+    match k {
+        0 => {
+            o.open()
+            o.key("family")
+            o.text("spark")
+            o.key("spark_version")
+            o.opt_text(a.spark_version.clone())
+            o.key("segments")
+            o.count(1)
+            o.key("compacted")
+            o.boolean(false)
+            o.close()
+        },
+        1 => {
+            o.open()
+            for i in 0..N_SETTINGS {
+                o.key(SETTING_KEYS[i])
+                o.opt_text(a.settings.get(i))
+            }
+            o.close()
+        },
+        2 => {
+            o.open()
+            o.key("records")
+            o.count(a.coverage.records)
+            o.key("ignored")
+            o.count(a.coverage.ignored)
+            o.key("invalid")
+            o.count(a.coverage.invalid)
+            o.key("unknown")
+            o.count(a.coverage.unknown)
+            o.close()
+        },
+        3 => o.opt_exact(a.runtime),
+        4 => {
+            o.open()
+            o.key("succeeded")
+            o.count(a.jobs.succeeded)
+            o.key("failed")
+            o.count(a.jobs.failed)
+            o.key("unresolved")
+            o.count(a.jobs.unresolved)
+            o.close()
+        },
+        5 => o.task_counts(a.tasks),
+        6 => o.metric_values(a.metrics),
+        7 => o.metric_samples(a.metrics),
+        8 => o.count(a.metrics.unmeasured),
+        9 => o.count(a.stages.len()),
+        10 => o.count(omitted),
+        11 => {
+            o.open_array()
+            for i in 0..shown { o.stage_row(a.stages[i]) }
+            o.close_array()
+        },
+        12 => o.count(fomitted),
+        _ => {
+            o.open_array()
+            for i in 0..fshown { o.finding(a.findings[i])? }
+            o.close_array()
+        },
+    }
+}
+
+pub fn JsonOut.warning_groups(mut o: JsonOut, groups: Vec<WarningGroup>, max: u64) {
+    o.open_array()
+    let n: u64 = 0
+    for g in groups {
+        if n < max {
+            o.open()
+            o.key("code")
+            o.text(g.code.name())
+            o.key("side")
+            o.text("input")
+            o.key("segment")
+            o.opt_exact_count(if g.line.is_some() { .Some(1) } else { .None })
+            o.key("line")
+            o.opt_exact_count(g.line)
+            o.key("count")
+            o.count(g.count)
+            o.close()
+        }
+        n += 1
+    }
+    o.close_array()
+}
+
+/// A count or null, for the warning location.
+pub fn JsonOut.opt_exact_count(mut o: JsonOut, v: Option<u64>) {
+    match v {
+        .Some(x) => o.count(x),
+        .None => o.null(),
+    }
+}
+
+/// The full or fields-view envelope with LF.
+pub fn report_json(a: Analysis, mask: u64, top: u64, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
+    let o = JsonOut.new()
+    o.envelope_head(a.status)
+    o.key("result")
+    o.result(a, mask, top, limits.max_findings)?
+    let (_, omitted) = capped(a.warnings.len(), limits.max_warning_groups)
+    o.key("warnings")
+    o.warning_groups(a.warnings, limits.max_warning_groups)
+    o.key("warnings_omitted")
+    o.count(omitted)
+    o.key("error")
+    o.null()
+    o.close()
+    let b = o.finish_line()
+    b.to_str() ?? ""
+}

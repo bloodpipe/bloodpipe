@@ -1,0 +1,60 @@
+namespace bloodpipe
+
+// The Spark Version grammar and tested matrix (tasks.md T011; RP-08, RP-10;
+// data-model.md ApplicationState.spark_version).
+
+priv fn version_ok(text: str) -> bool { valid_spark_version(std.bytes.of_str(text)) }
+
+test "valid versions match the grammar" {
+    assert version_ok("3.5.10")
+    assert version_ok("4.1.4")
+    assert version_ok("3.0.0-preview")
+    assert version_ok("3.5.1-amzn-0")
+    assert version_ok("1.2.3.4")
+    assert version_ok("0.0")
+    assert version_ok("3.5.1-a.b-c")
+}
+
+test "invalid versions are refused" {
+    assert !version_ok("3")
+    assert !version_ok("03.5")
+    assert !version_ok("3.5.")
+    assert !version_ok("3.5.1.2.3")
+    assert !version_ok("3.5-")
+    assert !version_ok("3.5.1+build")
+    assert !version_ok("3.5.1\u{1b}")
+    assert !version_ok("")
+    assert !version_ok("v4.1.4")
+    assert !version_ok("3.5.1--x")
+    assert !version_ok("1234567890.1")
+    assert version_ok("123456789.1")
+}
+
+test "a value of 65 bytes is refused, and one of 64 bytes may pass" {
+    let base = "1.0-"
+    let ok = base
+    while ok.len() < 64 { ok.push("a") }
+    assert ok.len() == 64
+    assert version_ok(ok)
+    let over = ok
+    over.push("a")
+    assert over.len() == 65
+    assert !version_ok(over)
+}
+
+test "the tested matrix is exactly 3.5.10 and 4.1.4" {
+    assert !raises_untested(.Some("3.5.10"))
+    assert !raises_untested(.Some("4.1.4"))
+    assert raises_untested(.Some("3.5.1"))
+    assert raises_untested(.Some("3.5.10-amzn-0"))
+    assert raises_untested(.Some("4.1.4.1"))
+    assert raises_untested(.Some("3.4.1"))
+    assert !raises_untested(.None)
+}
+
+priv fn raises_untested(v: Option<str>) -> bool {
+    match v {
+        .Some(text) => !is_tested_version(std.bytes.of_str(text)),
+        .None => false,
+    }
+}

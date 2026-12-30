@@ -1,0 +1,124 @@
+namespace bloodpipe
+
+// The `analyse` pipeline (FR-08.5, FR-08.7, FR-02.1, FR-02.2): validate the
+// command line, open, read lines, project, reduce, finalise, build the report
+// and render it into one buffer, then map the outcome to an exit status. The
+// report is written only after everything succeeded, so an error never
+// follows partial output. The scratch directory is removed on every path.
+
+/// What one invocation writes to stdout and stderr, and the status it exits with.
+@derive(Eq, std.Show)
+pub struct Outcome {
+    pub code: u8
+    pub out: str
+    pub err: str
+}
+
+
+
+/// An error outcome: the envelope in JSON mode, the stderr line otherwise.
+pub fn error_outcome(code: Code, json: bool) -> Outcome {
+    let exit = code.error_exit()
+    if json { Outcome { code: exit, out: error_envelope(code), err: "" } } else { Outcome { code: exit, out: "", err: error_line(code) } }
+}
+
+/// The library entry point: arguments after the program name, and the limits
+/// to enforce (the binary passes `Limits.brief()`; tests pass smaller ones).
+pub fn run(args: Vec<str>, limits: Limits) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    match parse_args(args) {
+        .NoArguments => Outcome { code: 2, out: "", err: root_help() },
+        .Unavailable { name } => Outcome { code: 2, out: "", err: "bloodpipe: '$name' is not available in this build.\n" },
+        .Usage { reason, json } => {
+            if json { error_outcome(.Usage, true) } else {
+                Outcome { code: 2, out: "", err: "bloodpipe: $reason\nRun 'bloodpipe analyse --help' for usage.\n" }
+            }
+        },
+        .Run(cl) => match cl.command {
+            .Version => Outcome { code: 0, out: "bloodpipe $VERSION\n", err: "" },
+            .Help => Outcome { code: 0, out: root_help(), err: "" },
+            .AnalyseHelp => Outcome { code: 0, out: analyse_help(), err: "" },
+            .Analyse => analyse(cl, limits),
+        },
+    }
+}
+
+/// Runs `analyse` and always removes the scratch directory.
+pub fn analyse(cl: CommandLine, limits: Limits) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let made = try Reducer.new(limits)
+    let .Ok(r) = made else { return error_outcome(.InternalError, cl.json) }
+    let result = try analyse_into(cl, limits, mut r)
+    r.scratch.cleanup()
+    match result {
+        .Ok(out) => out,
+        .Err(f) => error_outcome(f.code, cl.json),
+    }
+}
+
+priv fn read_input(path: str, limits: Limits, mut r: Reducer) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+    let inp = open_input(path, limits) catch { OpenError { code } => fail Fatal { code, phase: .Source, line: 0 } }
+    let reader = LineReader.new(limits.max_line_bytes)
+    let buf = std.bytes.Bytes.with_capacity(READ_CHUNK_BYTES)
+    let failed: Option<Code> = .None
+    loop {
+        let got = try inp.read_chunk(mut buf)
+        let .Ok(n) = got else {
+            failed = .Some(.InputUnreadable)
+            break
+        }
+        if n == 0 { break }
+        reader.feed(buf.view_of(), { item, body => r.feed(item, body) })
+        if r.fatal.is_some() { break }
+    }
+    if failed.is_none() && r.fatal.is_none() {
+        reader.finish({ item, body => r.feed(item, body) })
+    }
+    let in_progress = inp.snapshot.in_progress
+    let changed = failed.is_none() && r.fatal.is_none() && inp.changed()
+    inp.close()
+    if failed is .Some(code) { fail Fatal { code, phase: .Source, line: 0 } }
+    if in_progress { r.tally.add_eof(.InProgressInput) }
+    if changed { r.tally.add_eof(.InputChanged) }
+}
+
+priv fn analyse_into(cl: CommandLine, limits: Limits, mut r: Reducer) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+    let read = try read_input(cl.path, limits, mut r)
+    if read is .Err(f) {
+        if cl.strict && r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
+        fail f
+    }
+    complete(cl, limits, mut r)?
+}
+
+/// Everything after the last line: strictness, finalisation and rendering.
+priv fn complete(cl: CommandLine, limits: Limits, mut r: Reducer) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+    if r.fatal is .Some(f) {
+        if cl.strict {
+            let _ = try r.task_warnings()
+            if r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
+        }
+        fail f
+    }
+    let finished = try r.finalise()
+    let a = match finished {
+        .Ok(a) => a,
+        .Err(f) => {
+            if cl.strict && r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
+            fail f
+        },
+    }
+    if cl.strict {
+        if r.tally.strict_defect(.None) is .Some(code) { fail Fatal { code, phase: .Eof, line: 0 } }
+    }
+    let exit = exit_for_status(a.status)
+    let rendered: Option<(str, u8)> = try render(cl, a, limits)
+    let .Some((out, _)) = rendered else { fail Fatal { code: .ArithmeticOverflow, phase: .Eof, line: 0 } }
+    Outcome { code: exit, out, err: "" }
+}
+
+priv fn render(cl: CommandLine, a: Analysis, limits: Limits) -> (str, u8) fails { ArithOverflow, std.DivByZero } {
+    if cl.json {
+        let mask = if cl.view is .Fields { cl.fields } else { ALL_RESULT_KEYS }
+        return (report_json(a, mask, cl.top, limits)?, 0)
+    }
+    (report_text(a, cl.top, limits)?, 0)
+}

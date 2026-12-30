@@ -1,0 +1,126 @@
+namespace bloodpipe
+
+// Metric aggregates and task counts (data-model.md MetricAggregate,
+// TaskCounts, DurationStats; FR-01.3a, FR-01.4, FR-01.4a, FR-05.1 to FR-05.4).
+// A total is non-null exactly when every measured attempt in scope carried
+// the counter and at least one did; attempts without `Task Metrics` are
+// counted only in `unmeasured_attempts`.
+
+pub const N_METRICS: u64 = 8
+
+/// MetricAggregate.key, in data-model.md order.
+pub const METRIC_KEYS: [str; 8] = [
+    "executor_run_ms", "jvm_gc_ms", "input_bytes", "shuffle_read_bytes",
+    "shuffle_write_bytes", "disk_spill_bytes", "memory_spill_bytes",
+    "max_task_peak_execution_bytes",
+]
+
+pub const K_RUN: u64 = 0
+pub const K_GC: u64 = 1
+pub const K_INPUT: u64 = 2
+pub const K_SHUFFLE_READ: u64 = 3
+pub const K_SHUFFLE_WRITE: u64 = 4
+pub const K_DISK_SPILL: u64 = 5
+pub const K_MEMORY_SPILL: u64 = 6
+pub const K_PEAK: u64 = 7
+
+/// Distinct terminal attempts by outcome, plus the speculative overlap.
+@derive(Copy, Eq, std.Show)
+pub struct TaskCounts {
+    pub success: u64 = 0
+    pub failed: u64 = 0
+    pub killed: u64 = 0
+    pub other: u64 = 0
+    pub speculative: u64 = 0
+}
+
+pub fn TaskCounts.total(c: TaskCounts) -> u64 { c.success + c.failed + c.killed + c.other }
+
+/// The eight metric aggregates of one scope.
+@derive(Copy, Eq)
+pub struct Metrics {
+    pub totals: [Sum; 8] = [Sum.zero(); 8]
+    pub samples: [u64; 8] = [0; 8]
+    pub measured: u64 = 0
+    pub unmeasured: u64 = 0
+}
+
+/// MetricAggregate.value: the exact total, or `.None` when some measured
+/// attempt lacked the counter or no attempt measured it.
+pub fn Metrics.value(m: Metrics, k: u64) -> Option<Sum> {
+    if m.samples[k] == m.measured && m.samples[k] > 0 { .Some(m.totals[k]) } else { .None }
+}
+
+/// Accounts one distinct terminal attempt.
+pub fn Metrics.add(mut m: Metrics, r: TaskRecord) fails { ArithOverflow } {
+    if !r.has(F_METRICS) {
+        m.unmeasured += 1
+        return
+    }
+    m.measured += 1
+    let slots = [M_RUN, M_GC, M_INPUT, 0, M_WRITE, M_DISK, M_MEMORY, M_PEAK]
+    for k in 0..N_METRICS {
+        if k == K_SHUFFLE_READ {
+            if r.shuffle_read() is .Some(v) {
+                m.totals[k] = m.totals[k].plus(v)?
+                m.samples[k] += 1
+            }
+        } else if r.metric(slots[k]) is .Some(v) {
+            if k == K_PEAK {
+                m.totals[k] = m.totals[k].max_with(Sum.of(v))
+            } else {
+                m.totals[k].add(v)?
+            }
+            m.samples[k] += 1
+        }
+    }
+}
+
+pub fn TaskCounts.add(mut c: TaskCounts, r: TaskRecord) {
+    match TaskReason.from_code(r.reason).outcome() {
+        .Success => c.success += 1,
+        .Failed => c.failed += 1,
+        .Killed => c.killed += 1,
+        .Other => c.other += 1,
+    }
+    if r.speculative() == .Some(true) { c.speculative += 1 }
+}
+
+/// One winner shown as duration evidence (data-model.md SlowTask).
+@derive(Copy, Eq, std.Show)
+pub struct SlowTask {
+    pub task_id: u64
+    pub index: Option<u64>
+    pub attempt: Option<u64>
+    pub duration: u64
+    pub speculative: Option<bool>
+}
+
+pub fn SlowTask.of(r: TaskRecord) -> SlowTask {
+    SlowTask { task_id: r.task_id, index: r.opt_index(), attempt: r.opt_attempt(), duration: r.duration(), speculative: r.speculative() }
+}
+
+/// The duration evidence of one stage attempt, from its winner population.
+pub struct DurationStats {
+    pub winners: u64 = 0
+    pub median_twice: Option<Sum> = .None
+    pub max: Option<u64> = .None
+    pub slowest: Vec<SlowTask> = []
+    pub untimed_success: bool = false
+    /// Position within the duration-ordered winners while ranking.
+    pub seen: u64 = 0
+    priv mid_low: u64 = 0
+}
+
+/// Feeds one winner in duration order (slowest first); `max_slow` caps the list.
+pub fn DurationStats.feed(mut d: DurationStats, r: TaskRecord, max_slow: u64) fails { ArithOverflow } {
+    let i = d.seen
+    let n = d.winners
+    let dur = r.duration()
+    if i == 0 { d.max = .Some(dur) }
+    if d.slowest.len() < max_slow { d.slowest.push(SlowTask.of(r)) }
+    // Descending order is symmetric: the middle positions are (n-1)/2 and n/2.
+    if i == (n - 1) / 2 { d.mid_low = dur }
+    if i == n / 2 { d.median_twice = .Some(Sum.of(d.mid_low).plus(Sum.of(dur))?) }
+    d.seen = i + 1
+}

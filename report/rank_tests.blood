@@ -1,0 +1,39 @@
+namespace bloodpipe
+
+// Orderings (tasks.md T040; FR-01.6, FR-04, CLI-02; data-model.md Orderings).
+
+priv fn ranked_row(stage: u64, attempt: u64, duration: Option<u64>) -> StageRow {
+    StageRow {
+        stage_id: stage, attempt_id: attempt, outcome: .Succeeded, duration,
+        tasks: TaskCounts {}, metrics: Metrics {}, duration_samples: 0,
+        median_twice: .None, max: .None, slowest: [],
+    }
+}
+
+test "stage rows rank by duration descending, then stage and attempt, untimed rows last" {
+    let rows: Vec<StageRow> = [ranked_row(9, 0, .None), ranked_row(5, 1, .Some(100)), ranked_row(2, 0, .Some(100)),
+        ranked_row(5, 0, .Some(100)), ranked_row(1, 0, .Some(7)), ranked_row(3, 0, .None), ranked_row(10, 2, .Some(900))]
+    rank_stages(mut rows)
+    let keys: Vec<(u64, u64)> = []
+    for r in rows { keys.push((r.stage_id, r.attempt_id)) }
+    assert keys == [(10, 2), (2, 0), (5, 0), (5, 1), (1, 0), (3, 0), (9, 0)]
+}
+
+priv fn finding(code: Code, stage: u64, attempt: u64) -> Finding {
+    Finding { code, stage_id: stage, attempt_id: attempt, evidence: .FailedAttempts { failed_count: 1, total_attempts: 1 } }
+}
+
+test "findings sort by numeric stage, attempt, then code in byte order" {
+    let fs: Vec<Finding> = [finding(.LongTaskTail, 10, 0), finding(.DiskSpill, 10, 0), finding(.FailedAttempts, 2, 1),
+        finding(.FailedAttempts, 2, 0), finding(.DiskSpill, 9, 0)]
+    sort_findings(mut fs)
+    let keys: Vec<(u64, u64, str)> = []
+    for f in fs { keys.push((f.stage_id, f.attempt_id, f.code.name())) }
+    assert keys == [(2, 0, "FAILED_ATTEMPTS"), (2, 1, "FAILED_ATTEMPTS"), (9, 0, "DISK_SPILL"), (10, 0, "DISK_SPILL"), (10, 0, "LONG_TASK_TAIL")]
+}
+
+test "the caps keep the first items and count the rest, including findings for rows outside the top N" {
+    assert capped(7, 5) == (5, 2)
+    assert capped(3, 5) == (3, 0)
+    assert capped(51, Limits.brief().max_findings) == (50, 1)
+}

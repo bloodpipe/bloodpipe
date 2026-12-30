@@ -1,0 +1,40 @@
+namespace bloodpipe
+
+// Text formats (tasks.md T041; TXT-01 to TXT-03; contracts/text-output.md
+// value formats). Expected strings are the contract's own examples.
+
+test "durations: milliseconds below a second, seconds to two places from one" {
+    assert duration_text_u64(0)? == "0 ms"
+    assert duration_text_u64(999)? == "999 ms"
+    assert duration_text_twice(Sum.of(1999))? == "999.5 ms"
+    assert duration_text_u64(1000)? == "1.00 s"
+    assert duration_text_u64(1005)? == "1.01 s"
+    assert duration_text_u64(1004)? == "1.00 s"
+    assert duration_text_u64(12000)? == "12.00 s"
+}
+
+test "bytes: whole below 1 KiB, else the largest IEC unit not above the value" {
+    assert bytes_text(Sum.of(1023))? == "1023 B"
+    assert bytes_text(Sum.of(1024))? == "1.00 KiB"
+    assert bytes_text(Sum.of(1048575))? == "1024.00 KiB"
+    assert bytes_text(Sum.of(1572864))? == "1.50 MiB"
+    assert bytes_text(Sum.of(4096))? == "4.00 KiB"
+    // A U128 total of 2^80 bytes is one YiB.
+    let yib = Sum.of(1 << 40).times(1 << 40)?
+    assert bytes_text(yib)? == "1.00 YiB"
+}
+
+test "plurals, the FAILED label and the Tasks line" {
+    assert plural(1, "sample") == "1 sample"
+    assert plural(8, "sample") == "8 samples"
+    assert plural(1, "occurrence") == "1 occurrence"
+    assert outcome_label(.Failed) == "FAILED"
+    assert outcome_label(.Unresolved) == "unresolved"
+    assert tasks_line(TaskCounts { success: 8, killed: 1, speculative: 1 }, 2) == "8 success, 0 failed, 1 killed, 0 other; 1 speculative; 2 without metrics"
+}
+
+test "missing values print n/a" {
+    let m = Metrics {}
+    assert metric_text(m, K_RUN)? == "n/a"
+    assert metric_text(m, K_INPUT)? == "n/a"
+}

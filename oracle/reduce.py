@@ -73,6 +73,27 @@ RESULT_KEYS = [
     "findings_omitted", "findings",
 ]
 
+# data-model.md Approved keys: the 27 further Task Metrics counters (CNT-01),
+# by parent object. With the nine reported ones, these are the 36 counters
+# Spark 4.1.4 writes.
+EXTRA_COUNTERS_TOP = [
+    "Executor Deserialize Time", "Executor Deserialize CPU Time", "Executor CPU Time",
+    "Peak On Heap Execution Memory", "Peak Off Heap Execution Memory", "Result Size",
+    "Result Serialization Time",
+]
+EXTRA_COUNTERS_SHUFFLE_READ = [
+    "Remote Blocks Fetched", "Local Blocks Fetched", "Fetch Wait Time",
+    "Remote Bytes Read To Disk", "Total Records Read", "Remote Requests Duration",
+]
+EXTRA_COUNTERS_PUSH = [
+    "Corrupt Merged Block Chunks", "Merged Fetch Fallback Count", "Merged Remote Blocks Fetched",
+    "Merged Local Blocks Fetched", "Merged Remote Chunks Fetched", "Merged Local Chunks Fetched",
+    "Merged Remote Bytes Read", "Merged Local Bytes Read", "Merged Remote Requests Duration",
+]
+EXTRA_COUNTERS_SHUFFLE_WRITE = ["Shuffle Write Time", "Shuffle Records Written"]
+EXTRA_COUNTERS_INPUT = ["Records Read"]
+EXTRA_COUNTERS_OUTPUT = ["Bytes Written", "Records Written"]
+
 STANDOUT_METRICS = ["input_bytes", "shuffle_read_bytes", "shuffle_write_bytes",
                     "disk_spill_bytes", "memory_spill_bytes"]
 STANDOUT_COUNTS = ["failed", "killed", "speculative"]
@@ -649,12 +670,35 @@ class Reducer:
         self.legacy = []
 
 
+def validate_extra_counters(metrics):
+    """Research R12 difference 25 (spec CNT-01): the 27 further counters are decoded
+    and validated under the approved-key rules but not reported. A non-object
+    parent holds no counters (OQ-22)."""
+    def sub(obj, name):
+        value = field(obj, name)
+        return value if isinstance(value, dict) else None
+
+    read = sub(metrics, "Shuffle Read Metrics")
+    for parent, keys in (
+        (metrics, EXTRA_COUNTERS_TOP),
+        (read, EXTRA_COUNTERS_SHUFFLE_READ),
+        (sub(read, "Push Based Shuffle") if read is not None else None, EXTRA_COUNTERS_PUSH),
+        (sub(metrics, "Shuffle Write Metrics"), EXTRA_COUNTERS_SHUFFLE_WRITE),
+        (sub(metrics, "Input Metrics"), EXTRA_COUNTERS_INPUT),
+        (sub(metrics, "Output Metrics"), EXTRA_COUNTERS_OUTPUT),
+    ):
+        if parent is not None:
+            for key in keys:
+                u64(parent, key)
+
+
 def project_metrics(metrics):
     """Map one Task Metrics object to the section 11 dictionary (None: counter absent)."""
     def sub(name):
         value = field(metrics, name)
         return value if isinstance(value, dict) else None  # OQ-22
 
+    validate_extra_counters(metrics)
     read = sub("Shuffle Read Metrics")
     local = u64(read, "Local Bytes Read") if read is not None else None
     remote = u64(read, "Remote Bytes Read") if read is not None else None

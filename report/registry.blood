@@ -1,0 +1,179 @@
+namespace bloodpipe
+
+// The one finite registry of codes (brief section 10; contracts/registry.md;
+// FR-02, FR-02.1, FR-08.5, FR-08.6). Rows are in registry.md order, which is
+// also the strict-mode detection order of the end-of-input codes.
+// tests/contract/test_registry.py parses the CodeInfo rows below, one per
+// line, and compares them with registry.md, so keep each row on one line.
+
+@derive(Copy, Eq, std.Show)
+pub enum Code {
+    Usage
+    InputNotFound
+    InputUnreadable
+    UnsupportedInput
+    UnsupportedFormat
+    UnsupportedCodec
+    CodecConflict
+    UnsupportedArchive
+    UnsafeArchiveMember
+    NestedArchive
+    AmbiguousArchive
+    UnsupportedLayout
+    CorruptArchive
+    NoUsableEvents
+    MultipleApplications
+    AmbiguousApplication
+    ResourceLimit
+    ArithmeticOverflow
+    InternalError
+    OutputFailed
+    Interrupted
+    InvalidRecord
+    OversizedRecord
+    TruncatedRecord
+    DuplicateEvent
+    ConflictingEvent
+    UnknownTaskEndReason
+    UnclassifiedJobResult
+    ContradictoryVersion
+    InvalidVersion
+    UntestedVersion
+    LegacyAttemptId
+    MissingApplicationStart
+    MissingApplicationEnd
+    ContradictoryEndpoints
+    UnresolvedJob
+    UnresolvedStage
+    UnmatchedTaskStart
+    UntimedSuccess
+    CorruptArchiveData
+    InProgressInput
+    InputChanged
+    LongTaskTail
+    DiskSpill
+    FailedAttempts
+}
+
+/// What a code does to a run.
+@derive(Copy, Eq, std.Show)
+pub enum Effect {
+    /// Ends the run with status error, a null result and this code.
+    Fatal
+    /// Ends the run with no stdout document; stderr only.
+    StderrOnly
+    /// A warning that marks the report partial (exit 4), and with --strict ends the run.
+    Partial
+    /// A warning that changes nothing else.
+    Info
+    /// A finding: an observation, never a cause.
+    Finding
+}
+
+pub struct CodeInfo {
+    pub code: Code
+    pub name: str
+    pub effect: Effect
+    /// Exit status: the error's for Fatal and StderrOnly, the status's for a warning.
+    pub exit: u8
+    /// Whether occurrences carry segment 1 and a line.
+    pub located: bool
+    /// The fixed message (for a warning, its meaning, which is also the strict-mode message).
+    pub message: str
+}
+
+pub const REGISTRY: [CodeInfo; 45] = [
+    CodeInfo { code: .Usage, name: "USAGE", effect: .Fatal, exit: 2, located: false, message: "The command line is not valid. Run 'bloodpipe analyse --help' for usage." },
+    CodeInfo { code: .InputNotFound, name: "INPUT_NOT_FOUND", effect: .Fatal, exit: 3, located: false, message: "The input path does not exist." },
+    CodeInfo { code: .InputUnreadable, name: "INPUT_UNREADABLE", effect: .Fatal, exit: 3, located: false, message: "The input cannot be read." },
+    CodeInfo { code: .UnsupportedInput, name: "UNSUPPORTED_INPUT", effect: .Fatal, exit: 3, located: false, message: "The input must be one regular local file; directories, devices, standard input and URLs are not supported in this version." },
+    CodeInfo { code: .UnsupportedFormat, name: "UNSUPPORTED_FORMAT", effect: .Fatal, exit: 3, located: false, message: "The input is not a JSON Lines Spark event log." },
+    CodeInfo { code: .UnsupportedCodec, name: "UNSUPPORTED_CODEC", effect: .Fatal, exit: 3, located: false, message: "Compressed event logs are not supported in this version; decompress the log first." },
+    CodeInfo { code: .CodecConflict, name: "CODEC_CONFLICT", effect: .Fatal, exit: 3, located: false, message: "The file name and the content disagree about compression." },
+    CodeInfo { code: .UnsupportedArchive, name: "UNSUPPORTED_ARCHIVE", effect: .Fatal, exit: 3, located: false, message: "The archive uses a ZIP feature this version does not support." },
+    CodeInfo { code: .UnsafeArchiveMember, name: "UNSAFE_ARCHIVE_MEMBER", effect: .Fatal, exit: 3, located: false, message: "The archive holds a member with an unsafe name or type." },
+    CodeInfo { code: .NestedArchive, name: "NESTED_ARCHIVE", effect: .Fatal, exit: 3, located: false, message: "The archive holds another archive; nested archives are not supported." },
+    CodeInfo { code: .AmbiguousArchive, name: "AMBIGUOUS_ARCHIVE", effect: .Fatal, exit: 3, located: false, message: "The archive holds more than one event log; download or analyse one application attempt at a time." },
+    CodeInfo { code: .UnsupportedLayout, name: "UNSUPPORTED_LAYOUT", effect: .Fatal, exit: 3, located: false, message: "The archive layout is not supported in this version; only one plain event file is." },
+    CodeInfo { code: .CorruptArchive, name: "CORRUPT_ARCHIVE", effect: .Fatal, exit: 3, located: false, message: "The archive is damaged." },
+    CodeInfo { code: .NoUsableEvents, name: "NO_USABLE_EVENTS", effect: .Fatal, exit: 3, located: false, message: "The input holds no usable Spark listener events." },
+    CodeInfo { code: .MultipleApplications, name: "MULTIPLE_APPLICATIONS", effect: .Fatal, exit: 3, located: false, message: "The input holds more than one application; analyse one application attempt at a time." },
+    CodeInfo { code: .AmbiguousApplication, name: "AMBIGUOUS_APPLICATION", effect: .Fatal, exit: 3, located: false, message: "The input holds application starts that cannot be told apart." },
+    CodeInfo { code: .ResourceLimit, name: "RESOURCE_LIMIT", effect: .Fatal, exit: 6, located: false, message: "A resource limit was reached; reduce the input or change the documented build limits." },
+    CodeInfo { code: .ArithmeticOverflow, name: "ARITHMETIC_OVERFLOW", effect: .Fatal, exit: 6, located: false, message: "An exact counter exceeded its supported range." },
+    CodeInfo { code: .InternalError, name: "INTERNAL_ERROR", effect: .Fatal, exit: 1, located: false, message: "An unexpected internal error occurred." },
+    CodeInfo { code: .OutputFailed, name: "OUTPUT_FAILED", effect: .StderrOnly, exit: 1, located: false, message: "The report could not be written." },
+    CodeInfo { code: .Interrupted, name: "INTERRUPTED", effect: .StderrOnly, exit: 130, located: false, message: "Interrupted; no report was written." },
+    CodeInfo { code: .InvalidRecord, name: "INVALID_RECORD", effect: .Partial, exit: 4, located: true, message: "A record is malformed or structurally invalid." },
+    CodeInfo { code: .OversizedRecord, name: "OVERSIZED_RECORD", effect: .Partial, exit: 4, located: true, message: "A record exceeds the 16 MiB line limit." },
+    CodeInfo { code: .TruncatedRecord, name: "TRUNCATED_RECORD", effect: .Partial, exit: 4, located: true, message: "The last record is truncated." },
+    CodeInfo { code: .DuplicateEvent, name: "DUPLICATE_EVENT", effect: .Info, exit: 0, located: true, message: "A record exactly repeats an earlier one and was counted once." },
+    CodeInfo { code: .ConflictingEvent, name: "CONFLICTING_EVENT", effect: .Partial, exit: 4, located: true, message: "A record conflicts with an earlier one for the same identity; the first was kept." },
+    CodeInfo { code: .UnknownTaskEndReason, name: "UNKNOWN_TASK_END_REASON", effect: .Partial, exit: 4, located: true, message: "A task ended for an unrecognised reason." },
+    CodeInfo { code: .UnclassifiedJobResult, name: "UNCLASSIFIED_JOB_RESULT", effect: .Partial, exit: 4, located: true, message: "A job ended with an unrecognised result." },
+    CodeInfo { code: .ContradictoryVersion, name: "CONTRADICTORY_VERSION", effect: .Partial, exit: 4, located: true, message: "The input names more than one Spark version." },
+    CodeInfo { code: .InvalidVersion, name: "INVALID_VERSION", effect: .Info, exit: 0, located: true, message: "The Spark version is not a recognised version string." },
+    CodeInfo { code: .UntestedVersion, name: "UNTESTED_VERSION", effect: .Info, exit: 0, located: true, message: "The Spark version is outside the tested matrix." },
+    CodeInfo { code: .LegacyAttemptId, name: "LEGACY_ATTEMPT_ID", effect: .Info, exit: 0, located: true, message: "No record carries a stage attempt ID; every stage and task record was read as attempt 0." },
+    CodeInfo { code: .MissingApplicationStart, name: "MISSING_APPLICATION_START", effect: .Partial, exit: 4, located: false, message: "The application start is missing." },
+    CodeInfo { code: .MissingApplicationEnd, name: "MISSING_APPLICATION_END", effect: .Partial, exit: 4, located: false, message: "The application end is missing." },
+    CodeInfo { code: .ContradictoryEndpoints, name: "CONTRADICTORY_ENDPOINTS", effect: .Partial, exit: 4, located: false, message: "An end time precedes its start time." },
+    CodeInfo { code: .UnresolvedJob, name: "UNRESOLVED_JOB", effect: .Partial, exit: 4, located: false, message: "A job has no recognised outcome." },
+    CodeInfo { code: .UnresolvedStage, name: "UNRESOLVED_STAGE", effect: .Partial, exit: 4, located: false, message: "A stage attempt has no completion." },
+    CodeInfo { code: .UnmatchedTaskStart, name: "UNMATCHED_TASK_START", effect: .Partial, exit: 4, located: false, message: "A task start has no matching task end." },
+    CodeInfo { code: .UntimedSuccess, name: "UNTIMED_SUCCESS", effect: .Partial, exit: 4, located: false, message: "A successful task attempt has no usable index or duration." },
+    CodeInfo { code: .CorruptArchiveData, name: "CORRUPT_ARCHIVE_DATA", effect: .Partial, exit: 4, located: false, message: "The archive's event data is damaged after valid records; replay stopped there." },
+    CodeInfo { code: .InProgressInput, name: "IN_PROGRESS_INPUT", effect: .Partial, exit: 4, located: false, message: "The input is marked as still being written." },
+    CodeInfo { code: .InputChanged, name: "INPUT_CHANGED", effect: .Partial, exit: 4, located: false, message: "The input changed or disappeared while it was being read." },
+    CodeInfo { code: .LongTaskTail, name: "LONG_TASK_TAIL", effect: .Finding, exit: 0, located: false, message: "" },
+    CodeInfo { code: .DiskSpill, name: "DISK_SPILL", effect: .Finding, exit: 0, located: false, message: "" },
+    CodeInfo { code: .FailedAttempts, name: "FAILED_ATTEMPTS", effect: .Finding, exit: 0, located: false, message: "" },
+]
+
+/// The code's position in REGISTRY: registry.md row order.
+pub fn Code.order(c: Code) -> u64 {
+    for i in 0..REGISTRY.len() {
+        if REGISTRY[i].code == c { return i }
+    }
+    std.u64.MAX
+}
+
+pub fn Code.name(c: Code) -> str { REGISTRY[c.order()].name.clone() }
+
+pub fn Code.message(c: Code) -> str { REGISTRY[c.order()].message.clone() }
+
+pub fn Code.is_partial(c: Code) -> bool { REGISTRY[c.order()].effect is .Partial }
+
+pub fn Code.is_located(c: Code) -> bool { REGISTRY[c.order()].located }
+
+/// The exit status when this code ends the run: the error's own exit, or 3
+/// for a warning returned by --strict.
+pub fn Code.error_exit(c: Code) -> u8 {
+    let row = REGISTRY[c.order()]
+    if row.effect is .Fatal | .StderrOnly { row.exit } else { 3 }
+}
+
+/// The report status of a run that ended without an error (data-model.md Status).
+@derive(Copy, Eq, std.Show)
+pub enum Status {
+    Complete
+    Partial
+    Error
+}
+
+pub fn Status.name(s: Status) -> str {
+    match s {
+        .Complete => "complete",
+        .Partial => "partial",
+        .Error => "error",
+    }
+}
+
+/// data-model.md "Outcome and exit mapping" for a run that produced a report.
+pub fn exit_for_status(s: Status) -> u8 {
+    match s {
+        .Complete => 0,
+        .Partial => 4,
+        .Error => 3,
+    }
+}

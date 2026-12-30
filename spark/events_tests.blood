@@ -1,0 +1,116 @@
+namespace bloodpipe
+
+// Event classes and enumerations (tasks.md T012; RP-02, FR-01.2, FR-01.3;
+// data-model.md RecordClass and Enumerations).
+
+priv fn kind_of(name: str) -> EventKind {
+    let quoted = std.bytes.of_str(name)
+    event_kind(quoted.view_of())
+}
+
+priv fn class_of(name: str) -> RecordClass { kind_of(name).record_class() }
+
+test "every used event is used, and only two of them are metadata" {
+    let used = [
+        "SparkListenerLogStart", "SparkListenerApplicationStart", "SparkListenerApplicationEnd",
+        "SparkListenerJobStart", "SparkListenerJobEnd", "SparkListenerStageSubmitted",
+        "SparkListenerStageCompleted", "SparkListenerTaskStart", "SparkListenerTaskEnd",
+        "SparkListenerEnvironmentUpdate",
+    ]
+    for name in used {
+        assert class_of(name) == RecordClass.Used
+    }
+    assert kind_of("SparkListenerLogStart").is_metadata()
+    assert kind_of("SparkListenerEnvironmentUpdate").is_metadata()
+    assert kind_of("SparkListenerEnvironmentUpdate") == EventKind.EnvironmentUpdate
+    assert !kind_of("SparkListenerTaskEnd").is_metadata()
+    assert !kind_of("SparkListenerApplicationStart").is_metadata()
+}
+
+test "every ignored event is ignored" {
+    let ignored = [
+        "SparkListenerBlockManagerAdded", "SparkListenerBlockManagerRemoved",
+        "SparkListenerUnpersistRDD", "SparkListenerExecutorAdded",
+        "SparkListenerExecutorRemoved", "SparkListenerExecutorMetricsUpdate",
+        "SparkListenerStageExecutorMetrics", "SparkListenerBlockUpdated",
+        "SparkListenerResourceProfileAdded", "SparkListenerTaskGettingResult",
+        "SparkListenerExecutorBlacklisted", "SparkListenerExecutorExcluded",
+        "SparkListenerExecutorUnexcluded", "SparkListenerNodeExcluded",
+        "SparkListenerNodeUnexcluded", "SparkListenerSpeculativeTaskSubmitted",
+        "SparkListenerUnschedulableTaskSetAdded", "SparkListenerUnschedulableTaskSetRemoved",
+        "SparkListenerMiscellaneousProcessAdded",
+        "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionStart",
+        "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionEnd",
+        "org.apache.spark.sql.execution.ui.SparkListenerSQLAdaptiveExecutionUpdate",
+        "org.apache.spark.sql.execution.ui.SparkListenerSQLAdaptiveSQLMetricUpdates",
+        "org.apache.spark.sql.execution.ui.SparkListenerDriverAccumUpdates",
+    ]
+    assert ignored.len() == 24
+    for name in ignored {
+        assert class_of(name) == RecordClass.Ignored
+    }
+}
+
+test "an unlisted name is unknown, and names match exactly" {
+    assert class_of("com.example.synthetic.CustomEvent") == RecordClass.Unknown
+    assert class_of("SparkListenerTaskEnd2") == RecordClass.Unknown
+    assert class_of("sparklistenertaskend") == RecordClass.Unknown
+    assert class_of("") == RecordClass.Unknown
+    // A name spelled with an escape is the same name.
+    assert class_of("SparkListener\\u0054askEnd") == RecordClass.Used
+}
+
+priv fn line_class(text: str) -> RecordClass {
+    let pr = Projector.new(Limits.brief())
+    let line = std.bytes.of_str(text)
+    let r = try pr.project(line.view_of())
+    match r {
+        .Ok(p) => p.kind.record_class(),
+        .Err(_) => RecordClass.Invalid,
+    }
+}
+
+test "a missing or non-string Event makes the record invalid" {
+    assert line_class(r#"{"Timestamp":1}"#) == RecordClass.Invalid
+    assert line_class(r#"{"Event":5}"#) == RecordClass.Invalid
+    assert line_class(r#"{"Event":null}"#) == RecordClass.Invalid
+    assert line_class(r#"{"Event":["SparkListenerLogStart"]}"#) == RecordClass.Invalid
+    assert line_class(r#"{"Event":"com.example.X","Event":"com.example.X"}"#) == RecordClass.Invalid
+    assert line_class(r#"{"Event":"com.example.X"}"#) == RecordClass.Unknown
+    assert line_class(r#"{"Event":"SparkListenerBlockUpdated","Anything":[1,2,{"x":null}]}"#) == RecordClass.Ignored
+}
+
+priv fn job_of(name: str) -> JobResult { job_result(std.bytes.of_str(name).view_of()) }
+
+priv fn reason_of(name: str) -> TaskReason { task_reason(std.bytes.of_str(name).view_of()) }
+
+test "job results map to succeeded, failed or unclassified" {
+    assert job_of("JobSucceeded") == JobResult.Succeeded
+    assert job_of("JobFailed") == JobResult.Failed
+    assert job_of("JobMaybe") == JobResult.Unclassified
+    assert job_of("") == JobResult.Unclassified
+}
+
+test "task end reasons map to outcomes, and only an unlisted reason warns" {
+    assert reason_of("Success").outcome() == TaskOutcome.Success
+    assert reason_of("TaskKilled").outcome() == TaskOutcome.Killed
+    for name in ["ExceptionFailure", "FetchFailed", "ExecutorLostFailure", "TaskResultLost"] {
+        assert reason_of(name).outcome() == TaskOutcome.Failed
+        assert !reason_of(name).is_unrecognised()
+    }
+    for name in ["TaskCommitDenied", "Resubmitted", "UnknownReason"] {
+        assert reason_of(name).outcome() == TaskOutcome.Other
+        assert !reason_of(name).is_unrecognised()
+    }
+    assert reason_of("SomethingNew").outcome() == TaskOutcome.Other
+    assert reason_of("SomethingNew").is_unrecognised()
+    // Two different unrecognised reasons are the same value (OQ-21).
+    assert reason_of("SomethingNew") == reason_of("SomethingElse")
+}
+
+test "stage outcomes follow completion and failure reason" {
+    assert stage_outcome(true, false) == StageOutcome.Succeeded
+    assert stage_outcome(true, true) == StageOutcome.Failed
+    assert stage_outcome(false, false) == StageOutcome.Unresolved
+    assert stage_outcome(false, true) == StageOutcome.Unresolved
+}

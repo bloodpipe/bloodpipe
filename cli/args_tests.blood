@@ -1,0 +1,71 @@
+namespace bloodpipe
+
+// Command-line parsing (tasks.md T042; CLI-01 to CLI-04, CLI-06).
+
+priv fn parsed(args: [str]) -> Parsed {
+    let v: Vec<str> = []
+    for a in args { v.push(a.clone()) }
+    parse_args(v)
+}
+
+priv fn is_usage(args: [str]) -> bool { parsed(args) is .Usage { .. } }
+
+priv fn path_of(args: [str]) -> Option<str> {
+    if parsed(args) is .Run(cl) { .Some(cl.path) } else { .None }
+}
+
+test "options may come before or after PATH, and -- ends them" {
+    assert path_of(["analyse", "--json", "x.log"]) == .Some("x.log")
+    assert path_of(["analyse", "x.log", "--json"]) == .Some("x.log")
+    assert path_of(["analyse", "--", "-weird"]) == .Some("-weird")
+    assert is_usage(["analyse", "-weird"])
+}
+
+test "a lone - is a PATH before and after --, never an option" {
+    assert path_of(["analyse", "-"]) == .Some("-")
+    assert path_of(["analyse", "--", "-"]) == .Some("-")
+    assert path_of(["analyse", "--json", "-"]) == .Some("-")
+}
+
+test "--top accepts 1 to 100 written plainly" {
+    assert parsed(["analyse", "--top", "1", "x"]) is .Run(CommandLine { top: 1, .. })
+    assert parsed(["analyse", "--top", "100", "x"]) is .Run(CommandLine { top: 100, .. })
+    for bad in ["0", "101", "05", "+5", "5x", ""] {
+        let args: Vec<str> = ["analyse", "--top", bad.clone(), "x"]
+        assert parse_args(args) is .Usage { .. }
+    }
+    assert is_usage(["analyse", "x", "--top"])
+    assert is_usage(["analyse", "--top=5", "x"])
+}
+
+test "repeated options, two paths and unknown options are usage errors" {
+    assert is_usage(["analyse", "--json", "--json", "x"])
+    assert is_usage(["analyse", "--strict", "--strict", "x"])
+    assert is_usage(["analyse", "--top", "3", "--top", "3", "x"])
+    assert is_usage(["analyse", "x", "y"])
+    assert is_usage(["analyse", "--verbose", "x"])
+    assert is_usage(["analyse"])
+}
+
+test "help and version stand alone" {
+    assert parsed(["--version"]) is .Run(CommandLine { command: .Version, .. })
+    assert parsed(["--help"]) is .Run(CommandLine { command: .Help, .. })
+    assert parsed(["-h"]) is .Run(CommandLine { command: .Help, .. })
+    assert parsed(["analyse", "--help"]) is .Run(CommandLine { command: .AnalyseHelp, .. })
+    assert is_usage(["--version", "x"])
+    assert is_usage(["--help", "x"])
+    assert is_usage(["analyse", "--help", "x"])
+}
+
+test "unavailable commands are refused whatever follows" {
+    for name in ["api", "serve", "diff", "check", "tui"] {
+        let args: Vec<str> = [name.clone(), "x", "--json"]
+        assert parse_args(args) == .Unavailable { name: name.clone() }
+    }
+}
+
+test "JSON mode is recognised for usage errors only before --" {
+    assert parsed(["analyse", "--json", "--top", "0", "x"]) is .Usage { json: true, .. }
+    assert parsed(["analyse", "--top", "0", "x"]) is .Usage { json: false, .. }
+    assert parsed(["analyse", "--top", "0", "--", "--json"]) is .Usage { json: false, .. }
+}

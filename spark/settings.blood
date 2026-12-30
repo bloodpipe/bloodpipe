@@ -1,0 +1,100 @@
+namespace bloodpipe
+
+// The allowlisted performance settings (data-model.md Settings; FR-01.9).
+// Only these eleven `Spark Properties` keys are ever read. A value is kept
+// exactly as written when it is at most 32 bytes and matches
+// ^((0|[1-9][0-9]{0,17})(\.[0-9]{1,9})?|[1-9][0-9]{0,17}([bB]|[kKmMgGtTpP][bB]?)|[tT][rR][uU][eE]|[fF][aA][lL][sS][eE])$
+// (contracts/report.schema.json `setting_value`); otherwise it is null.
+
+pub const SETTING_KEYS: [str; 11] = [
+    "spark.memory.fraction", "spark.memory.storageFraction",
+    "spark.sql.shuffle.partitions", "spark.default.parallelism",
+    "spark.executor.memory", "spark.executor.cores", "spark.executor.instances",
+    "spark.driver.memory", "spark.speculation", "spark.sql.adaptive.enabled",
+    "spark.dynamicAllocation.enabled",
+]
+
+pub const N_SETTINGS: u64 = 11
+pub const MAX_SETTING_BYTES: u64 = 32
+
+priv fn setting_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+priv fn equals_folded(v: [u8], word: str) -> bool {
+    if v.len() != word.len() { return false }
+    for i in 0..v.len() {
+        if lower(v[i]) != word.byte(i) { return false }
+    }
+    true
+}
+
+/// The integer part: `0`, or 1 to 18 digits without a leading zero. Answers
+/// the index after it, or `std.u64.MAX`.
+priv fn integer_part(v: [u8]) -> u64 {
+    let n = v.len()
+    if n == 0 || !setting_digit(v[0]) { return std.u64.MAX }
+    if v[0] == '0' { return 1 }
+    let i: u64 = 0
+    while i < n && setting_digit(v[i]) { i += 1 }
+    if i > 18 { return std.u64.MAX }
+    i
+}
+
+pub fn valid_setting_value(v: [u8]) -> bool {
+    let n = v.len()
+    if n == 0 || n > MAX_SETTING_BYTES { return false }
+    if equals_folded(v, "true") || equals_folded(v, "false") { return true }
+    let i = integer_part(v)
+    if i == std.u64.MAX { return false }
+    if i == n { return true }
+    if v[i] == '.' {
+        let frac = n - i - 1
+        if frac < 1 || frac > 9 { return false }
+        for k in (i + 1)..n {
+            if !setting_digit(v[k]) { return false }
+        }
+        return true
+    }
+    // A size: a positive integer, then `b`, or a unit with an optional `b`.
+    if v[0] == '0' { return false }
+    let unit = lower(v[i])
+    if unit == 'b' { return i + 1 == n }
+    if unit != 'k' && unit != 'm' && unit != 'g' && unit != 't' && unit != 'p' { return false }
+    if i + 1 == n { return true }
+    i + 2 == n && lower(v[i + 1]) == 'b'
+}
+
+/// One setting's value in a fixed 32-byte slot; length 0 means null (an empty
+/// string is never a valid value).
+@derive(Copy, Eq)
+pub struct SettingSlot {
+    priv len: u8
+    priv bytes: [u8; 32]
+}
+
+/// The eleven settings in `SETTING_KEYS` order.
+@derive(Copy, Eq)
+pub struct Settings {
+    priv slots: [SettingSlot; 11]
+}
+
+pub fn Settings.none() -> Settings {
+    let empty = SettingSlot { len: 0, bytes: [0; 32] }
+    Settings { slots: [empty; 11] }
+}
+
+/// Stores an already validated value in slot `i`.
+pub fn Settings.set(mut s: Settings, i: u64, value: [u8]) {
+    let slot = SettingSlot { len: value.len().to_u8(), bytes: [0; 32] }
+    for k in 0..value.len() { slot.bytes[k] = value[k] }
+    s.slots[i] = slot
+}
+
+/// Slot `i` as text, or `.None` when null.
+pub fn Settings.get(s: Settings, i: u64) -> Option<str> {
+    let slot = s.slots[i]
+    if slot.len == 0 { return .None }
+    let n = slot.len.to_u64()
+    .Some(std.text.from_utf8_slice(slot.bytes[0..n]) ?? "")
+}

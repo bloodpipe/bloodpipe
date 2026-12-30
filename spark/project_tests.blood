@@ -1,0 +1,345 @@
+namespace bloodpipe
+
+// Ported from spikes/reader/project_tests.blood, with one case per row of
+// data-model.md Approved keys, the settings allowlist and the 27 further
+// counters (tasks.md T010; RP-01, IN-04, IN-07, FR-01.9, CNT-01; research R6).
+
+priv fn proj(text: str) -> Projection fails { ProjectError } {
+    let pr = Projector.new(Limits.brief())
+    let line = std.bytes.of_str(text)
+    pr.project(line.view_of())?
+}
+
+priv fn issue_of(text: str) -> Option<ProjectIssue> {
+    let r = try proj(text)
+    if r is .Err(ProjectError { issue }) { .Some(issue) } else { .None }
+}
+
+priv fn valid(text: str) -> bool { issue_of(text).is_none() }
+
+/// A Spark 4.1-shaped task end carrying all 36 counters, with unapproved
+/// fields (host, accumulables, executor metrics, updated blocks) around them.
+const TASK_END: str = r#"{"Event":"SparkListenerTaskEnd","Stage ID":7,"Stage Attempt ID":0,"Task Type":"ResultTask","Task End Reason":{"Reason":"Success"},"Task Info":{"Task ID":7,"Index":7,"Attempt":0,"Partition ID":7,"Launch Time":101000,"Executor ID":"driver","Host":"localhost","Locality":"PROCESS_LOCAL","Speculative":false,"Getting Result Time":0,"Finish Time":109000,"Failed":false,"Killed":false,"Accumulables":[{"ID":1,"Name":"x","Update":"1","Value":"2","Internal":true,"Count Failed Values":true}]},"Task Executor Metrics":{"JVMHeapMemory":0},"Task Metrics":{"Executor Deserialize Time":1,"Executor Deserialize CPU Time":2,"Executor Run Time":8000,"Executor CPU Time":9007199254740993,"Peak Execution Memory":18446744073709551615,"Peak On Heap Execution Memory":0,"Peak Off Heap Execution Memory":0,"Result Size":10,"JVM GC Time":3,"Result Serialization Time":0,"Memory Bytes Spilled":0,"Disk Bytes Spilled":4096,"Shuffle Read Metrics":{"Remote Blocks Fetched":1,"Local Blocks Fetched":1,"Fetch Wait Time":0,"Remote Bytes Read":40,"Remote Bytes Read To Disk":10,"Local Bytes Read":60,"Total Records Read":1,"Remote Requests Duration":0,"Push Based Shuffle":{"Corrupt Merged Block Chunks":0,"Merged Fetch Fallback Count":0,"Merged Remote Blocks Fetched":0,"Merged Local Blocks Fetched":0,"Merged Remote Chunks Fetched":0,"Merged Local Chunks Fetched":0,"Merged Remote Bytes Read":0,"Merged Local Bytes Read":0,"Merged Remote Requests Duration":0}},"Shuffle Write Metrics":{"Shuffle Bytes Written":9007199254740993,"Shuffle Write Time":1,"Shuffle Records Written":1},"Input Metrics":{"Bytes Read":0,"Records Read":0},"Output Metrics":{"Bytes Written":0,"Records Written":0},"Updated Blocks":[{"Block ID":"rdd_1_1","Status":{"Storage Level":{}}}]}}"#
+
+test "a Spark 4.1-shaped TaskEnd projects only approved keys, exactly" {
+    let p = proj(TASK_END)?
+    assert p.kind == EventKind.TaskEnd
+    assert p.stage_id == .Some(7)
+    assert p.attempt_id == .Some(0)
+    assert !p.legacy
+    assert p.task_id == .Some(7)
+    assert p.index == .Some(7)
+    assert p.attempt == .Some(0)
+    assert p.launch == .Some(101000)
+    assert p.finish == .Some(109000)
+    assert p.speculative == .Some(false)
+    assert p.reason == TaskReason.Success
+    assert p.metrics_present
+    assert metric_of(p, M_RUN) == .Some(8000)
+    assert metric_of(p, M_GC) == .Some(3)
+    assert metric_of(p, M_INPUT) == .Some(0)
+    assert metric_of(p, M_LOCAL) == .Some(60)
+    assert metric_of(p, M_REMOTE) == .Some(40)
+    assert metric_of(p, M_WRITE) == .Some(9_007_199_254_740_993)
+    assert metric_of(p, M_DISK) == .Some(4096)
+    assert metric_of(p, M_MEMORY) == .Some(0)
+    assert metric_of(p, M_PEAK) == .Some(std.u64.MAX)
+}
+
+test "field order is irrelevant, including Event last" {
+    let text = r#"{"Task Metrics":{"Shuffle Read Metrics":{"Local Bytes Read":60,"Remote Bytes Read":40}},"Stage ID":7,"Task Info":{"Task ID":3},"Task End Reason":{"Reason":"Success"},"Event":"SparkListenerTaskEnd"}"#
+    let got = proj(text)?
+    assert got.kind == EventKind.TaskEnd
+    assert got.stage_id == .Some(7)
+    assert got.task_id == .Some(3)
+    assert metric_of(got, M_REMOTE) == .Some(40)
+    assert metric_of(got, M_LOCAL) == .Some(60)
+    let a = proj(r#"{"Event":"SparkListenerJobStart","Job ID":4,"Stage IDs":[1],"Submission Time":9}"#)?
+    let b = proj(r#"{"Submission Time":9,"Stage IDs":[1],"Job ID":4,"Event":"SparkListenerJobStart"}"#)?
+    assert a == b
+}
+
+test "approved keys count only inside their correct parent and event" {
+    // "Stage ID" inside Task Info, "Remote Bytes Read" at top level, and a
+    // task's "Timestamp" are not approved there: ignored, never validated.
+    let text = r#"{"Event":"SparkListenerTaskEnd","Stage ID":1,"Task Info":{"Task ID":2,"Stage ID":"x"},"Task End Reason":{"Reason":"Success"},"Remote Bytes Read":"x","Timestamp":-1,"Timestamp":-2}"#
+    let got = proj(text)?
+    assert got.stage_id == .Some(1)
+    assert metric_of(got, M_REMOTE).is_none()
+    assert got.timestamp.is_none()
+    // A job start's Stage ID and a log start's Job ID are not approved either.
+    assert valid(r#"{"Event":"SparkListenerJobStart","Job ID":1,"Stage IDs":[],"Stage ID":"x"}"#)
+    assert valid(r#"{"Event":"SparkListenerLogStart","Spark Version":"4.1.4","Job ID":-1}"#)
+    // A task start's Finish Time and Speculative are not approved.
+    assert valid(r#"{"Event":"SparkListenerTaskStart","Stage ID":1,"Task Info":{"Task ID":2,"Finish Time":-1,"Speculative":"x"}}"#)
+    // A stage submission's Completion Time and Failure Reason are not approved.
+    assert valid(r#"{"Event":"SparkListenerStageSubmitted","Stage Info":{"Stage ID":1,"Completion Time":-1,"Failure Reason":5}}"#)
+}
+
+test "escaped keys and values are decoded before matching" {
+    let text = r#"{"\u0045vent":"SparkListener\u0054askStart","Stage\u0020ID":3,"Task Info":{"Task ID":1},"Note":"a\"b\\c\n\ud83d\ude00"}"#
+    let got = proj(text)?
+    assert got.kind == EventKind.TaskStart
+    assert got.stage_id == .Some(3)
+}
+
+test "a required key missing makes the record invalid" {
+    assert issue_of(r#"{"Event":"SparkListenerLogStart"}"#) == .Some(.Missing { key: .SparkVersion })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationStart","App ID":"a"}"#) == .Some(.Missing { key: .Timestamp })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationEnd"}"#) == .Some(.Missing { key: .Timestamp })
+    assert issue_of(r#"{"Event":"SparkListenerJobStart","Job ID":1}"#) == .Some(.Missing { key: .StageIds })
+    assert issue_of(r#"{"Event":"SparkListenerJobStart","Stage IDs":[]}"#) == .Some(.Missing { key: .JobId })
+    assert issue_of(r#"{"Event":"SparkListenerJobEnd","Job ID":1}"#) == .Some(.Missing { key: .JobResult })
+    assert issue_of(r#"{"Event":"SparkListenerJobEnd","Job ID":1,"Job Result":{}}"#) == .Some(.Missing { key: .Result })
+    assert issue_of(r#"{"Event":"SparkListenerStageSubmitted"}"#) == .Some(.Missing { key: .StageInfo })
+    assert issue_of(r#"{"Event":"SparkListenerStageCompleted","Stage Info":{"Stage Attempt ID":0}}"#) == .Some(.Missing { key: .StageId })
+    assert issue_of(r#"{"Event":"SparkListenerTaskStart","Task Info":{"Task ID":1}}"#) == .Some(.Missing { key: .StageId })
+    assert issue_of(r#"{"Event":"SparkListenerTaskStart","Stage ID":1}"#) == .Some(.Missing { key: .TaskInfo })
+    assert issue_of(r#"{"Event":"SparkListenerTaskStart","Stage ID":1,"Task Info":{}}"#) == .Some(.Missing { key: .TaskId })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Stage ID":1,"Task Info":{"Task ID":1}}"#) == .Some(.Missing { key: .TaskEndReason })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Stage ID":1,"Task Info":{"Task ID":1},"Task End Reason":{}}"#) == .Some(.Missing { key: .Reason })
+}
+
+test "a wrong type, including null for a number or a required object, makes the record invalid" {
+    assert issue_of(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":"1"}"#) == .Some(.WrongType { key: .Timestamp })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":null}"#) == .Some(.WrongType { key: .Timestamp })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationStart","Timestamp":1,"App ID":null}"#) == .Some(.WrongType { key: .AppId })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationStart","Timestamp":1,"App Attempt ID":1}"#) == .Some(.WrongType { key: .AppAttemptId })
+    assert issue_of(r#"{"Event":"SparkListenerLogStart","Spark Version":4}"#) == .Some(.WrongType { key: .SparkVersion })
+    assert issue_of(r#"{"Event":"SparkListenerStageSubmitted","Stage Info":null}"#) == .Some(.WrongType { key: .StageInfo })
+    assert issue_of(r#"{"Event":"SparkListenerStageCompleted","Stage Info":{"Stage ID":1,"Failure Reason":null}}"#) == .Some(.WrongType { key: .FailureReason })
+    assert issue_of(r#"{"Event":"SparkListenerJobEnd","Job ID":1,"Job Result":null}"#) == .Some(.WrongType { key: .JobResult })
+    assert issue_of(r#"{"Event":"SparkListenerJobEnd","Job ID":1,"Job Result":{"Result":1}}"#) == .Some(.WrongType { key: .Result })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Stage ID":1,"Task Info":{"Task ID":1,"Speculative":"yes"},"Task End Reason":{"Reason":"Success"}}"#) == .Some(.WrongType { key: .Speculative })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Stage ID":1,"Task Info":{"Task ID":1},"Task End Reason":{"Reason":"Success"},"Task Metrics":5}"#) == .Some(.WrongType { key: .TaskMetrics })
+    assert issue_of(r#"{"Event":"SparkListenerJobStart","Job ID":1,"Stage IDs":{}}"#) == .Some(.WrongType { key: .StageIds })
+    assert issue_of(r#"{"Event":7}"#) == .Some(.WrongType { key: .Event })
+}
+
+test "negatives, fractions, exponents, leading zeros and values above u64 max are refused" {
+    assert issue_of(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":-1}"#) == .Some(.BadNumber { key: .Timestamp, why: .Negative })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":-0}"#) == .Some(.BadNumber { key: .Timestamp, why: .Negative })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":1.5}"#) == .Some(.BadNumber { key: .Timestamp, why: .Fraction })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":1e3}"#) == .Some(.BadNumber { key: .Timestamp, why: .Exponent })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":18446744073709551616}"#) == .Some(.BadNumber { key: .Timestamp, why: .OutOfRange })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":01}"#) is .Some(.Json { .. })
+    assert issue_of(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":18446744073709551615}"#).is_none()
+}
+
+test "duplicate approved keys are refused, including one spelled with an escape" {
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Event":"SparkListenerTaskEnd"}"#) == .Some(.DuplicateKey { key: .Event })
+    assert issue_of(r#"{"Event":"SparkListenerJobStart","Job ID":5,"Job\u0020ID":5,"Stage IDs":[]}"#) == .Some(.DuplicateKey { key: .JobId })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Stage ID":1,"Task Info":{"Task ID":1},"Task End Reason":{"Reason":"Success"},"Task Metrics":{"Shuffle Read Metrics":{"Remote Bytes Read":1,"Remote Bytes Read":2}}}"#) == .Some(.DuplicateKey { key: .RemoteBytesRead })
+    assert issue_of(r#"{"Event":"SparkListenerTaskEnd","Stage ID":1,"Task Info":{"Task ID":1},"Task End Reason":{"Reason":"Success"},"Task Metrics":{"Input Metrics":5,"Input Metrics":{}}}"#) == .Some(.DuplicateKey { key: .InputMetrics })
+    // Unapproved keys may repeat: they are never read.
+    assert issue_of(r#"{"Event":"SparkListenerLogStart","Spark Version":"4.1.4","Extra":1,"Extra":2}"#).is_none()
+}
+
+test "nesting is bounded at 128 levels, counting the record itself" {
+    let ok = "{\"Event\":\"com.example.Deep\",\"D\":"
+    let deep = ok.clone()
+    for _ in 0..127 { ok.push("[") }
+    for _ in 0..127 { ok.push("]") }
+    ok.push("}")
+    for _ in 0..128 { deep.push("[") }
+    for _ in 0..128 { deep.push("]") }
+    deep.push("}")
+    assert valid(ok)
+    assert issue_of(deep) is .Some(.Json { .. })
+}
+
+test "Stage IDs are validated and then dropped" {
+    assert valid(r#"{"Event":"SparkListenerJobStart","Job ID":1,"Stage IDs":[0,7,18446744073709551615]}"#)
+    assert issue_of(r#"{"Event":"SparkListenerJobStart","Job ID":1,"Stage IDs":[0,-7]}"#) == .Some(.BadNumber { key: .StageIds, why: .Negative })
+    assert issue_of(r#"{"Event":"SparkListenerJobStart","Job ID":1,"Stage IDs":[[1]]}"#) == .Some(.WrongType { key: .StageIds })
+    assert issue_of(r#"{"Event":"SparkListenerJobStart","Job ID":1,"Stage IDs":[null]}"#) == .Some(.WrongType { key: .StageIds })
+}
+
+priv fn app_start_with_id(n: u64) -> str {
+    let s = "{\"Event\":\"SparkListenerApplicationStart\",\"Timestamp\":1,\"App ID\":\""
+    for _ in 0..n { s.push("a") }
+    s.push("\"}")
+    s
+}
+
+test "App ID at 1,024 bytes is kept and 1,025 bytes refused" {
+    let pr = Projector.new(Limits.brief())
+    let ok = std.bytes.of_str(app_start_with_id(1024))
+    let p = pr.project(ok.view_of())?
+    assert p.has_app_id
+    assert pr.app_id().len() == 1024
+    assert issue_of(app_start_with_id(1025)) == .Some(.TooLong { key: .AppId })
+}
+
+test "an identity spelled with escapes is decoded before it is kept" {
+    let pr = Projector.new(Limits.brief())
+    let line = std.bytes.of_str(r#"{"Event":"SparkListenerApplicationStart","Timestamp":1,"App ID":"app\u002d1","App Attempt ID":"1"}"#)
+    let p = pr.project(line.view_of())?
+    assert p.has_app_id && p.has_app_attempt_id
+    assert pr.app_id() == std.bytes.of_str("app-1").view_of()
+    assert pr.app_attempt_id() == std.bytes.of_str("1").view_of()
+}
+
+test "a Spark Version over 64 bytes or outside the grammar leaves the record valid with no version" {
+    let pr = Projector.new(Limits.brief())
+    let long = "{\"Event\":\"SparkListenerLogStart\",\"Spark Version\":\"4.1.4-"
+    for _ in 0..60 { long.push("a") }
+    long.push("\"}")
+    let line = std.bytes.of_str(long)
+    let p = pr.project(line.view_of())?
+    assert p.kind == EventKind.LogStart
+    assert !p.version_valid
+    assert pr.version().len() == 0
+    let ok = std.bytes.of_str(r#"{"Event":"SparkListenerLogStart","Spark Version":"4.1.\u0034"}"#)
+    let q = pr.project(ok.view_of())?
+    assert q.version_valid
+    assert pr.version() == std.bytes.of_str("4.1.4").view_of()
+    let bad = std.bytes.of_str(r#"{"Event":"SparkListenerLogStart","Spark Version":"v4.1.4"}"#)
+    let r = pr.project(bad.view_of())?
+    assert !r.version_valid
+}
+
+test "a missing Stage Attempt ID is attempt 0 with the legacy flag, not refused" {
+    let a = proj(r#"{"Event":"SparkListenerTaskEnd","Stage ID":7,"Task Info":{"Task ID":1},"Task End Reason":{"Reason":"Success"}}"#)?
+    assert a.legacy
+    assert a.attempt_id == .Some(0)
+    let b = proj(r#"{"Event":"SparkListenerStageSubmitted","Stage Info":{"Stage ID":7}}"#)?
+    assert b.legacy
+    assert b.attempt_id == .Some(0)
+    let c = proj(r#"{"Event":"SparkListenerStageSubmitted","Stage Info":{"Stage ID":7,"Stage Attempt ID":0}}"#)?
+    assert !c.legacy
+}
+
+test "lone surrogates, missing Event and structural problems are refused" {
+    assert issue_of(r#"{"Event":"com.example.X","a":"\ud800"}"#) is .Some(.Json { .. })
+    assert issue_of(r#"{"Event":"com.example.X","\udc00":1}"#) is .Some(.Json { .. })
+    assert issue_of(r#"{"Stage ID":1}"#) == .Some(.MissingEvent)
+    assert issue_of(r#"[{"Event":"SparkListenerTaskEnd"}]"#) == .Some(.NotObject)
+    assert issue_of(r#""SparkListenerTaskEnd""#) == .Some(.NotObject)
+    assert issue_of(r#"{"Event":"com.example.X"} {"Event":"x"}"#) == .Some(.TrailingData)
+    assert issue_of(r#"{"Event":"com.example.X""#) is .Some(.Json { .. })
+    assert issue_of(r#"{"Event":"com.example.X",}"#) is .Some(.Json { .. })
+    assert issue_of("{\"Event\":\"com.example.X\"} \r").is_none()
+    assert issue_of(" \t{\"Event\":\"com.example.X\"}").is_none()
+    let bad: Vec<u8> = ['{', '"', 'E', 'v', 'e', 'n', 't', '"', ':', '"', 0xC3, 0x28, '"', '}']
+    let pr = Projector.new(Limits.brief())
+    let r = try pr.project(bad.view_of())
+    assert r.is_err()
+}
+
+const ENV_UPDATE: str = r#"{"Event":"SparkListenerEnvironmentUpdate","JVM Information":{"Java Version":"17"},"Spark Properties":{"spark.app.name":"CANARY-APP-NAME","spark.memory.fraction":"0.6","spark.sql.shuffle.partitions":"16","spark.default.parallelism":"016","spark.executor.memory":"4g","spark.executor.cores":"auto","spark.driver.memory":"2048M","spark.speculation":"TRUE","spark.sql.adaptive.enabled":true,"spark.executor.instances":"123456789012345678901234567890123","spark.hadoop.fs.s3a.secret.key":"CANARY-SECRET"},"System Properties":{"spark.executor.memory":"99g","user.name":"CANARY-USER"}}"#
+
+test "an environment update decodes only the eleven allowlisted settings" {
+    let pr = Projector.new(Limits.brief())
+    let line = std.bytes.of_str(ENV_UPDATE)
+    let p = pr.project(line.view_of())?
+    assert p.kind == EventKind.EnvironmentUpdate
+    let s = pr.settings()
+    assert s.get(0) == .Some("0.6")
+    assert s.get(1).is_none()
+    assert s.get(2) == .Some("16")
+    assert s.get(3).is_none()
+    assert s.get(4) == .Some("4g")
+    assert s.get(5).is_none()
+    // A 33-byte value and a non-string value are null, the record still valid.
+    assert s.get(6).is_none()
+    assert s.get(7) == .Some("2048M")
+    assert s.get(8) == .Some("TRUE")
+    assert s.get(9).is_none()
+    assert s.get(10).is_none()
+    // Every other property is skipped unread: no canary is ever copied.
+    assert !holds(pr, std.bytes.of_str("CANARY").view_of())
+    assert !holds(pr, std.bytes.of_str("99g").view_of())
+}
+
+test "a non-object Spark Properties gives all nulls, and a duplicate allowlisted key is invalid" {
+    let pr = Projector.new(Limits.brief())
+    let line = std.bytes.of_str(r#"{"Event":"SparkListenerEnvironmentUpdate","Spark Properties":"spark.sql.shuffle.partitions=16"}"#)
+    let p = pr.project(line.view_of())?
+    assert p.kind == EventKind.EnvironmentUpdate
+    assert pr.settings() == Settings.none()
+    assert valid(r#"{"Event":"SparkListenerEnvironmentUpdate"}"#)
+    assert issue_of(r#"{"Event":"SparkListenerEnvironmentUpdate","Spark Properties":{"spark.speculation":"true","spark.speculation":"false"}}"#) == .Some(.DuplicateKey { key: .Setting { i: 8 } })
+    assert issue_of(r#"{"Event":"SparkListenerEnvironmentUpdate","Spark Properties":{},"Spark Properties":{}}"#) == .Some(.DuplicateKey { key: .SparkProperties })
+}
+
+priv fn task_end_with_metrics(metrics: str) -> str {
+    "{\"Event\":\"SparkListenerTaskEnd\",\"Stage ID\":1,\"Stage Attempt ID\":0,\"Task Info\":{\"Task ID\":1},\"Task End Reason\":{\"Reason\":\"Success\"},\"Task Metrics\":$metrics}"
+}
+
+test "the 27 further counters are decoded and validated but not stored" {
+    assert issue_of(task_end_with_metrics(r#"{"Executor CPU Time":-1}"#)) is .Some(.BadNumber { why: .Negative, .. })
+    assert issue_of(task_end_with_metrics(r#"{"Shuffle Write Metrics":{"Shuffle Write Time":1.5}}"#)) is .Some(.BadNumber { why: .Fraction, .. })
+    assert issue_of(task_end_with_metrics(r#"{"Shuffle Read Metrics":{"Push Based Shuffle":{"Merged Remote Bytes Read":18446744073709551616}}}"#)) is .Some(.BadNumber { why: .OutOfRange, .. })
+    assert issue_of(task_end_with_metrics(r#"{"Output Metrics":{"Records Written":"1"}}"#)) is .Some(.WrongType { .. })
+    assert issue_of(task_end_with_metrics(r#"{"Input Metrics":{"Records Read":1,"Records Read":2}}"#)) is .Some(.DuplicateKey { .. })
+    // A nanosecond counter above 2^53 is accepted, exactly.
+    assert valid(task_end_with_metrics(r#"{"Executor CPU Time":9007199254740993}"#))
+    assert parse_counter(std.bytes.of_str("9007199254740993").view_of())? == 9_007_199_254_740_993
+    // A non-object parent holds no counters (OQ-22), and Updated Blocks is skipped unread.
+    assert valid(task_end_with_metrics(r#"{"Output Metrics":5,"Shuffle Read Metrics":{"Push Based Shuffle":null},"Updated Blocks":[{"x":-1.5e3}]}"#))
+    let p = proj(task_end_with_metrics(r#"{"Input Metrics":7,"Executor Run Time":5}"#))?
+    assert metric_of(p, M_INPUT).is_none()
+    assert metric_of(p, M_RUN) == .Some(5)
+}
+
+test "a null or absent Task Metrics is unmeasured, and an empty one measures nothing" {
+    let a = proj(r#"{"Event":"SparkListenerTaskEnd","Stage ID":1,"Task Info":{"Task ID":1},"Task End Reason":{"Reason":"Success"},"Task Metrics":null}"#)?
+    assert !a.metrics_present
+    let b = proj(r#"{"Event":"SparkListenerTaskEnd","Stage ID":1,"Task Info":{"Task ID":1},"Task End Reason":{"Reason":"Success"}}"#)?
+    assert !b.metrics_present
+    let c = proj(task_end_with_metrics("{}"))?
+    assert c.metrics_present
+    assert metric_of(c, M_RUN).is_none()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn project_no_alloc(mut pr: Projector, line: [u8]) -> u64 {
+    let n: u64 = 0
+    for _ in 0..100 {
+        let r = try pr.project(line)
+        if r is .Ok(_) { n += 1 }
+    }
+    n
+}
+
+test "projection does not touch the heap" {
+    let pr = Projector.new(Limits.brief())
+    let task = std.bytes.of_str(TASK_END)
+    let env = std.bytes.of_str(ENV_UPDATE)
+    let before = std.perf.heap_allocs()
+    assert project_no_alloc(mut pr, task.view_of()) == 100
+    assert project_no_alloc(mut pr, env.view_of()) == 100
+    assert std.perf.heap_allocs() == before
+}
+
+/// One counter slot of a projection, or `.None` when the record lacked it.
+priv fn metric_of(p: Projection, slot: u64) -> Option<u64> {
+    if (p.metric_mask >> slot) & 1 == 1 { .Some(p.metric_values[slot]) } else { .None }
+}
+
+/// Whether any buffer holds `needle`: tests use it to show that unread
+/// properties are never copied.
+priv fn holds(pr: Projector, needle: [u8]) -> bool {
+    let bufs = [pr.scratch.view_of(), pr.app_id_buf.view_of(), pr.app_attempt_buf.view_of(), pr.version_buf.view_of()]
+    for b in bufs {
+        if contains_bytes(b, needle) { return true }
+    }
+    for i in 0..N_SETTINGS {
+        if pr.settings_now.get(i) is .Some(v) {
+            if contains_bytes(std.bytes.of_str(v).view_of(), needle) { return true }
+        }
+    }
+    false
+}
+
+priv fn contains_bytes(hay: [u8], needle: [u8]) -> bool {
+    let n = needle.len()
+    if n == 0 { return true }
+    if hay.len() < n { return false }
+    for i in 0..=(hay.len() - n) {
+        if hay[i..i + n] == needle { return true }
+    }
+    false
+}
+

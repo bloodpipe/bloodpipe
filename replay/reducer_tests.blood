@@ -1,0 +1,200 @@
+namespace bloodpipe
+
+// Replay state (tasks.md T038; RP-03, RP-04, RP-06, FR-01.2a, FR-01.5, LIM-01,
+// IN-07, FR-01.9, RP-10). Expected values are hand-derived from each log.
+
+/// What replaying some lines gave: the report or the fatal condition, and the
+/// warning tally.
+priv struct Replayed {
+    analysis: Option<Analysis>
+    fatal: Option<Fatal>
+    tally: Tally
+}
+
+/// Replays `lines` (one record each, LF-terminated) through the reducer and
+/// finalisation, as `analyse` does.
+priv fn replay(lines: [str], limits: Limits) -> Replayed needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+    let r = Reducer.new(limits)?
+    let reader = LineReader.new(limits.max_line_bytes)
+    for l in lines {
+        let b = std.bytes.of_str("$l\n")
+        reader.feed(b.view_of(), { item, body => r.feed(item, body) })
+    }
+    reader.finish({ item, body => r.feed(item, body) })
+    if r.fatal is .Some(f) {
+        r.scratch.cleanup()
+        return Replayed { analysis: .None, fatal: .Some(f), tally: r.tally }
+    }
+    let done = try r.finalise()
+    r.scratch.cleanup()
+    match done {
+        .Ok(a) => Replayed { analysis: .Some(a), fatal: .None, tally: r.tally },
+        .Err(f) => Replayed { analysis: .None, fatal: .Some(f), tally: r.tally },
+    }
+}
+
+priv fn app_start_line(ts: u64) -> str { "{\"Event\":\"SparkListenerApplicationStart\",\"App ID\":\"app-1\",\"Timestamp\":$ts}" }
+priv fn app_end_line(ts: u64) -> str { "{\"Event\":\"SparkListenerApplicationEnd\",\"Timestamp\":$ts}" }
+priv fn job_start_line(id: u64, ts: u64) -> str { "{\"Event\":\"SparkListenerJobStart\",\"Job ID\":$id,\"Submission Time\":$ts,\"Stage IDs\":[7]}" }
+priv fn job_end_line(id: u64, result: str) -> str { "{\"Event\":\"SparkListenerJobEnd\",\"Job ID\":$id,\"Completion Time\":5000,\"Job Result\":{\"Result\":\"$result\"}}" }
+priv fn stage_line(event: str, stage: u64, attempt: Option<u64>, extra: str) -> str {
+    let a = match attempt {
+        .Some(x) => ",\"Stage Attempt ID\":$x",
+        .None => "",
+    }
+    "{\"Event\":\"SparkListenerStage$event\",\"Stage Info\":{\"Stage ID\":$stage$a$extra}}"
+}
+priv fn task_end_line(stage: u64, attempt: Option<u64>, task: u64, run: u64) -> str {
+    let a = match attempt {
+        .Some(x) => ",\"Stage Attempt ID\":$x",
+        .None => "",
+    }
+    "{\"Event\":\"SparkListenerTaskEnd\",\"Stage ID\":$stage$a,\"Task End Reason\":{\"Reason\":\"Success\"},\"Task Info\":{\"Task ID\":$task,\"Index\":$task,\"Attempt\":0,\"Launch Time\":1000,\"Finish Time\":2000},\"Task Metrics\":{\"Executor Run Time\":$run}}"
+}
+
+priv fn exec_total(a: Analysis) -> str { (a.metrics.value(K_RUN) ?? Sum.zero()).to_dec() }
+
+test "two overlapping jobs naming one stage attempt count its task metrics once (AC-02)" {
+    provide { std.sys.Host } {
+        let lines = [app_start_line(1000), job_start_line(0, 1001), job_start_line(1, 1002),
+            stage_line("Submitted", 7, .Some(0), ",\"Submission Time\":1003"),
+            task_end_line(7, .Some(0), 1, 300), task_end_line(7, .Some(0), 2, 400),
+            stage_line("Completed", 7, .Some(0), ",\"Submission Time\":1003,\"Completion Time\":9000"),
+            job_end_line(0, "JobSucceeded"), job_end_line(1, "JobSucceeded"), app_end_line(3000)]
+        let got = replay(lines, Limits.brief())?
+        let .Some(a) = got.analysis else {
+            assert false
+            return
+        }
+        assert exec_total(a) == "700"
+        assert a.tasks.success == 2
+        assert a.jobs.succeeded == 2
+        // runtime_ms comes from the application endpoints only, never from stage durations.
+        assert a.runtime == .Some(2000)
+        assert a.stages[0].duration == .Some(7997)
+    }
+}
+
+test "a job end without a start counts by its result, and repeated starts are duplicates or conflicts" {
+    provide { std.sys.Host } {
+        let lines = [app_start_line(1000), job_end_line(4, "JobFailed"), job_start_line(5, 10),
+            job_start_line(5, 10), job_start_line(5, 11), job_end_line(5, "JobSucceeded"), app_end_line(2000)]
+        let got = replay(lines, Limits.brief())?
+        let .Some(a) = got.analysis else {
+            assert false
+            return
+        }
+        assert a.jobs.failed == 1 && a.jobs.succeeded == 1 && a.jobs.unresolved == 0
+        assert tally_count(got.tally, .DuplicateEvent) == 1
+        assert tally_count(got.tally, .ConflictingEvent) == 1
+        assert a.status == Status.Partial
+    }
+}
+
+test "a stage completion supplies a missing submission, and task records create a provisional row" {
+    provide { std.sys.Host } {
+        let lines = [app_start_line(1000),
+            stage_line("Completed", 3, .Some(0), ",\"Submission Time\":1100,\"Completion Time\":1600"),
+            task_end_line(9, .Some(0), 1, 5), app_end_line(2000)]
+        let got = replay(lines, Limits.brief())?
+        let .Some(a) = got.analysis else {
+            assert false
+            return
+        }
+        assert a.stages.len() == 2
+        assert a.stages[0].stage_id == 3 && a.stages[0].duration == .Some(500)
+        assert a.stages[1].stage_id == 9 && a.stages[1].outcome == StageOutcome.Unresolved
+        assert tally_count(got.tally, .UnresolvedStage) == 1
+    }
+}
+
+test "lowered job and stage ceilings give RESOURCE_LIMIT on the fourth distinct key, not on a repeat" {
+    provide { std.sys.Host } {
+        let limits = Limits { max_jobs: 3, max_stage_attempts: 3, ..Limits.brief() }
+        let ok = [app_start_line(1), job_start_line(0, 1), job_start_line(1, 1), job_start_line(2, 1),
+            job_start_line(2, 1), job_end_line(1, "JobSucceeded"), app_end_line(2)]
+        assert replay(ok, limits)?.fatal.is_none()
+        let over = [app_start_line(1), job_start_line(0, 1), job_start_line(1, 1), job_start_line(2, 1), job_start_line(3, 1), app_end_line(2)]
+        assert replay(over, limits)?.fatal == .Some(Fatal { code: .ResourceLimit, phase: .Read, line: 5 })
+        let stages_ok = [app_start_line(1), stage_line("Submitted", 1, .Some(0), ""), stage_line("Submitted", 2, .Some(0), ""),
+            stage_line("Submitted", 3, .Some(0), ""), stage_line("Completed", 3, .Some(0), ""), app_end_line(2)]
+        assert replay(stages_ok, limits)?.fatal.is_none()
+        let stages_over = [app_start_line(1), stage_line("Submitted", 1, .Some(0), ""), stage_line("Submitted", 2, .Some(0), ""),
+            stage_line("Submitted", 3, .Some(0), ""), stage_line("Submitted", 3, .Some(1), ""), app_end_line(2)]
+        assert replay(stages_over, limits)?.fatal == .Some(Fatal { code: .ResourceLimit, phase: .Read, line: 5 })
+    }
+}
+
+test "provisional legacy stage keys count towards the same lowered stage ceiling" {
+    provide { std.sys.Host } {
+        let limits = Limits { max_stage_attempts: 3, ..Limits.brief() }
+        let lines = [app_start_line(1), stage_line("Submitted", 1, .Some(0), ""), stage_line("Submitted", 1, .None, ""),
+            stage_line("Submitted", 2, .None, ""), stage_line("Submitted", 3, .None, ""), app_end_line(2)]
+        assert replay(lines, limits)?.fatal == .Some(Fatal { code: .ResourceLimit, phase: .Read, line: 5 })
+    }
+}
+
+test "with no Stage Attempt ID anywhere, records are attempt 0 with one LEGACY_ATTEMPT_ID" {
+    provide { std.sys.Host } {
+        let lines = [app_start_line(1000), stage_line("Submitted", 7, .None, ",\"Submission Time\":1000"),
+            task_end_line(7, .None, 1, 10), task_end_line(7, .None, 2, 20),
+            stage_line("Completed", 7, .None, ",\"Submission Time\":1000,\"Completion Time\":3000"), app_end_line(4000)]
+        let got = replay(lines, Limits.brief())?
+        let .Some(a) = got.analysis else {
+            assert false
+            return
+        }
+        assert a.stages.len() == 1 && a.stages[0].attempt_id == 0
+        assert exec_total(a) == "30"
+        assert tally_count(got.tally, .LegacyAttemptId) == 4
+        let (groups, _) = tally_groups(got.tally, 50)
+        assert groups == [WarningGroup { code: .LegacyAttemptId, line: .Some(2), count: 4 }]
+        assert a.status == Status.Complete
+    }
+}
+
+test "with any Stage Attempt ID, records lacking it are quarantined as INVALID_RECORD" {
+    provide { std.sys.Host } {
+        let lines = [app_start_line(1000), stage_line("Submitted", 7, .Some(0), ",\"Submission Time\":1000"),
+            task_end_line(7, .Some(0), 1, 10), task_end_line(7, .None, 2, 20),
+            stage_line("Completed", 7, .Some(0), ",\"Submission Time\":1000,\"Completion Time\":3000"), app_end_line(4000)]
+        let got = replay(lines, Limits.brief())?
+        let .Some(a) = got.analysis else {
+            assert false
+            return
+        }
+        assert exec_total(a) == "10"
+        assert a.coverage.invalid == 1
+        let (groups, _) = tally_groups(got.tally, 50)
+        assert groups == [WarningGroup { code: .InvalidRecord, line: .Some(4), count: 1 }]
+        assert got.tally.strict_defect(.None) == .Some(.InvalidRecord)
+    }
+}
+
+test "a second environment update is silent when equal and conflicting when it differs" {
+    provide { std.sys.Host } {
+        let env16 = "{\"Event\":\"SparkListenerEnvironmentUpdate\",\"Spark Properties\":{\"spark.sql.shuffle.partitions\":\"16\"}}"
+        let env32 = "{\"Event\":\"SparkListenerEnvironmentUpdate\",\"Spark Properties\":{\"spark.sql.shuffle.partitions\":\"32\"}}"
+        let same = replay([app_start_line(1), env16.clone(), env16.clone(), app_end_line(2)], Limits.brief())?
+        assert tally_groups(same.tally, 50).0.len() == 0
+        let differ = replay([app_start_line(1), env16.clone(), env32, app_end_line(2)], Limits.brief())?
+        let (groups, _) = tally_groups(differ.tally, 50)
+        assert groups == [WarningGroup { code: .ConflictingEvent, line: .Some(3), count: 1 }]
+        let .Some(a) = differ.analysis else {
+            assert false
+            return
+        }
+        assert a.settings.get(2) == .Some("16")
+    }
+}
+
+test "UNTESTED_VERSION is located at the log-start record" {
+    provide { std.sys.Host } {
+        let lines = [app_start_line(1), "{\"Event\":\"SparkListenerLogStart\",\"Spark Version\":\"3.4.1\"}", app_end_line(2)]
+        let got = replay(lines, Limits.brief())?
+        let (groups, _) = tally_groups(got.tally, 50)
+        assert groups == [WarningGroup { code: .UntestedVersion, line: .Some(2), count: 1 }]
+        let tested = replay([app_start_line(1), "{\"Event\":\"SparkListenerLogStart\",\"Spark Version\":\"3.5.10\"}", app_end_line(2)], Limits.brief())?
+        assert tally_groups(tested.tally, 50).0.len() == 0
+    }
+}

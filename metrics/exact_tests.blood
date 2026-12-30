@@ -1,0 +1,106 @@
+namespace bloodpipe
+
+// Ported from spikes/reader/exact_tests.blood, with the slice 001 cases of
+// tasks.md T008 (LIM-02, FR-05.2, FR-08.2; V06). Expected values are hand
+// computed or taken from oracle/check.py helper_checks.
+
+priv fn counter(text: str) -> u64 fails { NumError } {
+    parse_counter(std.bytes.of_str(text).view_of())?
+}
+
+priv fn counter_issue(text: str) -> Option<NumIssue> {
+    let r = try counter(text)
+    if r is .Err(NumError { why }) { .Some(why) } else { .None }
+}
+
+test "counters parse exactly up to u64 max" {
+    assert counter("0")? == 0
+    assert counter("9007199254740993")? == 9_007_199_254_740_993
+    assert counter("18446744073709551615")? == std.u64.MAX
+}
+
+test "lossy, negative or malformed counters are refused with a reason" {
+    assert counter_issue("18446744073709551616") == .Some(.OutOfRange)
+    assert counter_issue("99999999999999999999999") == .Some(.OutOfRange)
+    assert counter_issue("-1") == .Some(.Negative)
+    assert counter_issue("-0") == .Some(.Negative)
+    assert counter_issue("1.5") == .Some(.Fraction)
+    assert counter_issue("1.0") == .Some(.Fraction)
+    assert counter_issue("1e3") == .Some(.Exponent)
+    assert counter_issue("1E+3") == .Some(.Exponent)
+    assert counter_issue("01") == .Some(.LeadingZero)
+    assert counter_issue("") == .Some(.NotNumber)
+}
+
+test "two u64 max values sum exactly past u64 max" {
+    let s = Sum.zero()
+    s.add(std.u64.MAX)?
+    s.add(std.u64.MAX)?
+    assert s.to_dec() == "36893488147419103230"
+    s.add(2)?
+    assert s.to_dec() == "36893488147419103232"
+    assert Sum.zero().to_dec() == "0"
+}
+
+test "adding to an accumulator at U128 max fails with ArithOverflow" {
+    let top = Sum.max_value()
+    assert top.to_dec() == "340282366920938463463374607431768211455"
+    let r = try top.plus(Sum.of(1))
+    assert r is .Err(ArithOverflow {})
+    let s = Sum.max_value()
+    let r2 = try s.add(1)
+    assert r2.is_err()
+    // A failed addition leaves the accumulator unchanged.
+    assert s.to_dec() == "340282366920938463463374607431768211455"
+}
+
+test "elapsed time refuses an end before its start" {
+    assert elapsed(101000, 110000)? == 9000
+    assert elapsed(5, 5)? == 0
+    let r = try elapsed(110000, 101000)
+    assert r.is_err()
+}
+
+test "doubling a u64 max median is exact" {
+    let twice = Sum.of(std.u64.MAX).plus(Sum.of(std.u64.MAX))?
+    assert twice.to_dec() == "36893488147419103230"
+    assert half_ms(twice) == "18446744073709551615"
+    assert double_u64(std.u64.MAX).to_dec() == "36893488147419103230"
+}
+
+test "ratios round half away from zero to two places, as oracle/check.py helper_checks" {
+    // 8, 25, 1/200, -1/200, 1/300, -1/300, 2/3 and 1000/3.
+    assert ratio_2dp(Sum.of(8), Sum.of(1), false)? == "8.00"
+    assert ratio_2dp(Sum.of(25), Sum.of(1), false)? == "25.00"
+    assert ratio_2dp(Sum.of(1), Sum.of(200), false)? == "0.01"
+    assert ratio_2dp(Sum.of(1), Sum.of(200), true)? == "-0.01"
+    assert ratio_2dp(Sum.of(1), Sum.of(300), false)? == "0.00"
+    assert ratio_2dp(Sum.of(1), Sum.of(300), true)? == "0.00"
+    assert ratio_2dp(Sum.of(2), Sum.of(3), false)? == "0.67"
+    assert ratio_2dp(Sum.of(1000), Sum.of(3), false)? == "333.33"
+    assert ratio_2dp(Sum.of(std.u64.MAX), Sum.of(1), false)? == "18446744073709551615.00"
+    let r: Option<str> = try ratio_2dp(Sum.of(1), Sum.zero(), false)
+    assert r.is_none()
+}
+
+test "medians are exact, including the half millisecond, as oracle/check.py helper_checks" {
+    // median([1000, 1001]) is 1000.5; median([3, 1, 2]) is 2; median([1, 2, 3, 4]) is 2.5.
+    assert half_ms(Sum.of(1000 + 1001)) == "1000.5"
+    assert half_ms(Sum.of(2 * 2)) == "2"
+    assert half_ms(Sum.of(2 + 3)) == "2.5"
+    assert half_ms(Sum.of(2001)) == "1000.5"
+    assert half_ms(Sum.of(2000)) == "1000"
+    // median([]) is null: an empty population has no median_twice at all.
+    let none: Option<Sum> = .None
+    assert none.is_none()
+}
+
+test "sums compare and take maxima exactly" {
+    let a = Sum.of(7)
+    let b = Sum.of(9)
+    assert a.lt(b)
+    assert !b.lt(a)
+    assert Sum.of(4096).is_positive()
+    assert !Sum.zero().is_positive()
+    assert a.max_with(b) == b
+}

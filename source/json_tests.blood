@@ -1,0 +1,95 @@
+namespace bloodpipe
+
+// The shared JSON parser of contracts/reading-layer.md (tasks.md T019; RL-01,
+// RL-03; research R6). No event semantics are involved.
+
+/// A record `{"D":[[...]]}` whose nesting depth (the object is level 1) is `depth`.
+priv fn nested(depth: u64) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"D\":")
+    for _ in 0..(depth - 1) { b.push_byte('[') }
+    for _ in 0..(depth - 1) { b.push_byte(']') }
+    b.push_byte('}')
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn skips_whole(doc: [u8]) -> bool {
+    let p = json_pull(doc)
+    let r = try p.skip_value()
+    r.is_ok()
+}
+
+test "the parser is created with depth limit 128: 128 levels are accepted and 129 refused" {
+    assert std.json.MAX_DEPTH == Limits.brief().max_depth
+    let ok = nested(128)
+    let deep = nested(129)
+    assert skips_whole(ok)
+    assert !skips_whole(deep)
+}
+
+test "the parser rejects lone surrogates and accepts a surrogate pair" {
+    assert !skips_whole(std.bytes.of_str(r#"{"H":"\ud800"}"#))
+    assert !skips_whole(std.bytes.of_str(r#"{"H":"\udc00x"}"#))
+    assert skips_whole(std.bytes.of_str(r#"{"H":"\ud83d\ude00"}"#))
+}
+
+priv fn first_counter(text: str) -> Result<u64, NumError> {
+    let doc = std.bytes.of_str(text)
+    let p = json_pull(doc)
+    try {
+        .Ok(json_counter(mut p)?)
+    } catch {
+        NumError { why } => .Err(NumError { why }),
+        std.json.Bad { .. } => .Err(NumError { why: .NotNumber }),
+    }
+}
+
+priv fn counter_reason(text: str) -> Option<NumIssue> {
+    if first_counter(text) is .Err(NumError { why }) { .Some(why) } else { .None }
+}
+
+test "json_counter refuses -0, -1, 01, 1.5, 1e3 and 2^64 with named reasons" {
+    assert counter_reason("-0") == .Some(.Negative)
+    assert counter_reason("-1") == .Some(.Negative)
+    assert counter_reason("1.5") == .Some(.Fraction)
+    assert counter_reason("1e3") == .Some(.Exponent)
+    assert counter_reason("18446744073709551616") == .Some(.OutOfRange)
+    assert counter_reason("\"5\"") == .Some(.NotNumber)
+    assert counter_reason("null") == .Some(.NotNumber)
+    assert counter_reason("true") == .Some(.NotNumber)
+}
+
+test "a leading zero is not even JSON, so the parser refuses it before json_counter" {
+    let doc = std.bytes.of_str("01")
+    let p = json_pull(doc)
+    let r: Option<u64> = try json_counter(mut p)
+    assert r.is_none()
+}
+
+test "json_counter accepts 0 and 2^64 - 1 exactly" {
+    assert first_counter("0") is .Ok(0)
+    assert first_counter("18446744073709551615") is .Ok(18446744073709551615)
+}
+
+test "json_raw returns numbers unchanged as text" {
+    let doc = std.bytes.of_str("[-1,1.5e3,18446744073709551616]")
+    let p = json_pull(doc)
+    p.enter_array()?
+    let seen: Vec<str> = []
+    while p.next_elem_kind()? is .Some(_) {
+        seen.push(std.text.from_utf8_slice(json_raw(mut p)?)?)
+    }
+    assert seen == ["-1", "1.5e3", "18446744073709551616"]
+}
+
+@budget(max_heap_allocs: 0)
+priv fn skip_nested_value(doc: [u8]) -> bool {
+    let p = json_pull(doc)
+    let r = try p.skip_value()
+    r.is_ok()
+}
+
+test "skipping a nested value allocates nothing" {
+    let doc = std.bytes.of_str(r#"{"a":[1,{"b":"x\u00e9","c":[true,null,-2.5e1]}],"d":{"e":{"f":"\ud83d\ude00"}}}"#)
+    assert skip_nested_value(doc)
+}

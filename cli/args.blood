@@ -1,0 +1,168 @@
+namespace bloodpipe
+
+// Command-line parsing (contracts/cli.md; data-model.md CommandLine; CLI-01
+// to CLI-08). The whole line is validated before any file is opened. Usage
+// messages name the option at fault, never a path or other argument text.
+
+@derive(Copy, Eq, std.Show)
+pub enum CommandKind {
+    Analyse
+    Help
+    AnalyseHelp
+    Version
+}
+
+@derive(Copy, Eq, std.Show)
+pub enum View {
+    Full
+    Summary
+    Fields
+}
+
+@derive(Eq, std.Show)
+pub struct CommandLine {
+    pub command: CommandKind
+    pub path: str = ""
+    pub json: bool = false
+    pub top: u64 = 5
+    pub strict: bool = false
+    pub view: View = .Full
+    /// For `Fields`: bit i set selects RESULT_KEYS[i].
+    pub fields: u64 = 0
+}
+
+/// What the parser decided.
+@derive(Eq, std.Show)
+pub enum Parsed {
+    Run(CommandLine)
+    /// No arguments: the root help goes to stderr, exit 2.
+    NoArguments
+    /// A usage error; `json` says whether JSON mode was recognised.
+    Usage { reason: str, json: bool }
+    /// A command this build lacks (CLI-04).
+    Unavailable { name: str }
+}
+
+pub const UNAVAILABLE_COMMANDS: [str; 5] = ["api", "serve", "diff", "check", "tui"]
+
+priv fn usage(reason: str, json: bool) -> Parsed { .Usage { reason: reason.clone(), json } }
+
+/// `[1-9][0-9]*` with a value from 1 to 100.
+priv fn parse_top(s: str) -> Option<u64> {
+    let n = s.len()
+    if n == 0 || n > 3 { return .None }
+    let first = s.byte(0)
+    if first < '1' || first > '9' { return .None }
+    let v: u64 = 0
+    for i in 0..n {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    if v > 100 { .None } else { .Some(v) }
+}
+
+/// The result keys named by `--fields`, as a mask; `.None` on an unknown,
+/// repeated, empty or nested name.
+priv fn parse_fields(s: str) -> Option<u64> {
+    let mask: u64 = 0
+    for name in s.split(",") {
+        let found = false
+        for k in 0..RESULT_KEYS.len() {
+            if RESULT_KEYS[k] == name {
+                if (mask >> k) & 1 == 1 { return .None }
+                mask |= 1 << k
+                found = true
+            }
+        }
+        if !found { return .None }
+    }
+    .Some(mask)
+}
+
+/// JSON mode is recognised when the command is `analyse` and `--json` comes
+/// before any `--` (CLI-06).
+priv fn json_requested(rest: [str]) -> bool {
+    for a in rest {
+        if a == "--" { return false }
+        if a == "--json" { return true }
+    }
+    false
+}
+
+/// Parses the arguments after the program name.
+pub fn parse_args(args: Vec<str>) -> Parsed {
+    if args.is_empty() { return .NoArguments }
+    let first = args[0].clone()
+    if first == "--version" || first == "--help" || first == "-h" {
+        if args.len() > 1 { return usage("'$first' takes no further arguments", false) }
+        let command = if first == "--version" { CommandKind.Version } else { CommandKind.Help }
+        return .Run(CommandLine { command })
+    }
+    for name in UNAVAILABLE_COMMANDS {
+        if first == name { return .Unavailable { name: first } }
+    }
+    if first != "analyse" {
+        if first.starts_with("-") { return usage("unknown option", false) }
+        return usage("unknown command", false)
+    }
+    let rest: Vec<str> = []
+    for i in 1..args.len() { rest.push(args[i].clone()) }
+    let json = json_requested(rest.view_of())
+    if rest.len() == 1 && (rest[0] == "--help" || rest[0] == "-h") {
+        return .Run(CommandLine { command: .AnalyseHelp })
+    }
+    let cl = CommandLine { command: .Analyse }
+    let seen_json = false
+    let seen_top = false
+    let seen_summary = false
+    let seen_fields = false
+    let have_path = false
+    let options_done = false
+    let i: u64 = 0
+    while i < rest.len() {
+        let a = rest[i].clone()
+        if !options_done && a == "--" {
+            options_done = true
+        } else if !options_done && a.starts_with("-") && a != "-" {
+            if a == "--json" {
+                if seen_json { return usage("'--json' is repeated", json) }
+                seen_json = true
+                cl.json = true
+            } else if a == "--strict" {
+                if cl.strict { return usage("'--strict' is repeated", json) }
+                cl.strict = true
+            } else if a == "--summary" {
+                if seen_summary { return usage("'--summary' is repeated", json) }
+                seen_summary = true
+                cl.view = .Summary
+            } else if a == "--top" {
+                if seen_top { return usage("'--top' is repeated", json) }
+                seen_top = true
+                i += 1
+                if i >= rest.len() { return usage("'--top' needs a value from 1 to 100", json) }
+                let .Some(n) = parse_top(rest[i].clone()) else { return usage("'--top' needs a value from 1 to 100", json) }
+                cl.top = n
+            } else if a == "--fields" {
+                if seen_fields { return usage("'--fields' is repeated", json) }
+                seen_fields = true
+                i += 1
+                if i >= rest.len() { return usage("'--fields' needs a list of result keys", json) }
+                let .Some(mask) = parse_fields(rest[i].clone()) else { return usage("'--fields' names an unknown, repeated or empty result key", json) }
+                cl.view = .Fields
+                cl.fields = mask
+            } else {
+                return usage("unknown option", json)
+            }
+        } else {
+            if have_path { return usage("analyse takes exactly one PATH", json) }
+            have_path = true
+            cl.path = a
+        }
+        i += 1
+    }
+    if !have_path { return usage("analyse needs a PATH", json) }
+    if seen_summary && (seen_top || seen_fields) { return usage("'--summary' cannot be combined with '--top' or '--fields'", json) }
+    if seen_fields && !seen_json { return usage("'--fields' requires '--json'", json) }
+    .Run(cl)
+}

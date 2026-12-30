@@ -63,7 +63,7 @@ A rolling log has two or more candidates. Counted first, it would be `AMBIGUOUS_
 
 ### OQ-22: a metric parent object of the wrong type
 
-`data-model.md` lists `Input Metrics`, `Shuffle Read Metrics` and `Shuffle Write Metrics` as parents, not as approved keys. The oracle reads a non-object parent (for example `"Input Metrics": 5`) as "the counters inside are absent". The record stays valid and the affected totals become null. The alternative is to make the record invalid. No vector tests it.
+`data-model.md` lists `Input Metrics`, `Shuffle Read Metrics` and `Shuffle Write Metrics` as parents, not as approved keys. The oracle reads a non-object parent (for example `"Input Metrics": 5`) as "the counters inside are absent". The record stays valid and the affected totals become null. The alternative is to make the record invalid. No vector tests it. The same reading applies to the parents of the 27 further counters (research R12 difference 25): a non-object `Push Based Shuffle` or `Output Metrics` holds no counters, and the record stays valid.
 
 ### OQ-23: how nesting depth is counted
 
@@ -85,4 +85,5 @@ These need no decision, but tests and readers should know them:
 - **`ARITHMETIC_OVERFLOW` cannot be reached from any input within the ceilings.** A total is at most 10 million task ends × (2^64 - 1), which is below 2^128. Medians and subtractions cannot overflow either. The code stays in the registry as a safety net, but no oracle vector can produce it; only Blood unit tests with injected values can.
 - **Codes no static vector produces:** `INPUT_UNREADABLE` (needs a permission change at run time), `INPUT_CHANGED` (needs a file that changes while it is read), `INTERNAL_ERROR`, `OUTPUT_FAILED` and `INTERRUPTED`. `USAGE` is tested through `baseline-b`'s views. Every other registry code has at least one vector.
 - **T057 suggests Python's `zipfile` for the central directory.** The reducer parses the central directory itself, because `zipfile` truncates names at the first NUL and rewrites path separators. Either would hide an unsafe name that spec IN-10 must refuse. It still uses `zlib` for Deflate, fed one byte at a time, as T006 asks.
+- **The 27 further `Task Metrics` counters are validated (research R12 difference 25, spec CNT-01).** The reducer checks each of them under the approved-key rules (type, sign, fraction, exponent, range and duplicates) and reports none of them. `bad-extra-counter` holds one malformed counter in each of three parents (`Task Metrics`, `Shuffle Write Metrics` and `Push Based Shuffle`) and is refused three times; the reducer without this check reported it complete.
 - **The summary sizes meet SO-06.** Over the 69 non-error summaries of the vectors, the median is under 1,024 bytes. `baseline-b`'s summary equals the 879-byte contract example byte for byte.

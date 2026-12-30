@@ -1,0 +1,388 @@
+namespace bloodpipe
+
+// The sorted spill-run store (tasks.md T016; LIM-01, LIM-03, RP-04, FR-05.1;
+// ADR 0004; V07 disk full; IN-07), ported from the finalisation cases of
+// spikes/store/ with Limits.spill_buffer_records set to 4 so every case spills.
+
+priv fn small() -> Limits { Limits { spill_buffer_records: 4, ..Limits.brief() } }
+
+priv fn end_record(stage_id: u64, attempt_id: u64, task_id: u64, arrival: u64) -> TaskRecord {
+    TaskRecord { stage_id, attempt_id, task_id, arrival, kind: KIND_END }
+}
+
+priv fn start_record(stage_id: u64, attempt_id: u64, task_id: u64, arrival: u64) -> TaskRecord {
+    TaskRecord { stage_id, attempt_id, task_id, arrival, kind: KIND_START }
+}
+
+priv fn end_rec(stage: u64, task: u64, arrival: u64) -> TaskRecord {
+    end_record(stage, 0, task, arrival)
+}
+
+priv fn start_rec(stage: u64, task: u64, arrival: u64) -> TaskRecord {
+    start_record(stage, 0, task, arrival)
+}
+
+priv fn tmp_patch(dir: str) -> std.sys.EnvPatch fails { std.Malformed } {
+    std.sys.EnvPatch.new().set("TMPDIR", dir)?
+}
+
+priv fn leftover(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.list(dir)?.len()
+}
+
+/// Every identity event, as (tag, arrival): K kept end, S kept start,
+/// D duplicate, C conflict, U unmatched start, Q quarantined.
+priv fn identity_events(move st: TaskStore, quarantine: bool, mut sc: Scratch) -> Vec<(str, u64)> needs { std.sys.Fs } fails { StoreError } {
+    let ip = st.identity(quarantine, mut sc)?
+    defer ip.close(mut sc)
+    let out: Vec<(str, u64)> = []
+    while ip.next(mut sc)? is .Some(ev) {
+        match ev {
+            .KeptEnd(r) => out.push(("K", r.arrival)),
+            .KeptStart(r) => out.push(("S", r.arrival)),
+            .Repeat { rec, same } => out.push((if same { "D" } else { "C" }, rec.arrival)),
+            .Unmatched(r) => out.push(("U", r.arrival)),
+            .Quarantined(r) => out.push(("Q", r.arrival)),
+        }
+    }
+    out
+}
+
+test "the first arrival is kept and repeats are duplicates or conflicts across run boundaries" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let sc = Scratch.new(small().max_scratch_bytes)
+            let st = TaskStore.new(small())
+            let a = end_rec(7, 1, 3)
+            a.finish = 109000
+            a.flags |= F_HAS_FINISH
+            st.add(a, mut sc)?
+            for i in 0..9 { st.add(end_rec(7, 10 + i, 20 + i), mut sc)? }
+            let same = a
+            same.arrival = 40
+            st.add(same, mut sc)?
+            let other = a
+            other.arrival = 41
+            other.finish = 109500
+            st.add(other, mut sc)?
+            assert sc.dir.clone().is_some()
+            let events = identity_events(st, false, mut sc)?
+            assert events.len() == 12
+            assert events[0] == ("K", 3)
+            assert events[1] == ("D", 40)
+            assert events[2] == ("C", 41)
+            assert events[3] == ("K", 20)
+            sc.cleanup()
+            assert leftover(t.path())? == 0
+        }
+    }
+}
+
+test "a task start with no end is unmatched, and repeated starts are classified" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let sc = Scratch.new(small().max_scratch_bytes)
+            let st = TaskStore.new(small())
+            st.add(start_rec(1, 1, 1), mut sc)?
+            st.add(end_rec(1, 1, 9), mut sc)?
+            st.add(start_rec(1, 2, 2), mut sc)?
+            let s2b = start_rec(1, 2, 3)
+            st.add(s2b, mut sc)?
+            let s2c = start_rec(1, 2, 4)
+            s2c.launch = 5
+            s2c.flags |= F_HAS_LAUNCH
+            st.add(s2c, mut sc)?
+            for i in 0..5 { st.add(end_rec(2, i, 10 + i), mut sc)? }
+            let events = identity_events(st, false, mut sc)?
+            assert events[0] == ("S", 1)
+            assert events[1] == ("K", 9)
+            assert events[2] == ("S", 2)
+            assert events[3] == ("D", 3)
+            assert events[4] == ("C", 4)
+            assert events[5] == ("U", 2)
+            assert events.len() == 11
+            sc.cleanup()
+        }
+    }
+}
+
+priv fn merged(move s: Sorter, mut sc: Scratch) -> Vec<u64> needs { std.sys.Fs } fails { StoreError } {
+    let m = s.merge(64, mut sc)?
+    defer m.close(mut sc)
+    let out: Vec<u64> = []
+    while m.next(mut sc)? is .Some(r) { out.push(r.task_id) }
+    out
+}
+
+priv fn timed(stage: u64, task: u64, index: u64, launch: u64, finish: u64) -> TaskRecord {
+    let r = end_record(stage, 0, task, task)
+    r.index = index
+    r.launch = launch
+    r.finish = finish
+    r.flags |= F_HAS_INDEX | F_HAS_LAUNCH | F_HAS_FINISH
+    r
+}
+
+test "winner order is stage attempt, index, earliest finish, then lowest task ID" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let sc = Scratch.new(1 << 30)
+            let s = Sorter.new(.Winner, 4)
+            s.push(timed(1, 5, 0, 0, 200), mut sc)?
+            s.push(timed(1, 4, 0, 0, 200), mut sc)?
+            s.push(timed(1, 3, 0, 0, 100), mut sc)?
+            s.push(timed(1, 9, 1, 0, 50), mut sc)?
+            s.push(timed(0, 8, 7, 0, 999), mut sc)?
+            s.push(timed(1, 2, 0, 0, 300), mut sc)?
+            assert s.run_files.len() >= 1
+            assert merged(s, mut sc)? == [8, 3, 4, 5, 2, 9]
+            sc.cleanup()
+        }
+    }
+}
+
+test "duration order is stage attempt, duration descending, then task ID" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let sc = Scratch.new(1 << 30)
+            let s = Sorter.new(.Duration, 4)
+            s.push(timed(1, 5, 0, 0, 1000), mut sc)?
+            s.push(timed(1, 3, 1, 100, 1100), mut sc)?
+            s.push(timed(1, 7, 2, 0, 8000), mut sc)?
+            s.push(timed(0, 1, 0, 0, 10), mut sc)?
+            s.push(timed(1, 1, 3, 0, 1000), mut sc)?
+            s.push(timed(1, 2, 4, 0, std.u64.MAX), mut sc)?
+            assert merged(s, mut sc)? == [1, 2, 7, 1, 3, 5]
+            sc.cleanup()
+        }
+    }
+}
+
+test "the task-end and task-start ceilings are checked before insertion" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let limits = Limits { max_task_ends: 5, max_task_starts: 3, ..small() }
+            let sc = Scratch.new(limits.max_scratch_bytes)
+            let st = TaskStore.new(limits)
+            for i in 0..5 { st.add(end_rec(1, i, i), mut sc)? }
+            let r = try st.add(end_rec(1, 99, 99), mut sc)
+            assert r is .Err(StoreError.Limit)
+            for i in 0..3 { st.add(start_rec(1, i, i), mut sc)? }
+            let r2 = try st.add(start_rec(1, 98, 98), mut sc)
+            assert r2 is .Err(StoreError.Limit)
+            assert st.ends_s.total() == 5 && st.starts_s.total() == 3
+            let _ = st
+            sc.cleanup()
+            assert leftover(t.path())? == 0
+        }
+    }
+}
+
+test "the scratch budget is checked before each run is written, and nothing is left behind" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            // Room for one run of four 144-byte task-end records, not two.
+            let limits = Limits { max_scratch_bytes: 4 * 144 + 100, ..small() }
+            let sc = Scratch.new(limits.max_scratch_bytes)
+            let st = TaskStore.new(limits)
+            let failed = false
+            for i in 0..20 {
+                if !failed {
+                    let r = try st.add(end_rec(1, i, i), mut sc)
+                    if r is .Err(StoreError.Limit) { failed = true }
+                }
+            }
+            assert failed
+            assert sc.used_bytes <= limits.max_scratch_bytes
+            let _ = st
+            sc.cleanup()
+            assert leftover(t.path())? == 0
+        }
+    }
+}
+
+layer NoSpaceFs: std.sys.Fs needs { std.sys.Fs } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        fail std.sys.io_of(std.os.ENOSPC, "")
+    }
+    ..
+}
+
+test "an ENOSPC write failure is RESOURCE_LIMIT and leaves no run file or directory" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            provide { NoSpaceFs } {
+                let sc = Scratch.new(1 << 30)
+                let st = TaskStore.new(small())
+                let failed = false
+                for i in 0..10 {
+                    if !failed {
+                        let r = try st.add(end_rec(1, i, i), mut sc)
+                        if r is .Err(StoreError.Limit) { failed = true }
+                    }
+                }
+                assert failed
+                let _ = st
+                sc.cleanup()
+            }
+            assert leftover(t.path())? == 0
+        }
+    }
+}
+
+test "the open-run count stays within the bound of research R9" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let limits = Limits { max_task_ends: 40, max_task_starts: 20, ..small() }
+            let sc = Scratch.new(limits.max_scratch_bytes)
+            let st = TaskStore.new(limits)
+            for i in 0..40 { st.add(end_rec(1, i, i), mut sc)? }
+            for i in 0..20 { st.add(start_rec(1, i, 100 + i), mut sc)? }
+            let bound = open_run_bound(limits)
+            assert bound == 10 + 5
+            let events = identity_events(st, false, mut sc)?
+            assert events.len() == 60
+            assert sc.open_max <= bound
+            assert sc.open_max >= 10
+            sc.cleanup()
+        }
+    }
+}
+
+test "legacy records are kept apart by the identity order, then relabelled or excluded" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            for quarantine in [false, true] {
+                let sc = Scratch.new(1 << 30)
+                let st = TaskStore.new(small())
+                st.add(end_rec(1, 1, 1), mut sc)?
+                let l = end_rec(1, 1, 2)
+                l.flags |= F_LEGACY
+                st.add(l, mut sc)?
+                let l2 = end_rec(1, 1, 3)
+                l2.flags |= F_LEGACY
+                st.add(l2, mut sc)?
+                for i in 0..5 { st.add(end_rec(2, i, 10 + i), mut sc)? }
+                let events = identity_events(st, quarantine, mut sc)?
+                // The ordinary record for task 1 never sees the legacy ones as repeats.
+                assert events[0] == ("K", 1)
+                if quarantine {
+                    assert events.contains(("Q", 2)) && events.contains(("Q", 3))
+                } else {
+                    assert events.contains(("K", 2)) && events.contains(("D", 3))
+                }
+                sc.cleanup()
+            }
+        }
+    }
+}
+
+test "records round-trip through every encoding at full u64 width" {
+    let r = end_record(std.u64.MAX, std.u64.MAX - 1, std.u64.MAX - 2, std.u64.MAX - 3)
+    r.index = std.u64.MAX - 4
+    r.attempt = std.u64.MAX - 5
+    r.launch = 1
+    r.finish = std.u64.MAX
+    r.reason = 9
+    r.flags = 0xFF
+    r.metric_mask = 0x1FF
+    for i in 0..9 { r.metric_values[i] = std.u64.MAX - i }
+    for order in [SortOrder.IdentityEnd, SortOrder.Winner, SortOrder.Duration] {
+        let b = std.bytes.Bytes.new()
+        encode_record(order, r, mut b)
+        assert b.len() == record_bytes(order)
+        let back = decode_record(order, b.view_of(), 0)
+        if order is .IdentityEnd {
+            assert back == r
+        } else {
+            assert back.task_id == r.task_id && back.index == r.index && back.attempt == r.attempt
+            assert back.launch == r.launch && back.finish == r.finish && back.flags == r.flags
+        }
+    }
+    assert record_bytes(.IdentityEnd) == 144
+    let s = start_record(1, 2, 3, 4)
+    s.index = 5
+    s.flags |= F_HAS_INDEX
+    let b = std.bytes.Bytes.new()
+    encode_record(.IdentityStart, s, mut b)
+    assert b.len() == 64
+    assert decode_record(.IdentityStart, b.view_of(), 0) == s
+}
+
+/// T033's measurement at the ceilings: 10 million task ends (every one a
+/// timed success, so every later pass is at its largest) and 10 million task
+/// starts, through the identity, winner and duration passes in the order
+/// replay/finalise.blood runs them. Opt-in, because it writes about 2.7 GB:
+/// `BLOODPIPE_MEASURE_SCRATCH=1 blood test --release -k "scratch high-water"`.
+test "scratch high-water mark at both 10 million ceilings" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("BLOODPIPE_MEASURE_SCRATCH").is_none() {
+            assert true
+            return
+        }
+        let limits = Limits.brief()
+        let sc = Scratch.new(limits.max_scratch_bytes)
+        let st = TaskStore.new(limits)
+        let n: u64 = 10_000_000
+        for i in 0..n {
+            let e = end_record(i / 1000, 0, i, 2 * i + 2)
+            e.index = i % 1000
+            e.launch = 1000
+            e.finish = 2000 + (i % 977)
+            e.flags = F_HAS_INDEX | F_HAS_ATTEMPT | F_HAS_LAUNCH | F_HAS_FINISH | F_SPEC_PRESENT | F_METRICS
+            e.metric_mask = 0x1FF
+            st.add(e, mut sc)?
+            let s = start_record(i / 1000, 0, i, 2 * i + 1)
+            s.index = i % 1000
+            s.launch = 1000
+            s.flags = F_HAS_INDEX | F_HAS_ATTEMPT | F_HAS_LAUNCH
+            st.add(s, mut sc)?
+        }
+        let after_insert = sc.high
+        let winners = Sorter.new(.Winner, limits.spill_buffer_records)
+        let ip = st.identity(false, mut sc)?
+        let kept: u64 = 0
+        while (try ip.next(mut sc)) is .Ok(.Some(ev)) {
+            if ev is .KeptEnd(r) {
+                kept += 1
+                let pushed = try winners.push(r, mut sc)
+                assert pushed.is_ok()
+            }
+        }
+        ip.close(mut sc)
+        let after_identity = sc.high
+        let durations = Sorter.new(.Duration, limits.spill_buffer_records)
+        let wm = winners.merge(open_run_bound(limits), mut sc)?
+        while (try wm.next(mut sc)) is .Ok(.Some(r)) {
+            let pushed = try durations.push(r, mut sc)
+            assert pushed.is_ok()
+        }
+        wm.close(mut sc)
+        let dm = durations.merge(open_run_bound(limits), mut sc)?
+        let seen: u64 = 0
+        while (try dm.next(mut sc)) is .Ok(.Some(_)) { seen += 1 }
+        dm.close(mut sc)
+        std.sys.Stdio.eprintln("scratch high-water: after insertion ${after_insert} B, after identity ${after_identity} B, final ${sc.high} B, budget ${limits.max_scratch_bytes} B, max open runs ${sc.open_max}")
+        assert kept == n && seen == n
+        assert sc.high <= limits.max_scratch_bytes
+        sc.cleanup()
+    }
+}

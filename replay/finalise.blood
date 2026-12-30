@@ -1,0 +1,258 @@
+namespace bloodpipe
+
+// End of input (FR-01.1, RP-06, RP-09, FR-05.1, FR-05.4, IN-07): resolve the
+// legacy world, the application, jobs and stage attempts, then run the three
+// store passes. The identity pass gives distinct terminal attempts, repeats
+// and unmatched starts; the winner pass picks one successful timed attempt
+// per task index (earliest finish, then lowest task ID); the duration pass
+// gives the median, maximum and slowest winners. `runtime_ms` comes from the
+// application endpoints only, never from stage durations (AC-02).
+
+/// The aggregates of one stage attempt, built in identity order.
+priv struct StageAgg {
+    stage_id: u64
+    attempt_id: u64
+    tasks: TaskCounts = TaskCounts {}
+    metrics: Metrics = Metrics {}
+    durations: DurationStats = DurationStats {}
+}
+
+priv fn agg_for(mut aggs: Vec<StageAgg>, stage_id: u64, attempt_id: u64) -> u64 {
+    let n = aggs.len()
+    if n > 0 && aggs[n - 1].stage_id == stage_id && aggs[n - 1].attempt_id == attempt_id { return n - 1 }
+    aggs.push(StageAgg { stage_id, attempt_id })
+    n
+}
+
+/// Moves `at` forward to the aggregate of (stage, attempt); both streams are
+/// sorted by stage attempt, so the cursor only advances.
+priv fn seek_agg(aggs: Vec<StageAgg>, at: u64, stage_id: u64, attempt_id: u64) -> u64 {
+    let i = at
+    while i < aggs.len() && (aggs[i].stage_id != stage_id || aggs[i].attempt_id != attempt_id) { i += 1 }
+    i
+}
+
+priv fn store_fatal(e: StoreError) -> Fatal {
+    Fatal { code: if e is .Limit { Code.ResourceLimit } else { Code.InternalError }, phase: .Eof, line: 0 }
+}
+
+priv fn overflow() -> Fatal { Fatal { code: .ArithmeticOverflow, phase: .Eof, line: 0 } }
+
+/// Accepts or quarantines the provisional legacy records (IN-07).
+pub fn Reducer.resolve_legacy(mut r: Reducer) {
+    if r.legacy_count == 0 { return }
+    if !r.carried {
+        r.tally.absorb(r.legacy_tally)
+        r.tally.add_count(.LegacyAttemptId, .Read, r.legacy_first, r.legacy_count)
+    } else {
+        r.usable -= r.legacy_count
+        r.coverage.invalid += r.legacy_count
+        r.tally.add_count(.InvalidRecord, .Quarantine, r.legacy_first, r.legacy_count)
+    }
+}
+
+/// The identity pass, and the winner sorter it fills. With `warnings_only`,
+/// only repeats and unknown reasons are tallied (--strict after a fatal).
+priv fn Reducer.identity_pass(mut r: Reducer, mut app: StageAgg, mut aggs: Vec<StageAgg>, mut winners: Sorter, warnings_only: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+    let store = std.mem.replace(mut r.store, TaskStore.new(r.limits))
+    let ip = store.identity(r.carried, mut r.scratch) catch { e => fail store_fatal(e) }
+    let failure: Option<Fatal> = .None
+    loop {
+        let step = try ip.next(mut r.scratch)
+        let .Ok(next) = step else {
+            failure = .Some(Fatal { code: .InternalError, phase: .Eof, line: 0 })
+            break
+        }
+        let .Some(ev) = next else { break }
+        match ev {
+            .KeptEnd(rec) => {
+                let reason = TaskReason.from_code(rec.reason)
+                if reason.is_unrecognised() { r.tally.add(.UnknownTaskEndReason, .Read, rec.arrival) }
+                if !warnings_only {
+                    let i = agg_for(mut aggs, rec.stage_id, rec.attempt_id)
+                    aggs[i].tasks.add(rec)
+                    app.tasks.add(rec)
+                    let a = try aggs[i].metrics.add(rec)
+                    let b = try app.metrics.add(rec)
+                    if a.is_err() || b.is_err() {
+                        failure = .Some(overflow())
+                        break
+                    }
+                    if reason is .Success {
+                        if rec.has(F_HAS_INDEX) && rec.is_timed() {
+                            let pushed = try winners.push(rec, mut r.scratch)
+                            if pushed is .Err(e) {
+                                failure = .Some(store_fatal(e))
+                                break
+                            }
+                        } else {
+                            aggs[i].durations.untimed_success = true
+                        }
+                    }
+                }
+            },
+            .KeptStart(_) => {},
+            .Repeat { rec, same } => {
+                r.tally.add(if same { Code.DuplicateEvent } else { Code.ConflictingEvent }, .Read, rec.arrival)
+            },
+            .Unmatched(_) => {
+                if !warnings_only { r.tally.add_eof(.UnmatchedTaskStart) }
+            },
+            .Quarantined(_) => {},
+        }
+    }
+    ip.close(mut r.scratch)
+    if failure is .Some(f) { fail f }
+}
+
+/// Tallies the located task-record defects only: --strict needs them when a
+/// fatal condition stopped reading (oracle OQ-15).
+pub fn Reducer.task_warnings(mut r: Reducer) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+    let app = StageAgg { stage_id: 0, attempt_id: 0 }
+    let aggs: Vec<StageAgg> = []
+    let winners = Sorter.new(.Winner, r.limits.spill_buffer_records)
+    r.identity_pass(mut app, mut aggs, mut winners, true)?
+}
+
+priv fn Reducer.winner_and_duration(mut r: Reducer, move winners: Sorter, mut aggs: Vec<StageAgg>) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+    let bound = open_run_bound(r.limits)
+    let durations = Sorter.new(.Duration, r.limits.spill_buffer_records)
+    let wm = winners.merge(bound, mut r.scratch) catch { e => fail store_fatal(e) }
+    let failure: Option<Fatal> = .None
+    let at: u64 = 0
+    let have_prev = false
+    let prev = TaskRecord {}
+    loop {
+        let step = try wm.next(mut r.scratch)
+        let .Ok(next) = step else {
+            failure = .Some(Fatal { code: .InternalError, phase: .Eof, line: 0 })
+            break
+        }
+        let .Some(w) = next else { break }
+        if have_prev && prev.stage_id == w.stage_id && prev.attempt_id == w.attempt_id && prev.index == w.index { continue }
+        have_prev = true
+        prev = w
+        at = seek_agg(aggs, at, w.stage_id, w.attempt_id)
+        aggs[at].durations.winners += 1
+        let pushed = try durations.push(w, mut r.scratch)
+        if pushed is .Err(e) {
+            failure = .Some(store_fatal(e))
+            break
+        }
+    }
+    wm.close(mut r.scratch)
+    if failure is .Some(f) { fail f }
+    let dm = durations.merge(bound, mut r.scratch) catch { e => fail store_fatal(e) }
+    at = 0
+    loop {
+        let step = try dm.next(mut r.scratch)
+        let .Ok(next) = step else {
+            failure = .Some(Fatal { code: .InternalError, phase: .Eof, line: 0 })
+            break
+        }
+        let .Some(w) = next else { break }
+        at = seek_agg(aggs, at, w.stage_id, w.attempt_id)
+        let fed = try aggs[at].durations.feed(w, r.limits.max_slow_tasks)
+        if fed.is_err() {
+            failure = .Some(overflow())
+            break
+        }
+    }
+    dm.close(mut r.scratch)
+    if failure is .Some(f) { fail f }
+}
+
+priv fn cmp_stage_state(a: StageState, b: StageState) -> Ordering {
+    if a.key.stage_id != b.key.stage_id { return cmp_u64(a.key.stage_id, b.key.stage_id) }
+    cmp_u64(a.key.attempt_id, b.key.attempt_id)
+}
+
+/// Builds the frozen report. Every scratch file is gone when it returns.
+pub fn Reducer.finalise(mut r: Reducer) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+    r.resolve_legacy()
+    if r.usable == 0 { fail Fatal { code: .NoUsableEvents, phase: .Eof, line: 0 } }
+    if r.version is .Some(v) {
+        if !is_tested_version(std.bytes.of_str(v).view_of()) { r.tally.add(.UntestedVersion, .Read, r.version_line) }
+    }
+    let runtime: Option<u64> = .None
+    if r.app_start.is_none() { r.tally.add_eof(.MissingApplicationStart) }
+    if r.app_end.is_none() { r.tally.add_eof(.MissingApplicationEnd) }
+    if r.app_start is .Some(s) && r.app_end is .Some(e) {
+        let d = try elapsed(s, e)
+        if d is .Ok(ms) { runtime = .Some(ms) } else { r.tally.add_eof(.ContradictoryEndpoints) }
+    }
+    let jobs = JobCounts {}
+    for j in r.jobs {
+        match j.end {
+            .Some((_, .Succeeded)) => jobs.succeeded += 1,
+            .Some((_, .Failed)) => jobs.failed += 1,
+            _ => {
+                jobs.unresolved += 1
+                r.tally.add_eof(.UnresolvedJob)
+            },
+        }
+    }
+    let app = StageAgg { stage_id: 0, attempt_id: 0 }
+    let aggs: Vec<StageAgg> = []
+    let winners = Sorter.new(.Winner, r.limits.spill_buffer_records)
+    r.identity_pass(mut app, mut aggs, mut winners, false)?
+    r.winner_and_duration(winners, mut aggs)?
+    // Stage rows: the retained stage attempts in key order, joined with their
+    // aggregates. With quarantine, legacy keys are dropped.
+    let states: Vec<StageState> = []
+    for s in r.stages {
+        if !(r.carried && s.key.legacy) { states.push(s.clone()) }
+    }
+    states.sort_by { a, b => cmp_stage_state(a, b) }
+    let rows: Vec<StageRow> = []
+    let findings: Vec<Finding> = []
+    let at: u64 = 0
+    for s in states {
+        let sid = s.key.stage_id
+        let aid = s.key.attempt_id
+        while at < aggs.len() && (aggs[at].stage_id < sid || (aggs[at].stage_id == sid && aggs[at].attempt_id < aid)) { at += 1 }
+        let found = at < aggs.len() && aggs[at].stage_id == sid && aggs[at].attempt_id == aid
+        let duration: Option<u64> = .None
+        if s.submitted is .Some(a) && s.completed is .Some(b) {
+            let d = try elapsed(a, b)
+            if d is .Ok(ms) { duration = .Some(ms) } else { r.tally.add_eof(.ContradictoryEndpoints) }
+        }
+        let outcome = stage_outcome(s.completion_seen, s.failure_reason_present)
+        if outcome is .Unresolved { r.tally.add_eof(.UnresolvedStage) }
+        let row = StageRow {
+            stage_id: sid, attempt_id: aid, outcome, duration,
+            tasks: TaskCounts {}, metrics: Metrics {}, duration_samples: 0,
+            median_twice: .None, max: .None, slowest: [],
+        }
+        let untimed = false
+        if found {
+            row.tasks = aggs[at].tasks
+            row.metrics = aggs[at].metrics
+            row.duration_samples = aggs[at].durations.winners
+            row.median_twice = aggs[at].durations.median_twice
+            row.max = aggs[at].durations.max
+            row.slowest = aggs[at].durations.slowest.clone()
+            untimed = aggs[at].durations.untimed_success
+        }
+        if untimed { r.tally.add_eof(.UntimedSuccess) }
+        let fs = stage_findings(row, untimed) catch { _ => fail overflow() }
+        for f in fs { findings.push(f) }
+        rows.push(row)
+    }
+    rank_stages(mut rows)
+    sort_findings(mut findings)
+    let status = if r.tally.is_partial() { Status.Partial } else { Status.Complete }
+    Analysis {
+        status,
+        spark_version: r.version.clone(),
+        settings: r.settings ?? Settings.none(),
+        coverage: r.coverage,
+        runtime,
+        jobs,
+        tasks: app.tasks,
+        metrics: app.metrics,
+        stages: rows,
+        findings,
+        warnings: r.tally.all_groups(),
+    }
+}

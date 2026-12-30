@@ -1,0 +1,127 @@
+namespace bloodpipe
+
+// The JSON field dictionary that `analyse --help` prints (CLI-06), one row per
+// row of specs/001-analyse-plain-log/contracts/fields.md, in that file's order.
+// tests/contract/test_fields.py compares the help, that file and the schema.
+
+pub struct FieldRow {
+    pub path: str
+    pub kind: str
+    pub unit: str
+    pub meaning: str
+}
+
+pub const FIELD_ROWS: [FieldRow; 103] = [
+    FieldRow { path: r#"schema_version"#, kind: r#"string"#, unit: r#"text"#, meaning: r#"Always `1.0`."# },
+    FieldRow { path: r#"tool_version"#, kind: r#"string"#, unit: r#"text"#, meaning: r#"The `bloodpipe --version` version."# },
+    FieldRow { path: r#"command"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"Always `analyse` in this build."# },
+    FieldRow { path: r#"status"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`complete`, `partial` or `error`."# },
+    FieldRow { path: r#"result"#, kind: r#"object?"#, unit: r#"-"#, meaning: r#"The analysis; null on error. Its shape follows the view: full, `--summary` or `--fields`."# },
+    FieldRow { path: r#"warnings"#, kind: r#"array"#, unit: r#"-"#, meaning: r#"Warning groups; empty in the summary view and on error."# },
+    FieldRow { path: r#"warnings[].code"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"A registry warning code."# },
+    FieldRow { path: r#"warnings[].side"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"Always `input` in this build."# },
+    FieldRow { path: r#"warnings[].segment"#, kind: r#"integer?"#, unit: r#"count"#, meaning: r#"One-based segment of the first occurrence; null when found at end of input."# },
+    FieldRow { path: r#"warnings[].line"#, kind: r#"integer?"#, unit: r#"count"#, meaning: r#"One-based line of the first occurrence; null when found at end of input."# },
+    FieldRow { path: r#"warnings[].count"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Occurrences of the code."# },
+    FieldRow { path: r#"warnings_omitted"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Warning groups not listed: beyond 50, or all of them in the summary view."# },
+    FieldRow { path: r#"error"#, kind: r#"object?"#, unit: r#"-"#, meaning: r#"Null unless `status` is `error`."# },
+    FieldRow { path: r#"error.code"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"A registry error code, or a partial-marking warning code under `--strict`."# },
+    FieldRow { path: r#"error.message"#, kind: r#"string"#, unit: r#"text"#, meaning: r#"The registry's fixed message."# },
+    FieldRow { path: r#"result.source.family"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"Always `spark` in this build."# },
+    FieldRow { path: r#"result.source.spark_version"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"The validated Spark version; null when absent or invalid."# },
+    FieldRow { path: r#"result.source.segments"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Files consumed; always 1."# },
+    FieldRow { path: r#"result.source.compacted"#, kind: r#"boolean"#, unit: r#"-"#, meaning: r#"Always false in this build."# },
+    FieldRow { path: r#"result.settings.spark.memory.fraction"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"Allowlisted setting as written (a plain number, size or boolean); null when absent or not plain. In `jq`: `.result.settings["spark.memory.fraction"]`."# },
+    FieldRow { path: r#"result.settings.spark.memory.storageFraction"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"As above. In `jq`: `.result.settings["spark.memory.storageFraction"]`."# },
+    FieldRow { path: r#"result.settings.spark.sql.shuffle.partitions"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"As above. In `jq`: `.result.settings["spark.sql.shuffle.partitions"]`."# },
+    FieldRow { path: r#"result.settings.spark.default.parallelism"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"As above. In `jq`: `.result.settings["spark.default.parallelism"]`."# },
+    FieldRow { path: r#"result.settings.spark.executor.memory"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"As above; a size such as `4g`. In `jq`: `.result.settings["spark.executor.memory"]`."# },
+    FieldRow { path: r#"result.settings.spark.executor.cores"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"As above. In `jq`: `.result.settings["spark.executor.cores"]`."# },
+    FieldRow { path: r#"result.settings.spark.executor.instances"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"As above. In `jq`: `.result.settings["spark.executor.instances"]`."# },
+    FieldRow { path: r#"result.settings.spark.driver.memory"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"As above; a size. In `jq`: `.result.settings["spark.driver.memory"]`."# },
+    FieldRow { path: r#"result.settings.spark.speculation"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"As above; a boolean. In `jq`: `.result.settings["spark.speculation"]`."# },
+    FieldRow { path: r#"result.settings.spark.sql.adaptive.enabled"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"As above; a boolean. In `jq`: `.result.settings["spark.sql.adaptive.enabled"]`."# },
+    FieldRow { path: r#"result.settings.spark.dynamicAllocation.enabled"#, kind: r#"string?"#, unit: r#"text"#, meaning: r#"As above; a boolean. In `jq`: `.result.settings["spark.dynamicAllocation.enabled"]`."# },
+    FieldRow { path: r#"result.coverage.records"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Nonblank physical lines, invalid ones included."# },
+    FieldRow { path: r#"result.coverage.ignored"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Recognised events Bloodpipe does not use."# },
+    FieldRow { path: r#"result.coverage.invalid"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Malformed, oversized, truncated or quarantined lines."# },
+    FieldRow { path: r#"result.coverage.unknown"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Lines with an unrecognised event name."# },
+    FieldRow { path: r#"result.runtime_ms"#, kind: r#"string?"#, unit: r#"ms"#, meaning: r#"Application end minus start; null when either is missing or contradictory."# },
+    FieldRow { path: r#"result.jobs.succeeded"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Jobs ending `JobSucceeded`."# },
+    FieldRow { path: r#"result.jobs.failed"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Jobs ending `JobFailed`."# },
+    FieldRow { path: r#"result.jobs.unresolved"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Jobs with no recognised end."# },
+    FieldRow { path: r#"result.tasks.success"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Distinct terminal task attempts ending `Success`."# },
+    FieldRow { path: r#"result.tasks.failed"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Attempts ending in a recognised failure."# },
+    FieldRow { path: r#"result.tasks.killed"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Attempts ending `TaskKilled`."# },
+    FieldRow { path: r#"result.tasks.other"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Attempts ending for any other reason."# },
+    FieldRow { path: r#"result.tasks.speculative"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Terminal attempts whose `Speculative` flag is true, whatever their outcome; not part of the outcome counts above."# },
+    FieldRow { path: r#"result.metrics.executor_run_ms"#, kind: r#"string?"#, unit: r#"ms"#, meaning: r#"Sum of `Executor Run Time` over measured attempts; null if any measured attempt lacks it or none has it."# },
+    FieldRow { path: r#"result.metrics.jvm_gc_ms"#, kind: r#"string?"#, unit: r#"ms"#, meaning: r#"Sum of `JVM GC Time`; same null rule."# },
+    FieldRow { path: r#"result.metrics.input_bytes"#, kind: r#"string?"#, unit: r#"bytes"#, meaning: r#"Sum of `Input Metrics.Bytes Read`; same null rule."# },
+    FieldRow { path: r#"result.metrics.shuffle_read_bytes"#, kind: r#"string?"#, unit: r#"bytes"#, meaning: r#"Sum of local plus remote shuffle bytes read; same null rule."# },
+    FieldRow { path: r#"result.metrics.shuffle_write_bytes"#, kind: r#"string?"#, unit: r#"bytes"#, meaning: r#"Sum of `Shuffle Bytes Written`; same null rule."# },
+    FieldRow { path: r#"result.metrics.disk_spill_bytes"#, kind: r#"string?"#, unit: r#"bytes"#, meaning: r#"Sum of `Disk Bytes Spilled`; same null rule."# },
+    FieldRow { path: r#"result.metrics.memory_spill_bytes"#, kind: r#"string?"#, unit: r#"bytes"#, meaning: r#"Sum of `Memory Bytes Spilled`; same null rule."# },
+    FieldRow { path: r#"result.metrics.max_task_peak_execution_bytes"#, kind: r#"string?"#, unit: r#"bytes"#, meaning: r#"Largest `Peak Execution Memory`; same null rule."# },
+    FieldRow { path: r#"result.samples.<metric>"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"For each of the eight metric keys above, the measured attempts that carried the counter."# },
+    FieldRow { path: r#"result.unmeasured_attempts"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Terminal attempts with no `Task Metrics`; counted in `tasks` but in no metric."# },
+    FieldRow { path: r#"result.stage_count"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Stage attempts in the log."# },
+    FieldRow { path: r#"result.stages_omitted"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Stage attempts not listed because of `--top`."# },
+    FieldRow { path: r#"result.stages"#, kind: r#"array"#, unit: r#"-"#, meaning: r#"Stage attempts, longest first, at most `--top`."# },
+    FieldRow { path: r#"result.stages[].stage_id"#, kind: r#"string"#, unit: r#"id"#, meaning: r#"Stage ID."# },
+    FieldRow { path: r#"result.stages[].attempt_id"#, kind: r#"string"#, unit: r#"id"#, meaning: r#"Stage attempt ID."# },
+    FieldRow { path: r#"result.stages[].outcome"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`succeeded`, `failed` or `unresolved`."# },
+    FieldRow { path: r#"result.stages[].duration_ms"#, kind: r#"string?"#, unit: r#"ms"#, meaning: r#"Completion minus submission; null when untimed."# },
+    FieldRow { path: r#"result.stages[].tasks.<outcome>"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"As `result.tasks`, for this stage attempt, `speculative` included."# },
+    FieldRow { path: r#"result.stages[].metrics.<metric>"#, kind: r#"string?"#, unit: r#"ms or bytes"#, meaning: r#"As `result.metrics`, for this stage attempt."# },
+    FieldRow { path: r#"result.stages[].samples.<metric>"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"As `result.samples`, for this stage attempt."# },
+    FieldRow { path: r#"result.stages[].unmeasured_attempts"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"As `result.unmeasured_attempts`, for this stage attempt."# },
+    FieldRow { path: r#"result.stages[].duration_samples"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Winning successful timed attempts, one per task index."# },
+    FieldRow { path: r#"result.stages[].median_ms"#, kind: r#"string?"#, unit: r#"ms"#, meaning: r#"Exact median of winner durations; may end in `.5`."# },
+    FieldRow { path: r#"result.stages[].max_ms"#, kind: r#"string?"#, unit: r#"ms"#, meaning: r#"Longest winner duration."# },
+    FieldRow { path: r#"result.stages[].slowest_tasks"#, kind: r#"array"#, unit: r#"-"#, meaning: r#"Up to five winners, longest first."# },
+    FieldRow { path: r#"result.stages[].slowest_tasks[].task_id"#, kind: r#"string"#, unit: r#"id"#, meaning: r#"Task ID."# },
+    FieldRow { path: r#"result.stages[].slowest_tasks[].index"#, kind: r#"string?"#, unit: r#"id"#, meaning: r#"Task index within the stage attempt."# },
+    FieldRow { path: r#"result.stages[].slowest_tasks[].attempt"#, kind: r#"string?"#, unit: r#"id"#, meaning: r#"Task attempt number."# },
+    FieldRow { path: r#"result.stages[].slowest_tasks[].duration_ms"#, kind: r#"string"#, unit: r#"ms"#, meaning: r#"Finish minus launch."# },
+    FieldRow { path: r#"result.stages[].slowest_tasks[].speculative"#, kind: r#"boolean?"#, unit: r#"-"#, meaning: r#"The attempt's `Speculative` flag."# },
+    FieldRow { path: r#"result.findings_omitted"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Findings beyond 50."# },
+    FieldRow { path: r#"result.findings"#, kind: r#"array"#, unit: r#"-"#, meaning: r#"Findings, by stage, attempt and code."# },
+    FieldRow { path: r#"result.findings[].code"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`DISK_SPILL`, `FAILED_ATTEMPTS` or `LONG_TASK_TAIL`."# },
+    FieldRow { path: r#"result.findings[].stage_id"#, kind: r#"string"#, unit: r#"id"#, meaning: r#"Stage ID."# },
+    FieldRow { path: r#"result.findings[].attempt_id"#, kind: r#"string"#, unit: r#"id"#, meaning: r#"Stage attempt ID."# },
+    FieldRow { path: r#"result.findings[].evidence.duration_samples"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"`LONG_TASK_TAIL`: winners measured."# },
+    FieldRow { path: r#"result.findings[].evidence.median_ms"#, kind: r#"string"#, unit: r#"ms"#, meaning: r#"`LONG_TASK_TAIL`: median winner duration."# },
+    FieldRow { path: r#"result.findings[].evidence.max_ms"#, kind: r#"string"#, unit: r#"ms"#, meaning: r#"`LONG_TASK_TAIL`: longest winner duration."# },
+    FieldRow { path: r#"result.findings[].evidence.ratio"#, kind: r#"string"#, unit: r#"ratio"#, meaning: r#"`LONG_TASK_TAIL`: max divided by median."# },
+    FieldRow { path: r#"result.findings[].evidence.slowest_task_id"#, kind: r#"string"#, unit: r#"id"#, meaning: r#"`LONG_TASK_TAIL`: the longest winner."# },
+    FieldRow { path: r#"result.findings[].evidence.disk_spill_bytes"#, kind: r#"string"#, unit: r#"bytes"#, meaning: r#"`DISK_SPILL`: the stage attempt's disk spill."# },
+    FieldRow { path: r#"result.findings[].evidence.measured_attempts"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"`DISK_SPILL`: attempts that measured disk spill."# },
+    FieldRow { path: r#"result.findings[].evidence.failed_count"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"`FAILED_ATTEMPTS`: failed attempts."# },
+    FieldRow { path: r#"result.findings[].evidence.total_attempts"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"`FAILED_ATTEMPTS`: all terminal attempts of the stage attempt."# },
+    FieldRow { path: r#"result.coverage.<key>"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"As in the full result."# },
+    FieldRow { path: r#"result.runtime_ms"#, kind: r#"string?"#, unit: r#"ms"#, meaning: r#"As in the full result."# },
+    FieldRow { path: r#"result.jobs.<key>"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"As in the full result."# },
+    FieldRow { path: r#"result.tasks.<key>"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"As in the full result, `speculative` included."# },
+    FieldRow { path: r#"result.unmeasured_attempts"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"As in the full result."# },
+    FieldRow { path: r#"result.metrics.<metric>"#, kind: r#"string?"#, unit: r#"ms or bytes"#, meaning: r#"As in the full result."# },
+    FieldRow { path: r#"result.stage_count"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"As in the full result."# },
+    FieldRow { path: r#"result.longest_stages"#, kind: r#"array"#, unit: r#"-"#, meaning: r#"Up to three stage attempts, ranked as `stages`."# },
+    FieldRow { path: r#"result.longest_stages[].stage_id"#, kind: r#"string"#, unit: r#"id"#, meaning: r#"Stage ID."# },
+    FieldRow { path: r#"result.longest_stages[].attempt_id"#, kind: r#"string"#, unit: r#"id"#, meaning: r#"Stage attempt ID."# },
+    FieldRow { path: r#"result.longest_stages[].outcome"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"As in `stages`."# },
+    FieldRow { path: r#"result.longest_stages[].duration_ms"#, kind: r#"string?"#, unit: r#"ms"#, meaning: r#"As in `stages`."# },
+    FieldRow { path: r#"result.longest_stages[].standout.<key>"#, kind: r#"string or integer"#, unit: r#"bytes or count"#, meaning: r#"Only the non-null, non-zero values among `input_bytes`, `shuffle_read_bytes`, `shuffle_write_bytes`, `disk_spill_bytes`, `memory_spill_bytes` (strings, bytes) and `failed`, `killed`, `speculative` (integers, count)."# },
+    FieldRow { path: r#"result.longest_stages[].findings"#, kind: r#"array"#, unit: r#"enum"#, meaning: r#"Finding codes for this stage attempt, in code order."# },
+    FieldRow { path: r#"result.finding_counts.<code>"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Findings per code, only codes present, in code order."# },
+    FieldRow { path: r#"result.warning_counts.<code>"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Occurrences per warning code, only codes present, in code order."# },
+]
+
+/// The help section listing every field as `PATH  TYPE  UNIT  MEANING`.
+pub fn analyse_fields_help() -> str {
+    let s = "\nJSON fields (path, type, unit, meaning):\n"
+    for r in FIELD_ROWS {
+        s.push("${r.path}  ${r.kind}  ${r.unit}  ${r.meaning}\n")
+    }
+    s
+}

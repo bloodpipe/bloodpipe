@@ -1,0 +1,420 @@
+namespace bloodpipe
+
+// The task store: sorted spill runs and a k-way merge (ADR 0004; research R8,
+// R9), ported from spikes/store/ext.blood and passes.blood. A Sorter holds at
+// most `Limits.spill_buffer_records` records; a full buffer is sorted and
+// written as one run file, and the last buffer stays in memory as one more
+// merge source. A merge opens each run once, keeps one descriptor per run in a
+// linear Vec<std.os.Fd>, reads 8,192-record blocks with pread, and picks the
+// next record with a binary heap: O(n log k) for k runs.
+//
+// The identity pass merges task-end and task-start runs together in identity
+// order, so first arrivals, repeats and unmatched starts are found without an
+// in-memory table. The 10 million ceilings are checked before each insertion
+// (repeats included, plan item 6), the scratch budget before each write, and
+// the open-run bound of research R9 before each merge opens its runs.
+//
+// Scratch use (T033), measured on 2026-12-30 (Apple M2, macOS, release build,
+// under `nice`) by the opt-in test "scratch high-water mark at both 10 million
+// ceilings" in store/spill_tests.blood, with 10 million task ends (every one a
+// timed success, so the later passes are at their largest) and 10 million task
+// starts: 2,071,986,176 bytes after insertion (144-byte end runs and 64-byte
+// start runs), and a high-water mark of 2,709,520,384 bytes (2.52 GiB) during
+// the identity pass, when the 64-byte winner runs coexist with the identity
+// runs. That is inside the 4 GiB budget of Limits.max_scratch_bytes, so no
+// decision against ADR 0004 is needed. At most 76 run files were open at once,
+// within the research R9 bound of 78. Reproduce with
+// `BLOODPIPE_MEASURE_SCRATCH=1 blood test --release --show-output -k "scratch high-water"`.
+
+pub const BLOCK_RECORDS: u64 = 8192
+
+/// The most run files a merge may hold open (research R9): every task-end and
+/// every task-start run at the ceilings.
+pub fn open_run_bound(limits: Limits) -> u64 {
+    let cap = limits.spill_buffer_records
+    (limits.max_task_ends + cap - 1) / cap + (limits.max_task_starts + cap - 1) / cap
+}
+
+priv fn sort_records(order: SortOrder, mut v: Vec<TaskRecord>) {
+    match order {
+        .IdentityEnd | .IdentityStart => v.sort_by { a, b => cmp_identity(a, b) },
+        .Winner => v.sort_by { a, b => cmp_winner(a, b) },
+        .Duration => v.sort_by { a, b => cmp_duration(a, b) },
+    }
+}
+
+pub struct Sorter {
+    priv order: SortOrder
+    priv cap: u64
+    priv buf: Vec<TaskRecord>
+    priv run_files: Vec<RunFile>
+    priv total: u64
+}
+
+pub fn Sorter.new(order: SortOrder, cap: u64) -> Sorter {
+    Sorter { order, cap, buf: Vec.with_capacity(std.num.min(cap, 65_536)), run_files: [], total: 0 }
+}
+
+pub fn Sorter.total(s: Sorter) -> u64 { s.total }
+
+priv fn write_blocks(order: SortOrder, recs: Vec<TaskRecord>, mut w: RunWriter, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
+    let rb = record_bytes(order)
+    let blk = std.bytes.Bytes.with_capacity(BLOCK_RECORDS * rb)
+    for r in recs {
+        encode_record(order, r, mut blk)
+        if blk.len() >= BLOCK_RECORDS * rb {
+            w.write(blk.view_of(), mut sc)?
+            blk.clear()
+        }
+    }
+    if blk.len() > 0 { w.write(blk.view_of(), mut sc)? }
+}
+
+/// Sorts the buffer and writes it as one run in a new owner-only file.
+priv fn Sorter.spill(mut s: Sorter, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    sort_records(s.order, mut s.buf)
+    // Charge the whole run before any byte of it is written.
+    let bytes = s.buf.len() * record_bytes(s.order)
+    sc.charge(bytes)?
+    sc.release(bytes)
+    let w = sc.new_run()?
+    let r = try write_blocks(s.order, s.buf, mut w, mut sc)
+    if r is .Err(e) {
+        sc.abandon_run(move w)
+        fail e
+    }
+    let f = sc.finish_run(move w)?
+    s.run_files.push(f)
+    s.buf.clear()
+}
+
+pub fn Sorter.push(mut s: Sorter, r: TaskRecord, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    if s.buf.len() >= s.cap { s.spill(mut sc)? }
+    s.buf.push(r)
+    s.total += 1
+}
+
+/// One merge input: a run file read in blocks, or a sorter's in-memory tail.
+priv struct MergeSource {
+    order: SortOrder
+    is_mem: bool
+    mem: Vec<TaskRecord> = []
+    mem_pos: u64 = 0
+    path: str = ""
+    len: u64 = 0
+    fd_index: u64 = 0
+    off: u64 = 0
+    blk: std.bytes.Bytes = std.bytes.Bytes.new()
+    pos: u64 = 0
+    head: TaskRecord = TaskRecord {}
+    live: bool = false
+}
+
+/// A k-way merge in one order. Linear: it holds the runs' descriptors, so it
+/// must be closed, which also removes its run files.
+pub linear struct Merger {
+    priv order: SortOrder
+    priv fds: Vec<std.os.Fd>
+    priv srcs: Vec<MergeSource>
+    priv heap: Vec<u64>
+    priv blocks: u64
+    priv opened: u64
+}
+
+priv fn close_fds(move fds: Vec<std.os.Fd>) needs { std.sys.Fs } {
+    fds.drain_with { move fd => std.sys.Fs.close_quiet(move fd) }
+}
+
+/// Opens a merge over every run and tail of `sorters`, which share `order`'s
+/// comparator. Refuses with Limit before opening more runs than `max_open`.
+pub fn merge_sorters(move sorters: Vec<Sorter>, order: SortOrder, max_open: u64, mut sc: Scratch) -> Merger needs { std.sys.Fs } fails { StoreError } {
+    let srcs: Vec<MergeSource> = []
+    let runs: u64 = 0
+    for s in sorters { runs += s.run_files.len() }
+    if runs > max_open { fail StoreError.Limit }
+    let fds = Vec.new_linear<std.os.Fd>()
+    let failed = false
+    for s in move sorters {
+        let Sorter { order: so, buf, run_files, .. } = s
+        for f in run_files {
+            if !failed {
+                let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(f.path), .Read)
+                match move opened {
+                    .Ok(fd) => {
+                        srcs.push(MergeSource { order: so, is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len() })
+                        fds.push_linear(move fd)
+                    },
+                    .Err(_) => failed = true,
+                }
+            }
+        }
+        let tail = buf
+        sort_records(so, mut tail)
+        srcs.push(MergeSource { order: so, is_mem: true, mem: tail })
+    }
+    sc.note_open(fds.len(), 0)
+    let m = Merger { order, fds, srcs, heap: [], blocks: 0, opened: runs }
+    if failed {
+        m.close(mut sc)
+        fail StoreError.Io
+    }
+    let r = try m.prime(mut sc)
+    if r.is_err() {
+        m.close(mut sc)
+        fail StoreError.Io
+    }
+    m
+}
+
+priv fn Merger.refill(mut m: Merger, i: u64) -> bool needs { std.sys.Fs } fails { StoreError } {
+    let off = m.srcs[i].off
+    let len = m.srcs[i].len
+    if off >= len { return false }
+    let rb = record_bytes(m.srcs[i].order)
+    let want = std.num.min(BLOCK_RECORDS * rb, len - off)
+    let blk = std.mem.replace(mut m.srcs[i].blk, std.bytes.Bytes.new())
+    blk.clear()
+    let fi = m.srcs[i].fd_index
+    let res = try std.sys.Fs.read_at(m.fds[fi], off, want, mut blk)
+    m.srcs[i].blk = blk
+    let .Ok(got) = res else { fail StoreError.Io }
+    if got != want { fail StoreError.Io }
+    m.srcs[i].off = off + got
+    m.srcs[i].pos = 0
+    m.blocks += 1
+    true
+}
+
+/// Loads the next head of source `i`, or marks it finished.
+priv fn Merger.load(mut m: Merger, i: u64) needs { std.sys.Fs } fails { StoreError } {
+    if m.srcs[i].is_mem {
+        let p = m.srcs[i].mem_pos
+        if p < m.srcs[i].mem.len() {
+            m.srcs[i].head = m.srcs[i].mem[p]
+            m.srcs[i].mem_pos = p + 1
+            m.srcs[i].live = true
+        } else {
+            m.srcs[i].live = false
+        }
+        return
+    }
+    if m.srcs[i].pos >= m.srcs[i].blk.len() {
+        if !m.refill(i)? {
+            m.srcs[i].live = false
+            return
+        }
+    }
+    let pos = m.srcs[i].pos
+    let order = m.srcs[i].order
+    m.srcs[i].head = decode_record(order, m.srcs[i].blk.view_of(), pos)
+    m.srcs[i].pos = pos + record_bytes(order)
+    m.srcs[i].live = true
+}
+
+priv fn Merger.less(m: Merger, a: u64, b: u64) -> bool {
+    let c = cmp_order(m.order, m.srcs[a].head, m.srcs[b].head)
+    if c is .Less { return true }
+    if c is .Greater { return false }
+    a < b
+}
+
+priv fn Merger.sift_up(mut m: Merger, at: u64) {
+    let i = at
+    while i > 0 {
+        let parent = (i - 1) / 2
+        if m.less(m.heap[i], m.heap[parent]) {
+            let t = m.heap[i]
+            m.heap[i] = m.heap[parent]
+            m.heap[parent] = t
+            i = parent
+        } else {
+            break
+        }
+    }
+}
+
+priv fn Merger.sift_down(mut m: Merger, at: u64) {
+    let i = at
+    let n = m.heap.len()
+    loop {
+        let l = 2 * i + 1
+        let r = l + 1
+        let best = i
+        if l < n && m.less(m.heap[l], m.heap[best]) { best = l }
+        if r < n && m.less(m.heap[r], m.heap[best]) { best = r }
+        if best == i { break }
+        let t = m.heap[i]
+        m.heap[i] = m.heap[best]
+        m.heap[best] = t
+        i = best
+    }
+}
+
+priv fn Merger.prime(mut m: Merger, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
+    for i in 0..m.srcs.len() {
+        m.load(i)?
+        if m.srcs[i].live {
+            m.heap.push(i)
+            m.sift_up(m.heap.len() - 1)
+        }
+    }
+}
+
+/// The next record in order, or `.None` at the end.
+pub fn Merger.next(mut m: Merger, mut sc: Scratch) -> Option<TaskRecord> needs { std.sys.Fs } fails { StoreError } {
+    if m.heap.is_empty() { return .None }
+    let top = m.heap[0]
+    let r = m.srcs[top].head
+    m.load(top)?
+    if !m.srcs[top].live {
+        let last = m.heap.len() - 1
+        m.heap[0] = m.heap[last]
+        m.heap.truncate(last)
+    }
+    if !m.heap.is_empty() { m.sift_down(0) }
+    .Some(r)
+}
+
+/// Blocks read from disk so far: callers poll for signals when it changes.
+pub fn Merger.blocks_read(m: Merger) -> u64 { m.blocks }
+
+/// Closes every descriptor and removes the merged run files.
+pub fn Merger.close(move m: Merger, mut sc: Scratch) needs { std.sys.Fs } {
+    let Merger { fds, srcs, opened, .. } = m
+    let n = fds.len()
+    close_fds(move fds)
+    sc.note_open(0, n)
+    for s in srcs {
+        if !s.is_mem { sc.remove_run(s.path, s.len) }
+    }
+    let _ = opened
+}
+
+/// Opens a merge over one sorter.
+pub fn Sorter.merge(move s: Sorter, max_open: u64, mut sc: Scratch) -> Merger needs { std.sys.Fs } fails { StoreError } {
+    let order = s.order
+    merge_sorters([s], order, max_open, mut sc)?
+}
+
+/// Task ends and task starts, each in its own identity-ordered runs.
+pub struct TaskStore {
+    priv ends_s: Sorter
+    priv starts_s: Sorter
+    priv limits: Limits
+}
+
+pub fn TaskStore.new(limits: Limits) -> TaskStore {
+    TaskStore {
+        ends_s: Sorter.new(.IdentityEnd, limits.spill_buffer_records),
+        starts_s: Sorter.new(.IdentityStart, limits.spill_buffer_records),
+        limits,
+    }
+}
+
+/// Stores one record, checking its ceiling before insertion.
+pub fn TaskStore.add(mut st: TaskStore, r: TaskRecord, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    if r.kind == KIND_START {
+        if st.starts_s.total() >= st.limits.max_task_starts { fail StoreError.Limit }
+        st.starts_s.push(r, mut sc)?
+    } else {
+        if st.ends_s.total() >= st.limits.max_task_ends { fail StoreError.Limit }
+        st.ends_s.push(r, mut sc)?
+    }
+}
+
+/// What the identity pass says about one record.
+@derive(Copy, Eq, std.Show)
+pub enum IdentityEvent {
+    /// The first task end of its identity: a distinct terminal attempt.
+    KeptEnd(TaskRecord)
+    /// The first task start of its identity.
+    KeptStart(TaskRecord)
+    /// A later record of an identity already seen: an exact repeat or a conflict.
+    Repeat { rec: TaskRecord, same: bool }
+    /// The kept start of an identity that has no task end.
+    Unmatched(TaskRecord)
+    /// A legacy record in a log where some record carries Stage Attempt ID.
+    Quarantined(TaskRecord)
+}
+
+/// The identity pass: ends and starts merged in identity order. Linear.
+pub linear struct IdentityPass {
+    priv m: Merger
+    priv quarantine: bool
+    priv has_key: bool
+    priv key: TaskRecord
+    priv start_kept: Option<TaskRecord>
+    priv end_kept: Option<TaskRecord>
+    priv pending: Option<IdentityEvent>
+}
+
+/// Starts the identity pass. With `quarantine`, every legacy record is
+/// reported as Quarantined and takes no part in identity; otherwise legacy
+/// records are ordinary attempt-0 records.
+pub fn TaskStore.identity(move st: TaskStore, quarantine: bool, mut sc: Scratch) -> IdentityPass needs { std.sys.Fs } fails { StoreError } {
+    let TaskStore { ends_s, starts_s, limits } = st
+    let m = merge_sorters([ends_s, starts_s], .IdentityEnd, open_run_bound(limits), mut sc)?
+    IdentityPass { m, quarantine, has_key: false, key: TaskRecord {}, start_kept: .None, end_kept: .None, pending: .None }
+}
+
+priv fn same_identity(a: TaskRecord, b: TaskRecord) -> bool {
+    a.is_legacy() == b.is_legacy() && a.stage_id == b.stage_id && a.attempt_id == b.attempt_id && a.task_id == b.task_id
+}
+
+/// Ends the current identity: its kept start is unmatched when no end came.
+priv fn IdentityPass.flush_key(mut ip: IdentityPass) -> Option<IdentityEvent> {
+    let out: Option<IdentityEvent> = .None
+    if ip.has_key && ip.end_kept.is_none() {
+        if ip.start_kept is .Some(s) { out = .Some(.Unmatched(s)) }
+    }
+    ip.has_key = false
+    ip.start_kept = .None
+    ip.end_kept = .None
+    out
+}
+
+priv fn IdentityPass.classify(mut ip: IdentityPass, r: TaskRecord) -> IdentityEvent {
+    if r.kind == KIND_START {
+        if ip.start_kept is .Some(s) { return .Repeat { rec: r, same: same_projection(s, r) } }
+        ip.start_kept = .Some(r)
+        return .KeptStart(r)
+    }
+    if ip.end_kept is .Some(e) { return .Repeat { rec: r, same: same_projection(e, r) } }
+    ip.end_kept = .Some(r)
+    .KeptEnd(r)
+}
+
+pub fn IdentityPass.next(mut ip: IdentityPass, mut sc: Scratch) -> Option<IdentityEvent> needs { std.sys.Fs } fails { StoreError } {
+    if ip.pending is .Some(ev) {
+        ip.pending = .None
+        return .Some(ev)
+    }
+    let .Some(r) = ip.m.next(mut sc)? else { return ip.flush_key() }
+    if ip.quarantine && r.is_legacy() {
+        let u = ip.flush_key()
+        if u.is_some() {
+            ip.pending = .Some(.Quarantined(r))
+            return u
+        }
+        return .Some(.Quarantined(r))
+    }
+    if !ip.has_key || !same_identity(ip.key, r) {
+        let u = ip.flush_key()
+        ip.has_key = true
+        ip.key = r
+        let ev = ip.classify(r)
+        if u.is_some() {
+            ip.pending = .Some(ev)
+            return u
+        }
+        return .Some(ev)
+    }
+    .Some(ip.classify(r))
+}
+
+pub fn IdentityPass.blocks_read(ip: IdentityPass) -> u64 { ip.m.blocks_read() }
+
+pub fn IdentityPass.close(move ip: IdentityPass, mut sc: Scratch) needs { std.sys.Fs } {
+    let IdentityPass { m, .. } = ip
+    m.close(mut sc)
+}

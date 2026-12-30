@@ -1,0 +1,142 @@
+namespace bloodpipe
+
+// Opening one plain input (research R3; IN-03, CLI-05, LIM-01). In order:
+// refuse `-` and `scheme://` paths before touching the file system; pre-check
+// the path so a FIFO or socket is never opened; open once, read-only and
+// non-blocking; check the open descriptor, which is authoritative, and record
+// its snapshot; refuse a size above the input ceiling before reading; then
+// read chunks up to the recorded size only. Nothing is looked up by name
+// after that except the end-of-input identity check.
+
+pub const READ_CHUNK_BYTES: u64 = 1_048_576
+
+/// What Bloodpipe records about the input at open (data-model.md InputSnapshot).
+@derive(Copy, Eq, std.Show)
+pub struct InputSnapshot {
+    pub size: u64
+    pub mtime: std.time.Timestamp
+    pub device: u64
+    pub inode: u64
+    pub in_progress: bool
+}
+
+/// A refusal at open, with its registry code.
+@derive(Copy, Eq, std.Show)
+pub struct OpenError {
+    pub code: Code
+}
+
+/// `-`, or a URL: a scheme of a letter then letters, digits, `+`, `.` or `-`,
+/// followed by `://`.
+pub fn is_refused_path(path: str) -> bool {
+    if path == "-" { return true }
+    let n = path.len()
+    if n == 0 { return false }
+    let c0 = path.byte(0)
+    if !((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z')) { return false }
+    let i: u64 = 1
+    while i < n {
+        let c = path.byte(i)
+        let scheme = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '.' || c == '-'
+        if !scheme { break }
+        i += 1
+    }
+    i + 3 <= n && path.byte(i) == ':' && path.byte(i + 1) == '/' && path.byte(i + 2) == '/'
+}
+
+/// The final path component ends in `.inprogress`.
+pub fn is_in_progress_name(name: str) -> bool { name.ends_with(".inprogress") }
+
+priv fn refuse(code: Code) -> OpenError { OpenError { code } }
+
+/// ENXIO (6) and the not-supported codes are what opening a socket gives.
+priv fn unsupported_open(code: i32) -> bool {
+    if code == 6 || code == std.os.ENOTSUP { return true }
+    if std.os.target() is .MacOs { code == 102 } else { code == 95 }
+}
+
+/// An open, checked input. Linear: it holds the descriptor.
+pub linear struct OpenInput {
+    priv fd: std.os.Fd
+    pub snapshot: InputSnapshot
+    priv path_s: str
+    priv offset: u64
+}
+
+pub fn open_input(path: str, limits: Limits) -> OpenInput needs { std.sys.Fs } fails { OpenError } {
+    if is_refused_path(path) { fail refuse(.UnsupportedInput) }
+    let os = std.path.OsPath.from_str(path)
+    let pre = try std.sys.Fs.stat_follow_os(os)
+    match pre {
+        .Err(e) => fail refuse(if e.kind is .NotFound | .NotDir { Code.InputNotFound } else { Code.InputUnreadable }),
+        .Ok(st) => {
+            if st.kind != std.sys.FileKind.File { fail refuse(.UnsupportedInput) }
+        },
+    }
+    let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(path), .ReadNonBlock)
+    let fd = match move opened {
+        .Ok(fd) => fd,
+        .Err(e) => {
+            if e.kind is .NotFound { fail refuse(.InputNotFound) }
+            if e.kind is .Other { code } && unsupported_open(code) { fail refuse(.UnsupportedInput) }
+            fail refuse(.InputUnreadable)
+        },
+    }
+    let checked = try std.sys.Fs.stat_fd(fd)
+    let st = match checked {
+        .Ok(st) => st,
+        .Err(_) => {
+            std.sys.Fs.close_quiet(move fd)
+            fail refuse(.InputUnreadable)
+        },
+    }
+    if st.kind != std.sys.FileKind.File {
+        std.sys.Fs.close_quiet(move fd)
+        fail refuse(.UnsupportedInput)
+    }
+    if st.len > limits.max_input_bytes {
+        std.sys.Fs.close_quiet(move fd)
+        fail refuse(.ResourceLimit)
+    }
+    // A regular file's path ends in its final component.
+    let snapshot = InputSnapshot {
+        size: st.len, mtime: st.modified, device: st.dev, inode: st.inode,
+        in_progress: is_in_progress_name(path),
+    }
+    OpenInput { fd, snapshot, path_s: path.clone(), offset: 0 }
+}
+
+/// Reads the next chunk into `into` (replacing its contents), never past the
+/// size recorded at open. Answers 0 at the recorded end.
+pub fn OpenInput.read_chunk(mut inp: OpenInput, mut into: std.bytes.Bytes) -> u64 needs { std.sys.Fs } fails { OpenError } {
+    into.clear()
+    let size = inp.snapshot.size
+    if inp.offset >= size { return 0 }
+    let want = std.num.min(READ_CHUNK_BYTES, size - inp.offset)
+    let r = try std.sys.Fs.read_some_max(inp.fd, mut into, want)
+    let .Ok(got) = r else { fail refuse(.InputUnreadable) }
+    // A file that shrank after open ends early; finish() reports the change.
+    if got == 0 {
+        inp.offset = size
+        return 0
+    }
+    inp.offset += got
+    got
+}
+
+/// Whether the input changed or vanished while it was read (IN-03): the open
+/// descriptor and the path are checked again against the snapshot.
+pub fn OpenInput.changed(inp: OpenInput) -> bool needs { std.sys.Fs } {
+    let s = inp.snapshot
+    let fresh = try std.sys.Fs.stat_fd(inp.fd)
+    let .Ok(a) = fresh else { return true }
+    if a.len != s.size || a.modified != s.mtime || a.dev != s.device || a.inode != s.inode { return true }
+    let again = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(inp.path_s))
+    let .Ok(b) = again else { return true }
+    b.len != s.size || b.modified != s.mtime || b.dev != s.device || b.inode != s.inode
+}
+
+pub fn OpenInput.close(move inp: OpenInput) needs { std.sys.Fs } {
+    let OpenInput { fd, .. } = inp
+    std.sys.Fs.close_quiet(move fd)
+}

@@ -1,0 +1,67 @@
+namespace bloodpipe
+
+// The frozen report (data-model.md Report entities). Built once after
+// finalisation; the JSON, text, summary and fields renderers all read the same
+// value, so no view can disagree with another.
+
+@derive(Copy, Eq, std.Show)
+pub struct Coverage {
+    pub records: u64 = 0
+    pub ignored: u64 = 0
+    pub invalid: u64 = 0
+    pub unknown: u64 = 0
+}
+
+@derive(Copy, Eq, std.Show)
+pub struct JobCounts {
+    pub succeeded: u64 = 0
+    pub failed: u64 = 0
+    pub unresolved: u64 = 0
+}
+
+/// One stage attempt row (data-model.md StageRow).
+pub struct StageRow {
+    pub stage_id: u64
+    pub attempt_id: u64
+    pub outcome: StageOutcome
+    pub duration: Option<u64>
+    pub tasks: TaskCounts
+    pub metrics: Metrics
+    pub duration_samples: u64
+    pub median_twice: Option<Sum>
+    pub max: Option<u64>
+    pub slowest: Vec<SlowTask>
+}
+
+/// A finding's evidence (data-model.md Finding).
+@derive(Copy, Eq)
+pub enum Evidence {
+    LongTaskTail { duration_samples: u64, median_twice: Sum, max: u64, slowest_task_id: u64 }
+    DiskSpill { bytes: Sum, measured_attempts: u64 }
+    FailedAttempts { failed_count: u64, total_attempts: u64 }
+}
+
+@derive(Copy, Eq)
+pub struct Finding {
+    pub code: Code
+    pub stage_id: u64
+    pub attempt_id: u64
+    pub evidence: Evidence
+}
+
+/// Everything a successful run reports, before any view is chosen.
+pub struct Analysis {
+    pub status: Status
+    pub spark_version: Option<str>
+    pub settings: Settings
+    pub coverage: Coverage
+    pub runtime: Option<u64>
+    pub jobs: JobCounts
+    pub tasks: TaskCounts
+    pub metrics: Metrics
+    /// Every stage row, ranked (data-model.md Orderings).
+    pub stages: Vec<StageRow>
+    /// Every finding, sorted (data-model.md Orderings), before the cap.
+    pub findings: Vec<Finding>
+    pub warnings: Vec<WarningGroup>
+}

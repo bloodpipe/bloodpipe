@@ -1,0 +1,50 @@
+namespace bloodpipe
+
+// Findings (tasks.md T040; FR-04; data-model.md Finding). Boundaries are
+// hand-computed: the median is held doubled.
+
+priv fn row_with(samples: u64, median: u64, max: u64) -> StageRow {
+    StageRow {
+        stage_id: 1, attempt_id: 0, outcome: .Succeeded, duration: .Some(10),
+        tasks: TaskCounts { success: samples }, metrics: Metrics {}, duration_samples: samples,
+        median_twice: .Some(double_u64(median)), max: .Some(max),
+        slowest: [SlowTask { task_id: 9, index: .Some(0), attempt: .Some(0), duration: max, speculative: .None }],
+    }
+}
+
+priv fn tail(samples: u64, median: u64, max: u64) -> bool { long_task_tail(row_with(samples, median, max), false) ?? false }
+
+test "LONG_TASK_TAIL fires at exactly three times the median and exactly 1,000 ms above it" {
+    assert tail(8, 500, 1500)
+    assert !tail(8, 500, 1499)
+    // The ratio bound alone: 3 x 1000 fires, one millisecond less does not.
+    assert tail(8, 1000, 3000)
+    assert !tail(8, 1000, 2999)
+    // The difference bound alone: 1000 ms above a median of 100 fires, 999 does not.
+    assert tail(8, 100, 1100)
+    assert !tail(8, 100, 1099)
+}
+
+test "LONG_TASK_TAIL needs eight samples, a positive median and no untimed success" {
+    assert !tail(7, 1000, 8000)
+    assert !tail(8, 0, 8000)
+    assert !(long_task_tail(row_with(8, 1000, 8000), true) ?? true)
+    assert tail_ratio(8000, double_u64(1000))? == "8.00"
+    assert tail_ratio(1001, Sum.of(2001))? == "1.00"
+}
+
+test "DISK_SPILL needs a non-null total above zero, and FAILED_ATTEMPTS carries its counts" {
+    let r = row_with(2, 1, 1)
+    assert stage_findings(r, false)?.is_empty()
+    r.metrics.measured = 2
+    r.metrics.samples[K_DISK_SPILL] = 2
+    assert stage_findings(r, false)?.is_empty()
+    r.metrics.totals[K_DISK_SPILL] = Sum.of(4096)
+    r.tasks.failed = 1
+    let fs = stage_findings(r, false)?
+    assert fs.len() == 2
+    assert fs[0].evidence == Evidence.DiskSpill { bytes: Sum.of(4096), measured_attempts: 2 }
+    assert fs[1].evidence == Evidence.FailedAttempts { failed_count: 1, total_attempts: 3 }
+    r.metrics.samples[K_DISK_SPILL] = 1
+    assert stage_findings(r, false)?.len() == 1
+}

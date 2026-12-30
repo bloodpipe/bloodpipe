@@ -1,0 +1,48 @@
+namespace bloodpipe
+
+// The orderings of data-model.md: stage rows by duration descending, then
+// stage and attempt ascending, untimed rows last by stage and attempt;
+// findings by numeric stage, attempt, then code in byte order. `--top`
+// limits only the rows returned, never totals (FR-01.6, FR-04, CLI-02).
+
+pub fn cmp_rows(a: StageRow, b: StageRow) -> Ordering {
+    match (a.duration, b.duration) {
+        (.Some(x), .Some(y)) => {
+            if x != y { return cmp_u64(y, x) }
+        },
+        (.Some(_), .None) => return .Less,
+        (.None, .Some(_)) => return .Greater,
+        _ => {},
+    }
+    if a.stage_id != b.stage_id { return cmp_u64(a.stage_id, b.stage_id) }
+    cmp_u64(a.attempt_id, b.attempt_id)
+}
+
+pub fn rank_stages(mut rows: Vec<StageRow>) {
+    rows.sort_by { a, b => cmp_rows(a, b) }
+}
+
+priv fn code_rank(c: Code) -> u64 {
+    // Finding codes in byte order: DISK_SPILL, FAILED_ATTEMPTS, LONG_TASK_TAIL.
+    match c {
+        .DiskSpill => 0,
+        .FailedAttempts => 1,
+        _ => 2,
+    }
+}
+
+pub fn cmp_findings(a: Finding, b: Finding) -> Ordering {
+    if a.stage_id != b.stage_id { return cmp_u64(a.stage_id, b.stage_id) }
+    if a.attempt_id != b.attempt_id { return cmp_u64(a.attempt_id, b.attempt_id) }
+    cmp_u64(code_rank(a.code), code_rank(b.code))
+}
+
+pub fn sort_findings(mut findings: Vec<Finding>) {
+    findings.sort_by { a, b => cmp_findings(a, b) }
+}
+
+/// How many of `total` items are returned when at most `cap` are, and how
+/// many are omitted.
+pub fn capped(total: u64, cap: u64) -> (u64, u64) {
+    if total > cap { (cap, total - cap) } else { (total, 0) }
+}

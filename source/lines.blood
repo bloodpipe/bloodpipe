@@ -1,0 +1,182 @@
+namespace bloodpipe
+
+// The bounded, push-driven line reader (research R5; ADR 0002 decision 1),
+// ported from spikes/reader/lines.blood. It carries no JSON or event
+// semantics: it splits bytes into physical lines and says what kind each is.
+// UTF-8 is validated by the JSON parser, not here.
+
+/// What one physical line is (contracts/reading-layer.md).
+@derive(Copy, Eq, std.Show)
+pub enum LineKind {
+    /// A complete line, not blank, within the ceiling. Its bytes are passed on.
+    Line
+    /// Only spaces, tabs and CR: not a record, but it advances line numbers.
+    Blank
+    /// Longer than the ceiling; discarded as it streamed past, never held whole.
+    /// `length` is its body length without the terminator.
+    Oversized { length: u64 }
+    /// A final line without LF, not blank, within the ceiling.
+    Unterminated
+}
+
+/// One line's kind, its one-based physical line number (blank lines counted;
+/// segment 1 in this slice) and the byte offset where it starts.
+@derive(Copy, Eq, std.Show)
+pub struct LineItem {
+    pub kind: LineKind
+    pub line: u64
+    pub offset: u64
+}
+
+/// Holds at most `max_line + 1` bytes of the current line (the extra byte is
+/// a possible CR before LF); bytes past that are counted and discarded.
+pub struct LineReader {
+    priv max_line: u64
+    priv buf: std.bytes.Bytes
+    priv line_len: u64
+    priv line_no: u64
+    priv line_off: u64
+    priv consumed: u64
+    priv oversized: bool
+    priv last_byte: u8
+    priv bom_matched: u64
+    priv bom_done: bool
+}
+
+pub fn LineReader.new(max_line: u64) -> LineReader {
+    LineReader {
+        max_line,
+        // One block for the whole ceiling, never regrown. Pages are touched only
+        // as a long line fills them, so short-line logs stay small in RSS.
+        buf: std.bytes.Bytes.with_capacity(max_line + 1),
+        line_len: 0,
+        line_no: 1,
+        line_off: 0,
+        consumed: 0,
+        oversized: false,
+        last_byte: 0,
+        bom_matched: 0,
+        bom_done: false,
+    }
+}
+
+/// Bytes consumed so far, the removed byte order mark included.
+pub fn LineReader.consumed(r: LineReader) -> u64 { r.consumed }
+
+priv fn bom_byte(i: u64) -> u8 {
+    if i == 0 { 0xEF } else if i == 1 { 0xBB } else { 0xBF }
+}
+
+priv fn LineReader.append(mut r: LineReader, seg: [u8]) {
+    let n = seg.len()
+    if n == 0 { return }
+    r.last_byte = seg[n - 1]
+    if r.oversized {
+        r.line_len += n
+        return
+    }
+    let want = r.line_len + n
+    if want > r.max_line + 1 {
+        r.oversized = true
+        r.line_len = want
+        r.buf.clear()
+        return
+    }
+    r.buf.push_bytes(seg)
+    r.line_len = want
+}
+
+/// Gives up on a partial byte order mark: the bytes matched so far are content.
+priv fn LineReader.flush_bom(mut r: LineReader) {
+    let k = r.bom_matched
+    r.bom_done = true
+    r.bom_matched = 0
+    let bom: [u8; 3] = [0xEF, 0xBB, 0xBF]
+    r.append(bom[0..k])
+}
+
+/// Only spaces, tabs and CR (spec IN-01): the JSON whitespace other than LF.
+pub fn is_blank_line(b: [u8]) -> bool {
+    for c in b {
+        if c != ' ' && c != '\t' && c != '\r' { return false }
+    }
+    true
+}
+
+priv fn LineReader.end_line(mut r: LineReader, terminated: bool, on: (LineItem, [u8]) -> () fails E) fails E {
+    let line = r.line_no
+    let offset = r.line_off
+    let raw_len = r.line_len
+    let over = r.oversized
+    r.line_no += 1
+    r.line_off = r.consumed
+    r.line_len = 0
+    r.oversized = false
+    if over {
+        r.buf.clear()
+        let length = if r.last_byte == '\r' { raw_len - 1 } else { raw_len }
+        on(LineItem { kind: .Oversized { length }, line, offset }, [])?
+        return
+    }
+    let body_len = if raw_len > 0 && r.buf.view_of()[raw_len - 1] == '\r' { raw_len - 1 } else { raw_len }
+    if body_len > r.max_line {
+        r.buf.clear()
+        on(LineItem { kind: .Oversized { length: body_len }, line, offset }, [])?
+        return
+    }
+    let body: view [u8] = r.buf.view_of()[0..body_len]
+    if is_blank_line(body) {
+        on(LineItem { kind: .Blank, line, offset }, [])?
+    } else if terminated {
+        on(LineItem { kind: .Line, line, offset }, body)?
+    } else {
+        on(LineItem { kind: .Unterminated, line, offset }, body)?
+    }
+    r.buf.clear()
+}
+
+/// Consumes one chunk, calling `on` for every line the chunk completes.
+pub fn LineReader.feed(mut r: LineReader, chunk: [u8], on: (LineItem, [u8]) -> () fails E) fails E {
+    let n = chunk.len()
+    let i: u64 = 0
+    while !r.bom_done && i < n {
+        if chunk[i] == bom_byte(r.bom_matched) {
+            r.bom_matched += 1
+            i += 1
+            r.consumed += 1
+            if r.bom_matched == 3 {
+                r.bom_done = true
+                r.line_off = 3
+            }
+        } else {
+            r.flush_bom()
+        }
+    }
+    while i < n {
+        let j = std.bytes.find_byte(chunk, i, n, '\n')
+        r.append(chunk[i..j])
+        r.consumed += j - i
+        if j == n { break }
+        r.consumed += 1
+        r.end_line(true, on)?
+        i = j + 1
+    }
+}
+
+/// Ends the stream: a final line without LF is reported as Unterminated (or
+/// Blank or Oversized).
+pub fn LineReader.finish(mut r: LineReader, on: (LineItem, [u8]) -> () fails E) fails E {
+    if !r.bom_done { r.flush_bom() }
+    if r.line_len > 0 || r.oversized {
+        r.end_line(false, on)?
+    }
+}
+
+/// Drops the current partial line without reporting it: the text after the
+/// last LF before a ZIP member's replay boundary (spec IN-12).
+pub fn LineReader.drop_partial(mut r: LineReader) {
+    if !r.bom_done { r.flush_bom() }
+    r.buf.clear()
+    r.line_len = 0
+    r.oversized = false
+}

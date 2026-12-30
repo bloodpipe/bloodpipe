@@ -1,0 +1,141 @@
+namespace bloodpipe
+
+// Finalisation (tasks.md T039; FR-01.4, FR-01.4a, FR-01.3a, FR-05.1 to
+// FR-05.4, RP-09). Expected values are hand-derived from each log.
+
+/// A task end in stage 1 attempt 0 with full control of its fields.
+priv fn te(task: u64, index: str, reason: str, launch: str, finish: str, spec: str, metrics: str) -> str {
+    "{\"Event\":\"SparkListenerTaskEnd\",\"Stage ID\":1,\"Stage Attempt ID\":0,\"Task End Reason\":{\"Reason\":\"$reason\"},\"Task Info\":{\"Task ID\":$task$index,\"Attempt\":0$launch$finish$spec}$metrics}"
+}
+
+priv fn timed_end(task: u64, index: u64, launch: u64, finish: u64) -> str {
+    te(task, ",\"Index\":$index", "Success", ",\"Launch Time\":$launch", ",\"Finish Time\":$finish", "", ",\"Task Metrics\":{\"Executor Run Time\":1}")
+}
+
+priv fn wrap(tasks: [str]) -> Vec<str> {
+    let out: Vec<str> = [app_start_line(0), stage_line("Submitted", 1, .Some(0), ",\"Submission Time\":0")]
+    for t in tasks { out.push(t.clone()) }
+    out.push(stage_line("Completed", 1, .Some(0), ",\"Submission Time\":0,\"Completion Time\":100000"))
+    out.push(app_end_line(100000))
+    out
+}
+
+priv fn analysed(tasks: [str]) -> (Analysis, Tally) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError, NotFound } {
+    let lines = wrap(tasks)
+    let got = replay(lines.view_of(), Limits { spill_buffer_records: 4, ..Limits.brief() })?
+    let .Some(a) = got.analysis else { fail NotFound {} }
+    (a, got.tally)
+}
+
+test "one winner per index: the earliest finish, then the lowest task ID" {
+    provide { std.sys.Host } {
+        let (a, _) = analysed([timed_end(5, 0, 0, 900), timed_end(3, 0, 0, 900), timed_end(4, 0, 0, 300),
+            timed_end(6, 1, 0, 2000), timed_end(7, 1, 100, 3000)])?
+        let row = a.stages[0]
+        assert row.duration_samples == 2
+        assert row.slowest.len() == 2
+        assert row.slowest[0].task_id == 6 && row.slowest[0].duration == 2000
+        assert row.slowest[1].task_id == 4 && row.slowest[1].duration == 300
+        assert row.max == .Some(2000)
+    }
+}
+
+test "medians are exact for odd and even counts, including a half millisecond" {
+    provide { std.sys.Host } {
+        let (odd, _) = analysed([timed_end(1, 0, 0, 10), timed_end(2, 1, 0, 30), timed_end(3, 2, 0, 20)])?
+        assert odd.stages[0].median_twice.map { move m => half_ms(m) } == .Some("20")
+        let (even, _) = analysed([timed_end(1, 0, 0, 1000), timed_end(2, 1, 0, 1001)])?
+        assert even.stages[0].median_twice.map { move m => half_ms(m) } == .Some("1000.5")
+        assert even.stages[0].max == .Some(1001)
+    }
+}
+
+test "slowest tasks are the winners by duration descending, then task ID" {
+    provide { std.sys.Host } {
+        let ends: Vec<str> = []
+        for i in 0..7 { ends.push(timed_end(10 - i, i, 0, 100 + (i % 2) * 100)) }
+        let (a, _) = analysed(ends.view_of())?
+        let ids: Vec<u64> = []
+        for s in a.stages[0].slowest { ids.push(s.task_id) }
+        assert ids == [5, 7, 9, 4, 6]
+    }
+}
+
+test "untimed successes mark the stage and withhold LONG_TASK_TAIL" {
+    provide { std.sys.Host } {
+        let cases = [
+            te(90, "", "Success", ",\"Launch Time\":0", ",\"Finish Time\":5", "", ""),
+            te(90, ",\"Index\":20", "Success", "", ",\"Finish Time\":5", "", ""),
+            te(90, ",\"Index\":20", "Success", ",\"Launch Time\":0", ",\"Finish Time\":0", "", ""),
+            te(90, ",\"Index\":20", "Success", ",\"Launch Time\":9", ",\"Finish Time\":5", "", ""),
+        ]
+        for c in cases {
+            let ends: Vec<str> = []
+            for i in 0..8 { ends.push(timed_end(i, i, 0, if i == 7 { 8000 } else { 1000 })) }
+            ends.push(c.clone())
+            let (a, t) = analysed(ends.view_of())?
+            assert tally_count(t, .UntimedSuccess) == 1
+            assert a.status == Status.Partial
+            for f in a.findings { assert f.code != Code.LongTaskTail }
+        }
+    }
+}
+
+test "an attempt without Task Metrics counts in outcomes and unmeasured_attempts only" {
+    provide { std.sys.Host } {
+        let (a, _) = analysed([timed_end(1, 0, 0, 10), te(2, ",\"Index\":1", "TaskKilled", ",\"Launch Time\":0", ",\"Finish Time\":5", "", "")])?
+        assert a.tasks.killed == 1 && a.tasks.success == 1
+        assert a.metrics.unmeasured == 1 && a.stages[0].metrics.unmeasured == 1
+        assert a.metrics.value(K_RUN) == .Some(Sum.of(1))
+        assert a.metrics.samples[K_RUN] == 1
+    }
+}
+
+test "a measured attempt lacking one counter nulls that total, and shuffle read needs both counters" {
+    provide { std.sys.Host } {
+        let both = ",\"Task Metrics\":{\"Executor Run Time\":5,\"Shuffle Read Metrics\":{\"Local Bytes Read\":60,\"Remote Bytes Read\":40}}"
+        let local_only = ",\"Task Metrics\":{\"Shuffle Read Metrics\":{\"Local Bytes Read\":60}}"
+        let (a, _) = analysed([te(1, ",\"Index\":0", "Success", ",\"Launch Time\":0", ",\"Finish Time\":5", "", both),
+            te(2, ",\"Index\":1", "Success", ",\"Launch Time\":0", ",\"Finish Time\":5", "", local_only)])?
+        assert a.metrics.value(K_RUN).is_none()
+        assert a.metrics.samples[K_RUN] == 1
+        assert a.metrics.value(K_SHUFFLE_READ).is_none()
+        assert a.metrics.samples[K_SHUFFLE_READ] == 1
+        let (b, _) = analysed([te(1, ",\"Index\":0", "Success", ",\"Launch Time\":0", ",\"Finish Time\":5", "", both)])?
+        assert b.metrics.value(K_SHUFFLE_READ) == .Some(Sum.of(100))
+    }
+}
+
+test "speculative attempts are counted whatever their outcome, at both scopes" {
+    provide { std.sys.Host } {
+        let spec = ",\"Speculative\":true"
+        let (a, _) = analysed([te(1, ",\"Index\":0", "TaskKilled", ",\"Launch Time\":0", ",\"Finish Time\":5", spec, ""),
+            te(2, ",\"Index\":0", "Success", ",\"Launch Time\":0", ",\"Finish Time\":6", spec, ""),
+            te(3, ",\"Index\":1", "Success", ",\"Launch Time\":0", ",\"Finish Time\":6", ",\"Speculative\":false", "")])?
+        assert a.tasks.speculative == 2 && a.stages[0].tasks.speculative == 2
+        assert a.tasks.success == 2 && a.tasks.killed == 1
+    }
+}
+
+test "the peak execution memory total is a maximum" {
+    provide { std.sys.Host } {
+        let (a, _) = analysed([te(1, ",\"Index\":0", "Success", "", "", "", ",\"Task Metrics\":{\"Peak Execution Memory\":7}"),
+            te(2, ",\"Index\":1", "Success", "", "", "", ",\"Task Metrics\":{\"Peak Execution Memory\":18446744073709551615}"),
+            te(3, ",\"Index\":2", "Success", "", "", "", ",\"Task Metrics\":{\"Peak Execution Memory\":9}")])?
+        assert a.metrics.value(K_PEAK) == .Some(Sum.of(std.u64.MAX))
+    }
+}
+
+test "a stage completion before its submission leaves the duration null with CONTRADICTORY_ENDPOINTS" {
+    provide { std.sys.Host } {
+        let lines = [app_start_line(0), stage_line("Completed", 2, .Some(0), ",\"Submission Time\":500,\"Completion Time\":400"), app_end_line(1000)]
+        let got = replay(lines, Limits.brief())?
+        let .Some(a) = got.analysis else {
+            assert false
+            return
+        }
+        assert a.stages[0].duration.is_none()
+        assert tally_count(got.tally, .ContradictoryEndpoints) == 1
+        assert a.status == Status.Partial
+    }
+}

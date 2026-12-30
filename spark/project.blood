@@ -1,0 +1,713 @@
+namespace bloodpipe
+
+// The approved-key projection of one Spark listener record (data-model.md
+// Approved keys; RP-01, IN-04, IN-07, FR-01.9, CNT-01; research R6), ported
+// and extended from spikes/reader/project.blood. It decodes only the keys the
+// record's own event approves, inside their correct parent object; every other
+// key, at any depth, is skipped unread with `std.json.Pull.skip_value`. Numbers
+// go through the shared parser (source/json.blood). Spark writes `Event`
+// first, which allows one pass; otherwise a first pass finds `Event` and a
+// second projects. Projection allocates nothing once the Projector exists.
+
+/// Approved key identities, used in errors without echoing input text.
+@derive(Copy, Eq, std.Show)
+pub enum ProjectKey {
+    Event
+    SparkVersion
+    SparkProperties
+    Timestamp
+    AppId
+    AppAttemptId
+    JobId
+    SubmissionTime
+    CompletionTime
+    StageIds
+    JobResult
+    Result
+    StageInfo
+    StageId
+    StageAttemptId
+    FailureReason
+    TaskInfo
+    TaskId
+    Index
+    Attempt
+    LaunchTime
+    FinishTime
+    Speculative
+    TaskEndReason
+    Reason
+    TaskMetrics
+    ExecutorRunTime
+    JvmGcTime
+    PeakExecutionMemory
+    MemoryBytesSpilled
+    DiskBytesSpilled
+    InputMetrics
+    BytesRead
+    ShuffleReadMetrics
+    LocalBytesRead
+    RemoteBytesRead
+    PushBasedShuffle
+    ShuffleWriteMetrics
+    ShuffleBytesWritten
+    OutputMetrics
+    /// One of the 27 further counters (CNT-01): decoded and validated, not stored.
+    Counter
+    /// One of the eleven allowlisted settings, by its index in SETTING_KEYS.
+    Setting { i: u8 }
+}
+
+@derive(Copy, Eq, std.Show)
+pub enum ProjectIssue {
+    /// Not RFC 8259 JSON, invalid UTF-8, a lone surrogate, or nesting deeper
+    /// than 128. `at` is the line-relative byte offset.
+    Json { at: u64 }
+    NotObject
+    TrailingData
+    MissingEvent
+    DuplicateKey { key: ProjectKey }
+    WrongType { key: ProjectKey }
+    BadNumber { key: ProjectKey, why: NumIssue }
+    Missing { key: ProjectKey }
+    TooLong { key: ProjectKey }
+}
+
+@derive(Copy, Eq, std.Show)
+pub struct ProjectError {
+    pub issue: ProjectIssue
+}
+
+// Metric slots of TaskRecord.metric_values, in data-model.md order.
+pub const M_RUN: u64 = 0
+pub const M_GC: u64 = 1
+pub const M_INPUT: u64 = 2
+pub const M_LOCAL: u64 = 3
+pub const M_REMOTE: u64 = 4
+pub const M_WRITE: u64 = 5
+pub const M_DISK: u64 = 6
+pub const M_MEMORY: u64 = 7
+pub const M_PEAK: u64 = 8
+pub const N_COUNTERS: u64 = 9
+
+/// The projected record: a flat value. Strings (identity, version, settings)
+/// stay in the Projector's own bounded buffers.
+@derive(Copy, Eq, std.Show)
+pub struct Projection {
+    pub kind: EventKind = .Unknown
+    pub timestamp: Option<u64> = .None
+    pub has_app_id: bool = false
+    pub has_app_attempt_id: bool = false
+    pub version_valid: bool = false
+    pub job_id: Option<u64> = .None
+    pub job_submitted: Option<u64> = .None
+    pub job_completed: Option<u64> = .None
+    pub job_result: JobResult = .Unclassified
+    pub stage_id: Option<u64> = .None
+    /// The stage attempt, 0 when the record lacked it (then `legacy` is set).
+    pub attempt_id: Option<u64> = .None
+    pub legacy: bool = false
+    pub stage_submitted: Option<u64> = .None
+    pub stage_completed: Option<u64> = .None
+    pub failure_reason: bool = false
+    pub task_id: Option<u64> = .None
+    pub index: Option<u64> = .None
+    pub attempt: Option<u64> = .None
+    pub launch: Option<u64> = .None
+    pub finish: Option<u64> = .None
+    pub speculative: Option<bool> = .None
+    pub reason: TaskReason = .Unrecognised
+    pub metrics_present: bool = false
+    pub metric_mask: u64 = 0
+    pub metric_values: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+}
+
+priv fn Projection.put_metric(mut p: Projection, slot: u64, v: u64) {
+    p.metric_values[slot] = v
+    p.metric_mask |= 1 << slot
+}
+
+/// Reusable buffers for one reader. Every buffer is reserved once, at its
+/// ceiling, so projecting a record allocates nothing.
+pub struct Projector {
+    priv max_identity: u64
+    priv max_version: u64
+    priv scratch: std.bytes.Bytes
+    priv app_id_buf: std.bytes.Bytes
+    priv app_attempt_buf: std.bytes.Bytes
+    priv version_buf: std.bytes.Bytes
+    priv settings_now: Settings
+}
+
+pub fn Projector.new(limits: Limits) -> Projector {
+    Projector {
+        max_identity: limits.max_identity_bytes,
+        max_version: limits.max_version_bytes,
+        scratch: std.bytes.Bytes.with_capacity(4096),
+        app_id_buf: std.bytes.Bytes.with_capacity(limits.max_identity_bytes),
+        app_attempt_buf: std.bytes.Bytes.with_capacity(limits.max_identity_bytes),
+        version_buf: std.bytes.Bytes.with_capacity(limits.max_version_bytes),
+        settings_now: Settings.none(),
+    }
+}
+
+/// The last projected record's `App ID` (an ApplicationStart with `has_app_id`).
+pub fn Projector.app_id(pr: Projector) -> [u8] from { pr } { pr.app_id_buf.view_of() }
+
+pub fn Projector.app_attempt_id(pr: Projector) -> [u8] from { pr } { pr.app_attempt_buf.view_of() }
+
+/// The last projected LogStart's version when `version_valid`, else empty.
+pub fn Projector.version(pr: Projector) -> [u8] from { pr } { pr.version_buf.view_of() }
+
+/// The last projected EnvironmentUpdate's settings.
+pub fn Projector.settings(pr: Projector) -> Settings { pr.settings_now }
+
+// ---------------------------------------------------------------- key tables
+
+const NO_KEY: u64 = 255
+
+const TOP_NAMES: [str; 17] = [
+    "Event", "Spark Version", "Spark Properties", "Timestamp", "App ID", "App Attempt ID",
+    "Job ID", "Submission Time", "Completion Time", "Stage IDs", "Job Result", "Stage Info",
+    "Stage ID", "Stage Attempt ID", "Task Info", "Task End Reason", "Task Metrics",
+]
+const T_EVENT: u64 = 0
+const T_VERSION: u64 = 1
+const T_PROPERTIES: u64 = 2
+const T_TIMESTAMP: u64 = 3
+const T_APP_ID: u64 = 4
+const T_APP_ATTEMPT: u64 = 5
+const T_JOB_ID: u64 = 6
+const T_SUBMISSION: u64 = 7
+const T_COMPLETION: u64 = 8
+const T_STAGE_IDS: u64 = 9
+const T_JOB_RESULT: u64 = 10
+const T_STAGE_INFO: u64 = 11
+const T_STAGE_ID: u64 = 12
+const T_STAGE_ATTEMPT: u64 = 13
+const T_TASK_INFO: u64 = 14
+const T_END_REASON: u64 = 15
+const T_METRICS: u64 = 16
+
+const STAGE_NAMES: [str; 5] = ["Stage ID", "Stage Attempt ID", "Submission Time", "Completion Time", "Failure Reason"]
+const TASK_NAMES: [str; 6] = ["Task ID", "Index", "Attempt", "Launch Time", "Finish Time", "Speculative"]
+
+const METRIC_NAMES: [str; 16] = [
+    "Executor Run Time", "JVM GC Time", "Peak Execution Memory", "Memory Bytes Spilled",
+    "Disk Bytes Spilled", "Input Metrics", "Shuffle Read Metrics", "Shuffle Write Metrics",
+    "Output Metrics", "Executor Deserialize Time", "Executor Deserialize CPU Time",
+    "Executor CPU Time", "Peak On Heap Execution Memory", "Peak Off Heap Execution Memory",
+    "Result Size", "Result Serialization Time",
+]
+const SHUFFLE_READ_NAMES: [str; 9] = [
+    "Local Bytes Read", "Remote Bytes Read", "Push Based Shuffle", "Remote Blocks Fetched",
+    "Local Blocks Fetched", "Fetch Wait Time", "Remote Bytes Read To Disk", "Total Records Read",
+    "Remote Requests Duration",
+]
+const PUSH_NAMES: [str; 9] = [
+    "Corrupt Merged Block Chunks", "Merged Fetch Fallback Count", "Merged Remote Blocks Fetched",
+    "Merged Local Blocks Fetched", "Merged Remote Chunks Fetched", "Merged Local Chunks Fetched",
+    "Merged Remote Bytes Read", "Merged Local Bytes Read", "Merged Remote Requests Duration",
+]
+const SHUFFLE_WRITE_NAMES: [str; 3] = ["Shuffle Bytes Written", "Shuffle Write Time", "Shuffle Records Written"]
+const INPUT_NAMES: [str; 2] = ["Bytes Read", "Records Read"]
+const OUTPUT_NAMES: [str; 2] = ["Bytes Written", "Records Written"]
+const INPUT_SLOTS: [u64; 1] = [M_INPUT]
+const INPUT_KEYS: [ProjectKey; 1] = [ProjectKey.BytesRead]
+const WRITE_SLOTS: [u64; 1] = [M_WRITE]
+const WRITE_KEYS: [ProjectKey; 1] = [ProjectKey.ShuffleBytesWritten]
+const NO_SLOTS: [u64; 0] = []
+const NO_KEYS: [ProjectKey; 0] = []
+
+priv fn key_index(raw: [u8], names: [str]) -> u64 {
+    for i in 0..names.len() {
+        if std.json.key_eq(raw, names[i]) { return i }
+    }
+    NO_KEY
+}
+
+/// The top-level keys each event approves, as a bit mask over TOP_NAMES.
+priv fn top_allowed(kind: EventKind) -> u64 {
+    let b: u64 = 1 << T_EVENT
+    match kind {
+        .LogStart => b | (1 << T_VERSION),
+        .EnvironmentUpdate => b | (1 << T_PROPERTIES),
+        .ApplicationStart => b | (1 << T_TIMESTAMP) | (1 << T_APP_ID) | (1 << T_APP_ATTEMPT),
+        .ApplicationEnd => b | (1 << T_TIMESTAMP),
+        .JobStart => b | (1 << T_JOB_ID) | (1 << T_SUBMISSION) | (1 << T_STAGE_IDS),
+        .JobEnd => b | (1 << T_JOB_ID) | (1 << T_COMPLETION) | (1 << T_JOB_RESULT),
+        .StageSubmitted | .StageCompleted => b | (1 << T_STAGE_INFO),
+        .TaskStart => b | (1 << T_STAGE_ID) | (1 << T_STAGE_ATTEMPT) | (1 << T_TASK_INFO),
+        .TaskEnd => b | (1 << T_STAGE_ID) | (1 << T_STAGE_ATTEMPT) | (1 << T_TASK_INFO) | (1 << T_END_REASON) | (1 << T_METRICS),
+        _ => b,
+    }
+}
+
+priv fn top_key(i: u64) -> ProjectKey {
+    match i {
+        0 => .Event, 1 => .SparkVersion, 2 => .SparkProperties, 3 => .Timestamp, 4 => .AppId,
+        5 => .AppAttemptId, 6 => .JobId, 7 => .SubmissionTime, 8 => .CompletionTime,
+        9 => .StageIds, 10 => .JobResult, 11 => .StageInfo, 12 => .StageId,
+        13 => .StageAttemptId, 14 => .TaskInfo, 15 => .TaskEndReason, _ => .TaskMetrics,
+    }
+}
+
+// ---------------------------------------------------------------- readers
+
+priv fn fail_issue(issue: ProjectIssue) -> () fails { ProjectError } { fail ProjectError { issue } }
+
+/// Records approved key `bit` as seen in the current object, refusing a repeat.
+priv fn mark(mut seen: u64, bit: u64, key: ProjectKey) fails { ProjectError } {
+    let b: u64 = 1 << bit
+    if seen & b != 0 { fail ProjectError { issue: .DuplicateKey { key } } }
+    seen |= b
+}
+
+/// Reads an approved number through the shared parser: anything but a
+/// number is the wrong type; a number it refuses is a bad number.
+priv fn read_u64(mut p: std.json.Pull, key: ProjectKey) -> u64 fails { std.json.Bad, ProjectError } {
+    json_counter(mut p) catch {
+        NumError { why } => {
+            if why is .NotNumber { fail ProjectError { issue: .WrongType { key } } }
+            fail ProjectError { issue: .BadNumber { key, why } }
+        },
+        e => fail e,
+    }
+}
+
+priv fn read_bool(mut p: std.json.Pull, key: ProjectKey) -> bool fails { std.json.Bad, ProjectError } {
+    if !(p.peek_kind()? is .Bool) { fail ProjectError { issue: .WrongType { key } } }
+    p.read_bool()?
+}
+
+/// Enters a required object value; anything else, `null` included, is refused.
+priv fn enter_required(mut p: std.json.Pull, key: ProjectKey) fails { std.json.Bad, ProjectError } {
+    if !(p.peek_kind()? is .Object) { fail ProjectError { issue: .WrongType { key } } }
+    p.enter_object()?
+}
+
+/// Enters a metric parent object. A value of any other type holds no
+/// counters and is skipped (OQ-22): answers false.
+priv fn enter_parent(mut p: std.json.Pull) -> bool fails { std.json.Bad } {
+    if p.peek_kind()? is .Object {
+        p.enter_object()?
+        return true
+    }
+    p.skip_value()?
+    false
+}
+
+priv fn expect_str(p: std.json.Pull, key: ProjectKey) fails { std.json.Bad, ProjectError } {
+    if !(p.peek_kind()? is .Str) { fail ProjectError { issue: .WrongType { key } } }
+}
+
+/// Copies a decoded string of at most `max` bytes into `into`; longer is refused.
+priv fn read_bounded(mut p: std.json.Pull, mut scratch: std.bytes.Bytes, mut into: std.bytes.Bytes, max: u64, key: ProjectKey) fails { std.json.Bad, ProjectError } {
+    expect_str(p, key)?
+    let s = p.read_str_bytes(mut scratch)?
+    if s.len() > max { fail ProjectError { issue: .TooLong { key } } }
+    into.clear()
+    into.push_bytes(s)
+}
+
+// ---------------------------------------------------------------- objects
+
+priv fn Projector.stage_info(mut pr: Projector, mut p: std.json.Pull, mut out: Projection) fails { std.json.Bad, ProjectError } {
+    let completed = out.kind is .StageCompleted
+    let seen: u64 = 0
+    while p.next_field_key()? is .Some(raw) {
+        let k = key_index(raw, STAGE_NAMES)
+        if k == NO_KEY || (!completed && k >= 3) {
+            p.skip_value()?
+            continue
+        }
+        match k {
+            0 => {
+                mark(mut seen, k, .StageId)?
+                out.stage_id = .Some(read_u64(mut p, .StageId)?)
+            },
+            1 => {
+                mark(mut seen, k, .StageAttemptId)?
+                out.attempt_id = .Some(read_u64(mut p, .StageAttemptId)?)
+            },
+            2 => {
+                mark(mut seen, k, .SubmissionTime)?
+                out.stage_submitted = .Some(read_u64(mut p, .SubmissionTime)?)
+            },
+            3 => {
+                mark(mut seen, k, .CompletionTime)?
+                out.stage_completed = .Some(read_u64(mut p, .CompletionTime)?)
+            },
+            _ => {
+                mark(mut seen, k, .FailureReason)?
+                expect_str(p, .FailureReason)?
+                p.skip_value()?
+                out.failure_reason = true
+            },
+        }
+    }
+    if out.stage_id.is_none() { fail ProjectError { issue: .Missing { key: .StageId } } }
+}
+
+priv fn task_info(mut p: std.json.Pull, mut out: Projection) fails { std.json.Bad, ProjectError } {
+    let ended = out.kind is .TaskEnd
+    let seen: u64 = 0
+    while p.next_field_key()? is .Some(raw) {
+        let k = key_index(raw, TASK_NAMES)
+        if k == NO_KEY || (!ended && k >= 4) {
+            p.skip_value()?
+            continue
+        }
+        match k {
+            0 => {
+                mark(mut seen, k, .TaskId)?
+                out.task_id = .Some(read_u64(mut p, .TaskId)?)
+            },
+            1 => {
+                mark(mut seen, k, .Index)?
+                out.index = .Some(read_u64(mut p, .Index)?)
+            },
+            2 => {
+                mark(mut seen, k, .Attempt)?
+                out.attempt = .Some(read_u64(mut p, .Attempt)?)
+            },
+            3 => {
+                mark(mut seen, k, .LaunchTime)?
+                out.launch = .Some(read_u64(mut p, .LaunchTime)?)
+            },
+            4 => {
+                mark(mut seen, k, .FinishTime)?
+                out.finish = .Some(read_u64(mut p, .FinishTime)?)
+            },
+            _ => {
+                mark(mut seen, k, .Speculative)?
+                out.speculative = .Some(read_bool(mut p, .Speculative)?)
+            },
+        }
+    }
+    if out.task_id.is_none() { fail ProjectError { issue: .Missing { key: .TaskId } } }
+}
+
+/// The counters of one simple parent object: each approved name is validated,
+/// and slot `slots[i]` (or none, for a further counter) keeps its value.
+priv fn counters(mut p: std.json.Pull, names: [str], slots: [u64], keys: [ProjectKey], mut out: Projection) fails { std.json.Bad, ProjectError } {
+    let seen: u64 = 0
+    while p.next_field_key()? is .Some(raw) {
+        let k = key_index(raw, names)
+        if k == NO_KEY {
+            p.skip_value()?
+            continue
+        }
+        let key = if k < keys.len() { keys[k] } else { ProjectKey.Counter }
+        mark(mut seen, k, key)?
+        let v = read_u64(mut p, key)?
+        if k < slots.len() { out.put_metric(slots[k], v) }
+    }
+}
+
+priv fn shuffle_read(mut p: std.json.Pull, mut out: Projection) fails { std.json.Bad, ProjectError } {
+    let seen: u64 = 0
+    while p.next_field_key()? is .Some(raw) {
+        let k = key_index(raw, SHUFFLE_READ_NAMES)
+        if k == NO_KEY {
+            p.skip_value()?
+            continue
+        }
+        if k == 0 {
+            mark(mut seen, k, .LocalBytesRead)?
+            out.put_metric(M_LOCAL, read_u64(mut p, .LocalBytesRead)?)
+        } else if k == 1 {
+            mark(mut seen, k, .RemoteBytesRead)?
+            out.put_metric(M_REMOTE, read_u64(mut p, .RemoteBytesRead)?)
+        } else if k == 2 {
+            mark(mut seen, k, .PushBasedShuffle)?
+            if enter_parent(mut p)? {
+                counters(mut p, PUSH_NAMES, NO_SLOTS, NO_KEYS, mut out)?
+            }
+        } else {
+            mark(mut seen, k, .Counter)?
+            let _ = read_u64(mut p, .Counter)?
+        }
+    }
+}
+
+priv fn task_metrics(mut p: std.json.Pull, mut out: Projection) fails { std.json.Bad, ProjectError } {
+    let seen: u64 = 0
+    while p.next_field_key()? is .Some(raw) {
+        let k = key_index(raw, METRIC_NAMES)
+        if k == NO_KEY {
+            p.skip_value()?
+            continue
+        }
+        match k {
+            0 => {
+                mark(mut seen, k, .ExecutorRunTime)?
+                out.put_metric(M_RUN, read_u64(mut p, .ExecutorRunTime)?)
+            },
+            1 => {
+                mark(mut seen, k, .JvmGcTime)?
+                out.put_metric(M_GC, read_u64(mut p, .JvmGcTime)?)
+            },
+            2 => {
+                mark(mut seen, k, .PeakExecutionMemory)?
+                out.put_metric(M_PEAK, read_u64(mut p, .PeakExecutionMemory)?)
+            },
+            3 => {
+                mark(mut seen, k, .MemoryBytesSpilled)?
+                out.put_metric(M_MEMORY, read_u64(mut p, .MemoryBytesSpilled)?)
+            },
+            4 => {
+                mark(mut seen, k, .DiskBytesSpilled)?
+                out.put_metric(M_DISK, read_u64(mut p, .DiskBytesSpilled)?)
+            },
+            5 => {
+                mark(mut seen, k, .InputMetrics)?
+                if enter_parent(mut p)? {
+                    counters(mut p, INPUT_NAMES, INPUT_SLOTS, INPUT_KEYS, mut out)?
+                }
+            },
+            6 => {
+                mark(mut seen, k, .ShuffleReadMetrics)?
+                if enter_parent(mut p)? { shuffle_read(mut p, mut out)? }
+            },
+            7 => {
+                mark(mut seen, k, .ShuffleWriteMetrics)?
+                if enter_parent(mut p)? {
+                    counters(mut p, SHUFFLE_WRITE_NAMES, WRITE_SLOTS, WRITE_KEYS, mut out)?
+                }
+            },
+            8 => {
+                mark(mut seen, k, .OutputMetrics)?
+                if enter_parent(mut p)? {
+                    counters(mut p, OUTPUT_NAMES, NO_SLOTS, NO_KEYS, mut out)?
+                }
+            },
+            _ => {
+                mark(mut seen, k, .Counter)?
+                let _ = read_u64(mut p, .Counter)?
+            },
+        }
+    }
+}
+
+priv fn Projector.spark_properties(mut pr: Projector, mut p: std.json.Pull) fails { std.json.Bad, ProjectError } {
+    if !(p.peek_kind()? is .Object) {
+        p.skip_value()?
+        return
+    }
+    p.enter_object()?
+    let seen: u64 = 0
+    while p.next_field_key()? is .Some(raw) {
+        let k = key_index(raw, SETTING_KEYS)
+        if k == NO_KEY {
+            p.skip_value()?
+            continue
+        }
+        mark(mut seen, k, .Setting { i: k.to_u8() })?
+        if !(p.peek_kind()? is .Str) {
+            p.skip_value()?
+            continue
+        }
+        let s = p.read_str_bytes(mut pr.scratch)?
+        if valid_setting_value(s) {
+            pr.settings_now.set(k, s)
+        }
+    }
+}
+
+priv fn job_result_obj(mut p: std.json.Pull, mut out: Projection) fails { std.json.Bad, ProjectError } {
+    let seen: u64 = 0
+    let found = false
+    while p.next_field_key()? is .Some(raw) {
+        if !std.json.key_eq(raw, "Result") {
+            p.skip_value()?
+            continue
+        }
+        mark(mut seen, 0, .Result)?
+        expect_str(p, .Result)?
+        out.job_result = job_result(p.read_str_raw()?)
+        found = true
+    }
+    if !found { fail ProjectError { issue: .Missing { key: .Result } } }
+}
+
+priv fn end_reason_obj(mut p: std.json.Pull, mut out: Projection) fails { std.json.Bad, ProjectError } {
+    let seen: u64 = 0
+    let found = false
+    while p.next_field_key()? is .Some(raw) {
+        if !std.json.key_eq(raw, "Reason") {
+            p.skip_value()?
+            continue
+        }
+        mark(mut seen, 0, .Reason)?
+        expect_str(p, .Reason)?
+        out.reason = task_reason(p.read_str_raw()?)
+        found = true
+    }
+    if !found { fail ProjectError { issue: .Missing { key: .Reason } } }
+}
+
+priv fn stage_ids(mut p: std.json.Pull) fails { std.json.Bad, ProjectError } {
+    if !(p.peek_kind()? is .Array) { fail ProjectError { issue: .WrongType { key: .StageIds } } }
+    p.enter_array()?
+    while p.next_elem_kind()? is .Some(_) {
+        let _ = read_u64(mut p, .StageIds)?
+    }
+}
+
+/// Reads an `Event` value: it must be a string.
+priv fn read_event(mut p: std.json.Pull) -> EventKind fails { std.json.Bad, ProjectError } {
+    expect_str(p, .Event)?
+    event_kind(p.read_str_raw()?)
+}
+
+/// Projects the keys of the record object, after `Event` is known.
+priv fn Projector.fields(mut pr: Projector, mut p: std.json.Pull, mut out: Projection, seen_at_start: u64) fails { std.json.Bad, ProjectError } {
+    let seen = seen_at_start
+    let allowed = top_allowed(out.kind)
+    while p.next_field_key()? is .Some(raw) {
+        let k = key_index(raw, TOP_NAMES)
+        if k == NO_KEY || (allowed >> k) & 1 == 0 {
+            p.skip_value()?
+            continue
+        }
+        mark(mut seen, k, top_key(k))?
+        if k == T_EVENT {
+            let _ = read_event(mut p)?
+        } else if k == T_VERSION {
+            expect_str(p, .SparkVersion)?
+            let s = p.read_str_bytes(mut pr.scratch)?
+            pr.version_buf.clear()
+            if s.len() <= pr.max_version && valid_spark_version(s) {
+                pr.version_buf.push_bytes(s)
+                out.version_valid = true
+            }
+        } else if k == T_PROPERTIES {
+            pr.spark_properties(mut p)?
+        } else if k == T_TIMESTAMP {
+            out.timestamp = .Some(read_u64(mut p, .Timestamp)?)
+        } else if k == T_APP_ID {
+            read_bounded(mut p, mut pr.scratch, mut pr.app_id_buf, pr.max_identity, .AppId)?
+            out.has_app_id = true
+        } else if k == T_APP_ATTEMPT {
+            read_bounded(mut p, mut pr.scratch, mut pr.app_attempt_buf, pr.max_identity, .AppAttemptId)?
+            out.has_app_attempt_id = true
+        } else if k == T_JOB_ID {
+            out.job_id = .Some(read_u64(mut p, .JobId)?)
+        } else if k == T_SUBMISSION {
+            out.job_submitted = .Some(read_u64(mut p, .SubmissionTime)?)
+        } else if k == T_COMPLETION {
+            out.job_completed = .Some(read_u64(mut p, .CompletionTime)?)
+        } else if k == T_STAGE_IDS {
+            stage_ids(mut p)?
+        } else if k == T_JOB_RESULT {
+            enter_required(mut p, .JobResult)?
+            job_result_obj(mut p, mut out)?
+        } else if k == T_STAGE_INFO {
+            enter_required(mut p, .StageInfo)?
+            pr.stage_info(mut p, mut out)?
+        } else if k == T_STAGE_ID {
+            out.stage_id = .Some(read_u64(mut p, .StageId)?)
+        } else if k == T_STAGE_ATTEMPT {
+            out.attempt_id = .Some(read_u64(mut p, .StageAttemptId)?)
+        } else if k == T_TASK_INFO {
+            enter_required(mut p, .TaskInfo)?
+            task_info(mut p, mut out)?
+        } else if k == T_END_REASON {
+            enter_required(mut p, .TaskEndReason)?
+            end_reason_obj(mut p, mut out)?
+        } else {
+            let kind = p.peek_kind()?
+            if kind is .Null {
+                p.read_null()?
+            } else if kind is .Object {
+                p.enter_object()?
+                out.metrics_present = true
+                task_metrics(mut p, mut out)?
+            } else {
+                fail ProjectError { issue: .WrongType { key: .TaskMetrics } }
+            }
+        }
+    }
+    if p.next_doc()? is .Some(_) { fail ProjectError { issue: .TrailingData } }
+    required(seen, out.kind)?
+    if out.kind is .StageSubmitted | .StageCompleted | .TaskStart | .TaskEnd {
+        if out.attempt_id.is_none() {
+            out.attempt_id = .Some(0)
+            out.legacy = true
+        }
+    }
+}
+
+/// The record-level keys each used event requires (data-model.md Approved keys).
+priv fn required(seen: u64, kind: EventKind) fails { ProjectError } {
+    let need: u64 = match kind {
+        .LogStart => 1 << T_VERSION,
+        .ApplicationStart | .ApplicationEnd => 1 << T_TIMESTAMP,
+        .JobStart => (1 << T_JOB_ID) | (1 << T_STAGE_IDS),
+        .JobEnd => (1 << T_JOB_ID) | (1 << T_JOB_RESULT),
+        .StageSubmitted | .StageCompleted => 1 << T_STAGE_INFO,
+        .TaskStart => (1 << T_STAGE_ID) | (1 << T_TASK_INFO),
+        .TaskEnd => (1 << T_STAGE_ID) | (1 << T_TASK_INFO) | (1 << T_END_REASON),
+        _ => 0,
+    }
+    let missing = need & ~seen
+    if missing == 0 { return }
+    let i = std.u64.trailing_zeros(missing)
+    fail ProjectError { issue: .Missing { key: top_key(i) } }
+}
+
+/// The first pass when `Event` is not the first key: finds it, refusing a
+/// missing, repeated or non-string `Event`, and validates the whole line.
+priv fn scan_event(line: [u8]) -> EventKind fails { std.json.Bad, ProjectError } {
+    let p = json_pull(line)
+    p.enter_object()?
+    let kind: Option<EventKind> = .None
+    while p.next_field_key()? is .Some(raw) {
+        if std.json.key_eq(raw, "Event") {
+            if kind.is_some() { fail ProjectError { issue: .DuplicateKey { key: .Event } } }
+            kind = .Some(read_event(mut p)?)
+        } else {
+            p.skip_value()?
+        }
+    }
+    if p.next_doc()? is .Some(_) { fail ProjectError { issue: .TrailingData } }
+    let .Some(k) = kind else { fail ProjectError { issue: .MissingEvent } }
+    k
+}
+
+priv fn Projector.project_inner(mut pr: Projector, line: [u8]) -> Projection fails { std.json.Bad, ProjectError } {
+    pr.version_buf.clear()
+    pr.app_id_buf.clear()
+    pr.app_attempt_buf.clear()
+    pr.settings_now = Settings.none()
+    let p = json_pull(line)
+    if !(p.peek_kind()? is .Object) { fail ProjectError { issue: .NotObject } }
+    p.enter_object()?
+    let out = Projection {}
+    let first = p.next_field_key()?
+    if first is .Some(raw) && std.json.key_eq(raw, "Event") {
+        out.kind = read_event(mut p)?
+        pr.fields(mut p, mut out, 1 << T_EVENT)?
+        return out
+    }
+    if first.is_none() {
+        if p.next_doc()? is .Some(_) { fail ProjectError { issue: .TrailingData } }
+        fail ProjectError { issue: .MissingEvent }
+    }
+    out.kind = scan_event(line)?
+    let q = json_pull(line)
+    q.enter_object()?
+    pr.fields(mut q, mut out, 0)?
+    out
+}
+
+/// Projects one complete line (no terminator).
+pub fn Projector.project(mut pr: Projector, line: [u8]) -> Projection fails { ProjectError } {
+    try {
+        pr.project_inner(line)?
+    } catch {
+        std.json.Bad { at, .. } => fail ProjectError { issue: .Json { at } },
+        e => fail e,
+    }
+}

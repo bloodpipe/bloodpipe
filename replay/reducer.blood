@@ -1,0 +1,322 @@
+namespace bloodpipe
+
+// The replay state machine (brief section 10; RP-02 to RP-08, FR-01.2,
+// FR-01.2a, FR-01.5, FR-01.9, IN-07, LIM-01, RP-10). It classifies each line,
+// keeps application, job and stage-attempt state in memory under their
+// ceilings, and sends every task start and end to the spill store. Records
+// without `Stage Attempt ID` are held provisionally in a separate legacy world
+// (stage keys marked legacy, their own warning tally, task records flagged
+// legacy) that finalisation accepts or quarantines whole (data-model.md
+// Legacy attempt IDs). Keys taken from input live in SecureMaps (keyed
+// SipHash), so adversarial identifiers cannot degrade lookups.
+
+@derive(Copy, Eq, std.Show)
+pub struct StageKey {
+    pub stage_id: u64
+    pub attempt_id: u64
+    pub legacy: bool
+}
+
+impl std.SipHash for StageKey {
+    fn sip_hash(x: StageKey, key: std.crypto.SipKey) -> u64 {
+        let b: [u8; 17] = [0; 17]
+        for i in 0..8 {
+            b[i] = ((x.stage_id >> (8 * i)) & 0xFF).to_u8()
+            b[8 + i] = ((x.attempt_id >> (8 * i)) & 0xFF).to_u8()
+        }
+        b[16] = if x.legacy { 1 } else { 0 }
+        key.hash13(b)
+    }
+}
+
+/// data-model.md JobState.
+pub struct JobState {
+    pub job_id: u64
+    pub start: Option<Option<u64>> = .None
+    pub end: Option<(Option<u64>, JobResult)> = .None
+}
+
+/// data-model.md StageAttemptState.
+pub struct StageState {
+    pub key: StageKey
+    pub submitted: Option<u64> = .None
+    pub completed: Option<u64> = .None
+    pub completion_seen: bool = false
+    pub failure_reason_present: bool = false
+    pub submitted_projection: Option<Option<u64>> = .None
+    pub completed_projection: Option<(Option<u64>, Option<u64>, bool)> = .None
+}
+
+pub struct Reducer {
+    pub limits: Limits
+    priv pr: Projector
+    pub coverage: Coverage
+    /// Valid used records other than the metadata events (spec RP-07).
+    pub usable: u64
+    pub tally: Tally
+    /// Warnings raised by legacy stage records, kept until end of input.
+    pub legacy_tally: Tally
+    pub version: Option<str>
+    pub version_line: u64
+    pub settings: Option<Settings>
+    priv app_id: Option<Vec<u8>>
+    priv app_attempt: Option<Vec<u8>>
+    pub app_start: Option<u64>
+    pub app_end: Option<u64>
+    priv job_index: std.SecureMap<u64, u64>
+    pub jobs: Vec<JobState>
+    priv stage_index: std.SecureMap<StageKey, u64>
+    pub stages: Vec<StageState>
+    pub store: TaskStore
+    pub scratch: Scratch
+    /// Whether any stage or task record carried `Stage Attempt ID`.
+    pub carried: bool
+    pub legacy_count: u64
+    pub legacy_first: u64
+    pub fatal: Option<Fatal>
+}
+
+pub fn Reducer.new(limits: Limits) -> Reducer needs { std.sys.Random } fails { std.sys.IoError } {
+    Reducer {
+        limits,
+        pr: Projector.new(limits),
+        coverage: Coverage {},
+        usable: 0,
+        tally: Tally.new(),
+        legacy_tally: Tally.new(),
+        version: .None,
+        version_line: 0,
+        settings: .None,
+        app_id: .None,
+        app_attempt: .None,
+        app_start: .None,
+        app_end: .None,
+        job_index: std.SecureMap.new()?,
+        jobs: [],
+        stage_index: std.SecureMap.new()?,
+        stages: [],
+        store: TaskStore.new(limits),
+        scratch: Scratch.new(limits.max_scratch_bytes),
+        carried: false,
+        legacy_count: 0,
+        legacy_first: std.u64.MAX,
+        fatal: .None,
+    }
+}
+
+priv fn Reducer.stop(mut r: Reducer, code: Code, line: u64) {
+    if r.fatal.is_none() { r.fatal = .Some(Fatal { code, phase: .Read, line }) }
+}
+
+/// Reads one physical line. After a fatal condition, further lines are ignored.
+pub fn Reducer.feed(mut r: Reducer, item: LineItem, body: [u8]) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    if r.fatal.is_some() { return }
+    let line = item.line
+    match item.kind {
+        .Blank => return,
+        .Oversized { .. } => {
+            r.coverage.records += 1
+            r.coverage.invalid += 1
+            r.tally.add(.OversizedRecord, .Read, line)
+            return
+        },
+        _ => {},
+    }
+    r.coverage.records += 1
+    let projected = try r.pr.project(body)
+    let .Ok(p) = projected else {
+        r.coverage.invalid += 1
+        let code = if item.kind is .Unterminated { Code.TruncatedRecord } else { Code.InvalidRecord }
+        r.tally.add(code, .Read, line)
+        return
+    }
+    if p.kind.record_class() is .Used && !p.kind.is_metadata() { r.usable += 1 }
+    match p.kind {
+        .Ignored => r.coverage.ignored += 1,
+        .Unknown => r.coverage.unknown += 1,
+        .LogStart => r.on_log_start(p, line),
+        .EnvironmentUpdate => r.on_environment(line),
+        .ApplicationStart => r.on_app_start(p, line),
+        .ApplicationEnd => r.on_app_end(p, line),
+        .JobStart => r.on_job_start(p, line),
+        .JobEnd => r.on_job_end(p, line),
+        .StageSubmitted | .StageCompleted => r.on_stage(p, line),
+        .TaskStart | .TaskEnd => r.on_task(p, line),
+    }
+}
+
+priv fn Reducer.on_log_start(mut r: Reducer, p: Projection, line: u64) {
+    if !p.version_valid {
+        r.tally.add(.InvalidVersion, .Read, line)
+        return
+    }
+    let v = std.text.from_utf8_slice(r.pr.version()) ?? ""
+    match r.version {
+        .None => {
+            r.version = .Some(v)
+            r.version_line = line
+        },
+        .Some(first) => {
+            if first != v { r.tally.add(.ContradictoryVersion, .Read, line) }
+        },
+    }
+}
+
+priv fn Reducer.on_environment(mut r: Reducer, line: u64) {
+    let s = r.pr.settings()
+    match r.settings {
+        .None => r.settings = .Some(s),
+        .Some(first) => {
+            if first != s { r.tally.add(.ConflictingEvent, .Read, line) }
+        },
+    }
+}
+
+priv fn optional_bytes(present: bool, b: [u8]) -> Option<Vec<u8>> {
+    if present { .Some(b.to_vec()) } else { .None }
+}
+
+priv fn Reducer.on_app_start(mut r: Reducer, p: Projection, line: u64) {
+    let id = optional_bytes(p.has_app_id, r.pr.app_id())
+    let attempt = optional_bytes(p.has_app_attempt_id, r.pr.app_attempt_id())
+    let ts = p.timestamp ?? 0
+    let .Some(first_ts) = r.app_start else {
+        r.app_id = id
+        r.app_attempt = attempt
+        r.app_start = .Some(ts)
+        return
+    }
+    let same_identity = id == r.app_id && attempt == r.app_attempt
+    if same_identity && ts == first_ts {
+        r.tally.add(.DuplicateEvent, .Read, line)
+    } else if id.is_none() || r.app_id.is_none() {
+        r.stop(.AmbiguousApplication, line)
+    } else if !same_identity {
+        r.stop(.MultipleApplications, line)
+    } else {
+        r.tally.add(.ConflictingEvent, .Read, line)
+    }
+}
+
+priv fn Reducer.on_app_end(mut r: Reducer, p: Projection, line: u64) {
+    let ts = p.timestamp ?? 0
+    match r.app_end {
+        .None => r.app_end = .Some(ts),
+        .Some(first) => {
+            let code = if first == ts { Code.DuplicateEvent } else { Code.ConflictingEvent }
+            r.tally.add(code, .Read, line)
+        },
+    }
+}
+
+/// The index of job `id`, inserting it under the ceiling; `.None` after a fatal.
+priv fn Reducer.job(mut r: Reducer, id: u64, line: u64) -> Option<u64> {
+    if r.job_index.get_cloned(id) is .Some(i) { return .Some(i) }
+    if r.jobs.len() >= r.limits.max_jobs {
+        r.stop(.ResourceLimit, line)
+        return .None
+    }
+    let i = r.jobs.len()
+    r.jobs.push(JobState { job_id: id })
+    r.job_index.insert(id, i)
+    .Some(i)
+}
+
+priv fn Reducer.on_job_start(mut r: Reducer, p: Projection, line: u64) {
+    let id = p.job_id ?? 0
+    let projection = p.job_submitted
+    if r.job_index.get_cloned(id) is .Some(i) {
+        if r.jobs[i].start is .Some(first) {
+            let code = if first == projection { Code.DuplicateEvent } else { Code.ConflictingEvent }
+            r.tally.add(code, .Read, line)
+            return
+        }
+    }
+    let .Some(i) = r.job(id, line) else { return }
+    r.jobs[i].start = .Some(projection)
+}
+
+priv fn Reducer.on_job_end(mut r: Reducer, p: Projection, line: u64) {
+    let id = p.job_id ?? 0
+    let projection = (p.job_completed, p.job_result)
+    if r.job_index.get_cloned(id) is .Some(i) {
+        if r.jobs[i].end is .Some(first) {
+            let code = if first == projection { Code.DuplicateEvent } else { Code.ConflictingEvent }
+            r.tally.add(code, .Read, line)
+            return
+        }
+    }
+    let .Some(i) = r.job(id, line) else { return }
+    r.jobs[i].end = .Some(projection)
+    if p.job_result is .Unclassified { r.tally.add(.UnclassifiedJobResult, .Read, line) }
+}
+
+/// The index of stage attempt `key`, inserting it under the ceiling. Legacy
+/// keys count towards the same ceiling (data-model.md Legacy attempt IDs).
+priv fn Reducer.stage(mut r: Reducer, key: StageKey, line: u64) -> Option<u64> {
+    if r.stage_index.get_cloned(key) is .Some(i) { return .Some(i) }
+    if r.stages.len() >= r.limits.max_stage_attempts {
+        r.stop(.ResourceLimit, line)
+        return .None
+    }
+    let i = r.stages.len()
+    r.stages.push(StageState { key })
+    r.stage_index.insert(key, i)
+    .Some(i)
+}
+
+priv fn Reducer.note_attempt_id(mut r: Reducer, legacy: bool, line: u64) {
+    if legacy {
+        r.legacy_count += 1
+        if line < r.legacy_first { r.legacy_first = line }
+    } else {
+        r.carried = true
+    }
+}
+
+/// Adds a stage warning to the world it belongs to.
+priv fn Reducer.stage_warning(mut r: Reducer, legacy: bool, code: Code, line: u64) {
+    if legacy { r.legacy_tally.add(code, .Read, line) } else { r.tally.add(code, .Read, line) }
+}
+
+priv fn Reducer.on_stage(mut r: Reducer, p: Projection, line: u64) {
+    r.note_attempt_id(p.legacy, line)
+    let key = StageKey { stage_id: p.stage_id ?? 0, attempt_id: p.attempt_id ?? 0, legacy: p.legacy }
+    let existing = r.stage_index.get_cloned(key)
+    if p.kind is .StageSubmitted {
+        let projection = p.stage_submitted
+        if existing is .Some(i) && r.stages[i].submitted_projection is .Some(first) {
+            let code = if first == projection { Code.DuplicateEvent } else { Code.ConflictingEvent }
+            r.stage_warning(p.legacy, code, line)
+            return
+        }
+        let .Some(i) = r.stage(key, line) else { return }
+        r.stages[i].submitted_projection = .Some(projection)
+        if r.stages[i].submitted.is_none() { r.stages[i].submitted = projection }
+        return
+    }
+    let projection = (p.stage_submitted, p.stage_completed, p.failure_reason)
+    if existing is .Some(i) && r.stages[i].completed_projection is .Some(first) {
+        let code = if first == projection { Code.DuplicateEvent } else { Code.ConflictingEvent }
+        r.stage_warning(p.legacy, code, line)
+        return
+    }
+    let .Some(i) = r.stage(key, line) else { return }
+    r.stages[i].completed_projection = .Some(projection)
+    if r.stages[i].submitted.is_none() { r.stages[i].submitted = p.stage_submitted }
+    r.stages[i].completed = p.stage_completed
+    r.stages[i].failure_reason_present = p.failure_reason
+    r.stages[i].completion_seen = true
+}
+
+priv fn Reducer.on_task(mut r: Reducer, p: Projection, line: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    r.note_attempt_id(p.legacy, line)
+    let rec = TaskRecord.from_projection(p, line)
+    let added = try r.store.add(rec, mut r.scratch)
+    if added is .Err(e) {
+        r.stop(if e is .Limit { Code.ResourceLimit } else { Code.InternalError }, line)
+        return
+    }
+    let key = StageKey { stage_id: rec.stage_id, attempt_id: rec.attempt_id, legacy: p.legacy }
+    let _ = r.stage(key, line)
+}

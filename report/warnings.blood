@@ -1,0 +1,171 @@
+namespace bloodpipe
+
+// The warning tally (FR-02.2, FR-02.3; data-model.md Orderings, Warnings).
+// One entry per registry code, so it is bounded by the registry, not by the
+// input: an occurrence count, the smallest located line, and what --strict
+// needs to find the first partial-marking defect in detection order
+// (contracts/registry.md; oracle OQ-15).
+
+/// When a defect is detected.
+@derive(Copy, Eq, std.Show)
+pub enum Phase {
+    /// Before any record (opening, sniffing, archive checks).
+    Source
+    /// At a record, while reading: located at its line.
+    Read
+    /// A quarantined legacy record, decided after the last line.
+    Quarantine
+    /// At end of input: unlocated.
+    Eof
+}
+
+/// A fatal condition and where it was found.
+@derive(Copy, Eq, std.Show)
+pub struct Fatal {
+    pub code: Code
+    pub phase: Phase
+    pub line: u64
+}
+
+/// One warning group; the side is always "input" and the segment 1 when located.
+@derive(Copy, Eq, std.Show)
+pub struct WarningGroup {
+    pub code: Code
+    pub line: Option<u64>
+    pub count: u64
+}
+
+const N_CODES: u64 = 45
+const NO_LINE: u64 = std.u64.MAX
+
+pub struct Tally {
+    priv count: [u64; 45]
+    priv first: [u64; 45]
+    priv first_read: [u64; 45]
+    priv first_quarantine: [u64; 45]
+    priv at_eof: [bool; 45]
+}
+
+pub fn Tally.new() -> Tally {
+    Tally {
+        count: [0; 45],
+        first: [NO_LINE; 45],
+        first_read: [NO_LINE; 45],
+        first_quarantine: [NO_LINE; 45],
+        at_eof: [false; 45],
+    }
+}
+
+/// `n` occurrences of a located code, the first at `line`.
+pub fn Tally.add_count(mut t: Tally, code: Code, phase: Phase, line: u64, n: u64) {
+    if n == 0 { return }
+    let i = code.order()
+    t.count[i] += n
+    if line < t.first[i] { t.first[i] = line }
+    if phase is .Read && line < t.first_read[i] { t.first_read[i] = line }
+    if phase is .Quarantine && line < t.first_quarantine[i] { t.first_quarantine[i] = line }
+}
+
+/// One occurrence of a located code at `line`.
+pub fn Tally.add(mut t: Tally, code: Code, phase: Phase, line: u64) {
+    t.add_count(code, phase, line, 1)
+}
+
+/// One occurrence of a code found at end of input, without a location.
+pub fn Tally.add_eof(mut t: Tally, code: Code) {
+    let i = code.order()
+    t.count[i] += 1
+    t.at_eof[i] = true
+}
+
+/// Adds every occurrence of `other`, keeping the smallest lines.
+pub fn Tally.absorb(mut t: Tally, other: Tally) {
+    for i in 0..N_CODES {
+        t.count[i] += other.count[i]
+        if other.first[i] < t.first[i] { t.first[i] = other.first[i] }
+        if other.first_read[i] < t.first_read[i] { t.first_read[i] = other.first_read[i] }
+        if other.first_quarantine[i] < t.first_quarantine[i] { t.first_quarantine[i] = other.first_quarantine[i] }
+        if other.at_eof[i] { t.at_eof[i] = true }
+    }
+}
+
+
+/// Whether any occurrence marks the report partial.
+pub fn Tally.is_partial(t: Tally) -> bool {
+    for i in 0..N_CODES {
+        if t.count[i] > 0 && REGISTRY[i].code.is_partial() { return true }
+    }
+    false
+}
+
+
+
+/// Every group in code byte order.
+pub fn Tally.all_groups(t: Tally) -> Vec<WarningGroup> {
+    let out: Vec<WarningGroup> = []
+    for i in 0..N_CODES {
+        if t.count[i] > 0 {
+            let line: Option<u64> = if t.first[i] == NO_LINE { .None } else { .Some(t.first[i]) }
+            out.push(WarningGroup { code: REGISTRY[i].code, line, count: t.count[i] })
+        }
+    }
+    out.sort_by { a, b => compare_names(REGISTRY[a.code.order()].name, REGISTRY[b.code.order()].name) }
+    out
+}
+
+priv fn compare_names(a: str, b: str) -> Ordering {
+    let n = std.num.min(a.len(), b.len())
+    for i in 0..n {
+        let x = a.byte(i)
+        let y = b.byte(i)
+        if x < y { return .Less }
+        if x > y { return .Greater }
+    }
+    if a.len() < b.len() { .Less } else if a.len() > b.len() { .Greater } else { .Equal }
+}
+
+/// The earliest partial-marking defect found while reading, by line and then
+/// registry order, as (line, code).
+priv fn Tally.first_read_defect(t: Tally) -> Option<(u64, Code)> {
+    let best_line = NO_LINE
+    let best: Option<Code> = .None
+    for i in 0..N_CODES {
+        if REGISTRY[i].effect is .Partial && t.first_read[i] < best_line {
+            best_line = t.first_read[i]
+            best = .Some(REGISTRY[i].code)
+        }
+    }
+    match best {
+        .Some(c) => .Some((best_line, c)),
+        .None => .None,
+    }
+}
+
+/// The code --strict returns, or `.None` when no partial-marking defect or
+/// fatal condition was found. Order: a fatal before any record; then located
+/// defects by line, with a fatal found while reading at its line; then an
+/// end-of-input fatal; then quarantined records; then end-of-input codes in
+/// registry order.
+pub fn Tally.strict_defect(t: Tally, fatal: Option<Fatal>) -> Option<Code> {
+    if fatal is .Some(f) && f.phase is .Source { return .Some(f.code) }
+    let read = t.first_read_defect()
+    if fatal is .Some(f) && f.phase is .Read {
+        if read is .Some((line, code)) && line < f.line { return .Some(code) }
+        return .Some(f.code)
+    }
+    if read is .Some((_, code)) { return .Some(code) }
+    if fatal is .Some(f) { return .Some(f.code) }
+    let q_line = NO_LINE
+    let q: Option<Code> = .None
+    for i in 0..N_CODES {
+        if REGISTRY[i].effect is .Partial && t.first_quarantine[i] < q_line {
+            q_line = t.first_quarantine[i]
+            q = .Some(REGISTRY[i].code)
+        }
+    }
+    if q.is_some() { return q }
+    for i in 0..N_CODES {
+        if REGISTRY[i].effect is .Partial && t.at_eof[i] { return .Some(REGISTRY[i].code) }
+    }
+    .None
+}

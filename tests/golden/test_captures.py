@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""FX1 plain captures (US1 scenarios 11 and 15; SC-02; constitution VIII; FR-01.9, RP-10).
+
+For the Spark 3.5.10 and 4.1.4 `plain` captures, the JSON report must equal
+`oracle/reduce.py analyse` on the same file; `spark_version` must equal the
+capture's MANIFEST.json runtime version; job outcomes must equal
+`expected/job-status.json`; the status must be complete with exit 0; and
+`settings` must hold `spark.sql.shuffle.partitions` "16" and
+`spark.driver.memory` "1g" (hand-checked against each capture's own
+environment update) and null for the rest, with no UNTESTED_VERSION.
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
+
+import harness  # noqa: E402
+
+CAPTURES = ["3.5.10", "4.1.4"]
+HAND_CHECKED_SETTINGS = {"spark.sql.shuffle.partitions": "16", "spark.driver.memory": "1g"}
+
+
+def capture_file(version):
+    folder = os.path.join(harness.ROOT, "fixtures", "spark", version, "plain", "events")
+    names = sorted(os.listdir(folder))
+    if len(names) != 1:
+        raise SystemExit("expected one event file in %s" % folder)
+    return os.path.join(folder, names[0])
+
+
+def oracle(path):
+    proc = subprocess.run([sys.executable, "-I", os.path.join(harness.ORACLE, "reduce.py"), "analyse", "--", path],
+                          stdout=subprocess.PIPE, check=True)
+    return harness.compact(json.loads(proc.stdout))
+
+
+def main():
+    suite = harness.Suite("test_captures")
+    for version in CAPTURES:
+        base = os.path.join(harness.ROOT, "fixtures", "spark", version, "plain")
+        path = capture_file(version)
+        run = harness.run(["analyse", "--json", path])
+        suite.equal("%s report equals the reference reducer" % version, run.out, oracle(path))
+        suite.equal("%s exit" % version, run.code, 0)
+        suite.equal("%s stderr" % version, run.err, b"")
+        try:
+            got = json.loads(run.out)
+        except ValueError:
+            suite.check("%s stdout is JSON" % version, False, run.out[:200])
+            continue
+        with open(os.path.join(base, "MANIFEST.json"), encoding="utf-8") as f:
+            manifest = json.load(f)
+        with open(os.path.join(base, "expected", "job-status.json"), encoding="utf-8") as f:
+            jobs = json.load(f)
+        statuses = [j["status"] for group in jobs["groups"].values() for j in group]
+        result = got.get("result") or {}
+        suite.equal("%s status" % version, got.get("status"), "complete")
+        suite.equal("%s spark_version" % version, result.get("source", {}).get("spark_version"),
+                    manifest["runtime"]["spark_version"])
+        suite.equal("%s job outcomes" % version, result.get("jobs"),
+                    {"succeeded": statuses.count("SUCCEEDED"), "failed": statuses.count("FAILED"), "unresolved": 0})
+        for key, value in (result.get("settings") or {}).items():
+            suite.equal("%s setting %s" % (version, key), value, HAND_CHECKED_SETTINGS.get(key))
+        suite.check("%s no UNTESTED_VERSION" % version,
+                    all(w["code"] != "UNTESTED_VERSION" for w in got.get("warnings", [])), got.get("warnings"))
+    return suite.finish()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -52,7 +52,7 @@ The damaged inputs, each with a `--strict` expectation, are:
 
 | Folders | Code | What changes |
 | --- | --- | --- |
-| `malformed-middle`, `invalid-utf8`, `duplicate-key`, `negative-counter`, `above-u64`, `minus-zero`, `lone-surrogate`, `deep-nesting`, `long-app-id`, `form-feed-line`, `bom-mid-file`, `non-boolean-speculative` | `INVALID_RECORD` | One added or inserted line is refused and changes no total. `duplicate-key` and `deep-nesting` also hold a line just inside the rule (an unapproved repeated key, depth exactly 128) that is accepted. |
+| `malformed-middle`, `invalid-utf8`, `duplicate-key`, `negative-counter`, `above-u64`, `minus-zero`, `bad-extra-counter`, `lone-surrogate`, `deep-nesting`, `long-app-id`, `form-feed-line`, `bom-mid-file`, `non-boolean-speculative` | `INVALID_RECORD` | One added or inserted line is refused and changes no total. `duplicate-key` and `deep-nesting` also hold a line just inside the rule (an unapproved repeated key, depth exactly 128) that is accepted. |
 | `truncated-last` | `TRUNCATED_RECORD` | An unterminated, incomplete last line. |
 | `oversized-line` | `OVERSIZED_RECORD` | A 16 MiB line (accepted) and a line one byte longer (refused). Generated, gitignored. |
 | `conflicting-task-end`, `conflicting-app-end`, `app-start-conflict` | `CONFLICTING_EVENT` | The first record is kept. |

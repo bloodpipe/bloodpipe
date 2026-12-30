@@ -1,0 +1,75 @@
+namespace bloodpipe
+
+// The allowlisted settings and their plain-value grammar (tasks.md T013;
+// FR-01.9; data-model.md Settings).
+
+priv fn plain(text: str) -> bool { valid_setting_value(std.bytes.of_str(text)) }
+
+test "the eleven keys are listed in their fixed order" {
+    assert SETTING_KEYS.len() == 11
+    assert SETTING_KEYS[0] == "spark.memory.fraction"
+    assert SETTING_KEYS[1] == "spark.memory.storageFraction"
+    assert SETTING_KEYS[2] == "spark.sql.shuffle.partitions"
+    assert SETTING_KEYS[3] == "spark.default.parallelism"
+    assert SETTING_KEYS[4] == "spark.executor.memory"
+    assert SETTING_KEYS[5] == "spark.executor.cores"
+    assert SETTING_KEYS[6] == "spark.executor.instances"
+    assert SETTING_KEYS[7] == "spark.driver.memory"
+    assert SETTING_KEYS[8] == "spark.speculation"
+    assert SETTING_KEYS[9] == "spark.sql.adaptive.enabled"
+    assert SETTING_KEYS[10] == "spark.dynamicAllocation.enabled"
+}
+
+test "plain values are accepted as written" {
+    assert plain("0")
+    assert plain("16")
+    assert plain("0.6")
+    assert plain("4g")
+    assert plain("2048M")
+    assert plain("512mb")
+    assert plain("1t")
+    assert plain("true")
+    assert plain("FALSE")
+    assert plain("TrUe")
+    assert plain("0.123456789")
+    assert plain("123456789012345678")
+    assert plain("7b")
+}
+
+test "other values give null" {
+    assert !plain("4 g")
+    assert !plain("auto")
+    assert !plain("$${VAR}")
+    assert !plain("-1")
+    assert !plain("1.2.3")
+    assert !plain("0x10")
+    assert !plain("4gib")
+    assert !plain("016")
+    assert !plain("0g")
+    assert !plain("1234567890123456789")
+    assert !plain("0.1234567890")
+    assert !plain("1.")
+    assert !plain(".5")
+    assert !plain("")
+    assert !plain("1\u{1b}")
+    let long = "1"
+    while long.len() < 33 { long.push("0") }
+    assert !plain(long)
+}
+
+test "settings hold each value in a 32-byte slot and compare exactly" {
+    let a = Settings.none()
+    let b = Settings.none()
+    assert a == b
+    assert a.get(2).is_none()
+    a.set(2, std.bytes.of_str("16"))
+    assert a.get(2) == .Some("16")
+    assert a != b
+    b.set(2, std.bytes.of_str("16"))
+    assert a == b
+    let max = "1"
+    while max.len() < 18 { max.push("0") }
+    max.push("g")
+    a.set(4, std.bytes.of_str(max))
+    assert a.get(4) == .Some(max)
+}

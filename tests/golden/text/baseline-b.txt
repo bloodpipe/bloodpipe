@@ -1,0 +1,41 @@
+Coverage: complete, 22 records, 0 ignored, 0 invalid, 0 unknown
+Source: spark, Spark version n/a, 1 segment
+Wall time: 12.00 s
+Jobs: 1 succeeded, 0 failed, 0 unresolved
+Tasks: 8 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
+
+Resource metrics:
+  executor run time: 15.00 s (8 samples)
+  JVM GC time: 0 ms (8 samples)
+  input: 0 B (8 samples)
+  shuffle read: 800 B (8 samples)
+  shuffle write: 0 B (8 samples)
+  disk spill: 4.00 KiB (8 samples)
+  memory spill: 0 B (8 samples)
+  max task peak execution memory: 0 B (8 samples)
+
+Settings:
+  spark.memory.fraction: n/a
+  spark.memory.storageFraction: n/a
+  spark.sql.shuffle.partitions: n/a
+  spark.default.parallelism: n/a
+  spark.executor.memory: n/a
+  spark.executor.cores: n/a
+  spark.executor.instances: n/a
+  spark.driver.memory: n/a
+  spark.speculation: n/a
+  spark.sql.adaptive.enabled: n/a
+  spark.dynamicAllocation.enabled: n/a
+
+Stage attempts: 1 shown of 1, longest first
+  stage 7 attempt 0: succeeded, 9.00 s
+    tasks: 8 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
+    durations: median 1.00 s, max 8.00 s (8 samples)
+    executor run time 15.00 s, shuffle read 800 B, shuffle write 0 B, disk spill 4.00 KiB, memory spill 0 B
+    slowest: task 7 8.00 s, task 0 1.00 s, task 1 1.00 s, task 2 1.00 s, task 3 1.00 s
+
+Findings: 2
+  stage 7 attempt 0, DISK_SPILL: disk spill 4.00 KiB (4096 B) across 8 measured attempts
+  stage 7 attempt 0, LONG_TASK_TAIL: slowest task 7 took 8.00 s, 8.00 times the median 1.00 s, across 8 samples
+
+Warnings: none

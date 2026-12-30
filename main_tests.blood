@@ -1,51 +1,81 @@
 namespace bloodpipe
 
-test "--version prints the name and version" {
-    let r = dispatch(["--version"])
-    assert r.code == 0
-    assert r.out == "bloodpipe 0.1.0\n"
-    assert r.err == ""
+// The command line's help, version and dispatch (contracts/cli.md; CLI-01,
+// CLI-04, CLI-06).
+
+priv fn call(args: Vec<str>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    run(args, Limits.brief())
 }
 
-test "--help lists every command as not yet implemented" {
-    let r = dispatch(["--help"])
-    assert r.code == 0
-    assert r.err == ""
-    assert r.out.contains("bloodpipe --version\n")
-    assert r.out.contains("bloodpipe analyse PATH [--json] [--top N] [--strict]  (not yet implemented)\n")
-    assert r.out.contains("bloodpipe diff BASELINE CANDIDATE [--json] [--strict]  (not yet implemented)\n")
-    assert r.out.contains("bloodpipe check BASELINE CANDIDATE --comparable --max-runtime-increase-pct N [--json]  (not yet implemented)\n")
-    assert r.out.contains("bloodpipe tui PATH  (not yet implemented)\n")
-    assert dispatch(["-h"]).out == r.out
+test "--version prints the name and version" {
+    provide { std.sys.Host } {
+        let r = call(["--version"])
+        assert r.code == 0
+        assert r.out == "bloodpipe 0.1.0\n"
+        assert r.err == ""
+    }
+}
+
+test "--help lists analyse and marks the five unavailable commands" {
+    provide { std.sys.Host } {
+        let r = call(["--help"])
+        assert r.code == 0
+        assert r.err == ""
+        assert r.out.contains("  bloodpipe --version\n")
+        assert r.out.contains("  bloodpipe --help\n")
+        assert r.out.contains("  bloodpipe analyse [--json] [--top N] [--summary | --fields NAME[,NAME...]] [--strict] [--] PATH\n")
+        for name in ["api", "serve", "diff", "check", "tui"] {
+            assert r.out.contains("  bloodpipe $name  (not available in this build)\n")
+        }
+        assert r.out.contains("Exit codes:")
+        assert call(["-h"]).out == r.out
+    }
+}
+
+test "analyse --help is self-describing" {
+    provide { std.sys.Host } {
+        let r = call(["analyse", "--help"])
+        assert r.code == 0
+        assert r.err == ""
+        assert r.out.starts_with("Usage: bloodpipe analyse ")
+        assert r.out.contains("\nJSON fields (path, type, unit, meaning):\n")
+        assert r.out.contains("\nresult.runtime_ms  string?  ms  ")
+        assert call(["analyse", "-h"]).out == r.out
+    }
 }
 
 test "no arguments prints help to stderr and exits 2" {
-    let r = dispatch([])
-    assert r.code == 2
-    assert r.out == ""
-    assert r.err == help_text()
-}
-
-test "unknown commands and flags exit 2" {
-    let cmd = dispatch(["analyze", "x.log"])
-    assert cmd.code == 2
-    assert cmd.out == ""
-    assert cmd.err.contains("unknown command 'analyze'")
-    let flag = dispatch(["--verbose"])
-    assert flag.code == 2
-    assert flag.err.contains("unknown flag '--verbose'")
-    assert dispatch(["--version", "--json"]).code == 2
-    assert dispatch(["--help", "analyse"]).code == 2
-}
-
-test "known commands are not yet implemented" {
-    for name in ["analyse", "diff", "check", "tui"] {
-        let r = dispatch([name.clone(), "a"])
-        assert r.code == 1
+    provide { std.sys.Host } {
+        let r = call([])
+        assert r.code == 2
         assert r.out == ""
-        assert r.err == "bloodpipe: '$name' is not yet implemented\n"
-        let h = dispatch([name.clone(), "--help"])
-        assert h.code == 0
-        assert h.out.starts_with("Usage: bloodpipe $name")
+        assert r.err == root_help()
+    }
+}
+
+test "unknown commands and options exit 2 without echoing the argument" {
+    provide { std.sys.Host } {
+        let cmd = call(["analyze", "secret.log"])
+        assert cmd.code == 2
+        assert cmd.out == ""
+        assert cmd.err.contains("unknown command")
+        assert !cmd.err.contains("secret")
+        let flag = call(["--verbose"])
+        assert flag.code == 2
+        assert flag.err.contains("unknown option")
+        assert call(["--version", "--json"]).code == 2
+        assert call(["--help", "analyse"]).code == 2
+        assert call(["analyse", "--help", "x"]).code == 2
+    }
+}
+
+test "commands this build lacks exit 2 with the CLI-04 message" {
+    provide { std.sys.Host } {
+        for name in ["api", "serve", "diff", "check", "tui"] {
+            let r = call([name.clone(), "a"])
+            assert r.code == 2
+            assert r.out == ""
+            assert r.err == "bloodpipe: '$name' is not available in this build.\n"
+        }
     }
 }

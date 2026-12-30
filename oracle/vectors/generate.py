@@ -604,6 +604,13 @@ def raw_task_end_99(replacement):
     return text.replace(b'"Executor Run Time":500', replacement)
 
 
+def task_99_replacing(old, new):
+    """Task 99's end as text with one unique counter `old` replaced by `new`."""
+    text = dump(extra_task_end())
+    assert text.count(old) == 1
+    return text.replace(old, new)
+
+
 def deep_unknown(depth):
     """An unknown event whose nesting depth (object = 1) is exactly `depth`."""
     inner = b"[" * (depth - 1) + b"]" * (depth - 1)
@@ -630,6 +637,11 @@ def damaged():
     v["negative-counter"] = lines_to_bytes(b_with(extra=[raw_task_end_99(b'"Executor Run Time":-5')]))
     v["above-u64"] = lines_to_bytes(b_with(extra=[raw_task_end_99(b'"Executor Run Time":18446744073709551616')]))
     v["minus-zero"] = lines_to_bytes(b_with(extra=[raw_task_end_99(b'"Executor Run Time":-0')]))
+    v["bad-extra-counter"] = lines_to_bytes(b_with(extra=[
+        task_99_replacing(b'"Executor CPU Time":0', b'"Executor CPU Time":-1'),
+        task_99_replacing(b'"Shuffle Write Time":0', b'"Shuffle Write Time":1.5'),
+        task_99_replacing(b'"Merged Remote Bytes Read":0', b'"Merged Remote Bytes Read":18446744073709551616'),
+    ]))
     v["lone-surrogate"] = lines_to_bytes(b_with(extra=[task_99_with_host(b'"\\ud800"')]))
     v["deep-nesting"] = lines_to_bytes(b_with(extra=[deep_unknown(128), deep_unknown(129)]))
     v["long-app-id"] = lines_to_bytes(b_with(extra=[app_start(100000, app_id="a" * 1025)]))

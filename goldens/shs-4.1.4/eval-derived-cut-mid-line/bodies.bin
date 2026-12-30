@@ -1,0 +1,333 @@
+{
+  "spark" : "4.1.4"
+}[ {
+  "id" : "local-1798613120327",
+  "name" : "bloodpipe-eval",
+  "attempts" : [ {
+    "startTime" : "2026-12-30T06:45:19.763GMT",
+    "endTime" : "1969-12-31T23:59:59.999GMT",
+    "lastUpdated" : "2026-12-30T21:17:36.916GMT",
+    "duration" : 0,
+    "sparkUser" : "fixture",
+    "completed" : false,
+    "appSparkVersion" : "4.1.4",
+    "endTimeEpoch" : -1,
+    "lastUpdatedEpoch" : 1798665456916,
+    "startTimeEpoch" : 1798613119763
+  } ]
+} ][ ]{
+  "id" : "local-1798613120327",
+  "name" : "bloodpipe-eval",
+  "attempts" : [ {
+    "startTime" : "2026-12-30T06:45:19.763GMT",
+    "endTime" : "1969-12-31T23:59:59.999GMT",
+    "lastUpdated" : "2026-12-30T21:17:36.916GMT",
+    "duration" : 0,
+    "sparkUser" : "fixture",
+    "completed" : false,
+    "appSparkVersion" : "4.1.4",
+    "endTimeEpoch" : -1,
+    "lastUpdatedEpoch" : 1798665456916,
+    "startTimeEpoch" : 1798613119763
+  } ]
+}unknown app local-1798613120327, attempt no-such-attempt<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/jobs</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/jobs/987654</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/stages</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/stages/987654</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/stages/987654/0/taskList</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/stages/987654/0/taskSummary</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/executors</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/allexecutors</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/allmiscellaneousprocess</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/environment</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/storage/rdd</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/storage/rdd/987654</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/executors/driver/threads</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/threads</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/sql</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/sql/987654</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 500 Request failed.</title>
+</head>
+<body><h2>HTTP ERROR 500 Request failed.</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/streaming/statistics</td></tr>
+<tr><th>STATUS:</th><td>500</td></tr>
+<tr><th>MESSAGE:</th><td>Request failed.</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 404 Not Found</title>
+</head>
+<body><h2>HTTP ERROR 404 Not Found</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/jobs</td></tr>
+<tr><th>STATUS:</th><td>404</td></tr>
+<tr><th>MESSAGE:</th><td>Not Found</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 404 Not Found</title>
+</head>
+<body><h2>HTTP ERROR 404 Not Found</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/stages/abc</td></tr>
+<tr><th>STATUS:</th><td>404</td></tr>
+<tr><th>MESSAGE:</th><td>Not Found</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 404 Not Found</title>
+</head>
+<body><h2>HTTP ERROR 404 Not Found</h2>
+<table>
+<tr><th>URI:</th><td>/api/v1/applications/local-1798613120327/stages</td></tr>
+<tr><th>STATUS:</th><td>404</td></tr>
+<tr><th>MESSAGE:</th><td>Not Found</td></tr>
+<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>
+</table>
+
+</body>
+</html>
+no such app: no-such-app

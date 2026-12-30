@@ -1,0 +1,103 @@
+{
+ "golden_version": 1,
+ "input_id": "eval-4.1.4-base2",
+ "family": "eval",
+ "refs": [
+  "case:4.1.4/base2"
+ ],
+ "aliases": [],
+ "origin": {
+  "source": "U1 eval input",
+  "ref": "case:4.1.4/base2",
+  "synthetic": true
+ },
+ "input_sha256": "34b9c5d62126c1b3f8bc305a2549a0eb9eb00a59281ca0a1b250a975f5d2df44",
+ "input_sha256_scheme": "file SHA-256",
+ "input_bytes": 450743,
+ "committed_input": true,
+ "staged_log_directory": [
+  {
+   "name": "local-1798613235478",
+   "kind": "file",
+   "source": "eval/cases/4.1.4/base2/events/local-1798613235478",
+   "renamed": false,
+   "files": [
+    {
+     "staged": "local-1798613235478",
+     "source": "eval/cases/4.1.4/base2/events/local-1798613235478",
+     "bytes": 450743,
+     "sha256": "34b9c5d62126c1b3f8bc305a2549a0eb9eb00a59281ca0a1b250a975f5d2df44"
+    }
+   ]
+  }
+ ],
+ "server": {
+  "spark_version": "4.1.4",
+  "image": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "settings": "-Dspark.history.fs.logDirectory=file:/logs -Dspark.history.fs.update.interval=1s -Dspark.history.ui.port=18080 -Dspark.history.retainedApplications=50 (all other settings default)",
+  "container": {
+   "memory": "3g",
+   "daemon_memory": "2g",
+   "network": "none",
+   "cpus": 2,
+   "tz": "UTC",
+   "mount": "the staged log directory only, read-only"
+  },
+  "request_headers": "Python urllib inside the container: Host, User-Agent Python-urllib/3.x, Accept-Encoding identity, Connection close.",
+  "volatile_headers": [
+   "Date"
+  ]
+ },
+ "captured_utc": "2026-12-30T21:16:57Z",
+ "load": {
+  "loaded": true,
+  "listed": true,
+  "listed_app_ids": [
+   "local-1798613235478"
+  ],
+  "listing_scan_finished": true,
+  "attempts_found_by_scan": 1,
+  "ms_to_listing": 2854,
+  "entries": {
+   "local-1798613235478": {
+    "listing": "finished",
+    "errors": []
+   }
+  },
+  "ui": {
+   "/applications/local-1798613235478": {
+    "status": 200
+   }
+  },
+  "server_warnings": []
+ },
+ "incomplete": false,
+ "wall_s": 4.5,
+ "location": "committed",
+ "files": {
+  "responses": "responses.jsonl.zstd",
+  "bodies": "bodies.bin.zstd"
+ },
+ "responses": 253,
+ "distinct_bodies_stored": 164,
+ "bodies_bytes_decoded": 1424624,
+ "bodies_sha256_decoded": "126f5e1744a108b4c12b911b03c45c84ab87bebb2fdc1f7a4ceaacddb340f709",
+ "normalisations": {
+  "applies": {
+   "N1": 8,
+   "N5": 1,
+   "N3": 4
+  },
+  "documented_in": "docs/shs-compatibility.md#normalisations"
+ },
+ "endpoints": {
+  "count": 253,
+  "plan": "eval/parity/endpoints.py",
+  "list": "every request, in order, with its status and normalisations, is in responses.jsonl.zstd"
+ },
+ "scan": {
+  "passed": true,
+  "tool": "fixtures/capture/scan.py"
+ }
+}

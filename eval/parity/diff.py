@@ -35,6 +35,9 @@ OUT = os.path.join(HERE, ".out")
 # Field paths whose values depend on wall-clock time or the host, never on the log.
 # Each entry: name -> (predicate on the JSON key path, applies when).
 WALL_CLOCK_INCOMPLETE = {"lastUpdated", "lastUpdatedEpoch"}
+# N6 (ADR 0006): getter-only members whose order the History Server takes from reflection.
+# Listed in the fixed order Bloodpipe writes them.
+N6_MEMBERS = ("endTimeEpoch", "lastUpdatedEpoch", "startTimeEpoch")
 
 
 def unzip(body):
@@ -84,6 +87,15 @@ def normalise(obj, incomplete, path=()):
                     out[k] = "<N2>"
                     continue
             out[k] = normalise(v, incomplete, p)
+        # N6: an attempt object's three epoch members compare as a set; they take the
+        # positions they occupy, in one fixed order. Every other member keeps its place.
+        slots = [k for k in out if k in N6_MEMBERS]
+        if ("attempts" in path or len(path) == 0) and len(slots) > 1:
+            fixed = [k for k in N6_MEMBERS if k in out]
+            if slots != fixed:
+                TRIGGERED.add("N6")
+            it = iter(fixed)
+            out = dict((nk, out[nk]) if k in N6_MEMBERS and (nk := next(it)) else (k, v) for k, v in out.items())
         return out
     if isinstance(obj, list):
         return [normalise(v, incomplete, path) for v in obj]
@@ -104,8 +116,9 @@ def compare(shs, mine, incomplete):
             ok = sorted(zs) == sorted(zm)
             return ok, ok, "" if ok else "zip members differ"
     if s_st != 200:
-        # Jersey's own HTML 404 page (unmatched route or unparseable parameter).
-        if s_body.lstrip().startswith(b"<") and (m_body == b"" or s_st == 500):
+        # Jersey's HTML 404 page (N3) or Jetty's HTML 500 page (N4): only the
+        # status must match (docs/shs-compatibility.md), so the body is ignored.
+        if s_body.lstrip().startswith(b"<"):
             return False, True, "N3" if s_st == 404 else "N4"
         return False, False, "error body differs: %r vs %r" % (s_body[:120], m_body[:120])
     try:
@@ -115,8 +128,9 @@ def compare(shs, mine, incomplete):
     TRIGGERED.clear()
     na = normalise(a, incomplete)
     nb = normalise(b, incomplete)
-    if na == nb:
-        return False, True, "+".join(sorted(TRIGGERED)) or "member order"
+    # Member order counts (docs/shs-compatibility.md): compare as text, not as dictionaries.
+    if json.dumps(na) == json.dumps(nb):
+        return False, True, "+".join(sorted(TRIGGERED)) or "whitespace"
     return False, False, first_difference(normalise(a, incomplete), normalise(b, incomplete))
 
 
@@ -127,14 +141,14 @@ def first_difference(a, b, path=""):
         if list(a) != list(b) and set(a) != set(b):
             return "%s: keys %s vs %s" % (path or "/", sorted(set(a) - set(b)), sorted(set(b) - set(a)))
         for k in a:
-            if a[k] != b.get(k):
+            if json.dumps(a[k]) != json.dumps(b.get(k)):
                 return first_difference(a[k], b.get(k), path + "/" + str(k))
         return "%s: key order" % (path or "/")
     if isinstance(a, list):
         if len(a) != len(b):
             return "%s: length %d vs %d" % (path or "/", len(a), len(b))
         for i, (x, y) in enumerate(zip(a, b)):
-            if x != y:
+            if json.dumps(x) != json.dumps(y):
                 return first_difference(x, y, "%s[%d]" % (path, i))
     return "%s: %s vs %s" % (path or "/", short(a), short(b))
 

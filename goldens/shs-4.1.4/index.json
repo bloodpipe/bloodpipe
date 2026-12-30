@@ -1,0 +1,1920 @@
+{
+ "server": {
+  "spark_version": "4.1.4",
+  "image": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7"
+ },
+ "note": "Every input's load outcome. Local inputs' goldens are under goldens/.local/ and are never committed; their errors are reduced to exception classes so no log content appears here.",
+ "inputs": [
+  {
+   "input_id": "apache-app-20161115172038-0000",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/app-20161115172038-0000"
+   ],
+   "input_sha256": "324ec02895ed3632df6025942f86c988797e7265bd9be3a4de335f69dcb47483",
+   "input_bytes": 128753,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 81,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-app-20161116163331-0000",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/app-20161116163331-0000"
+   ],
+   "input_sha256": "0ccbfa99c490405b44886d94c5380d66ed772fd37727d00610d67c0511c39793",
+   "input_bytes": 124524,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 81,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-app-20180109111548-0000",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/app-20180109111548-0000"
+   ],
+   "input_sha256": "bcb66360493c2e6b7093bb4d69c73a90084c9785bf597e44f567a0ab2d77e76d",
+   "input_bytes": 113930,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 104,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-app-20200706201101-0003",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/app-20200706201101-0003"
+   ],
+   "input_sha256": "4d8735070c0690f09f8e757cd1d9349876d5ed62c28a4261f095fbdc607add73",
+   "input_bytes": 266506,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 131,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-application_1516285256255_0012",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/application_1516285256255_0012"
+   ],
+   "input_sha256": "7f7169b9bcea8e6c7eaffa5f15c4f1f86492ac7e6e171c29d1ddf0e523d06064",
+   "input_bytes": 123216,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 104,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-application_1553914137147_0018",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/application_1553914137147_0018"
+   ],
+   "input_sha256": "7e056e2bc07047800aff9730fa2c2128cbc86d86d5c2848c43f8acc7532d99bd",
+   "input_bytes": 126034,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 129,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-application_1555004656427_0144",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/application_1555004656427_0144"
+   ],
+   "input_sha256": "a89d32bdb0418b53dd81de223b49025391beffd702cb3c6a2e696d21794badb8",
+   "input_bytes": 81433,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 55,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 3
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-application_1578436911597_0052",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/application_1578436911597_0052"
+   ],
+   "input_sha256": "dd3e3b065a559bc2addd123025f992d7e3cf7436173ec202363fd5d97fcc20fc",
+   "input_bytes": 25925,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 81,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-application_1628109047826_1317105",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/application_1628109047826_1317105",
+    "public:apache-application_1628109047826_1317105"
+   ],
+   "input_sha256": "cece39c18753dcb3f43e246e6ed619fdb3f259919ef727de904e675dfbe9ce15",
+   "input_bytes": 63358,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 81,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-broken-last-attempt-incomplete",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events-broken/files/core/src/test/resources/spark-events-broken/last-attempt-incomplete"
+   ],
+   "input_sha256": "7384c422f1b811b45a3411118f111ae6fd0efd065d14a3fbf8b2c7de52d32b78",
+   "input_bytes": 206436,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": true,
+   "responses": 139,
+   "normalisations": {
+    "N1": 10,
+    "N5": 3,
+    "N3": 9,
+    "N2": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-broken-previous-attempt-incomplete",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events-broken/files/core/src/test/resources/spark-events-broken/previous-attempt-incomplete"
+   ],
+   "input_sha256": "e9da36d8d18f4d54e261307249d27be5e4091d12f9299ac9d943762c19af01a7",
+   "input_bytes": 206436,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": true,
+   "responses": 139,
+   "normalisations": {
+    "N1": 10,
+    "N5": 3,
+    "N3": 9,
+    "N2": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-local-1422981759269",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/local-1422981759269"
+   ],
+   "input_sha256": "ecce03a2e2fc419f8edbcc6b62b236763d782be2b2ce638f8f2901c249cfff3f",
+   "input_bytes": 66699,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 199,
+   "normalisations": {
+    "N1": 7,
+    "N6": 7,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-local-1422981780767",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/local-1422981780767",
+    "public:apache-local-1422981780767"
+   ],
+   "input_sha256": "c40d196fdc29a6e1ca52c27eb6479db39b3c081621b1982ee1587361f8e356bc",
+   "input_bytes": 68182,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 152,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-local-1425081759269",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/local-1425081759269"
+   ],
+   "input_sha256": "da730d5f59902c32061cbaf24c608e73c601a717939a0a605225197ba5152bbd",
+   "input_bytes": 66699,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 199,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-local-1426533911241",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/local-1426533911241"
+   ],
+   "input_sha256": "ec329f45b614f62b749e85caa4c9d366c020d6bf2e299cecbc437c532354b6d4",
+   "input_bytes": 17462,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 123,
+   "normalisations": {
+    "N1": 9,
+    "N6": 9,
+    "N5": 2,
+    "N3": 7
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-local-1426633911242",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/local-1426633911242"
+   ],
+   "input_sha256": "c88c85268570cdfcca4f1fccdafea7ba963b0f63ba500d38cff92f308d26993a",
+   "input_bytes": 17462,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 123,
+   "normalisations": {
+    "N1": 9,
+    "N6": 9,
+    "N3": 7,
+    "N5": 1
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-local-1430917381534",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/local-1430917381534"
+   ],
+   "input_sha256": "6f0b494d9459dd793150e22cb318206d2f12c917a8e6d7bde7ee6fd14e75b2e0",
+   "input_bytes": 137901,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 104,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-local-1430917381535-attempts",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/local-1430917381535_{1,2}"
+   ],
+   "input_sha256": "5b0d4f9fae12b8c8ed53bbd780e716fcca31da753f37ce3659284ee5cfb50b68",
+   "input_bytes": 10446,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 139,
+   "normalisations": {
+    "N1": 10,
+    "N5": 3,
+    "N3": 9
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-local-1430917381535_1",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/local-1430917381535_1"
+   ],
+   "input_sha256": "e5f2a1efef2d79f1be171a10e4536d6aadb3fb102a8a3c890f4959194a690759",
+   "input_bytes": 5223,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 97,
+   "normalisations": {
+    "N1": 9,
+    "N5": 2,
+    "N3": 6
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-local-1430917381535_2",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/local-1430917381535_2"
+   ],
+   "input_sha256": "7ba81c4af3ac99d3b968f75c969ad5bf85f0ce40408848f43eea730a8ecd011e",
+   "input_bytes": 5223,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 97,
+   "normalisations": {
+    "N1": 9,
+    "N3": 6,
+    "N5": 1
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "apache-local-1642039451826",
+   "family": "fetched",
+   "refs": [
+    "fetched:apache-spark-events/files/core/src/test/resources/spark-events/local-1642039451826"
+   ],
+   "input_sha256": "0c25fec1b2ec03b1856d463dd934ab86b7af5c4ac921b4413b8fa4f463b119ba",
+   "input_bytes": 412749,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 343,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "delight-example_spark_event_log",
+   "family": "fetched",
+   "refs": [
+    "fetched:delight-example/files/documentation/resources/example_spark_event_log.txt"
+   ],
+   "input_sha256": "720a376243d0541ae8320b950f37812f01e058e383fe63bf2787e0f46df234c2",
+   "input_bytes": 851432,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 104,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-3.5.10-base-35",
+   "family": "eval",
+   "refs": [
+    "case:3.5.10/base-35"
+   ],
+   "input_sha256": "f63d49804238fc673027881041a27734a30591f81f05e17aa61bcad6e82e31d7",
+   "input_bytes": 424520,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613363570"
+   ],
+   "incomplete": false,
+   "responses": 253,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-4.1.4-base",
+   "family": "eval",
+   "refs": [
+    "case:4.1.4/base"
+   ],
+   "input_sha256": "9babc678aea812c6462358391ce23babfabcddac831c4e957b1e4e1a47a0b6a7",
+   "input_bytes": 450901,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613120327"
+   ],
+   "incomplete": false,
+   "responses": 253,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-4.1.4-base2",
+   "family": "eval",
+   "refs": [
+    "case:4.1.4/base2"
+   ],
+   "input_sha256": "34b9c5d62126c1b3f8bc305a2549a0eb9eb00a59281ca0a1b250a975f5d2df44",
+   "input_bytes": 450743,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613235478"
+   ],
+   "incomplete": false,
+   "responses": 253,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-4.1.4-input2x",
+   "family": "eval",
+   "refs": [
+    "case:4.1.4/input2x"
+   ],
+   "input_sha256": "f168bedce775b1e42e236e6d414c62ca370f88301410d8a3d2dab41315e6c142",
+   "input_bytes": 451620,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613340530"
+   ],
+   "incomplete": false,
+   "responses": 253,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-4.1.4-retry",
+   "family": "eval",
+   "refs": [
+    "case:4.1.4/retry"
+   ],
+   "input_sha256": "547d8aadb9f16316a4c7c99ec1883905cdd18afefa3c86507a33612fd2894685",
+   "input_bytes": 733394,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613139129"
+   ],
+   "incomplete": false,
+   "responses": 409,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-4.1.4-shuffle",
+   "family": "eval",
+   "refs": [
+    "case:4.1.4/shuffle"
+   ],
+   "input_sha256": "b20ae9751941669da0b4a78f1a054a786bcbd5a4bfbefb0ad16e4d8ea7d938af",
+   "input_bytes": 524057,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613529728"
+   ],
+   "incomplete": false,
+   "responses": 276,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-4.1.4-skew",
+   "family": "eval",
+   "refs": [
+    "case:4.1.4/skew"
+   ],
+   "input_sha256": "969ef3b65b9ff98a6ab7b3716d3309b9179fb511806bcaf1ce881e16d7ff805a",
+   "input_bytes": 450387,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613091857"
+   ],
+   "incomplete": false,
+   "responses": 253,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-4.1.4-sleep",
+   "family": "eval",
+   "refs": [
+    "case:4.1.4/sleep"
+   ],
+   "input_sha256": "947ded77ab376b5b6d1ca35bf42b9bd462f70deecf1ca034dce1862b6762e0f3",
+   "input_bytes": 450713,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613273763"
+   ],
+   "incomplete": false,
+   "responses": 253,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-4.1.4-speculation",
+   "family": "eval",
+   "refs": [
+    "case:4.1.4/speculation"
+   ],
+   "input_sha256": "3ccfc19cbd5685a4891dc47cc56e01fc1b72f08bbdd968909a29031c130de272",
+   "input_bytes": 500703,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "app-20261230064623-0000"
+   ],
+   "incomplete": false,
+   "responses": 277,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-4.1.4-spill",
+   "family": "eval",
+   "refs": [
+    "case:4.1.4/spill"
+   ],
+   "input_sha256": "e67a15b7ef7b81a51e68b2f190d41951956701113aa8296d7830f3d35289c24d",
+   "input_bytes": 454173,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613215838"
+   ],
+   "incomplete": false,
+   "responses": 253,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-derived-cut-at-line",
+   "family": "eval",
+   "refs": [
+    "derived:cut-at-line"
+   ],
+   "input_sha256": "5e16b7bfaf835facae66e6a8a1153f1e3a29e80bad2e48f5711d33d78d18877e",
+   "input_bytes": 276143,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613120327"
+   ],
+   "incomplete": true,
+   "responses": 156,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N2": 35,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "eval-derived-cut-mid-line",
+   "family": "eval",
+   "refs": [
+    "derived:cut-mid-line"
+   ],
+   "input_sha256": "5066f3bc9edc6a1c1a3625844c79571abccd37cb1680d0e7a231bd10573cde83",
+   "input_bytes": 270540,
+   "location": "committed",
+   "loaded": false,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613120327"
+   ],
+   "incomplete": true,
+   "responses": 55,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N4": 37,
+    "N3": 3
+   },
+   "not_loaded_because": [
+    "ui: HTTP 500 on /jobs",
+    "ui: com.fasterxml.jackson.core.io.JsonEOFException"
+   ]
+  },
+  {
+   "input_id": "fx1-3.5.10-abrupt-plain",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/abrupt-plain"
+   ],
+   "input_sha256": "a0d4f9ef1127bb7662577f6603b24f24e5d87e818e89ad54174272d5b37ea8e2",
+   "input_bytes": 2762622,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568655026"
+   ],
+   "incomplete": true,
+   "responses": 1575,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N2": 203,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-abrupt-zstd",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/abrupt-zstd"
+   ],
+   "input_sha256": "f1e22aacd721fb8210d5baebf8b46658984e9450d8baf316bf7c563bbef2805d",
+   "input_bytes": 287066,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568720839"
+   ],
+   "incomplete": true,
+   "responses": 1575,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N2": 203,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-abrupt-zstd-rolling",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/abrupt-zstd-rolling"
+   ],
+   "input_sha256": "84ebe4a165708e4939a8958cc0e7a77b84e4d3df0956c53e984f1dc6e3adb320",
+   "input_bytes": 2175095,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568791302"
+   ],
+   "incomplete": true,
+   "responses": 10695,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N2": 1355,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-lz4",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/lz4"
+   ],
+   "input_sha256": "cac1454b012691af9293d885c47b513e1148e76bf77d4de34d397654adb158a5",
+   "input_bytes": 396300,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568523603"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-lzf",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/lzf"
+   ],
+   "input_sha256": "f2ecdf8b73cee99b15b9cbaa5b09cf09efa9c511c0f01187076d9e0829e4c2b0",
+   "input_bytes": 497988,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568608507"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-plain",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/plain"
+   ],
+   "input_sha256": "d3c17d39c3a6366b9270fab30cf05a588f6e9fc94412fb3e99c8a250fcdb1a51",
+   "input_bytes": 2232826,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568476174"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-plain-rolling",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/plain-rolling"
+   ],
+   "input_sha256": "e976bd19a14c2a453da3a72cc8689cebb2d7996dcffab7eb46a187c71195ab24",
+   "input_bytes": 23954006,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 10671,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-snappy",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/snappy"
+   ],
+   "input_sha256": "7e2aea0c6d3e73881bb80f6d8fa756501bb09a9076d051314f72d90c20afa04f",
+   "input_bytes": 477283,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568563777"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-zstd",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/zstd"
+   ],
+   "input_sha256": "6bacd7c2922ad38886df17f08f3bd44028a9b9fbdcc27c43666f7e1330a465ce",
+   "input_bytes": 277687,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568290317"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-zstd-rolling",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/zstd-rolling"
+   ],
+   "input_sha256": "303d82efe3525258dd41c97219bc288b6e777b919d45ce1487844d950e96dec8",
+   "input_bytes": 2175070,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568102141"
+   ],
+   "incomplete": false,
+   "responses": 10671,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-4.1.4-abrupt-plain",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/abrupt-plain"
+   ],
+   "input_sha256": "dafba4a5e2b4b80f9b9f5f8029405319341ce80ce4cd1b6ba19f1ad520347006",
+   "input_bytes": 2660636,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569500442"
+   ],
+   "incomplete": true,
+   "responses": 1575,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N2": 203,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-4.1.4-abrupt-zstd",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/abrupt-zstd"
+   ],
+   "input_sha256": "c9f31edc21d9ab3308ecd1d77cf3397cae0c282048369a87e45cbe02407c44c6",
+   "input_bytes": 304698,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569592996"
+   ],
+   "incomplete": true,
+   "responses": 1575,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N2": 203,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-4.1.4-abrupt-zstd-rolling",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/abrupt-zstd-rolling"
+   ],
+   "input_sha256": "d4387ac1652fd0b1f9fcf391616e4cc34db8f8a67226fd1e5af03d280773318e",
+   "input_bytes": 517920,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569651334"
+   ],
+   "incomplete": true,
+   "responses": 2525,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N2": 310,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-4.1.4-lz4",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/lz4"
+   ],
+   "input_sha256": "9641aff1944f0b98a91180c7faae778c561df4957d5060081ee6596d5b6e0023",
+   "input_bytes": 441656,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569321662"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-4.1.4-lzf",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/lzf"
+   ],
+   "input_sha256": "736afa27659cdb34baf5b98cc8bd1ad3dcd6c92dc68da04a3d5192d10a51e058",
+   "input_bytes": 481769,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569437106"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-4.1.4-plain",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/plain"
+   ],
+   "input_sha256": "a0d5e3ebb8e31b449481471229840bf39046093466d519ca7d84945d7778cb45",
+   "input_bytes": 2359082,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-4.1.4-plain-rolling",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/plain-rolling"
+   ],
+   "input_sha256": "452641c341d1fbc3752a127c822ca9cba90a028a0d8e05954653ab6398adac22",
+   "input_bytes": 4757570,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569197405"
+   ],
+   "incomplete": false,
+   "responses": 2501,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-4.1.4-snappy",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/snappy"
+   ],
+   "input_sha256": "321099c861862064ffbf54068f666716607585fb2ec6dd0b64f71870897af5ca",
+   "input_bytes": 516002,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569384342"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-4.1.4-zstd",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/zstd"
+   ],
+   "input_sha256": "effbd296ba89a3ce6ac7116d2eb15db68492ec949e14d523420b3985365383fc",
+   "input_bytes": 299360,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569118098"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-4.1.4-zstd-rolling",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/zstd-rolling"
+   ],
+   "input_sha256": "238a7b4de8dd7b58d592ec1f4411b844927f17c248d095d75ae16eb99b9eaec7",
+   "input_bytes": 1250473,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569004930"
+   ],
+   "incomplete": false,
+   "responses": 5731,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "sparkdoctor-failed-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/failed-eventlog.json"
+   ],
+   "input_sha256": "42a549d5959e26dde50eae0fda60a56fa8d7fa53f66a9f7218ff8bc85509c425",
+   "input_bytes": 1164,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-low-shuffle-parallelism-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/low-shuffle-parallelism-eventlog.json"
+   ],
+   "input_sha256": "7079206e897593f44c9c38b8763d64e3095489ec20c663cd33a9420efd1ade95",
+   "input_bytes": 1878,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-memory-spill-skew-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/memory-spill-skew-eventlog.json",
+    "public:sparkdoctor-memory-spill"
+   ],
+   "input_sha256": "6e970f3fb7c6df034148ecf5d9c810ff92063661f255b15f3adc68ccbc382f37",
+   "input_bytes": 3334,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-minimal-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/minimal-eventlog.json"
+   ],
+   "input_sha256": "6873f75fab7f0cec7dc8c9e057439d911447d85cb4c45a7834ef93affc2f8c05",
+   "input_bytes": 1436,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-oversized-shuffle-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/oversized-shuffle-eventlog.json"
+   ],
+   "input_sha256": "504c27363190128e7d321db852f5563c2e0b594ae6efda1ba33a642e58463116",
+   "input_bytes": 1379,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-real-spark-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/real-spark-eventlog.json",
+    "public:sparkdoctor-real"
+   ],
+   "input_sha256": "b8e651f12e79d2407d198bb74ce99a56edfa357975ecbeeea22fb22113ba5e61",
+   "input_bytes": 333542,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 247,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "sparkdoctor-retry-waste-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/retry-waste-eventlog.json"
+   ],
+   "input_sha256": "ec22d8bae79eee4902476ff95248eda78adca97405c6c0a4e04074e4cc9fbb68",
+   "input_bytes": 1999,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-shuffle-skewed-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/shuffle-skewed-eventlog.json"
+   ],
+   "input_sha256": "5007728066b5145f5d13e4431c6ed76bf5d9974ddbc87cea0416fad8decf53dd",
+   "input_bytes": 2788,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-skewed-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/skewed-eventlog.json",
+    "public:sparkdoctor-skewed"
+   ],
+   "input_sha256": "db73fe86e280a4a7abbcf3b7bb7b7020732f54dde6011256e689033ee3b6219c",
+   "input_bytes": 2729,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-spark4-eventlog-directory",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/spark4-eventlog-directory/eventlog_v2_local-test"
+   ],
+   "input_sha256": "8163f7e7015978bf7cddb18bd8d709e567a6d1d2018d7229a0ec70db4900316e",
+   "input_bytes": 1321,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-spark4-rolling-eventlog-directory",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/spark4-rolling-eventlog-directory/eventlog_v2_local-test"
+   ],
+   "input_sha256": "2b817ce7e55d3f69018e14a31310ecc36d79adfe2578d7ce35cadef2aa5d1379",
+   "input_bytes": 1353,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-speculation-heavy-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/speculation-heavy-eventlog.json"
+   ],
+   "input_sha256": "2b3b0ce7c45d4fde4282836165e0f38931a555d67312759497eabb9b910d3ac1",
+   "input_bytes": 3511,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-spill-heavy-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/spill-heavy-eventlog.json"
+   ],
+   "input_sha256": "557d3b330ea6ed804cf21a54ec1d3fe69b074714d0154669fc01f4f72b7bf32e",
+   "input_bytes": 1012,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-sql-duplicate-exchange-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/sql-duplicate-exchange-eventlog.json"
+   ],
+   "input_sha256": "c8940a2d613f47e95971d25b57e85e97d27daef0d7aa9bd5cddffba5fddeeb4e",
+   "input_bytes": 2493,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-sql-many-exchanges-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/sql-many-exchanges-eventlog.json"
+   ],
+   "input_sha256": "293ea87c9fe2c0d83bb8d963f8d012b526824047af1d70c97a66ebc0fd2c4136",
+   "input_bytes": 949,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-tiny-tasks-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/tiny-tasks-eventlog.json"
+   ],
+   "input_sha256": "515ab990570dfbdd072493ff35faefcb003822999111794951587256b228b7a6",
+   "input_bytes": 16807,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparkdoctor-worker-imbalanced-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparkdoctor-fixtures/files/src/test/resources/fixtures/worker-imbalanced-eventlog.json"
+   ],
+   "input_sha256": "7e35c1985186677926a2c11596e565801ace414f9b169d65abe7419af4a2e358",
+   "input_bytes": 2903,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #1"
+   ]
+  },
+  {
+   "input_id": "sparklens-local-1532512550423",
+   "family": "fetched",
+   "refs": [
+    "fetched:sparklens-event-history/files/src/test/event-history-test-files/local-1532512550423"
+   ],
+   "input_sha256": "04ffa4f9a7f806e69f184153f3a572968e2207e20217e99399df71b10e1172b0",
+   "input_bytes": 56749,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 105,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "sync-databricks-eventlog-2",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks.zip/eventlog-2"
+   ],
+   "input_sha256": "5909023029b52f964e603b4b2b738d3cb42b4b8cc3c114011b164157599235f8",
+   "input_bytes": 4886073,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": true,
+   "responses": 2289,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N2": 322,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "sync-databricks-rollover-eventlog-2022-01-14-17-00.gz",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover.zip/databricks_example_1/eventlog-2022-01-14--17-00.gz"
+   ],
+   "input_sha256": "84e4012521e6e75b08dec5ccba3a1bbe9783c812458f93e9d39c10642e333dc0",
+   "input_bytes": 67974,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: org.apache.spark.SparkIllegalArgumentException [CODEC_NOT_AVAILABLE.WITH_CONF_SUGGESTION]"
+   ]
+  },
+  {
+   "input_id": "sync-databricks-rollover-messy-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover-messy.zip/databricks-rollover/databricks_example_1/eventlog",
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover.zip/databricks_example_1/eventlog"
+   ],
+   "input_sha256": "b0dea666701fa977b4d2c7229f08c714057f32bd21fde8b5c8af596d3311393c",
+   "input_bytes": 45117171,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "sync-databricks-rollover-messy-eventlog-2022-01-14-17-00.zip.gz",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover-messy.zip/databricks-rollover/databricks_example_1/eventlog-2022-01-14--17-00.zip.gz"
+   ],
+   "input_sha256": "95593fe10b2e72d7a2e6dc24c83498c085d81f5f74ebb4a4134aaaaf9468f633",
+   "input_bytes": 68010,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: org.apache.spark.SparkIllegalArgumentException [CODEC_NOT_AVAILABLE.WITH_CONF_SUGGESTION]"
+   ]
+  },
+  {
+   "input_id": "sync-databricks-rollover-messy-eventlog-2022-01-14-18-00.gz",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover-messy.zip/databricks-rollover/databricks_example_1/eventlog-2022-01-14--18-00.gz",
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover.zip/databricks_example_1/eventlog-2022-01-14--18-00.gz"
+   ],
+   "input_sha256": "2d393a23940d59f39a363cc588ff9dd94b1529f4ec1d130593b31c2588cff4ec",
+   "input_bytes": 768949,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: org.apache.spark.SparkIllegalArgumentException [CODEC_NOT_AVAILABLE.WITH_CONF_SUGGESTION]"
+   ]
+  },
+  {
+   "input_id": "sync-databricks.json",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/files/tests/logs/databricks.json"
+   ],
+   "input_sha256": "5909023029b52f964e603b4b2b738d3cb42b4b8cc3c114011b164157599235f8",
+   "input_bytes": 4886073,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": true,
+   "responses": 2289,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N2": 322,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "sync-databricks.json.gz",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/files/tests/logs/log_in_dir/databricks.json.gz"
+   ],
+   "input_sha256": "482f03d3da629a12867f56b1d3ea97d899bbcc144850457bc1497f4ac0c4d10f",
+   "input_bytes": 403187,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: org.apache.spark.SparkIllegalArgumentException [CODEC_NOT_AVAILABLE.WITH_CONF_SUGGESTION]"
+   ]
+  },
+  {
+   "input_id": "sync-emr-application_1640227485896_0002",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/emr.zip/application_1640227485896_0002"
+   ],
+   "input_sha256": "2c46b2704700e4f73993436b31f196ca0a34708b569ba6066521b4c332558230",
+   "input_bytes": 75628621,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 21684,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "sync-emr_missing_sql_events-emr_missing_sql_events",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/emr_missing_sql_events.zip/emr_missing_sql_events"
+   ],
+   "input_sha256": "309ea71f46e33869235a966d7e96c602ff5fea3bae33e4fbf8496a226bcfee42",
+   "input_bytes": 90753826,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 4088,
+   "normalisations": {
+    "N1": 9,
+    "N5": 2,
+    "N3": 7
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "sync-missing-dbc-event-eventlog",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/missing-dbc-event.zip/eventlog",
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/missing-first-part.zip/missing-first-part/eventlog",
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/missing-part.zip/eventlog",
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/non-unique-context-id.zip/eventlog"
+   ],
+   "input_sha256": "678f090cb4e042aa461d0e3db263e400fba2fed9479c76463e806006128233c9",
+   "input_bytes": 151,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "sync-missing-dbc-event-eventlog-2022-01-18-19-00",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/missing-dbc-event.zip/eventlog-2022-01-18--19-00",
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/missing-part.zip/eventlog-2022-01-18--19-00",
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/non-unique-context-id.zip/eventlog-2022-01-18--19-00"
+   ],
+   "input_sha256": "522534ce4cb3977f85b8dde21a6e38b5c9cf28a353bb2aa5ba8292fd600668de",
+   "input_bytes": 151,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "sync-missing-dbc-event-eventlog-2022-01-18-20-00-missing-dbc",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/missing-dbc-event.zip/eventlog-2022-01-18--20-00-missing-DBC"
+   ],
+   "input_sha256": "0fe08935ee63f33eb3c7b46ab53bf2541958027695ce0c1dc1a05775421ce432",
+   "input_bytes": 328,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "sync-missing-dbc-event-eventlog-2022-01-18-21-00",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/missing-dbc-event.zip/eventlog-2022-01-18--21-00",
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/missing-first-part.zip/missing-first-part/eventlog-2022-01-18--21-00",
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/missing-part.zip/eventlog-2022-01-18--21-00",
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/non-unique-context-id.zip/eventlog-2022-01-18--21-00"
+   ],
+   "input_sha256": "1f54520ee977ad630fe1860f9e574009546ff077580baf34480a9883cb1281d6",
+   "input_bytes": 151,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "sync-missing-first-part-eventlog-2022-01-18-20-00",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/missing-first-part.zip/missing-first-part/eventlog-2022-01-18--20-00",
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/non-unique-context-id.zip/eventlog-2022-01-18--20-00"
+   ],
+   "input_sha256": "622a640e22116e46a0a802a97452d9094b619cbfb418b662985ec37c7bb028ec",
+   "input_bytes": 151,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "sync-mixed_parsed-similarity.gz",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/mixed_parsed.zip/mixed_parsed/similarity.gz"
+   ],
+   "input_sha256": "ef653759ec297b02ef6aac1311b8a0c8cdf7d8a790c35f4e7bb3ae13a6cfb8af",
+   "input_bytes": 3800781,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: org.apache.spark.SparkIllegalArgumentException [CODEC_NOT_AVAILABLE.WITH_CONF_SUGGESTION]"
+   ]
+  },
+  {
+   "input_id": "sync-non-unique-context-id-eventlog-diff-context",
+   "family": "fetched",
+   "refs": [
+    "fetched:sync-computing-logs/extracted/tests/logs/bad/non-unique-context-id.zip/eventlog-diff-context"
+   ],
+   "input_sha256": "b40d292cc326fdce87b1bee3da147538fb9fd36ab2ec2602c5e6b9e7f1153a95",
+   "input_bytes": 151,
+   "location": "local",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": 0,
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  }
+ ]
+}

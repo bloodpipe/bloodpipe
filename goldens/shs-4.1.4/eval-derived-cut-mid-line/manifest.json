@@ -1,0 +1,816 @@
+{
+ "golden_version": 1,
+ "input_id": "eval-derived-cut-mid-line",
+ "family": "eval",
+ "refs": [
+  "derived:cut-mid-line"
+ ],
+ "aliases": [],
+ "origin": {
+  "source": "U1 eval input",
+  "ref": "derived:cut-mid-line",
+  "synthetic": true
+ },
+ "input_sha256": "5066f3bc9edc6a1c1a3625844c79571abccd37cb1680d0e7a231bd10573cde83",
+ "input_sha256_scheme": "file SHA-256",
+ "input_bytes": 270540,
+ "committed_input": true,
+ "staged_log_directory": [
+  {
+   "name": "local-1798613120327",
+   "kind": "file",
+   "source": "eval/cases/derived/cut-mid-line/events/local-1798613120327",
+   "renamed": false,
+   "files": [
+    {
+     "staged": "local-1798613120327",
+     "source": "eval/cases/derived/cut-mid-line/events/local-1798613120327",
+     "bytes": 270540,
+     "sha256": "5066f3bc9edc6a1c1a3625844c79571abccd37cb1680d0e7a231bd10573cde83"
+    }
+   ]
+  }
+ ],
+ "server": {
+  "spark_version": "4.1.4",
+  "image": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "settings": "-Dspark.history.fs.logDirectory=file:/logs -Dspark.history.fs.update.interval=1s -Dspark.history.ui.port=18080 -Dspark.history.retainedApplications=50 (all other settings default)",
+  "container": {
+   "memory": "3g",
+   "daemon_memory": "2g",
+   "network": "none",
+   "cpus": 2,
+   "tz": "UTC",
+   "mount": "the staged log directory only, read-only"
+  },
+  "request_headers": "Python urllib inside the container: Host, User-Agent Python-urllib/3.x, Accept-Encoding identity, Connection close.",
+  "volatile_headers": [
+   "Date"
+  ]
+ },
+ "captured_utc": "2026-12-30T21:17:40Z",
+ "load": {
+  "loaded": false,
+  "listed": true,
+  "listed_app_ids": [
+   "local-1798613120327"
+  ],
+  "listing_scan_finished": true,
+  "attempts_found_by_scan": 1,
+  "ms_to_listing": 2889,
+  "entries": {
+   "local-1798613120327": {
+    "listing": "finished",
+    "errors": [
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     },
+     {
+      "where": "replay",
+      "message": "Exception parsing Spark event log",
+      "exception": ""
+     }
+    ]
+   }
+  },
+  "ui": {
+   "/applications/local-1798613120327": {
+    "status": 500
+   }
+  },
+  "server_warnings": [
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/storage/rdd com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/sql com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/jobs com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/jobs/987654 com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages/987654 com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannel",
+    "message": "handleException /api/v1/applications/local-1798613120327/stages/987654/0/taskList com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name",
+    "exception": ""
+   },
+   {
+    "level": "WARN",
+    "logger": "HttpChannelState",
+    "message": "unhandled due to prior sendError",
+    "exception": "jakarta.servlet.ServletException: org.glassfish.jersey.server.ContainerException: com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input in field name"
+   }
+  ]
+ },
+ "incomplete": true,
+ "wall_s": 5.0,
+ "location": "committed",
+ "files": {
+  "responses": "responses.jsonl",
+  "bodies": "bodies.bin"
+ },
+ "responses": 55,
+ "distinct_bodies_stored": 26,
+ "bodies_bytes_decoded": 10553,
+ "bodies_sha256_decoded": "1a078e32e73d5a5fdef7d7cae3d6d803a117bb9394ed34c11fd6f22e9906475a",
+ "normalisations": {
+  "applies": {
+   "N1": 8,
+   "N5": 1,
+   "N4": 37,
+   "N3": 3
+  },
+  "documented_in": "docs/shs-compatibility.md#normalisations"
+ },
+ "endpoints": {
+  "count": 55,
+  "plan": "eval/parity/endpoints.py",
+  "list": "every request, in order, with its status and normalisations, is in responses.jsonl"
+ },
+ "scan": {
+  "passed": true,
+  "tool": "fixtures/capture/scan.py"
+ }
+}

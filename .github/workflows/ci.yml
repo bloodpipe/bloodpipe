@@ -1,0 +1,117 @@
+# Continuous integration for every push and pull request to main: blood
+# check, lint, test and build on the two target platforms from brief section
+# 9 (macOS arm64 and Linux x86-64). Nothing here writes to the repository,
+# publishes or comments, so the job only reads.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The official installer at the commit tagged v0.0.26, verified before it
+  # runs. It installs whatever version BLOOD_VERSION names and checks that
+  # release archive against its SHA256SUMS.txt.
+  BLOOD_INSTALLER_URL: https://raw.githubusercontent.com/anomalyco/blood/5e39bf1df33b6f948a10ad29dc8060682bf0233d/tools/install/install.sh
+  BLOOD_INSTALLER_SHA256: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
+  # Never let blood fetch a compiler other than the one installed.
+  BLOOD_TOOLCHAIN_AUTO: "0"
+  # Each directory holds its own package.blood. Space-separated.
+  PACKAGES: ". spikes/file-summary spikes/reader spikes/zstd"
+
+jobs:
+  blood:
+    name: Blood (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15 is Apple silicon (arm64); ubuntu-24.04 is x86-64.
+        os: [macos-15, ubuntu-24.04]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the pinned Blood version
+        run: |
+          ver=$(tr -d '[:space:]' < BLOOD_VERSION)
+          case "$ver" in
+            *[!0-9.]* | "") echo "::error::BLOOD_VERSION is not X.Y.Z: $ver"; exit 1 ;;
+          esac
+          echo "BLOOD_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Check host tools
+        run: |
+          uname -sm
+          clang --version | head -n 1
+
+      - name: Restore the Blood toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood
+          key: blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}-${{ env.BLOOD_INSTALLER_SHA256 }}
+
+      - name: Install Blood
+        run: |
+          installer="$RUNNER_TEMP/blood-install.sh"
+          curl -fsSL --proto '=https' --tlsv1.2 "$BLOOD_INSTALLER_URL" -o "$installer"
+          if command -v sha256sum > /dev/null; then
+            echo "$BLOOD_INSTALLER_SHA256  $installer" | sha256sum -c -
+          else
+            echo "$BLOOD_INSTALLER_SHA256  $installer" | shasum -a 256 -c -
+          fi
+          sh "$installer" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Show the compiler
+        run: blood --version
+
+      - name: blood check
+        id: check
+        run: |
+          for p in $PACKAGES; do
+            echo "::group::blood check $p"
+            (cd "$p" && blood --frozen check)
+            echo "::endgroup::"
+          done
+
+      # Exit 1 means at least one warning; every warning fails the build.
+      - name: blood lint
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: |
+          for p in $PACKAGES; do
+            echo "::group::blood lint $p"
+            (cd "$p" && blood --frozen lint)
+            echo "::endgroup::"
+          done
+
+      - name: blood test
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: |
+          for p in $PACKAGES; do
+            echo "::group::blood test $p"
+            (cd "$p" && blood --frozen test)
+            echo "::endgroup::"
+          done
+
+      - name: blood build
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: |
+          blood --frozen build
+          ./bloodpipe --version
+          (cd spikes/file-summary && blood --frozen build)
+          ls -l bloodpipe spikes/file-summary/spike_file_summary
+          if [ "$RUNNER_OS" = "macOS" ]; then otool -L bloodpipe; else ldd bloodpipe; fi

@@ -1,0 +1,51 @@
+namespace bloodpipe
+
+test "--version prints the name and version" {
+    let r = dispatch(["--version"])
+    assert r.code == 0
+    assert r.out == "bloodpipe 0.1.0\n"
+    assert r.err == ""
+}
+
+test "--help lists every command as not yet implemented" {
+    let r = dispatch(["--help"])
+    assert r.code == 0
+    assert r.err == ""
+    assert r.out.contains("bloodpipe --version\n")
+    assert r.out.contains("bloodpipe analyse PATH [--json] [--top N] [--strict]  (not yet implemented)\n")
+    assert r.out.contains("bloodpipe diff BASELINE CANDIDATE [--json] [--strict]  (not yet implemented)\n")
+    assert r.out.contains("bloodpipe check BASELINE CANDIDATE --comparable --max-runtime-increase-pct N [--json]  (not yet implemented)\n")
+    assert r.out.contains("bloodpipe tui PATH  (not yet implemented)\n")
+    assert dispatch(["-h"]).out == r.out
+}
+
+test "no arguments prints help to stderr and exits 2" {
+    let r = dispatch([])
+    assert r.code == 2
+    assert r.out == ""
+    assert r.err == help_text()
+}
+
+test "unknown commands and flags exit 2" {
+    let cmd = dispatch(["analyze", "x.log"])
+    assert cmd.code == 2
+    assert cmd.out == ""
+    assert cmd.err.contains("unknown command 'analyze'")
+    let flag = dispatch(["--verbose"])
+    assert flag.code == 2
+    assert flag.err.contains("unknown flag '--verbose'")
+    assert dispatch(["--version", "--json"]).code == 2
+    assert dispatch(["--help", "analyse"]).code == 2
+}
+
+test "known commands are not yet implemented" {
+    for name in ["analyse", "diff", "check", "tui"] {
+        let r = dispatch([name.clone(), "a"])
+        assert r.code == 1
+        assert r.out == ""
+        assert r.err == "bloodpipe: '$name' is not yet implemented\n"
+        let h = dispatch([name.clone(), "--help"])
+        assert h.code == 0
+        assert h.out.starts_with("Usage: bloodpipe $name")
+    }
+}

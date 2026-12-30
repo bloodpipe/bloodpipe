@@ -1,0 +1,7 @@
+Package {
+    name: "spike_file_summary"
+    version: "0.0.0"
+    entry: "spike_file_summary.main"
+    toolchain: "0.0.26"
+    caps: [.Env, .Fs, .Stdio]
+}

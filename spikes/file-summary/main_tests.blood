@@ -1,0 +1,91 @@
+namespace spike_file_summary
+
+priv fn scan_in_chunks(text: str, size: u64) -> Summary {
+    let bytes = std.bytes.of_str(text)
+    let s = Scanner.new()
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = std.num.min(at + size, bytes.len())
+        s.feed(bytes.view_of()[at..end])
+        at = end
+    }
+    s.finish()
+}
+
+/// Every chunk size from 1 to the input's length gives the same counts.
+priv fn check_every_split(text: str, want: Summary) {
+    let whole = scan_in_chunks(text, std.num.max(text.len(), 1))
+    assert whole == want
+    for size in 1..=text.len() {
+        assert scan_in_chunks(text, size) == want
+    }
+}
+
+test "empty input has no lines" {
+    check_every_split("", Summary { lines: 0, bytes: 0, event_lines: 0 })
+}
+
+test "an unterminated last line still counts" {
+    check_every_split("a\nb", Summary { lines: 2, bytes: 3, event_lines: 0 })
+    check_every_split("{\"Event\":1}", Summary { lines: 1, bytes: 11, event_lines: 1 })
+}
+
+test "blank lines count as lines" {
+    check_every_split("\n\n\n", Summary { lines: 3, bytes: 3, event_lines: 0 })
+}
+
+test "a line with several matches counts once" {
+    check_every_split("{\"Event\":\"Event\":}\n{}\n", Summary { lines: 2, bytes: 22, event_lines: 1 })
+}
+
+test "overlapping prefixes are not lost (KMP fallback)" {
+    // After `"Event"` a mismatching quote restarts the match at length 1.
+    check_every_split("\"Event\"\"Event\":\n", Summary { lines: 1, bytes: 16, event_lines: 1 })
+    // The closing quote of `"Event"` is also the opening quote of `"Event":`.
+    check_every_split("\"Event\"Event\":\n", Summary { lines: 1, bytes: 15, event_lines: 1 })
+    check_every_split("\"Event\"Even\":\n", Summary { lines: 1, bytes: 14, event_lines: 0 })
+}
+
+test "near misses do not count" {
+    check_every_split("{\"Event\" :1}\n{\"event\":1}\n{Event:1}\n", Summary { lines: 3, bytes: 35, event_lines: 0 })
+}
+
+test "a match never spans a line break" {
+    check_every_split("\"Eve\nnt\":\n", Summary { lines: 2, bytes: 10, event_lines: 0 })
+}
+
+test "CRLF lines and non-ASCII bytes" {
+    check_every_split("{\"Event\":\"é\"}\r\n{}\r\n", Summary { lines: 2, bytes: 20, event_lines: 1 })
+}
+
+test "JSON output has stable field order and no whitespace" {
+    assert Summary { lines: 3, bytes: 40, event_lines: 2 }.to_json() == "{\"lines\":3,\"bytes\":40,\"event_lines\":2}"
+}
+
+test "files are read in bounded chunks with the same result" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("file-summary")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = dir.join("events.jsonl")?
+        let body = "{\"Event\":\"SparkListenerApplicationStart\"}\n{\"x\":1}\n{\"Event\":\"SparkListenerApplicationEnd\"}"
+        std.sys.write_text(path, body)?
+        let want = Summary { lines: 3, bytes: body.len(), event_lines: 2 }
+        for size in [1u64, 2, 3, 7, 8, 9, 64, CHUNK_BYTES] {
+            assert summarise_path(path, size)? == want
+        }
+    }
+}
+
+test "a directory or missing path is refused" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("file-summary")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let missing = dir.join("missing")?
+        let on_dir = try summarise_path(dir.path(), CHUNK_BYTES)
+        let .Some(dir_err) = on_dir.err() else { fail std.Malformed { at: 0 } }
+        assert dir_err.kind == .Invalid || dir_err.kind == .IsDir
+        let on_missing = try summarise_path(missing, CHUNK_BYTES)
+        let .Some(missing_err) = on_missing.err() else { fail std.Malformed { at: 1 } }
+        assert missing_err.kind == .NotFound
+    }
+}

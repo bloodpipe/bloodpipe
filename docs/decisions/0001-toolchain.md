@@ -1,0 +1,175 @@
+# 0001: Pin the Blood toolchain and the CI targets
+
+- **Status:** proposed (slice 000, task T01).
+- **Date:** 2026-12-30.
+- **Brief:** section 9 ("M0 decisions and exit conditions", item 1) and section 18 (T01).
+
+## Context
+
+Brief section 9 requires an exact, tested compiler and package set, builds on
+Apple Silicon macOS and Linux x86-64, and a record of the compiler release,
+package lock, build command, target versions, native linkage, and
+reproducibility steps for each platform. T01 adds a minimal `bloodpipe` binary
+(`--version`, `--help`), a file-to-summary spike under `spikes/file-summary/`,
+and CI for both targets.
+
+## Decision
+
+1. Pin Blood **0.0.26**, the latest release. The tag `v0.0.26` of
+   `anomalyco/blood` is commit `5e39bf1df33b6f948a10ad29dc8060682bf0233d`
+   (checked with `git ls-remote`).
+   - `BLOOD_VERSION` holds `0.0.26`.
+   - Each `package.blood` sets `toolchain: "0.0.26"`, so `blood` refuses to
+     run under another compiler.
+   - CI sets `BLOOD_TOOLCHAIN_AUTO=0`, so `blood` never downloads a
+     different compiler.
+2. Pin the package set with `package.lock`. The root package and
+   `spikes/file-summary` have no dependencies, and `blood pkg lock` writes
+   `Lock { deps: [] }` for both. Every CI command runs with `--frozen`.
+3. Limit host access with `caps`: the root package gets `[.Env, .Stdio]`
+   (arguments and output only), and the spike gets `[.Env, .Fs, .Stdio]`.
+4. CI targets `macos-15` (arm64) and `ubuntu-24.04` (x86-64). Both install
+   Blood with the official installer, fetched from the commit tagged `v0.0.26`
+   and checked against a pinned SHA-256 before it runs.
+5. Build Linux binaries for Blood's default CPU level, x86-64-v3 (AVX2), until
+   the CI run on real hardware shows otherwise. `BLOOD_CPU=x86-64-v2` or
+   `generic` is the fallback if that level turns out to be unsound (see
+   [Evidence](#linux-x86-64)).
+6. Until slice 001 implements a command, `analyse`, `diff`, `check`, and
+   `tui` exit **1** with `bloodpipe: '<command>' is not yet implemented`.
+   Unknown commands and flags, and extra arguments after `--version` or
+   `--help`, exit **2**. Running with no arguments prints the help to stderr
+   and exits 2. A failed write to stdout, including a broken pipe, exits 1.
+
+## Evidence
+
+### Build commands
+
+To check and build each package, run these commands from its directory:
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood --frozen check
+blood --frozen lint
+blood --frozen test
+blood --frozen build    # writes ./bloodpipe or ./spike_file_summary
+```
+
+### Per-platform record
+
+The table records the toolchain, linkage, size, and reproducibility on each target:
+
+| Item | macOS arm64 | Linux x86-64 |
+| --- | --- | --- |
+| Host | MacBook (Apple silicon), macOS 27.2.1 (26B131). | `ubuntu:24.04` (Ubuntu 24.04.5 LTS) `linux/amd64` container, index digest `sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09` (amd64 manifest `sha256:2cdbdced…e246a`), emulated on Apple silicon. |
+| Compiler | `blood 0.0.26 (#26b18274, store vintage #33f2e756)`. | `blood 0.0.26 (#9278c48e, store vintage #33f2e756)`. The `#` hash identifies the per-platform build; both come from tag commit `5e39bf1d`. |
+| C toolchain | Apple clang 21.0.0. | Ubuntu clang 18.1.3, glibc 2.39. |
+| Install | Official installer into `~/.blood`. | The installer's smoke run fails under emulation (see [Linux x86-64](#linux-x86-64)), so the same release archive was installed after checking it against `SHA256SUMS.txt`. |
+| Package lock | `Lock { deps: [] }`. | Same. |
+| Target OS | Mach-O arm64, `LC_BUILD_VERSION` minos 15.0. | ELF x86-64 PIE, needs glibc 2.34 or later (highest symbol `GLIBC_2.34`). |
+| Native linkage | `/usr/lib/libSystem.B.dylib` only (`otool -L`). Ad-hoc, linker-signed. | `libc.so.6` and `ld-linux-x86-64.so.2` only (`ldd`, `readelf -d`). Not static. |
+| `bloodpipe` size | 202,838 bytes. | 235,864 bytes (x86-64-v3); 166,232 bytes (`generic`). |
+| Spike size | 202,943 bytes. | 248,224 bytes (x86-64-v3); 174,496 bytes (`generic`). |
+| Clean rebuild | Identical bytes from two fresh stores (`--db`) when the output file name is the same: `bloodpipe` `fccde95e…92be`, spike `bda12104…dbf2`. | Identical bytes from two fresh stores: `bloodpipe` v3 `2982a59b…7948`, `generic` `a9988327…7ea4`; spike v3 `a2480dae…19c8`, `generic` `e4d353cd…6144`. |
+| check, lint | Pass for both packages. | Pass for both packages. |
+| `blood test` | 5 of 5 (root) and 11 of 11 (spike). | See [Linux x86-64](#linux-x86-64). |
+
+**The macOS ad-hoc signature embeds the output file name.** Building to
+`bloodpipe-1` and `bloodpipe-2` gives different bytes; building to the same
+name in different directories gives identical bytes. To reproduce a macOS
+binary, build to the same file name.
+
+### Linux x86-64
+
+This Mac's Docker engine (Colima, `vz`, Rosetta off) runs `linux/amd64`
+through binfmt QEMU 7.0. QEMU 7.0 has no AVX2, and the `blood` compiler
+requires x86-64-v3. The official installer stops at its smoke run with
+`blood-install: staged blood binary failed to run --version (exit 127;
+incompatible CPU/libc or corrupt archive): …/blood: CPU ISA level is lower
+than required`. To get past this, the compiler ran under a newer user-mode
+QEMU (`qemu-x86_64 -cpu max`, versions 8.2.2 and 10.0.13), which emulates
+AVX2.
+
+Under that emulation, `blood check` and `blood lint` pass. `blood test` fails
+only for native code built for the default x86-64-v3 level. The table shows
+the `blood test` results for each package and build mode under QEMU 10.0:
+
+| Package | Native, x86-64-v3 | `--engine vm` | `BLOOD_CPU=x86-64-v2` | `BLOOD_CPU=generic` |
+| --- | --- | --- | --- | --- |
+| root | 2 of 5 pass. | 5 of 5. | 5 of 5. | 5 of 5. |
+| `spikes/file-summary` | 2 of 11 pass. | 9 of 9 (2 refused: host effects need native). | 11 of 11. | 11 of 11. |
+| `spikes/zstd` (T03) | 1 of 6 pass. | All 6 refused (host effects need native). | 6 of 6. | 6 of 6. |
+| `spikes/reader` (T02) | 14 of 46 pass. | 43 of 44 (2 refused). | 46 of 46. | 46 of 46. |
+
+The v3 failures are runtime traps that do not fit the code they occur in:
+`double_free` in `std.rt` (root), `arena_out_of_memory` (zstd), and
+`bounds_check` and `integer_overflow` (reader). They appear under both QEMU
+8.2 and QEMU 10.0. The same tests pass with only the CPU level changed. The
+built v3 binaries still give correct output on the smoke inputs: `--version`,
+exit 2 for an unknown command, and the spike's counts matching `awk`, `wc`,
+and `grep`.
+
+The likeliest cause is QEMU's AVX2 or BMI emulation, not the Blood compiler.
+On real `ubuntu-24.04` x86-64 runners, the same compiler passes all 1,616
+native tests of another Blood project (Blood Meridian CI run `52587837299`,
+2026-12-29). This is not proved for Bloodpipe's own code. **The first
+`ubuntu-24.04` CI run of this repository is the deciding evidence.** If it
+shows v3-only failures, set `BLOOD_CPU=x86-64-v2` for Linux builds and report
+the defect upstream.
+
+### File-to-summary spike
+
+`spikes/file-summary` checks that the file is regular (`fstat` on the open
+descriptor) and then reads it with `Fs.read_some` into one 64 KiB `Bytes`
+buffer that it clears and reuses. A Knuth-Morris-Pratt matcher finds
+`"Event":` across chunk boundaries. The program prints
+`{"lines":N,"bytes":N,"event_lines":N}`. A final line without a newline
+still counts as a line. Unit tests feed every possible chunk split.
+
+The program's output was checked against `awk 'END{print NR}'`, `wc -c`, and
+`grep -c -F '"Event":'`. On macOS (release build, `/usr/bin/time -l`), it
+gave these results:
+
+| Input | Result | Time | Max resident set |
+| --- | --- | --- | --- |
+| 231.5 MB, 4,000,001 mixed lines (CRLF, blank, near misses, no final LF). | Matches the oracle. | 1.44 s. | 1.98 MB. |
+| 209.7 MB with one 200 MiB line. | Matches the oracle. | 1.12 s. | 1.98 MB. |
+
+Memory stays the same however long the file or line, which shows reading is
+bounded. A missing path, a directory, or `/dev/null` exits 3, and bad usage
+exits 2.
+
+### CI
+
+`.github/workflows/ci.yml` makes these choices:
+
+- It sets top-level `permissions: {}` and gives the job only
+  `contents: read`.
+- Checkout uses `persist-credentials: false`.
+- Actions are pinned to full commit SHAs, each checked with `git ls-remote`:
+  `actions/checkout` v7.0.1 is `3d3c42e5aac5ba805825da76410c181273ba90b1`,
+  and `actions/cache` v6.1.0 is `55cc8345863c7cc4c66a329aec7e433d2d1c52a9`.
+  Both are lightweight tags, so the tag SHA is the commit.
+- The installer is fetched from the v0.0.26 commit URL and checked against
+  SHA-256 `274a4dcb…adb3` before it runs. The current installer at
+  `blood-lang.org/install.sh` has a different hash (`29e42b57…6251`), so the
+  workflow does not use it.
+- It runs `check`, `lint`, `test`, and `build` for each directory in
+  `PACKAGES` (the root package and `spikes/file-summary`).
+- actionlint 1.7.12 reports no findings. shellcheck was not installed, so
+  actionlint did not check the shell scripts.
+
+## Consequences
+
+- A compiler upgrade means changing `BLOOD_VERSION`, every
+  `toolchain:` field, the installer URL and hash in CI, and running
+  `blood pkg update`. That keeps upgrades deliberate.
+- macOS binaries need macOS 15 or later, and Linux binaries need glibc 2.34
+  or later. The x86-64-v3 build also needs an AVX2 CPU, unless decision 5
+  falls back to v2. Both binaries link only the system C library, so there
+  are no third-party native libraries to license yet.
+- Local Linux x86-64 testing on Apple silicon cannot test v3 code. Use the
+  `--engine vm`, `BLOOD_CPU=x86-64-v2`, or CI results, and do not trust
+  emulated v3 test failures.
+- `spikes/zstd` has no `package.lock` (`blood pkg fetch` reports "manifest
+  missing: package.lock"). Before it joins CI, it needs one.

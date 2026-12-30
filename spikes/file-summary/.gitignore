@@ -1,0 +1,4 @@
+.blood/
+*.o
+/spike_file_summary
+/.out/

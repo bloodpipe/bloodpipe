@@ -1,0 +1,105 @@
+namespace bloodpipe
+
+// The command-line entry point. Slice 000 (M0) ships only `--version` and
+// `--help`; every command from brief section 5 is listed but not yet
+// implemented. Exit codes follow brief section 5.
+
+/// The version `bloodpipe --version` prints and JSON reports carry.
+pub const VERSION: str = "0.1.0"
+
+/// Exit status for a complete run.
+pub const EXIT_OK: u8 = 0
+/// Exit status for an unexpected internal failure, and for a command that is not yet implemented.
+pub const EXIT_INTERNAL: u8 = 1
+/// Exit status for invalid syntax, flags or thresholds.
+pub const EXIT_USAGE: u8 = 2
+
+/// What one invocation writes to stdout and stderr, and the status it exits with.
+pub struct Outcome {
+    pub code: u8
+    pub out: str
+    pub err: str
+}
+
+/// One command from brief section 5.
+pub struct Command {
+    pub name: str
+    pub usage: str
+}
+
+/// The commands brief section 5 defines, in the order it lists them.
+pub fn commands() -> Vec<Command> {
+    [
+        Command { name: "analyse", usage: "bloodpipe analyse PATH [--json] [--top N] [--strict]" },
+        Command { name: "diff", usage: "bloodpipe diff BASELINE CANDIDATE [--json] [--strict]" },
+        Command { name: "check", usage: "bloodpipe check BASELINE CANDIDATE --comparable --max-runtime-increase-pct N [--json]" },
+        Command { name: "tui", usage: "bloodpipe tui PATH" },
+    ]
+}
+
+/// The root `--help` text.
+pub fn help_text() -> str {
+    let s: str = "bloodpipe $VERSION: analyse Spark event logs offline.\n\nUsage:\n"
+    s.push("  bloodpipe --version\n")
+    s.push("  bloodpipe --help\n")
+    for c in commands() {
+        s.push("  ${c.usage}  (not yet implemented)\n")
+    }
+    s.push("\nExit codes: 0 complete, 1 internal failure, 2 invalid syntax, 3 input unavailable,\n")
+    s.push("4 partial or inconclusive, 5 policy breach, 6 resource ceiling, 130 interrupted.\n")
+    s
+}
+
+priv fn usage_error(message: str) -> Outcome {
+    Outcome { code: EXIT_USAGE, out: "", err: "bloodpipe: $message\nRun 'bloodpipe --help' for usage.\n" }
+}
+
+priv fn find_command(name: str) -> Option<Command> {
+    for c in move commands() {
+        if c.name == name { return .Some(c) }
+    }
+    .None
+}
+
+/// Maps the arguments after the program name to what the process writes and its exit status.
+pub fn dispatch(args: Vec<str>) -> Outcome {
+    if args.is_empty() {
+        return Outcome { code: EXIT_USAGE, out: "", err: help_text() }
+    }
+    let first = args[0].clone()
+    if first == "--version" || first == "--help" || first == "-h" {
+        if args.len() > 1 {
+            return usage_error("unexpected argument '${args[1]}' after '$first'")
+        }
+        if first == "--version" {
+            return Outcome { code: EXIT_OK, out: "bloodpipe $VERSION\n", err: "" }
+        }
+        return Outcome { code: EXIT_OK, out: help_text(), err: "" }
+    }
+    if first.starts_with("-") {
+        return usage_error("unknown flag '$first'")
+    }
+    let .Some(cmd) = find_command(first) else {
+        return usage_error("unknown command '$first'")
+    }
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
+        return Outcome { code: EXIT_OK, out: "Usage: ${cmd.usage}\n\n'${cmd.name}' is not yet implemented.\n", err: "" }
+    }
+    Outcome { code: EXIT_INTERNAL, out: "", err: "bloodpipe: '${cmd.name}' is not yet implemented\n" }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let result = dispatch(std.os.args())
+        // A broken pipe or any other write failure is an output failure, never success.
+        if !result.out.is_empty() {
+            let wrote = try std.sys.Stdio.write_out_no_sigpipe(std.bytes.of_str(result.out))
+            if wrote.is_err() { return EXIT_INTERNAL }
+        }
+        if !result.err.is_empty() {
+            let wrote = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str(result.err))
+            if wrote.is_err() && result.code == EXIT_OK { return EXIT_INTERNAL }
+        }
+        result.code
+    }
+}

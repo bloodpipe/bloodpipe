@@ -1,0 +1,141 @@
+namespace spike_file_summary
+
+// Slice 000 (M0) spike for brief section 9, decision 1: read one local regular
+// file in fixed-size chunks, never the whole file at once, and print one JSON
+// object with its line count, byte count and the count of lines that contain
+// `"Event":`. A line is LF-terminated; a final line without LF still counts.
+
+/// The bytes a line must contain to count as an event line.
+pub const PATTERN: str = "\"Event\":"
+
+/// The fixed read buffer the program uses. The buffer never grows past this.
+pub const CHUNK_BYTES: u64 = 65536
+
+/// The counts the program prints.
+@derive(Copy, Eq)
+pub struct Summary {
+    pub lines: u64 = 0
+    pub bytes: u64 = 0
+    pub event_lines: u64 = 0
+}
+
+/// Streaming state: the counts so far, plus a Knuth-Morris-Pratt matcher for
+/// `PATTERN` that survives chunk boundaries.
+pub struct Scanner {
+    pub summary: Summary
+    priv pattern: Vec<u8>
+    priv fallback: Vec<u64>
+    priv matched: u64
+    priv line_hit: bool
+    priv line_open: bool
+}
+
+/// A scanner with nothing fed yet.
+pub fn Scanner.new() -> Scanner {
+    let pattern = std.bytes.of_str(PATTERN)
+    let fallback: Vec<u64> = Vec.filled(pattern.len(), 0)
+    let k: u64 = 0
+    for i in 1..pattern.len() {
+        while k > 0 && pattern[i] != pattern[k] { k = fallback[k - 1] }
+        if pattern[i] == pattern[k] { k += 1 }
+        fallback[i] = k
+    }
+    Scanner { summary: Summary {}, pattern, fallback, matched: 0, line_hit: false, line_open: false }
+}
+
+/// Counts `chunk`, which continues whatever was fed before it.
+pub fn Scanner.feed(mut s: Scanner, chunk: [u8]) {
+    s.summary.bytes += chunk.len()
+    for b in chunk {
+        if b == '\n' {
+            s.summary.lines += 1
+            if s.line_hit { s.summary.event_lines += 1 }
+            s.line_hit = false
+            s.line_open = false
+            s.matched = 0
+        } else {
+            s.line_open = true
+            if !s.line_hit {
+                let k = s.matched
+                while k > 0 && s.pattern[k] != b { k = s.fallback[k - 1] }
+                if s.pattern[k] == b { k += 1 }
+                if k == s.pattern.len() {
+                    s.line_hit = true
+                    k = 0
+                }
+                s.matched = k
+            }
+        }
+    }
+}
+
+/// The final counts, closing an unterminated last line.
+pub fn Scanner.finish(s: Scanner) -> Summary {
+    let out = s.summary
+    if s.line_open {
+        out.lines += 1
+        if s.line_hit { out.event_lines += 1 }
+    }
+    out
+}
+
+/// The summary as one JSON object with no insignificant whitespace.
+pub fn Summary.to_json(s: Summary) -> str {
+    "{\"lines\":${s.lines},\"bytes\":${s.bytes},\"event_lines\":${s.event_lines}}"
+}
+
+/// Summarises the regular file open as `fd`, reading at most `chunk_bytes` at a time.
+/// Anything that is not a regular file fails `Invalid`.
+pub fn summarise_fd(fd: std.os.Fd, chunk_bytes: u64) -> Summary needs { std.sys.Fs } fails { std.sys.IoError } {
+    let st = std.sys.Fs.stat_fd(fd)?
+    if st.kind != .File {
+        fail std.sys.IoError { kind: .Invalid, path: "" }
+    }
+    let scanner = Scanner.new()
+    let buf = std.bytes.Bytes.with_capacity(chunk_bytes)
+    loop {
+        buf.clear()
+        let n = std.sys.Fs.read_some(fd, mut buf)?
+        if n == 0 { break }
+        scanner.feed(buf.view_of())
+    }
+    scanner.finish()
+}
+
+/// Opens `path` read-only, summarises it and closes it on every path.
+pub fn summarise_path(path: str, chunk_bytes: u64) -> Summary needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    summarise_fd(fd, chunk_bytes)?
+}
+
+priv fn kind_text(k: std.sys.IoKind) -> str {
+    match k {
+        .NotFound => "not found",
+        .Denied => "permission denied",
+        .IsDir => "is a directory",
+        .Invalid => "not a regular file",
+        _ => "unreadable",
+    }
+}
+
+/// Usage: `spike_file_summary PATH`. Exits 0 with the JSON object, 2 for bad
+/// usage and 3 when the input is unavailable or not a regular file (brief section 5).
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 || args[0].starts_with("-") {
+            std.sys.Stdio.eprintln("usage: spike_file_summary PATH")
+            return 2
+        }
+        let summary = summarise_path(args[0], CHUNK_BYTES) catch {
+            std.sys.IoError { kind, .. } => {
+                std.sys.Stdio.eprintln("spike_file_summary: input ${kind_text(kind)}")
+                return 3
+            },
+        }
+        let wrote = try std.sys.Stdio.write_out_no_sigpipe(std.bytes.of_str("${summary.to_json()}\n"))
+        if wrote.is_err() { return 1 }
+        0
+    }
+}

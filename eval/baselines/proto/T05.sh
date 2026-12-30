@@ -1,2 +1,2 @@
-# T05: shuffle write and read deltas between two runs.
-"$PROTO" diff "$LOG_B" "$LOG_C" --json | jq -c '.result.deltas as $d | {answer:{shuffle_write_delta_bytes:($d.shuffle_write_bytes.absolute|tonumber), shuffle_read_delta_bytes:($d.shuffle_read_bytes.absolute|tonumber)}}'
+# T05: shuffle write and read deltas; a metric absent from metric_changes did not change.
+"$PROTO" diff "$LOG_B" "$LOG_C" --summary --json | jq -c '.result.metric_changes as $m | {answer:{shuffle_write_delta_bytes:(($m.shuffle_write_bytes[0] // "0")|tonumber), shuffle_read_delta_bytes:(($m.shuffle_read_bytes[0] // "0")|tonumber)}}'

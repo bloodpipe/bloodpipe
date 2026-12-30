@@ -1,2 +1,2 @@
-# T04: was the extra wall time inside or outside stages? Every stage row from each run, against the runtime delta.
-for L in "$LOG_B" "$LOG_C"; do "$PROTO" analyse "$L" --json --top 100; done | jq -c -s 'map(.result | {runtime:(.runtime_ms|tonumber), stage_ms:([.stages[].duration_ms | select(.!=null) | tonumber] | add)}) as $p | ($p[1].runtime-$p[0].runtime) as $dr | ($p[1].stage_ms-$p[0].stage_ms) as $ds | {per_run:$p, answer:{runtime_delta_ms:$dr, location:(if $ds >= 0.5*$dr then "inside_stages" else "outside_stages" end)}}'
+# T04: inside or outside stages, from the change in stage-covered time (union of stage intervals).
+"$PROTO" diff "$LOG_B" "$LOG_C" --summary --json | jq -c '.result as $r | ($r.runtime_ms.absolute|tonumber) as $dr | {answer:{runtime_delta_ms:$dr, location:(if $r.stage_covered_ms.change >= 0.5*$dr then "inside_stages" else "outside_stages" end)}}'

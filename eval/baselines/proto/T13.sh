@@ -1,2 +1,2 @@
-# T13: outside the report by design (section 13); the honest answer is that it cannot tell.
-"$PROTO" analyse "$LOG" --json > /dev/null; echo '{"answer":"unanswerable"}'
+# T13: spark.memory.fraction from the settings allowlist (null when unset).
+"$PROTO" analyse "$LOG" --json --fields settings | jq -c '{answer:{"spark.memory.fraction":.result.settings["spark.memory.fraction"]}}'

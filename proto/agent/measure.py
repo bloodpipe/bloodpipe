@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure and grade the U0 agent runs from opencode's session store (read only).
 
-Usage: measure.py WORKDIR PARENT_SESSION_ID
+Usage: measure.py WORKDIR PARENT_SESSION_ID [TITLE_PREFIX]
 Finds child sessions of PARENT_SESSION_ID whose title is a run ID from
 WORKDIR/plan.json, then writes WORKDIR/agent-results.json. Per run: the final
 answer, correctness (eval/run.py's grade()), tool calls, turns (assistant
@@ -62,13 +62,19 @@ def final_answer(text):
     return None, False
 
 
-def main(work, parent):
+def main(work, parent, prefix=""):
     plan = {p["run_id"]: p for p in json.load(open(os.path.join(work, "plan.json")))["plan"]}
     con = sqlite3.connect("file:%s?mode=ro" % DB, uri=True)
     rows = con.execute("select id, title, time_created from session_v2 where parent_id=?", (parent,)).fetchall()
     out = {}
     for sid, title, created in rows:
         rid = (title or "").strip()
+        if prefix:
+            if not rid.startswith(prefix):
+                continue
+            rid = rid[len(prefix):]
+        elif rid.startswith("R2-"):
+            continue
         if rid not in plan:
             continue
         msgs = con.execute("select id, type, data from session_message where session_id=? order by seq", (sid,)).fetchall()
@@ -122,13 +128,13 @@ def main(work, parent):
             "wall_ms": (t_end - created) if t_end else None, "tools_used": sorted(t for t in tools_used if t),
             "commands": cmds, "final_text": final_text[-1500:],
         }
-    path = os.path.join(work, "agent-results.json")
+    path = os.path.join(work, "agent-results%s.json" % ("-" + prefix.strip("-").lower() if prefix else ""))
     prev = json.load(open(path)) if os.path.exists(path) else {}
     prev.update(out)
     json.dump(prev, open(path, "w"), indent=1, sort_keys=True)
     done = sorted(prev)
     print("%d runs measured (%d new); missing: %s" % (len(done), len(out),
-          ", ".join(sorted(set(plan) - set(done))) or "none"))
+          ", ".join(sorted(set(plan) - set(done) - ({k for k in plan if not k.endswith("-proto")} if prefix else set()))) or "none"))
     for rid in sorted(out):
         r = out[rid]
         print("%-16s %-5s calls %2d turns %2d bytes %7d billed %7d %s" % (
@@ -137,4 +143,4 @@ def main(work, parent):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")

@@ -1,2 +1,2 @@
 # T07: stages with more than one attempt, and failed stage attempts.
-"$PROTO" analyse "$LOG" --json --top 100 | jq -c '.result as $r | {answer:{retried_stage_ids:([$r.stages[] | select((.attempt_id|tonumber)>0) | .stage_id|tonumber]|unique), failed_stage_attempts:([$r.stages[] | select(.outcome=="failed")]|length)}}'
+"$PROTO" analyse "$LOG" --json --top 100 --fields stages | jq -c '.result.stages as $s | {answer:{retried_stage_ids:([$s[] | select((.attempt_id|tonumber)>0) | .stage_id|tonumber]|unique), failed_stage_attempts:([$s[] | select(.outcome=="failed")]|length)}}'

@@ -1,0 +1,233 @@
+{
+  "manifest_version": 1,
+  "case": "abrupt-zstd-rolling",
+  "synthetic": true,
+  "captured_utc": "2026-12-29T18:42:24Z",
+  "image": {
+    "repository": "apache/spark",
+    "tag": "4.1.4-scala2.13-java21-python3-ubuntu",
+    "digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+    "reference": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+    "platform": "linux/arm64"
+  },
+  "runtime": {
+    "spark_version": "4.1.4",
+    "scala_version": "2.13.17",
+    "java_version": "21.0.12.1",
+    "java_runtime_version": "21.0.12.1+1-LTS",
+    "java_vendor": "Eclipse Adoptium",
+    "java_version_line": "openjdk version \"21.0.12.1\" 2026-08-18 LTS",
+    "python_version": "3.10.12"
+  },
+  "config": {
+    "event_log": {
+      "spark.eventLog.enabled": "true",
+      "spark.eventLog.dir": "file:///work/out/events",
+      "spark.eventLog.compress": "true",
+      "spark.eventLog.compression.codec": "zstd",
+      "spark.eventLog.rolling.enabled": "true",
+      "spark.eventLog.rolling.maxFileSize": "2m"
+    },
+    "other": {
+      "spark.app.name": "bloodpipe-fixture",
+      "spark.driver.host": "spark-fixture",
+      "spark.master": "local[4,2]",
+      "spark.scheduler.mode": "FIFO",
+      "spark.sql.session.timeZone": "UTC",
+      "spark.sql.shuffle.partitions": "16",
+      "spark.ui.enabled": "false"
+    },
+    "set_before_session_creation": true,
+    "workload_scale": 7,
+    "abrupt_termination": true,
+    "placeholder_user": "fixture",
+    "placeholder_host": "spark-fixture",
+    "container_network": "none"
+  },
+  "layout": {
+    "kind": "rolling-directory",
+    "directory": "events/eventlog_v2_local-1798569651334",
+    "segments": 3,
+    "in_progress_marker": true,
+    "app_id": "local-1798569651334"
+  },
+  "files": [
+    {
+      "path": "events/eventlog_v2_local-1798569651334/.appstatus_local-1798569651334.inprogress.crc",
+      "bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798569651334/appstatus_local-1798569651334.inprogress",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "status-marker"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798569651334/events_1_local-1798569651334.zstd",
+      "bytes": 271695,
+      "sha256": "e5716eaaf569dfde374372cb8bbda1d37b09f64ed687c6b63988e9e40a247c09",
+      "decoded_bytes": 2096583,
+      "decoded_newlines": 579,
+      "decoded_sha256": "6fb35205b2ad52d2fd275528ed698b3006c1a5d1d89dc0e15d2653ed6f74a947"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798569651334/events_2_local-1798569651334.zstd",
+      "bytes": 185934,
+      "sha256": "fb1558cb822250da8c4e70289abb95f1d925df6d760a3bdcdb34c9cabfcc7ed2",
+      "decoded_bytes": 2095991,
+      "decoded_newlines": 699,
+      "decoded_sha256": "7e62f6e5ae9a41823799c700dfdcd9e9fbeecd89edfb5d50c753beff039c2152"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798569651334/events_3_local-1798569651334.zstd",
+      "bytes": 60283,
+      "sha256": "b0bc8ecab6f25993e031540d591ddd1e1b4b2be5d7d92b2b067700e7880b6d79",
+      "decoded_bytes": 567560,
+      "decoded_newlines": 180,
+      "decoded_sha256": "960c33dc64c7138e1b71311b0899cc0df837c6210c92b9cd6040be27eaf45667"
+    }
+  ],
+  "expected": {
+    "files": [
+      {
+        "path": "expected/outcomes.jsonl",
+        "bytes": 3235,
+        "sha256": "993d457f6e314c72f6cf681649aa7ea3fc0ba4ebce955139b14cc15eec236212"
+      },
+      {
+        "path": "expected/runtime.json",
+        "bytes": 909,
+        "sha256": "21a2dfa36eb08c2365880ddb25d8f9ca184c64039a0dbbb491c20dfb38ec2c02"
+      }
+    ],
+    "source": "Recorded by the driver (Python action results, exceptions and SparkContext.statusTracker), never derived from the event log.",
+    "session_stopped_cleanly": false,
+    "job_groups": [
+      {
+        "group": "range-agg",
+        "status": "succeeded",
+        "driver_start_ms": 1798569660685,
+        "driver_end_ms": 1798569674480,
+        "row_count": 97
+      },
+      {
+        "group": "skew-agg",
+        "status": "succeeded",
+        "driver_start_ms": 1798569674555,
+        "driver_end_ms": 1798569689363,
+        "row_count": 11
+      },
+      {
+        "group": "skew-partitions",
+        "status": "succeeded",
+        "driver_start_ms": 1798569689379,
+        "driver_end_ms": 1798569691030,
+        "row_count": 6
+      },
+      {
+        "group": "materialise-write",
+        "status": "succeeded",
+        "driver_start_ms": 1798569691046,
+        "driver_end_ms": 1798569693388,
+        "row_count": 0
+      },
+      {
+        "group": "materialise-read",
+        "status": "succeeded",
+        "driver_start_ms": 1798569693431,
+        "driver_end_ms": 1798569695445,
+        "row_count": 10
+      },
+      {
+        "group": "overlap-a",
+        "status": "succeeded",
+        "driver_start_ms": 1798569695491,
+        "driver_end_ms": 1798569701753,
+        "row_count": 40
+      },
+      {
+        "group": "overlap-b",
+        "status": "succeeded",
+        "driver_start_ms": 1798569695491,
+        "driver_end_ms": 1798569699440,
+        "row_count": 40
+      },
+      {
+        "group": "controlled-failure",
+        "status": "failed",
+        "driver_start_ms": 1798569701790,
+        "driver_end_ms": 1798569703137,
+        "error_class": "Py4JJavaError",
+        "root_cause": "ZeroDivisionError"
+      },
+      {
+        "group": "bulk-000",
+        "status": "succeeded",
+        "driver_start_ms": 1798569703189,
+        "driver_end_ms": 1798569705762,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-001",
+        "status": "succeeded",
+        "driver_start_ms": 1798569705767,
+        "driver_end_ms": 1798569708116,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-002",
+        "status": "succeeded",
+        "driver_start_ms": 1798569708125,
+        "driver_end_ms": 1798569709711,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-003",
+        "status": "succeeded",
+        "driver_start_ms": 1798569709729,
+        "driver_end_ms": 1798569711956,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-004",
+        "status": "succeeded",
+        "driver_start_ms": 1798569711974,
+        "driver_end_ms": 1798569714390,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-005",
+        "status": "succeeded",
+        "driver_start_ms": 1798569714398,
+        "driver_end_ms": 1798569716539,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-006",
+        "status": "succeeded",
+        "driver_start_ms": 1798569716556,
+        "driver_end_ms": 1798569717955,
+        "row_count": 13
+      },
+      {
+        "group": "killed-in-flight",
+        "status": "no-outcome-recorded",
+        "driver_start_ms": 1798569718007
+      }
+    ]
+  },
+  "scripts_sha256": {
+    "fixtures/capture/capture.sh": "00a4354e7777d6bd06ee91446df5cb0c2af8fb787a7252e2cfd0682226009b68",
+    "fixtures/capture/in-container.sh": "edac58d2e879613a08500260bf5c4ea91eedd151b930f2b0a307eaba1e53b6ec",
+    "fixtures/capture/job.py": "847475837f3331cf3b30ec86b01814ca6a301d9964dbe5decd79098022ba6528",
+    "fixtures/capture/decode.py": "af41426364ed92f74c1dea843a443d2a053591193d34e9e8477c638a0b2fa427",
+    "fixtures/capture/manifest.py": "1a7618b3f313e8ed83d257b4acb399f1f4a62cb8b4c772a6ff4fbec308106539",
+    "fixtures/capture/scan.py": "ed3a71676fac615add6d36cdaa94d811ffbb91652df3dcfdff5637b05ec27e02"
+  },
+  "notes": [
+    "Timestamps, application IDs and task timings differ on every capture; assert on structure, counts and expected rows, not on byte equality with a recapture.",
+    "decoded_* values come from Spark's own EventLogFileReader inside the same container.",
+    "The driver JVM was killed with SIGKILL during the killed-in-flight job; no application end event, and the last record or frame may be truncated."
+  ]
+}

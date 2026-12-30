@@ -1,0 +1,117 @@
+{"driver_ms": 1798568104661, "event": "started", "group": "range-agg", "seq": 1}
+{"driver_ms": 1798568126976, "event": "finished", "group": "range-agg", "row_count": 97, "seq": 1, "status": "succeeded"}
+{"driver_ms": 1798568126983, "event": "started", "group": "skew-agg", "seq": 2}
+{"driver_ms": 1798568160340, "event": "finished", "group": "skew-agg", "row_count": 11, "seq": 2, "status": "succeeded"}
+{"driver_ms": 1798568160372, "event": "started", "group": "skew-partitions", "seq": 3}
+{"driver_ms": 1798568166037, "event": "finished", "group": "skew-partitions", "row_count": 6, "seq": 3, "status": "succeeded"}
+{"driver_ms": 1798568166165, "event": "started", "group": "materialise-write", "seq": 4}
+{"driver_ms": 1798568175158, "event": "finished", "group": "materialise-write", "row_count": 0, "seq": 4, "status": "succeeded"}
+{"driver_ms": 1798568175190, "event": "started", "group": "materialise-read", "seq": 5}
+{"driver_ms": 1798568179772, "event": "finished", "group": "materialise-read", "row_count": 10, "seq": 5, "status": "succeeded"}
+{"driver_ms": 1798568179789, "event": "started", "group": "overlap-a", "seq": 7}
+{"driver_ms": 1798568179789, "event": "started", "group": "overlap-b", "seq": 6}
+{"driver_ms": 1798568186042, "event": "finished", "group": "overlap-b", "row_count": 40, "seq": 6, "status": "succeeded"}
+{"driver_ms": 1798568187912, "event": "finished", "group": "overlap-a", "row_count": 40, "seq": 7, "status": "succeeded"}
+{"driver_ms": 1798568187919, "event": "started", "group": "controlled-failure", "seq": 8}
+{"driver_ms": 1798568191082, "error_class": "Py4JJavaError", "event": "finished", "group": "controlled-failure", "root_cause": "ZeroDivisionError", "seq": 8, "status": "failed"}
+{"driver_ms": 1798568191161, "event": "started", "group": "bulk-000", "seq": 9}
+{"driver_ms": 1798568199633, "event": "finished", "group": "bulk-000", "row_count": 13, "seq": 9, "status": "succeeded"}
+{"driver_ms": 1798568199669, "event": "started", "group": "bulk-001", "seq": 10}
+{"driver_ms": 1798568202258, "event": "finished", "group": "bulk-001", "row_count": 13, "seq": 10, "status": "succeeded"}
+{"driver_ms": 1798568202264, "event": "started", "group": "bulk-002", "seq": 11}
+{"driver_ms": 1798568207963, "event": "finished", "group": "bulk-002", "row_count": 13, "seq": 11, "status": "succeeded"}
+{"driver_ms": 1798568207973, "event": "started", "group": "bulk-003", "seq": 12}
+{"driver_ms": 1798568211287, "event": "finished", "group": "bulk-003", "row_count": 13, "seq": 12, "status": "succeeded"}
+{"driver_ms": 1798568211295, "event": "started", "group": "bulk-004", "seq": 13}
+{"driver_ms": 1798568215936, "event": "finished", "group": "bulk-004", "row_count": 13, "seq": 13, "status": "succeeded"}
+{"driver_ms": 1798568215942, "event": "started", "group": "bulk-005", "seq": 14}
+{"driver_ms": 1798568223444, "event": "finished", "group": "bulk-005", "row_count": 13, "seq": 14, "status": "succeeded"}
+{"driver_ms": 1798568223452, "event": "started", "group": "bulk-006", "seq": 15}
+{"driver_ms": 1798568225082, "event": "finished", "group": "bulk-006", "row_count": 13, "seq": 15, "status": "succeeded"}
+{"driver_ms": 1798568225092, "event": "started", "group": "bulk-007", "seq": 16}
+{"driver_ms": 1798568226654, "event": "finished", "group": "bulk-007", "row_count": 13, "seq": 16, "status": "succeeded"}
+{"driver_ms": 1798568226660, "event": "started", "group": "bulk-008", "seq": 17}
+{"driver_ms": 1798568227797, "event": "finished", "group": "bulk-008", "row_count": 13, "seq": 17, "status": "succeeded"}
+{"driver_ms": 1798568227805, "event": "started", "group": "bulk-009", "seq": 18}
+{"driver_ms": 1798568229260, "event": "finished", "group": "bulk-009", "row_count": 13, "seq": 18, "status": "succeeded"}
+{"driver_ms": 1798568229265, "event": "started", "group": "bulk-010", "seq": 19}
+{"driver_ms": 1798568230420, "event": "finished", "group": "bulk-010", "row_count": 13, "seq": 19, "status": "succeeded"}
+{"driver_ms": 1798568230428, "event": "started", "group": "bulk-011", "seq": 20}
+{"driver_ms": 1798568231916, "event": "finished", "group": "bulk-011", "row_count": 13, "seq": 20, "status": "succeeded"}
+{"driver_ms": 1798568231923, "event": "started", "group": "bulk-012", "seq": 21}
+{"driver_ms": 1798568233756, "event": "finished", "group": "bulk-012", "row_count": 13, "seq": 21, "status": "succeeded"}
+{"driver_ms": 1798568233764, "event": "started", "group": "bulk-013", "seq": 22}
+{"driver_ms": 1798568234940, "event": "finished", "group": "bulk-013", "row_count": 13, "seq": 22, "status": "succeeded"}
+{"driver_ms": 1798568234954, "event": "started", "group": "bulk-014", "seq": 23}
+{"driver_ms": 1798568236682, "event": "finished", "group": "bulk-014", "row_count": 13, "seq": 23, "status": "succeeded"}
+{"driver_ms": 1798568236695, "event": "started", "group": "bulk-015", "seq": 24}
+{"driver_ms": 1798568238107, "event": "finished", "group": "bulk-015", "row_count": 13, "seq": 24, "status": "succeeded"}
+{"driver_ms": 1798568238174, "event": "started", "group": "bulk-016", "seq": 25}
+{"driver_ms": 1798568239821, "event": "finished", "group": "bulk-016", "row_count": 13, "seq": 25, "status": "succeeded"}
+{"driver_ms": 1798568239831, "event": "started", "group": "bulk-017", "seq": 26}
+{"driver_ms": 1798568240750, "event": "finished", "group": "bulk-017", "row_count": 13, "seq": 26, "status": "succeeded"}
+{"driver_ms": 1798568240757, "event": "started", "group": "bulk-018", "seq": 27}
+{"driver_ms": 1798568242807, "event": "finished", "group": "bulk-018", "row_count": 13, "seq": 27, "status": "succeeded"}
+{"driver_ms": 1798568242830, "event": "started", "group": "bulk-019", "seq": 28}
+{"driver_ms": 1798568244215, "event": "finished", "group": "bulk-019", "row_count": 13, "seq": 28, "status": "succeeded"}
+{"driver_ms": 1798568244243, "event": "started", "group": "bulk-020", "seq": 29}
+{"driver_ms": 1798568246130, "event": "finished", "group": "bulk-020", "row_count": 13, "seq": 29, "status": "succeeded"}
+{"driver_ms": 1798568246135, "event": "started", "group": "bulk-021", "seq": 30}
+{"driver_ms": 1798568246911, "event": "finished", "group": "bulk-021", "row_count": 13, "seq": 30, "status": "succeeded"}
+{"driver_ms": 1798568246915, "event": "started", "group": "bulk-022", "seq": 31}
+{"driver_ms": 1798568248072, "event": "finished", "group": "bulk-022", "row_count": 13, "seq": 31, "status": "succeeded"}
+{"driver_ms": 1798568248079, "event": "started", "group": "bulk-023", "seq": 32}
+{"driver_ms": 1798568248704, "event": "finished", "group": "bulk-023", "row_count": 13, "seq": 32, "status": "succeeded"}
+{"driver_ms": 1798568248708, "event": "started", "group": "bulk-024", "seq": 33}
+{"driver_ms": 1798568249412, "event": "finished", "group": "bulk-024", "row_count": 13, "seq": 33, "status": "succeeded"}
+{"driver_ms": 1798568249417, "event": "started", "group": "bulk-025", "seq": 34}
+{"driver_ms": 1798568250103, "event": "finished", "group": "bulk-025", "row_count": 13, "seq": 34, "status": "succeeded"}
+{"driver_ms": 1798568250109, "event": "started", "group": "bulk-026", "seq": 35}
+{"driver_ms": 1798568250810, "event": "finished", "group": "bulk-026", "row_count": 13, "seq": 35, "status": "succeeded"}
+{"driver_ms": 1798568250815, "event": "started", "group": "bulk-027", "seq": 36}
+{"driver_ms": 1798568251648, "event": "finished", "group": "bulk-027", "row_count": 13, "seq": 36, "status": "succeeded"}
+{"driver_ms": 1798568251657, "event": "started", "group": "bulk-028", "seq": 37}
+{"driver_ms": 1798568252485, "event": "finished", "group": "bulk-028", "row_count": 13, "seq": 37, "status": "succeeded"}
+{"driver_ms": 1798568252494, "event": "started", "group": "bulk-029", "seq": 38}
+{"driver_ms": 1798568253520, "event": "finished", "group": "bulk-029", "row_count": 13, "seq": 38, "status": "succeeded"}
+{"driver_ms": 1798568253526, "event": "started", "group": "bulk-030", "seq": 39}
+{"driver_ms": 1798568254422, "event": "finished", "group": "bulk-030", "row_count": 13, "seq": 39, "status": "succeeded"}
+{"driver_ms": 1798568254430, "event": "started", "group": "bulk-031", "seq": 40}
+{"driver_ms": 1798568256762, "event": "finished", "group": "bulk-031", "row_count": 13, "seq": 40, "status": "succeeded"}
+{"driver_ms": 1798568256823, "event": "started", "group": "bulk-032", "seq": 41}
+{"driver_ms": 1798568260406, "event": "finished", "group": "bulk-032", "row_count": 13, "seq": 41, "status": "succeeded"}
+{"driver_ms": 1798568260415, "event": "started", "group": "bulk-033", "seq": 42}
+{"driver_ms": 1798568261375, "event": "finished", "group": "bulk-033", "row_count": 13, "seq": 42, "status": "succeeded"}
+{"driver_ms": 1798568261379, "event": "started", "group": "bulk-034", "seq": 43}
+{"driver_ms": 1798568262397, "event": "finished", "group": "bulk-034", "row_count": 13, "seq": 43, "status": "succeeded"}
+{"driver_ms": 1798568262404, "event": "started", "group": "bulk-035", "seq": 44}
+{"driver_ms": 1798568263277, "event": "finished", "group": "bulk-035", "row_count": 13, "seq": 44, "status": "succeeded"}
+{"driver_ms": 1798568263282, "event": "started", "group": "bulk-036", "seq": 45}
+{"driver_ms": 1798568263822, "event": "finished", "group": "bulk-036", "row_count": 13, "seq": 45, "status": "succeeded"}
+{"driver_ms": 1798568263828, "event": "started", "group": "bulk-037", "seq": 46}
+{"driver_ms": 1798568264522, "event": "finished", "group": "bulk-037", "row_count": 13, "seq": 46, "status": "succeeded"}
+{"driver_ms": 1798568264527, "event": "started", "group": "bulk-038", "seq": 47}
+{"driver_ms": 1798568265510, "event": "finished", "group": "bulk-038", "row_count": 13, "seq": 47, "status": "succeeded"}
+{"driver_ms": 1798568265550, "event": "started", "group": "bulk-039", "seq": 48}
+{"driver_ms": 1798568267273, "event": "finished", "group": "bulk-039", "row_count": 13, "seq": 48, "status": "succeeded"}
+{"driver_ms": 1798568267279, "event": "started", "group": "bulk-040", "seq": 49}
+{"driver_ms": 1798568267919, "event": "finished", "group": "bulk-040", "row_count": 13, "seq": 49, "status": "succeeded"}
+{"driver_ms": 1798568267923, "event": "started", "group": "bulk-041", "seq": 50}
+{"driver_ms": 1798568268753, "event": "finished", "group": "bulk-041", "row_count": 13, "seq": 50, "status": "succeeded"}
+{"driver_ms": 1798568268759, "event": "started", "group": "bulk-042", "seq": 51}
+{"driver_ms": 1798568269446, "event": "finished", "group": "bulk-042", "row_count": 13, "seq": 51, "status": "succeeded"}
+{"driver_ms": 1798568269450, "event": "started", "group": "bulk-043", "seq": 52}
+{"driver_ms": 1798568270275, "event": "finished", "group": "bulk-043", "row_count": 13, "seq": 52, "status": "succeeded"}
+{"driver_ms": 1798568270278, "event": "started", "group": "bulk-044", "seq": 53}
+{"driver_ms": 1798568271058, "event": "finished", "group": "bulk-044", "row_count": 13, "seq": 53, "status": "succeeded"}
+{"driver_ms": 1798568271064, "event": "started", "group": "bulk-045", "seq": 54}
+{"driver_ms": 1798568272543, "event": "finished", "group": "bulk-045", "row_count": 13, "seq": 54, "status": "succeeded"}
+{"driver_ms": 1798568272564, "event": "started", "group": "bulk-046", "seq": 55}
+{"driver_ms": 1798568273481, "event": "finished", "group": "bulk-046", "row_count": 13, "seq": 55, "status": "succeeded"}
+{"driver_ms": 1798568273489, "event": "started", "group": "bulk-047", "seq": 56}
+{"driver_ms": 1798568274598, "event": "finished", "group": "bulk-047", "row_count": 13, "seq": 56, "status": "succeeded"}
+{"driver_ms": 1798568274607, "event": "started", "group": "bulk-048", "seq": 57}
+{"driver_ms": 1798568275199, "event": "finished", "group": "bulk-048", "row_count": 13, "seq": 57, "status": "succeeded"}
+{"driver_ms": 1798568275206, "event": "started", "group": "bulk-049", "seq": 58}
+{"driver_ms": 1798568276093, "event": "finished", "group": "bulk-049", "row_count": 13, "seq": 58, "status": "succeeded"}
+{"driver_ms": 1798568277491, "event": "stopped", "group": "session", "seq": 59}

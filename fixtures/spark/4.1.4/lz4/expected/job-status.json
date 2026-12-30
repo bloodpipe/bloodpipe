@@ -1,0 +1,160 @@
+{
+  "groups": {
+    "bulk-000": [
+      {
+        "job_id": 23,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 24,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 25,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 26,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-001": [
+      {
+        "job_id": 27,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 28,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 29,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 30,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "controlled-failure": [
+      {
+        "job_id": 22,
+        "status": "FAILED"
+      }
+    ],
+    "materialise-read": [
+      {
+        "job_id": 15,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 16,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 17,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 18,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 19,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "materialise-write": [
+      {
+        "job_id": 14,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "overlap-a": [
+      {
+        "job_id": 21,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "overlap-b": [
+      {
+        "job_id": 20,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "range-agg": [
+      {
+        "job_id": 0,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 1,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 2,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 3,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 4,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "skew-agg": [
+      {
+        "job_id": 5,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 6,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 7,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 8,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "skew-partitions": [
+      {
+        "job_id": 9,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 10,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 11,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 12,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 13,
+        "status": "SUCCEEDED"
+      }
+    ]
+  },
+  "overlap": {
+    "overlap-a": [
+      1798569348673,
+      1798569354186
+    ],
+    "overlap-b": [
+      1798569348673,
+      1798569352307
+    ],
+    "overlapped": true
+  },
+  "source": "SparkContext.statusTracker on the driver, keyed by job group"
+}

@@ -1,0 +1,171 @@
+{
+  "manifest_version": 1,
+  "case": "abrupt-zstd",
+  "synthetic": true,
+  "captured_utc": "2026-12-29T18:40:42Z",
+  "image": {
+    "repository": "apache/spark",
+    "tag": "4.1.4-scala2.13-java21-python3-ubuntu",
+    "digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+    "reference": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+    "platform": "linux/arm64"
+  },
+  "runtime": {
+    "spark_version": "4.1.4",
+    "scala_version": "2.13.17",
+    "java_version": "21.0.12.1",
+    "java_runtime_version": "21.0.12.1+1-LTS",
+    "java_vendor": "Eclipse Adoptium",
+    "java_version_line": "openjdk version \"21.0.12.1\" 2026-08-18 LTS",
+    "python_version": "3.10.12"
+  },
+  "config": {
+    "event_log": {
+      "spark.eventLog.enabled": "true",
+      "spark.eventLog.dir": "file:///work/out/events",
+      "spark.eventLog.compress": "true",
+      "spark.eventLog.compression.codec": "zstd",
+      "spark.eventLog.rolling.enabled": "false",
+      "spark.eventLog.rolling.maxFileSize": "2m"
+    },
+    "other": {
+      "spark.app.name": "bloodpipe-fixture",
+      "spark.driver.host": "spark-fixture",
+      "spark.master": "local[4,2]",
+      "spark.scheduler.mode": "FIFO",
+      "spark.sql.session.timeZone": "UTC",
+      "spark.sql.shuffle.partitions": "16",
+      "spark.ui.enabled": "false"
+    },
+    "set_before_session_creation": true,
+    "workload_scale": 2,
+    "abrupt_termination": true,
+    "placeholder_user": "fixture",
+    "placeholder_host": "spark-fixture",
+    "container_network": "none"
+  },
+  "layout": {
+    "kind": "single-file",
+    "file": "events/local-1798569592996.zstd.inprogress",
+    "segments": 1,
+    "in_progress_marker": true,
+    "app_id": "local-1798569592996"
+  },
+  "files": [
+    {
+      "path": "events/local-1798569592996.zstd.inprogress",
+      "bytes": 304698,
+      "sha256": "c9f31edc21d9ab3308ecd1d77cf3397cae0c282048369a87e45cbe02407c44c6",
+      "decoded_bytes": 2490160,
+      "decoded_newlines": 738,
+      "decoded_sha256": "6cad75fc6144bd79912becffcc3db12ea73d2ac2b11cd50dbf50ec0db6ca42a7"
+    }
+  ],
+  "expected": {
+    "files": [
+      {
+        "path": "expected/outcomes.jsonl",
+        "bytes": 2220,
+        "sha256": "734d9ea113d342a0acd220f92b6bf402838fce874b027d3d717bf936933ccd29"
+      },
+      {
+        "path": "expected/runtime.json",
+        "bytes": 910,
+        "sha256": "8ea020a4255816fed2524f6be0541654311e9251845e7ac3a1c834fa97463b55"
+      }
+    ],
+    "source": "Recorded by the driver (Python action results, exceptions and SparkContext.statusTracker), never derived from the event log.",
+    "session_stopped_cleanly": false,
+    "job_groups": [
+      {
+        "group": "range-agg",
+        "status": "succeeded",
+        "driver_start_ms": 1798569596564,
+        "driver_end_ms": 1798569600380,
+        "row_count": 97
+      },
+      {
+        "group": "skew-agg",
+        "status": "succeeded",
+        "driver_start_ms": 1798569600384,
+        "driver_end_ms": 1798569606485,
+        "row_count": 11
+      },
+      {
+        "group": "skew-partitions",
+        "status": "succeeded",
+        "driver_start_ms": 1798569606491,
+        "driver_end_ms": 1798569607580,
+        "row_count": 6
+      },
+      {
+        "group": "materialise-write",
+        "status": "succeeded",
+        "driver_start_ms": 1798569607584,
+        "driver_end_ms": 1798569608935,
+        "row_count": 0
+      },
+      {
+        "group": "materialise-read",
+        "status": "succeeded",
+        "driver_start_ms": 1798569608940,
+        "driver_end_ms": 1798569610305,
+        "row_count": 10
+      },
+      {
+        "group": "overlap-b",
+        "status": "succeeded",
+        "driver_start_ms": 1798569610340,
+        "driver_end_ms": 1798569615572,
+        "row_count": 40
+      },
+      {
+        "group": "overlap-a",
+        "status": "succeeded",
+        "driver_start_ms": 1798569610341,
+        "driver_end_ms": 1798569613705,
+        "row_count": 40
+      },
+      {
+        "group": "controlled-failure",
+        "status": "failed",
+        "driver_start_ms": 1798569615580,
+        "driver_end_ms": 1798569616292,
+        "error_class": "Py4JJavaError",
+        "root_cause": "ZeroDivisionError"
+      },
+      {
+        "group": "bulk-000",
+        "status": "succeeded",
+        "driver_start_ms": 1798569616342,
+        "driver_end_ms": 1798569617759,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-001",
+        "status": "succeeded",
+        "driver_start_ms": 1798569617769,
+        "driver_end_ms": 1798569619388,
+        "row_count": 13
+      },
+      {
+        "group": "killed-in-flight",
+        "status": "no-outcome-recorded",
+        "driver_start_ms": 1798569619403
+      }
+    ]
+  },
+  "scripts_sha256": {
+    "fixtures/capture/capture.sh": "00a4354e7777d6bd06ee91446df5cb0c2af8fb787a7252e2cfd0682226009b68",
+    "fixtures/capture/in-container.sh": "edac58d2e879613a08500260bf5c4ea91eedd151b930f2b0a307eaba1e53b6ec",
+    "fixtures/capture/job.py": "847475837f3331cf3b30ec86b01814ca6a301d9964dbe5decd79098022ba6528",
+    "fixtures/capture/decode.py": "af41426364ed92f74c1dea843a443d2a053591193d34e9e8477c638a0b2fa427",
+    "fixtures/capture/manifest.py": "1a7618b3f313e8ed83d257b4acb399f1f4a62cb8b4c772a6ff4fbec308106539",
+    "fixtures/capture/scan.py": "ed3a71676fac615add6d36cdaa94d811ffbb91652df3dcfdff5637b05ec27e02"
+  },
+  "notes": [
+    "Timestamps, application IDs and task timings differ on every capture; assert on structure, counts and expected rows, not on byte equality with a recapture.",
+    "decoded_* values come from Spark's own EventLogFileReader inside the same container.",
+    "The driver JVM was killed with SIGKILL during the killed-in-flight job; no application end event, and the last record or frame may be truncated."
+  ]
+}

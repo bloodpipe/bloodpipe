@@ -1,0 +1,319 @@
+{
+  "manifest_version": 1,
+  "case": "snappy",
+  "synthetic": true,
+  "captured_utc": "2026-12-29T18:23:15Z",
+  "image": {
+    "repository": "apache/spark",
+    "tag": "3.5.10-scala2.12-java17-python3-ubuntu",
+    "digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+    "reference": "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+    "platform": "linux/arm64"
+  },
+  "runtime": {
+    "spark_version": "3.5.10",
+    "scala_version": "2.12.18",
+    "java_version": "17.0.21",
+    "java_runtime_version": "17.0.21+9",
+    "java_vendor": "Eclipse Adoptium",
+    "java_version_line": "openjdk version \"17.0.21\" 2026-10-20",
+    "python_version": "3.10.12"
+  },
+  "config": {
+    "event_log": {
+      "spark.eventLog.enabled": "true",
+      "spark.eventLog.dir": "file:///work/out/events",
+      "spark.eventLog.compress": "true",
+      "spark.eventLog.compression.codec": "snappy",
+      "spark.eventLog.rolling.enabled": "false",
+      "spark.eventLog.rolling.maxFileSize": "10m"
+    },
+    "other": {
+      "spark.app.name": "bloodpipe-fixture",
+      "spark.driver.host": "spark-fixture",
+      "spark.master": "local[4,2]",
+      "spark.scheduler.mode": "FIFO",
+      "spark.sql.session.timeZone": "UTC",
+      "spark.sql.shuffle.partitions": "16",
+      "spark.ui.enabled": "false"
+    },
+    "set_before_session_creation": true,
+    "workload_scale": 2,
+    "abrupt_termination": false,
+    "placeholder_user": "fixture",
+    "placeholder_host": "spark-fixture",
+    "container_network": "none"
+  },
+  "layout": {
+    "kind": "single-file",
+    "file": "events/local-1798568563777.snappy",
+    "segments": 1,
+    "in_progress_marker": false,
+    "app_id": "local-1798568563777"
+  },
+  "files": [
+    {
+      "path": "events/local-1798568563777.snappy",
+      "bytes": 477283,
+      "sha256": "7e2aea0c6d3e73881bb80f6d8fa756501bb09a9076d051314f72d90c20afa04f",
+      "decoded_bytes": 2232745,
+      "decoded_newlines": 652,
+      "decoded_sha256": "94f873ab4625b8f865cd9b1efc41f9bdd62984984563b48d97a2a37a7721dd1e"
+    }
+  ],
+  "expected": {
+    "files": [
+      {
+        "path": "expected/job-status.json",
+        "bytes": 2677,
+        "sha256": "f6b3d622564af41c47338b122326e8ce406fa782753750cc28c9aca853672809"
+      },
+      {
+        "path": "expected/outcomes.jsonl",
+        "bytes": 2211,
+        "sha256": "119a0098ebf61755a1615c497eeac243905abbe7895dfc9d5d53a26754c99a78"
+      },
+      {
+        "path": "expected/results.json",
+        "bytes": 11765,
+        "sha256": "4ceeb7377dde12e3a049285b02401a9ad5f617db85a2f0fc5f994634d0a03142"
+      },
+      {
+        "path": "expected/runtime.json",
+        "bytes": 907,
+        "sha256": "f0c434112c3129f290b02b16cde792581d756fcd5a2d8b55ccf69b9f59b0f87f"
+      }
+    ],
+    "source": "Recorded by the driver (Python action results, exceptions and SparkContext.statusTracker), never derived from the event log.",
+    "session_stopped_cleanly": true,
+    "job_groups": [
+      {
+        "group": "range-agg",
+        "status": "succeeded",
+        "driver_start_ms": 1798568564851,
+        "driver_end_ms": 1798568572474,
+        "row_count": 97,
+        "driver_jobs": [
+          {
+            "job_id": 0,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 1,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 2,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 3,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 4,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "skew-agg",
+        "status": "succeeded",
+        "driver_start_ms": 1798568572481,
+        "driver_end_ms": 1798568580969,
+        "row_count": 11,
+        "driver_jobs": [
+          {
+            "job_id": 5,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 6,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 7,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 8,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "skew-partitions",
+        "status": "succeeded",
+        "driver_start_ms": 1798568580973,
+        "driver_end_ms": 1798568582017,
+        "row_count": 6,
+        "driver_jobs": [
+          {
+            "job_id": 9,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 10,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 11,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 12,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 13,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "materialise-write",
+        "status": "succeeded",
+        "driver_start_ms": 1798568582022,
+        "driver_end_ms": 1798568583212,
+        "row_count": 0,
+        "driver_jobs": [
+          {
+            "job_id": 14,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "materialise-read",
+        "status": "succeeded",
+        "driver_start_ms": 1798568583216,
+        "driver_end_ms": 1798568584020,
+        "row_count": 10,
+        "driver_jobs": [
+          {
+            "job_id": 15,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 16,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 17,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 18,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 19,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "overlap-a",
+        "status": "succeeded",
+        "driver_start_ms": 1798568584035,
+        "driver_end_ms": 1798568586697,
+        "row_count": 40,
+        "driver_jobs": [
+          {
+            "job_id": 20,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "overlap-b",
+        "status": "succeeded",
+        "driver_start_ms": 1798568584035,
+        "driver_end_ms": 1798568588450,
+        "row_count": 40,
+        "driver_jobs": [
+          {
+            "job_id": 21,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "controlled-failure",
+        "status": "failed",
+        "driver_start_ms": 1798568588456,
+        "driver_end_ms": 1798568588909,
+        "error_class": "Py4JJavaError",
+        "root_cause": "ZeroDivisionError",
+        "driver_jobs": [
+          {
+            "job_id": 22,
+            "status": "FAILED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-000",
+        "status": "succeeded",
+        "driver_start_ms": 1798568588954,
+        "driver_end_ms": 1798568589780,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 23,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 24,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 25,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 26,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-001",
+        "status": "succeeded",
+        "driver_start_ms": 1798568589789,
+        "driver_end_ms": 1798568590437,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 27,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 28,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 29,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 30,
+            "status": "SUCCEEDED"
+          }
+        ]
+      }
+    ]
+  },
+  "scripts_sha256": {
+    "fixtures/capture/capture.sh": "00a4354e7777d6bd06ee91446df5cb0c2af8fb787a7252e2cfd0682226009b68",
+    "fixtures/capture/in-container.sh": "edac58d2e879613a08500260bf5c4ea91eedd151b930f2b0a307eaba1e53b6ec",
+    "fixtures/capture/job.py": "847475837f3331cf3b30ec86b01814ca6a301d9964dbe5decd79098022ba6528",
+    "fixtures/capture/decode.py": "af41426364ed92f74c1dea843a443d2a053591193d34e9e8477c638a0b2fa427",
+    "fixtures/capture/manifest.py": "1a7618b3f313e8ed83d257b4acb399f1f4a62cb8b4c772a6ff4fbec308106539",
+    "fixtures/capture/scan.py": "ed3a71676fac615add6d36cdaa94d811ffbb91652df3dcfdff5637b05ec27e02"
+  },
+  "notes": [
+    "Timestamps, application IDs and task timings differ on every capture; assert on structure, counts and expected rows, not on byte equality with a recapture.",
+    "decoded_* values come from Spark's own EventLogFileReader inside the same container."
+  ]
+}

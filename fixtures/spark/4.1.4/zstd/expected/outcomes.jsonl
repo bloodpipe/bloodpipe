@@ -1,0 +1,21 @@
+{"driver_ms": 1798569135127, "event": "started", "group": "range-agg", "seq": 1}
+{"driver_ms": 1798569146386, "event": "finished", "group": "range-agg", "row_count": 97, "seq": 1, "status": "succeeded"}
+{"driver_ms": 1798569146428, "event": "started", "group": "skew-agg", "seq": 2}
+{"driver_ms": 1798569161989, "event": "finished", "group": "skew-agg", "row_count": 11, "seq": 2, "status": "succeeded"}
+{"driver_ms": 1798569162004, "event": "started", "group": "skew-partitions", "seq": 3}
+{"driver_ms": 1798569164556, "event": "finished", "group": "skew-partitions", "row_count": 6, "seq": 3, "status": "succeeded"}
+{"driver_ms": 1798569164569, "event": "started", "group": "materialise-write", "seq": 4}
+{"driver_ms": 1798569166995, "event": "finished", "group": "materialise-write", "row_count": 0, "seq": 4, "status": "succeeded"}
+{"driver_ms": 1798569167007, "event": "started", "group": "materialise-read", "seq": 5}
+{"driver_ms": 1798569168894, "event": "finished", "group": "materialise-read", "row_count": 10, "seq": 5, "status": "succeeded"}
+{"driver_ms": 1798569168904, "event": "started", "group": "overlap-b", "seq": 6}
+{"driver_ms": 1798569168904, "event": "started", "group": "overlap-a", "seq": 7}
+{"driver_ms": 1798569174742, "event": "finished", "group": "overlap-b", "row_count": 40, "seq": 6, "status": "succeeded"}
+{"driver_ms": 1798569177522, "event": "finished", "group": "overlap-a", "row_count": 40, "seq": 7, "status": "succeeded"}
+{"driver_ms": 1798569177528, "event": "started", "group": "controlled-failure", "seq": 8}
+{"driver_ms": 1798569179178, "error_class": "Py4JJavaError", "event": "finished", "group": "controlled-failure", "root_cause": "ZeroDivisionError", "seq": 8, "status": "failed"}
+{"driver_ms": 1798569179236, "event": "started", "group": "bulk-000", "seq": 9}
+{"driver_ms": 1798569180303, "event": "finished", "group": "bulk-000", "row_count": 13, "seq": 9, "status": "succeeded"}
+{"driver_ms": 1798569180318, "event": "started", "group": "bulk-001", "seq": 10}
+{"driver_ms": 1798569182649, "event": "finished", "group": "bulk-001", "row_count": 13, "seq": 10, "status": "succeeded"}
+{"driver_ms": 1798569183485, "event": "stopped", "group": "session", "seq": 11}

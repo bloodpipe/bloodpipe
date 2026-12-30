@@ -1,0 +1,1546 @@
+{
+  "manifest_version": 1,
+  "case": "zstd-rolling",
+  "synthetic": true,
+  "captured_utc": "2026-12-29T18:18:05Z",
+  "image": {
+    "repository": "apache/spark",
+    "tag": "3.5.10-scala2.12-java17-python3-ubuntu",
+    "digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+    "reference": "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+    "platform": "linux/arm64"
+  },
+  "runtime": {
+    "spark_version": "3.5.10",
+    "scala_version": "2.12.18",
+    "java_version": "17.0.21",
+    "java_runtime_version": "17.0.21+9",
+    "java_vendor": "Eclipse Adoptium",
+    "java_version_line": "openjdk version \"17.0.21\" 2026-10-20",
+    "python_version": "3.10.12"
+  },
+  "config": {
+    "event_log": {
+      "spark.eventLog.enabled": "true",
+      "spark.eventLog.dir": "file:///work/out/events",
+      "spark.eventLog.compress": "true",
+      "spark.eventLog.compression.codec": "zstd",
+      "spark.eventLog.rolling.enabled": "true",
+      "spark.eventLog.rolling.maxFileSize": "10m"
+    },
+    "other": {
+      "spark.app.name": "bloodpipe-fixture",
+      "spark.driver.host": "spark-fixture",
+      "spark.master": "local[4,2]",
+      "spark.scheduler.mode": "FIFO",
+      "spark.sql.session.timeZone": "UTC",
+      "spark.sql.shuffle.partitions": "16",
+      "spark.ui.enabled": "false"
+    },
+    "set_before_session_creation": true,
+    "workload_scale": 50,
+    "abrupt_termination": false,
+    "placeholder_user": "fixture",
+    "placeholder_host": "spark-fixture",
+    "container_network": "none"
+  },
+  "layout": {
+    "kind": "rolling-directory",
+    "directory": "events/eventlog_v2_local-1798568102141",
+    "segments": 3,
+    "in_progress_marker": false,
+    "app_id": "local-1798568102141"
+  },
+  "files": [
+    {
+      "path": "events/eventlog_v2_local-1798568102141/.appstatus_local-1798568102141.crc",
+      "bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798568102141/appstatus_local-1798568102141",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "status-marker"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798568102141/events_1_local-1798568102141.zstd",
+      "bytes": 1005448,
+      "sha256": "261d29597e270e1354777e4abb311a7ae0d2f5abfa535f989b1fe93973208986",
+      "decoded_bytes": 10486128,
+      "decoded_newlines": 3561,
+      "decoded_sha256": "30a2e632a1fd9eb64380d665db2bf27d810bfebdd810d1a1c7e6e61fe17985cd"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798568102141/events_2_local-1798568102141.zstd",
+      "bytes": 906350,
+      "sha256": "994b7576fc7f732bdee14673fadfbd1342798440dd3fd379164f5e741f394975",
+      "decoded_bytes": 10485256,
+      "decoded_newlines": 3691,
+      "decoded_sha256": "3ea364c422ca78b484e1450ee1ca786d6ec8066250ce9f07ec32ff93a7192e4a"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798568102141/events_3_local-1798568102141.zstd",
+      "bytes": 263264,
+      "sha256": "dd4d3abb2ccfb90696caa5580e4229b45be08fef0ee66dd31f0668c29c879efa",
+      "decoded_bytes": 2964512,
+      "decoded_newlines": 1032,
+      "decoded_sha256": "48eec395d81532cf682c5bf0bd772c685bda75b6ceefa1cf51dc77686cf500c2"
+    }
+  ],
+  "expected": {
+    "files": [
+      {
+        "path": "expected/job-status.json",
+        "bytes": 17200,
+        "sha256": "1573f9723f93fc18403f990253b430fac23d4f9edfdb51bcb59a67c51365b4a4"
+      },
+      {
+        "path": "expected/outcomes.jsonl",
+        "bytes": 11955,
+        "sha256": "1375726d8af1232c7c7dbf043a66c6145107e77ac87a77d854f7cd22000be804"
+      },
+      {
+        "path": "expected/results.json",
+        "bytes": 33461,
+        "sha256": "37c7a410a23d6e137c5e590da4ab59d8d5ed9f6d51485e5fbbc79370e76be2c2"
+      },
+      {
+        "path": "expected/runtime.json",
+        "bytes": 905,
+        "sha256": "c16c4078354c787cadb336f57e6ff6ccd832fac89bd5fe6758677c0874d97493"
+      }
+    ],
+    "source": "Recorded by the driver (Python action results, exceptions and SparkContext.statusTracker), never derived from the event log.",
+    "session_stopped_cleanly": true,
+    "job_groups": [
+      {
+        "group": "range-agg",
+        "status": "succeeded",
+        "driver_start_ms": 1798568104661,
+        "driver_end_ms": 1798568126976,
+        "row_count": 97,
+        "driver_jobs": [
+          {
+            "job_id": 0,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 1,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 2,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 3,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 4,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "skew-agg",
+        "status": "succeeded",
+        "driver_start_ms": 1798568126983,
+        "driver_end_ms": 1798568160340,
+        "row_count": 11,
+        "driver_jobs": [
+          {
+            "job_id": 5,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 6,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 7,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 8,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "skew-partitions",
+        "status": "succeeded",
+        "driver_start_ms": 1798568160372,
+        "driver_end_ms": 1798568166037,
+        "row_count": 6,
+        "driver_jobs": [
+          {
+            "job_id": 9,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 10,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 11,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 12,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 13,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "materialise-write",
+        "status": "succeeded",
+        "driver_start_ms": 1798568166165,
+        "driver_end_ms": 1798568175158,
+        "row_count": 0,
+        "driver_jobs": [
+          {
+            "job_id": 14,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "materialise-read",
+        "status": "succeeded",
+        "driver_start_ms": 1798568175190,
+        "driver_end_ms": 1798568179772,
+        "row_count": 10,
+        "driver_jobs": [
+          {
+            "job_id": 15,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 16,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 17,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 18,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 19,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "overlap-a",
+        "status": "succeeded",
+        "driver_start_ms": 1798568179789,
+        "driver_end_ms": 1798568187912,
+        "row_count": 40,
+        "driver_jobs": [
+          {
+            "job_id": 21,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "overlap-b",
+        "status": "succeeded",
+        "driver_start_ms": 1798568179789,
+        "driver_end_ms": 1798568186042,
+        "row_count": 40,
+        "driver_jobs": [
+          {
+            "job_id": 20,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "controlled-failure",
+        "status": "failed",
+        "driver_start_ms": 1798568187919,
+        "driver_end_ms": 1798568191082,
+        "error_class": "Py4JJavaError",
+        "root_cause": "ZeroDivisionError",
+        "driver_jobs": [
+          {
+            "job_id": 22,
+            "status": "FAILED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-000",
+        "status": "succeeded",
+        "driver_start_ms": 1798568191161,
+        "driver_end_ms": 1798568199633,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 23,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 24,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 25,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 26,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-001",
+        "status": "succeeded",
+        "driver_start_ms": 1798568199669,
+        "driver_end_ms": 1798568202258,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 27,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 28,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 29,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 30,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-002",
+        "status": "succeeded",
+        "driver_start_ms": 1798568202264,
+        "driver_end_ms": 1798568207963,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 31,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 32,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 33,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 34,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-003",
+        "status": "succeeded",
+        "driver_start_ms": 1798568207973,
+        "driver_end_ms": 1798568211287,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 35,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 36,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 37,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 38,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-004",
+        "status": "succeeded",
+        "driver_start_ms": 1798568211295,
+        "driver_end_ms": 1798568215936,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 39,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 40,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 41,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 42,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-005",
+        "status": "succeeded",
+        "driver_start_ms": 1798568215942,
+        "driver_end_ms": 1798568223444,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 43,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 44,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 45,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 46,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-006",
+        "status": "succeeded",
+        "driver_start_ms": 1798568223452,
+        "driver_end_ms": 1798568225082,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 47,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 48,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 49,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 50,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-007",
+        "status": "succeeded",
+        "driver_start_ms": 1798568225092,
+        "driver_end_ms": 1798568226654,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 51,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 52,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 53,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 54,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-008",
+        "status": "succeeded",
+        "driver_start_ms": 1798568226660,
+        "driver_end_ms": 1798568227797,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 55,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 56,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 57,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 58,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-009",
+        "status": "succeeded",
+        "driver_start_ms": 1798568227805,
+        "driver_end_ms": 1798568229260,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 59,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 60,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 61,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 62,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-010",
+        "status": "succeeded",
+        "driver_start_ms": 1798568229265,
+        "driver_end_ms": 1798568230420,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 63,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 64,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 65,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 66,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-011",
+        "status": "succeeded",
+        "driver_start_ms": 1798568230428,
+        "driver_end_ms": 1798568231916,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 67,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 68,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 69,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 70,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-012",
+        "status": "succeeded",
+        "driver_start_ms": 1798568231923,
+        "driver_end_ms": 1798568233756,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 71,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 72,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 73,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 74,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-013",
+        "status": "succeeded",
+        "driver_start_ms": 1798568233764,
+        "driver_end_ms": 1798568234940,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 75,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 76,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 77,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 78,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-014",
+        "status": "succeeded",
+        "driver_start_ms": 1798568234954,
+        "driver_end_ms": 1798568236682,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 79,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 80,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 81,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 82,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-015",
+        "status": "succeeded",
+        "driver_start_ms": 1798568236695,
+        "driver_end_ms": 1798568238107,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 83,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 84,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 85,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 86,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-016",
+        "status": "succeeded",
+        "driver_start_ms": 1798568238174,
+        "driver_end_ms": 1798568239821,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 87,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 88,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 89,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 90,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-017",
+        "status": "succeeded",
+        "driver_start_ms": 1798568239831,
+        "driver_end_ms": 1798568240750,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 91,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 92,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 93,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 94,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-018",
+        "status": "succeeded",
+        "driver_start_ms": 1798568240757,
+        "driver_end_ms": 1798568242807,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 95,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 96,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 97,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 98,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-019",
+        "status": "succeeded",
+        "driver_start_ms": 1798568242830,
+        "driver_end_ms": 1798568244215,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 99,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 100,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 101,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 102,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-020",
+        "status": "succeeded",
+        "driver_start_ms": 1798568244243,
+        "driver_end_ms": 1798568246130,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 103,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 104,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 105,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 106,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-021",
+        "status": "succeeded",
+        "driver_start_ms": 1798568246135,
+        "driver_end_ms": 1798568246911,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 107,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 108,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 109,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 110,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-022",
+        "status": "succeeded",
+        "driver_start_ms": 1798568246915,
+        "driver_end_ms": 1798568248072,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 111,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 112,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 113,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 114,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-023",
+        "status": "succeeded",
+        "driver_start_ms": 1798568248079,
+        "driver_end_ms": 1798568248704,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 115,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 116,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 117,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 118,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-024",
+        "status": "succeeded",
+        "driver_start_ms": 1798568248708,
+        "driver_end_ms": 1798568249412,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 119,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 120,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 121,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 122,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-025",
+        "status": "succeeded",
+        "driver_start_ms": 1798568249417,
+        "driver_end_ms": 1798568250103,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 123,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 124,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 125,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 126,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-026",
+        "status": "succeeded",
+        "driver_start_ms": 1798568250109,
+        "driver_end_ms": 1798568250810,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 127,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 128,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 129,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 130,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-027",
+        "status": "succeeded",
+        "driver_start_ms": 1798568250815,
+        "driver_end_ms": 1798568251648,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 131,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 132,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 133,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 134,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-028",
+        "status": "succeeded",
+        "driver_start_ms": 1798568251657,
+        "driver_end_ms": 1798568252485,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 135,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 136,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 137,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 138,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-029",
+        "status": "succeeded",
+        "driver_start_ms": 1798568252494,
+        "driver_end_ms": 1798568253520,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 139,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 140,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 141,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 142,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-030",
+        "status": "succeeded",
+        "driver_start_ms": 1798568253526,
+        "driver_end_ms": 1798568254422,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 143,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 144,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 145,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 146,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-031",
+        "status": "succeeded",
+        "driver_start_ms": 1798568254430,
+        "driver_end_ms": 1798568256762,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 147,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 148,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 149,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 150,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-032",
+        "status": "succeeded",
+        "driver_start_ms": 1798568256823,
+        "driver_end_ms": 1798568260406,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 151,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 152,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 153,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 154,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-033",
+        "status": "succeeded",
+        "driver_start_ms": 1798568260415,
+        "driver_end_ms": 1798568261375,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 155,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 156,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 157,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 158,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-034",
+        "status": "succeeded",
+        "driver_start_ms": 1798568261379,
+        "driver_end_ms": 1798568262397,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 159,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 160,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 161,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 162,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-035",
+        "status": "succeeded",
+        "driver_start_ms": 1798568262404,
+        "driver_end_ms": 1798568263277,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 163,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 164,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 165,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 166,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-036",
+        "status": "succeeded",
+        "driver_start_ms": 1798568263282,
+        "driver_end_ms": 1798568263822,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 167,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 168,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 169,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 170,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-037",
+        "status": "succeeded",
+        "driver_start_ms": 1798568263828,
+        "driver_end_ms": 1798568264522,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 171,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 172,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 173,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 174,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-038",
+        "status": "succeeded",
+        "driver_start_ms": 1798568264527,
+        "driver_end_ms": 1798568265510,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 175,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 176,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 177,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 178,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-039",
+        "status": "succeeded",
+        "driver_start_ms": 1798568265550,
+        "driver_end_ms": 1798568267273,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 179,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 180,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 181,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 182,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-040",
+        "status": "succeeded",
+        "driver_start_ms": 1798568267279,
+        "driver_end_ms": 1798568267919,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 183,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 184,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 185,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 186,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-041",
+        "status": "succeeded",
+        "driver_start_ms": 1798568267923,
+        "driver_end_ms": 1798568268753,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 187,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 188,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 189,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 190,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-042",
+        "status": "succeeded",
+        "driver_start_ms": 1798568268759,
+        "driver_end_ms": 1798568269446,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 191,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 192,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 193,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 194,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-043",
+        "status": "succeeded",
+        "driver_start_ms": 1798568269450,
+        "driver_end_ms": 1798568270275,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 195,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 196,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 197,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 198,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-044",
+        "status": "succeeded",
+        "driver_start_ms": 1798568270278,
+        "driver_end_ms": 1798568271058,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 199,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 200,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 201,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 202,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-045",
+        "status": "succeeded",
+        "driver_start_ms": 1798568271064,
+        "driver_end_ms": 1798568272543,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 203,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 204,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 205,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 206,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-046",
+        "status": "succeeded",
+        "driver_start_ms": 1798568272564,
+        "driver_end_ms": 1798568273481,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 207,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 208,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 209,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 210,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-047",
+        "status": "succeeded",
+        "driver_start_ms": 1798568273489,
+        "driver_end_ms": 1798568274598,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 211,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 212,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 213,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 214,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-048",
+        "status": "succeeded",
+        "driver_start_ms": 1798568274607,
+        "driver_end_ms": 1798568275199,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 215,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 216,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 217,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 218,
+            "status": "SUCCEEDED"
+          }
+        ]
+      },
+      {
+        "group": "bulk-049",
+        "status": "succeeded",
+        "driver_start_ms": 1798568275206,
+        "driver_end_ms": 1798568276093,
+        "row_count": 13,
+        "driver_jobs": [
+          {
+            "job_id": 219,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 220,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 221,
+            "status": "SUCCEEDED"
+          },
+          {
+            "job_id": 222,
+            "status": "SUCCEEDED"
+          }
+        ]
+      }
+    ]
+  },
+  "scripts_sha256": {
+    "fixtures/capture/capture.sh": "00a4354e7777d6bd06ee91446df5cb0c2af8fb787a7252e2cfd0682226009b68",
+    "fixtures/capture/in-container.sh": "edac58d2e879613a08500260bf5c4ea91eedd151b930f2b0a307eaba1e53b6ec",
+    "fixtures/capture/job.py": "847475837f3331cf3b30ec86b01814ca6a301d9964dbe5decd79098022ba6528",
+    "fixtures/capture/decode.py": "af41426364ed92f74c1dea843a443d2a053591193d34e9e8477c638a0b2fa427",
+    "fixtures/capture/manifest.py": "1a7618b3f313e8ed83d257b4acb399f1f4a62cb8b4c772a6ff4fbec308106539",
+    "fixtures/capture/scan.py": "ed3a71676fac615add6d36cdaa94d811ffbb91652df3dcfdff5637b05ec27e02"
+  },
+  "notes": [
+    "Timestamps, application IDs and task timings differ on every capture; assert on structure, counts and expected rows, not on byte equality with a recapture.",
+    "decoded_* values come from Spark's own EventLogFileReader inside the same container."
+  ]
+}

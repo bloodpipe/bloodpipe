@@ -1,0 +1,4 @@
+# Staging area for capture.sh; never committed.
+/.work/
+# Generated captures too large to commit; regenerate with capture.sh.
+/generated/

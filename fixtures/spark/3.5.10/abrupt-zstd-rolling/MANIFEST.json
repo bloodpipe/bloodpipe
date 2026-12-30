@@ -1,0 +1,534 @@
+{
+  "manifest_version": 1,
+  "case": "abrupt-zstd-rolling",
+  "synthetic": true,
+  "captured_utc": "2026-12-29T18:28:16Z",
+  "image": {
+    "repository": "apache/spark",
+    "tag": "3.5.10-scala2.12-java17-python3-ubuntu",
+    "digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+    "reference": "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+    "platform": "linux/arm64"
+  },
+  "runtime": {
+    "spark_version": "3.5.10",
+    "scala_version": "2.12.18",
+    "java_version": "17.0.21",
+    "java_runtime_version": "17.0.21+9",
+    "java_vendor": "Eclipse Adoptium",
+    "java_version_line": "openjdk version \"17.0.21\" 2026-10-20",
+    "python_version": "3.10.12"
+  },
+  "config": {
+    "event_log": {
+      "spark.eventLog.enabled": "true",
+      "spark.eventLog.dir": "file:///work/out/events",
+      "spark.eventLog.compress": "true",
+      "spark.eventLog.compression.codec": "zstd",
+      "spark.eventLog.rolling.enabled": "true",
+      "spark.eventLog.rolling.maxFileSize": "10m"
+    },
+    "other": {
+      "spark.app.name": "bloodpipe-fixture",
+      "spark.driver.host": "spark-fixture",
+      "spark.master": "local[4,2]",
+      "spark.scheduler.mode": "FIFO",
+      "spark.sql.session.timeZone": "UTC",
+      "spark.sql.shuffle.partitions": "16",
+      "spark.ui.enabled": "false"
+    },
+    "set_before_session_creation": true,
+    "workload_scale": 50,
+    "abrupt_termination": true,
+    "placeholder_user": "fixture",
+    "placeholder_host": "spark-fixture",
+    "container_network": "none"
+  },
+  "layout": {
+    "kind": "rolling-directory",
+    "directory": "events/eventlog_v2_local-1798568791302",
+    "segments": 3,
+    "in_progress_marker": true,
+    "app_id": "local-1798568791302"
+  },
+  "files": [
+    {
+      "path": "events/eventlog_v2_local-1798568791302/.appstatus_local-1798568791302.inprogress.crc",
+      "bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798568791302/appstatus_local-1798568791302.inprogress",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "status-marker"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798568791302/events_1_local-1798568791302.zstd",
+      "bytes": 995924,
+      "sha256": "48207ff30ff13bd1d8a405770492b59a21981bb98a014ca4d3b6cf19ee4a563a",
+      "decoded_bytes": 10484819,
+      "decoded_newlines": 3566,
+      "decoded_sha256": "fcd273148b9e0e70e7481373d9de31bc329981288965e3761e328d591addb24d"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798568791302/events_2_local-1798568791302.zstd",
+      "bytes": 904604,
+      "sha256": "7aa2f4d9a8e9a3bf978ec943917af930bce459fed7811e933565091cf547000a",
+      "decoded_bytes": 10487133,
+      "decoded_newlines": 3705,
+      "decoded_sha256": "f8da22e81733dbf65fea5bc1614b0fd70ca62cdd52e19a028f9eaa2cc9d313e8"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798568791302/events_3_local-1798568791302.zstd",
+      "bytes": 274559,
+      "sha256": "cf7633c34d272a6dc68b60aba835572f68b1f6d1230f6bcab0b1e542206b3d19",
+      "decoded_bytes": 3316839,
+      "decoded_newlines": 1261,
+      "decoded_sha256": "4694b96f466a8be8fef89b1c7534c7f9e4d1f9dd8968f17a3b0b5b39facb0904"
+    }
+  ],
+  "expected": {
+    "files": [
+      {
+        "path": "expected/outcomes.jsonl",
+        "bytes": 11964,
+        "sha256": "716da2761383d570542129e8ab24b19bfb0cd95502a4b7e37d49917b32d2ab49"
+      },
+      {
+        "path": "expected/runtime.json",
+        "bytes": 904,
+        "sha256": "f1d854a974e7974efba06b6075b9352ae9f9fa067996ba69a5ec63414392e789"
+      }
+    ],
+    "source": "Recorded by the driver (Python action results, exceptions and SparkContext.statusTracker), never derived from the event log.",
+    "session_stopped_cleanly": false,
+    "job_groups": [
+      {
+        "group": "range-agg",
+        "status": "succeeded",
+        "driver_start_ms": 1798568793244,
+        "driver_end_ms": 1798568805068,
+        "row_count": 97
+      },
+      {
+        "group": "skew-agg",
+        "status": "succeeded",
+        "driver_start_ms": 1798568805076,
+        "driver_end_ms": 1798568814570,
+        "row_count": 11
+      },
+      {
+        "group": "skew-partitions",
+        "status": "succeeded",
+        "driver_start_ms": 1798568814580,
+        "driver_end_ms": 1798568816557,
+        "row_count": 6
+      },
+      {
+        "group": "materialise-write",
+        "status": "succeeded",
+        "driver_start_ms": 1798568816571,
+        "driver_end_ms": 1798568818384,
+        "row_count": 0
+      },
+      {
+        "group": "materialise-read",
+        "status": "succeeded",
+        "driver_start_ms": 1798568818389,
+        "driver_end_ms": 1798568819626,
+        "row_count": 10
+      },
+      {
+        "group": "overlap-b",
+        "status": "succeeded",
+        "driver_start_ms": 1798568819641,
+        "driver_end_ms": 1798568824132,
+        "row_count": 40
+      },
+      {
+        "group": "overlap-a",
+        "status": "succeeded",
+        "driver_start_ms": 1798568819641,
+        "driver_end_ms": 1798568822445,
+        "row_count": 40
+      },
+      {
+        "group": "controlled-failure",
+        "status": "failed",
+        "driver_start_ms": 1798568824137,
+        "driver_end_ms": 1798568824766,
+        "error_class": "Py4JJavaError",
+        "root_cause": "ZeroDivisionError"
+      },
+      {
+        "group": "bulk-000",
+        "status": "succeeded",
+        "driver_start_ms": 1798568824814,
+        "driver_end_ms": 1798568825988,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-001",
+        "status": "succeeded",
+        "driver_start_ms": 1798568826003,
+        "driver_end_ms": 1798568827648,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-002",
+        "status": "succeeded",
+        "driver_start_ms": 1798568827652,
+        "driver_end_ms": 1798568829027,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-003",
+        "status": "succeeded",
+        "driver_start_ms": 1798568829039,
+        "driver_end_ms": 1798568830307,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-004",
+        "status": "succeeded",
+        "driver_start_ms": 1798568830312,
+        "driver_end_ms": 1798568831521,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-005",
+        "status": "succeeded",
+        "driver_start_ms": 1798568831531,
+        "driver_end_ms": 1798568832913,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-006",
+        "status": "succeeded",
+        "driver_start_ms": 1798568832938,
+        "driver_end_ms": 1798568834584,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-007",
+        "status": "succeeded",
+        "driver_start_ms": 1798568834595,
+        "driver_end_ms": 1798568835993,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-008",
+        "status": "succeeded",
+        "driver_start_ms": 1798568836016,
+        "driver_end_ms": 1798568837485,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-009",
+        "status": "succeeded",
+        "driver_start_ms": 1798568837500,
+        "driver_end_ms": 1798568838623,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-010",
+        "status": "succeeded",
+        "driver_start_ms": 1798568838630,
+        "driver_end_ms": 1798568839930,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-011",
+        "status": "succeeded",
+        "driver_start_ms": 1798568839934,
+        "driver_end_ms": 1798568841006,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-012",
+        "status": "succeeded",
+        "driver_start_ms": 1798568841020,
+        "driver_end_ms": 1798568841909,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-013",
+        "status": "succeeded",
+        "driver_start_ms": 1798568841921,
+        "driver_end_ms": 1798568842854,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-014",
+        "status": "succeeded",
+        "driver_start_ms": 1798568842882,
+        "driver_end_ms": 1798568843789,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-015",
+        "status": "succeeded",
+        "driver_start_ms": 1798568843806,
+        "driver_end_ms": 1798568844875,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-016",
+        "status": "succeeded",
+        "driver_start_ms": 1798568844901,
+        "driver_end_ms": 1798568846218,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-017",
+        "status": "succeeded",
+        "driver_start_ms": 1798568846227,
+        "driver_end_ms": 1798568847050,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-018",
+        "status": "succeeded",
+        "driver_start_ms": 1798568847057,
+        "driver_end_ms": 1798568847843,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-019",
+        "status": "succeeded",
+        "driver_start_ms": 1798568847850,
+        "driver_end_ms": 1798568848545,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-020",
+        "status": "succeeded",
+        "driver_start_ms": 1798568848552,
+        "driver_end_ms": 1798568849384,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-021",
+        "status": "succeeded",
+        "driver_start_ms": 1798568849395,
+        "driver_end_ms": 1798568850391,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-022",
+        "status": "succeeded",
+        "driver_start_ms": 1798568850400,
+        "driver_end_ms": 1798568851292,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-023",
+        "status": "succeeded",
+        "driver_start_ms": 1798568851299,
+        "driver_end_ms": 1798568852010,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-024",
+        "status": "succeeded",
+        "driver_start_ms": 1798568852016,
+        "driver_end_ms": 1798568852813,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-025",
+        "status": "succeeded",
+        "driver_start_ms": 1798568852818,
+        "driver_end_ms": 1798568853502,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-026",
+        "status": "succeeded",
+        "driver_start_ms": 1798568853507,
+        "driver_end_ms": 1798568854237,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-027",
+        "status": "succeeded",
+        "driver_start_ms": 1798568854248,
+        "driver_end_ms": 1798568854985,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-028",
+        "status": "succeeded",
+        "driver_start_ms": 1798568854988,
+        "driver_end_ms": 1798568855721,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-029",
+        "status": "succeeded",
+        "driver_start_ms": 1798568855725,
+        "driver_end_ms": 1798568856454,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-030",
+        "status": "succeeded",
+        "driver_start_ms": 1798568856462,
+        "driver_end_ms": 1798568857533,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-031",
+        "status": "succeeded",
+        "driver_start_ms": 1798568857538,
+        "driver_end_ms": 1798568858213,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-032",
+        "status": "succeeded",
+        "driver_start_ms": 1798568858220,
+        "driver_end_ms": 1798568858902,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-033",
+        "status": "succeeded",
+        "driver_start_ms": 1798568858913,
+        "driver_end_ms": 1798568859642,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-034",
+        "status": "succeeded",
+        "driver_start_ms": 1798568859656,
+        "driver_end_ms": 1798568860276,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-035",
+        "status": "succeeded",
+        "driver_start_ms": 1798568860283,
+        "driver_end_ms": 1798568860932,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-036",
+        "status": "succeeded",
+        "driver_start_ms": 1798568860939,
+        "driver_end_ms": 1798568861848,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-037",
+        "status": "succeeded",
+        "driver_start_ms": 1798568861852,
+        "driver_end_ms": 1798568862504,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-038",
+        "status": "succeeded",
+        "driver_start_ms": 1798568862523,
+        "driver_end_ms": 1798568863347,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-039",
+        "status": "succeeded",
+        "driver_start_ms": 1798568863352,
+        "driver_end_ms": 1798568864052,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-040",
+        "status": "succeeded",
+        "driver_start_ms": 1798568864057,
+        "driver_end_ms": 1798568864597,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-041",
+        "status": "succeeded",
+        "driver_start_ms": 1798568864602,
+        "driver_end_ms": 1798568865371,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-042",
+        "status": "succeeded",
+        "driver_start_ms": 1798568865381,
+        "driver_end_ms": 1798568866220,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-043",
+        "status": "succeeded",
+        "driver_start_ms": 1798568866224,
+        "driver_end_ms": 1798568867386,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-044",
+        "status": "succeeded",
+        "driver_start_ms": 1798568867389,
+        "driver_end_ms": 1798568868011,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-045",
+        "status": "succeeded",
+        "driver_start_ms": 1798568868021,
+        "driver_end_ms": 1798568868853,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-046",
+        "status": "succeeded",
+        "driver_start_ms": 1798568868868,
+        "driver_end_ms": 1798568869520,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-047",
+        "status": "succeeded",
+        "driver_start_ms": 1798568869524,
+        "driver_end_ms": 1798568870107,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-048",
+        "status": "succeeded",
+        "driver_start_ms": 1798568870116,
+        "driver_end_ms": 1798568870891,
+        "row_count": 13
+      },
+      {
+        "group": "bulk-049",
+        "status": "succeeded",
+        "driver_start_ms": 1798568870896,
+        "driver_end_ms": 1798568872338,
+        "row_count": 13
+      },
+      {
+        "group": "killed-in-flight",
+        "status": "no-outcome-recorded",
+        "driver_start_ms": 1798568872346
+      }
+    ]
+  },
+  "scripts_sha256": {
+    "fixtures/capture/capture.sh": "00a4354e7777d6bd06ee91446df5cb0c2af8fb787a7252e2cfd0682226009b68",
+    "fixtures/capture/in-container.sh": "edac58d2e879613a08500260bf5c4ea91eedd151b930f2b0a307eaba1e53b6ec",
+    "fixtures/capture/job.py": "847475837f3331cf3b30ec86b01814ca6a301d9964dbe5decd79098022ba6528",
+    "fixtures/capture/decode.py": "af41426364ed92f74c1dea843a443d2a053591193d34e9e8477c638a0b2fa427",
+    "fixtures/capture/manifest.py": "1a7618b3f313e8ed83d257b4acb399f1f4a62cb8b4c772a6ff4fbec308106539",
+    "fixtures/capture/scan.py": "ed3a71676fac615add6d36cdaa94d811ffbb91652df3dcfdff5637b05ec27e02"
+  },
+  "notes": [
+    "Timestamps, application IDs and task timings differ on every capture; assert on structure, counts and expected rows, not on byte equality with a recapture.",
+    "decoded_* values come from Spark's own EventLogFileReader inside the same container.",
+    "The driver JVM was killed with SIGKILL during the killed-in-flight job; no application end event, and the last record or frame may be truncated."
+  ]
+}

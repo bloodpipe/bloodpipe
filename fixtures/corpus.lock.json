@@ -1,0 +1,984 @@
+{
+ "lock_version": 1,
+ "locked_utc": "2026-12-29T18:28:52Z",
+ "sources": {
+  "apache-spark-events": {
+   "commit": "45b9b176e6e27f530a86ac5421b03865b7ea6287",
+   "files": [
+    {
+     "bytes": 128753,
+     "path": "core/src/test/resources/spark-events/app-20161115172038-0000",
+     "sha256": "324ec02895ed3632df6025942f86c988797e7265bd9be3a4de335f69dcb47483"
+    },
+    {
+     "bytes": 124524,
+     "path": "core/src/test/resources/spark-events/app-20161116163331-0000",
+     "sha256": "0ccbfa99c490405b44886d94c5380d66ed772fd37727d00610d67c0511c39793"
+    },
+    {
+     "bytes": 113930,
+     "path": "core/src/test/resources/spark-events/app-20180109111548-0000",
+     "sha256": "bcb66360493c2e6b7093bb4d69c73a90084c9785bf597e44f567a0ab2d77e76d"
+    },
+    {
+     "bytes": 266506,
+     "path": "core/src/test/resources/spark-events/app-20200706201101-0003",
+     "sha256": "4d8735070c0690f09f8e757cd1d9349876d5ed62c28a4261f095fbdc607add73"
+    },
+    {
+     "bytes": 123216,
+     "path": "core/src/test/resources/spark-events/application_1516285256255_0012",
+     "sha256": "7f7169b9bcea8e6c7eaffa5f15c4f1f86492ac7e6e171c29d1ddf0e523d06064"
+    },
+    {
+     "bytes": 126034,
+     "path": "core/src/test/resources/spark-events/application_1553914137147_0018",
+     "sha256": "7e056e2bc07047800aff9730fa2c2128cbc86d86d5c2848c43f8acc7532d99bd"
+    },
+    {
+     "bytes": 81433,
+     "path": "core/src/test/resources/spark-events/application_1555004656427_0144",
+     "sha256": "a89d32bdb0418b53dd81de223b49025391beffd702cb3c6a2e696d21794badb8"
+    },
+    {
+     "bytes": 25925,
+     "path": "core/src/test/resources/spark-events/application_1578436911597_0052",
+     "sha256": "dd3e3b065a559bc2addd123025f992d7e3cf7436173ec202363fd5d97fcc20fc"
+    },
+    {
+     "bytes": 63358,
+     "path": "core/src/test/resources/spark-events/application_1628109047826_1317105",
+     "sha256": "cece39c18753dcb3f43e246e6ed619fdb3f259919ef727de904e675dfbe9ce15"
+    },
+    {
+     "bytes": 66699,
+     "path": "core/src/test/resources/spark-events/local-1422981759269",
+     "sha256": "ecce03a2e2fc419f8edbcc6b62b236763d782be2b2ce638f8f2901c249cfff3f"
+    },
+    {
+     "bytes": 68182,
+     "path": "core/src/test/resources/spark-events/local-1422981780767",
+     "sha256": "c40d196fdc29a6e1ca52c27eb6479db39b3c081621b1982ee1587361f8e356bc"
+    },
+    {
+     "bytes": 66699,
+     "path": "core/src/test/resources/spark-events/local-1425081759269",
+     "sha256": "da730d5f59902c32061cbaf24c608e73c601a717939a0a605225197ba5152bbd"
+    },
+    {
+     "bytes": 17462,
+     "path": "core/src/test/resources/spark-events/local-1426533911241",
+     "sha256": "ec329f45b614f62b749e85caa4c9d366c020d6bf2e299cecbc437c532354b6d4"
+    },
+    {
+     "bytes": 17462,
+     "path": "core/src/test/resources/spark-events/local-1426633911242",
+     "sha256": "c88c85268570cdfcca4f1fccdafea7ba963b0f63ba500d38cff92f308d26993a"
+    },
+    {
+     "bytes": 137901,
+     "path": "core/src/test/resources/spark-events/local-1430917381534",
+     "sha256": "6f0b494d9459dd793150e22cb318206d2f12c917a8e6d7bde7ee6fd14e75b2e0"
+    },
+    {
+     "bytes": 5223,
+     "path": "core/src/test/resources/spark-events/local-1430917381535_1",
+     "sha256": "e5f2a1efef2d79f1be171a10e4536d6aadb3fb102a8a3c890f4959194a690759"
+    },
+    {
+     "bytes": 5223,
+     "path": "core/src/test/resources/spark-events/local-1430917381535_2",
+     "sha256": "7ba81c4af3ac99d3b968f75c969ad5bf85f0ce40408848f43eea730a8ecd011e"
+    },
+    {
+     "bytes": 412749,
+     "path": "core/src/test/resources/spark-events/local-1642039451826",
+     "sha256": "0c25fec1b2ec03b1856d463dd934ab86b7af5c4ac921b4413b8fa4f463b119ba"
+    }
+   ],
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "licence_file_sha256": "b8ea0873b8410497804dbb19dac00ffa5017d2ab33582b9e7ce46692fa4a0da1",
+   "paths": [
+    "core/src/test/resources/spark-events"
+   ],
+   "redaction_review": "not reviewed",
+   "ref": "v4.1.4",
+   "repo": "apache/spark",
+   "url": "https://github.com/apache/spark"
+  },
+  "apache-spark-events-broken": {
+   "commit": "45b9b176e6e27f530a86ac5421b03865b7ea6287",
+   "files": [
+    {
+     "bytes": 103251,
+     "path": "core/src/test/resources/spark-events-broken/last-attempt-incomplete/application_1656321732247_0006_1",
+     "sha256": "aee486654212c450e82ed728a71d76f5308ce2eaaf874a2055604d665418205f"
+    },
+    {
+     "bytes": 103185,
+     "path": "core/src/test/resources/spark-events-broken/last-attempt-incomplete/application_1656321732247_0006_2",
+     "sha256": "61bdfda0d92f4ae2a9a173f94b6e05f3462da47ddef56eb9cff4099f4e344dd7"
+    },
+    {
+     "bytes": 103185,
+     "path": "core/src/test/resources/spark-events-broken/previous-attempt-incomplete/application_1656321732247_0006_1",
+     "sha256": "b6f4cdcdf3e22d14fbb8f391af071a6b0361fd48a5ad965035d3aed29a1264ed"
+    },
+    {
+     "bytes": 103251,
+     "path": "core/src/test/resources/spark-events-broken/previous-attempt-incomplete/application_1656321732247_0006_2",
+     "sha256": "d9b57d2ff9e212a5501ba789e9653b2497d466aa90fca6b8036c110aa1ca6327"
+    }
+   ],
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "licence_file_sha256": "b8ea0873b8410497804dbb19dac00ffa5017d2ab33582b9e7ce46692fa4a0da1",
+   "paths": [
+    "core/src/test/resources/spark-events-broken"
+   ],
+   "redaction_review": "not reviewed",
+   "ref": "v4.1.4",
+   "repo": "apache/spark",
+   "url": "https://github.com/apache/spark"
+  },
+  "apache-spark-history-expectations": {
+   "commit": "45b9b176e6e27f530a86ac5421b03865b7ea6287",
+   "files": [
+    {
+     "bytes": 27652,
+     "path": "core/src/test/resources/HistoryServerExpectations/app_environment_expectation.json",
+     "sha256": "36faf99fecfa261debee960607d8cd9bad44038ceba3cba675107b2d682fadcf"
+    },
+    {
+     "bytes": 7597,
+     "path": "core/src/test/resources/HistoryServerExpectations/application_list_json_expectation.json",
+     "sha256": "17855f092f2a5d9d4cbb8db101a83de7969be4abb73594317c172bfc1f207f3f"
+    },
+    {
+     "bytes": 10630,
+     "path": "core/src/test/resources/HistoryServerExpectations/complete_stage_list_json_expectation.json",
+     "sha256": "37240f3babe597e0599264ac0d68843c873fdde4e910ace29a49f1725e36fd0a"
+    },
+    {
+     "bytes": 7597,
+     "path": "core/src/test/resources/HistoryServerExpectations/completed_app_list_json_expectation.json",
+     "sha256": "17855f092f2a5d9d4cbb8db101a83de7969be4abb73594317c172bfc1f207f3f"
+    },
+    {
+     "bytes": 34088,
+     "path": "core/src/test/resources/HistoryServerExpectations/excludeOnFailure_for_stage_expectation.json",
+     "sha256": "1edac6d2cf3066fb61b526b404193c35b4776c6844850cc91e7e7d2386f65a1a"
+    },
+    {
+     "bytes": 45266,
+     "path": "core/src/test/resources/HistoryServerExpectations/excludeOnFailure_node_for_stage_expectation.json",
+     "sha256": "4811b6698bc5c15b4d4da02ba3f0db0cc097f46bf77d2de75884011ee492a325"
+    },
+    {
+     "bytes": 1395,
+     "path": "core/src/test/resources/HistoryServerExpectations/executor_list_json_expectation.json",
+     "sha256": "62ef16673ec843e96f22b526f77d7d1b415895a260757c798bdf977540016c4f"
+    },
+    {
+     "bytes": 8314,
+     "path": "core/src/test/resources/HistoryServerExpectations/executor_list_with_executor_metrics_json_expectation.json",
+     "sha256": "76c94bb47b94adce4d172ffffea744f255a754ea9b2661d482465fa6c2761d2a"
+    },
+    {
+     "bytes": 7995,
+     "path": "core/src/test/resources/HistoryServerExpectations/executor_memory_usage_expectation.json",
+     "sha256": "bf2a466b2419e24d708444527d8dbfe04cc07b983fb9eb6f66d6a8a3c12fabc5"
+    },
+    {
+     "bytes": 7995,
+     "path": "core/src/test/resources/HistoryServerExpectations/executor_node_excludeOnFailure_expectation.json",
+     "sha256": "bf2a466b2419e24d708444527d8dbfe04cc07b983fb9eb6f66d6a8a3c12fabc5"
+    },
+    {
+     "bytes": 7075,
+     "path": "core/src/test/resources/HistoryServerExpectations/executor_node_excludeOnFailure_unexcluding_expectation.json",
+     "sha256": "9baaa64ca61fac6d20fdb89b9e65713ac56d6f15f6318540d254743fb0ea7b86"
+    },
+    {
+     "bytes": 3877,
+     "path": "core/src/test/resources/HistoryServerExpectations/executor_resource_information_expectation.json",
+     "sha256": "e63007c6351d746f6ee72a7de5da0e42520fb4b400d124cdeb0ae044dfdc9c5e"
+    },
+    {
+     "bytes": 4777,
+     "path": "core/src/test/resources/HistoryServerExpectations/failed_stage_list_json_expectation.json",
+     "sha256": "5c66157cfdd10fe1ca8ce4f14d1ef54e33ed00119f3299a6b9f6cf6bfba252cb"
+    },
+    {
+     "bytes": 432,
+     "path": "core/src/test/resources/HistoryServerExpectations/job_list_from_multi_attempt_app_json_1__expectation.json",
+     "sha256": "38c464898dec0fa86967906fd972d3d0d2c3d35b442f56e297ebd86ae419b1f9"
+    },
+    {
+     "bytes": 432,
+     "path": "core/src/test/resources/HistoryServerExpectations/job_list_from_multi_attempt_app_json_2__expectation.json",
+     "sha256": "38c464898dec0fa86967906fd972d3d0d2c3d35b442f56e297ebd86ae419b1f9"
+    },
+    {
+     "bytes": 1287,
+     "path": "core/src/test/resources/HistoryServerExpectations/job_list_json_expectation.json",
+     "sha256": "bdcc010a2422b7ff48d0567ff01b0edcdd5aac8f126fa018fcf44ea4de1c25c9"
+    },
+    {
+     "bytes": 1294,
+     "path": "core/src/test/resources/HistoryServerExpectations/limit_app_list_json_expectation.json",
+     "sha256": "6ea9e533555475d73ada5771abf65e3f21bda3b237b81242ec1bc108bdb0da52"
+    },
+    {
+     "bytes": 414,
+     "path": "core/src/test/resources/HistoryServerExpectations/maxDate2_app_list_json_expectation.json",
+     "sha256": "e2e82397b281ce6a63f4c904971143008f590a9ce79a4761ec6b0420e9d47d48"
+    },
+    {
+     "bytes": 825,
+     "path": "core/src/test/resources/HistoryServerExpectations/maxDate_app_list_json_expectation.json",
+     "sha256": "e08e2ae8b19da9a8b9221416b58353348693ead0f785f4270cb4fd4a6a79a2bf"
+    },
+    {
+     "bytes": 2836,
+     "path": "core/src/test/resources/HistoryServerExpectations/maxEndDate_app_list_json_expectation.json",
+     "sha256": "8572ccc723003b81dc40b8281591c4e93949fde3aea0c9750935d015d048f7dc"
+    },
+    {
+     "bytes": 1603,
+     "path": "core/src/test/resources/HistoryServerExpectations/minDate_and_maxEndDate_app_list_json_expectation.json",
+     "sha256": "deec837147810c7aee064532344020d4112113e814ac960843ce9c1037cd120a"
+    },
+    {
+     "bytes": 6775,
+     "path": "core/src/test/resources/HistoryServerExpectations/minDate_app_list_json_expectation.json",
+     "sha256": "ca870d5b29f55245ad05f4120e58110a8695f1904d6721b6fe21c1a547c795a4"
+    },
+    {
+     "bytes": 1603,
+     "path": "core/src/test/resources/HistoryServerExpectations/minEndDate_and_maxEndDate_app_list_json_expectation.json",
+     "sha256": "deec837147810c7aee064532344020d4112113e814ac960843ce9c1037cd120a"
+    },
+    {
+     "bytes": 5575,
+     "path": "core/src/test/resources/HistoryServerExpectations/minEndDate_app_list_json_expectation.json",
+     "sha256": "5e01a90372f00071b298cf984221401db5bccc86e5d361cb71e380b4374825b8"
+    },
+    {
+     "bytes": 422,
+     "path": "core/src/test/resources/HistoryServerExpectations/miscellaneous_process_expectation.json",
+     "sha256": "905533ae31efccd62cfa3a5731e1f88fd7d3a8023be547bb5f8a3d519cc8333d"
+    },
+    {
+     "bytes": 2369,
+     "path": "core/src/test/resources/HistoryServerExpectations/multiple_resource_profiles_expectation.json",
+     "sha256": "0778502fd7eae96c281c4c21a495f4976121ebd35fada79314d832ce8465526a"
+    },
+    {
+     "bytes": 410,
+     "path": "core/src/test/resources/HistoryServerExpectations/one_app_json_expectation.json",
+     "sha256": "b46fa5cc52c20be9d9ee2b3915b9ef548d71dacd7c418e27e9123deb66c24242"
+    },
+    {
+     "bytes": 788,
+     "path": "core/src/test/resources/HistoryServerExpectations/one_app_multi_attempt_json_expectation.json",
+     "sha256": "42f45a34da311377cd40020c63494319c714055e991dcc37e865d2e0b150011e"
+    },
+    {
+     "bytes": 426,
+     "path": "core/src/test/resources/HistoryServerExpectations/one_job_json_expectation.json",
+     "sha256": "5c8ac009f5d5bdd3857c29ab4987ab684db3913ab518c0a2b743749d74bc47fa"
+    },
+    {
+     "bytes": 199,
+     "path": "core/src/test/resources/HistoryServerExpectations/one_rdd_storage_json_expectation.json",
+     "sha256": "bfc6485e10303f3141a27ad0dfe3babd6e20f2fe5f4dd63c3cac8cedb3307adf"
+    },
+    {
+     "bytes": 4911,
+     "path": "core/src/test/resources/HistoryServerExpectations/one_stage_attempt_json_details_with_failed_task_expectation.json",
+     "sha256": "7514b7acf979d69bd88293c47b4641e70daafcfcd871fa4ab9ebb340ebd31038"
+    },
+    {
+     "bytes": 20333,
+     "path": "core/src/test/resources/HistoryServerExpectations/one_stage_attempt_json_expectation.json",
+     "sha256": "32c651a6481b5d53bbf1fd0e3d59f0151d214e3a41957c607077f81307c041ed"
+    },
+    {
+     "bytes": 20337,
+     "path": "core/src/test/resources/HistoryServerExpectations/one_stage_json_expectation.json",
+     "sha256": "b0e7f22cc730bc48202543b4add25ca3a944f926c01134544b278d85ec08e777"
+    },
+    {
+     "bytes": 20337,
+     "path": "core/src/test/resources/HistoryServerExpectations/one_stage_json_with_details_expectation.json",
+     "sha256": "b0e7f22cc730bc48202543b4add25ca3a944f926c01134544b278d85ec08e777"
+    },
+    {
+     "bytes": 24237,
+     "path": "core/src/test/resources/HistoryServerExpectations/one_stage_json_with_partitionId_expectation.json",
+     "sha256": "310ddba12948d01ce962d8375809c9c768b390bdc62de3f60061efe66f78d157"
+    },
+    {
+     "bytes": 4,
+     "path": "core/src/test/resources/HistoryServerExpectations/rdd_list_storage_json_expectation.json",
+     "sha256": "25f881c3c71d326fd737fc9e76c6ce2f03de67a957d97a2cef3282ec2d0cc80f"
+    },
+    {
+     "bytes": 4,
+     "path": "core/src/test/resources/HistoryServerExpectations/running_app_list_json_expectation.json",
+     "sha256": "25f881c3c71d326fd737fc9e76c6ce2f03de67a957d97a2cef3282ec2d0cc80f"
+    },
+    {
+     "bytes": 15404,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_list_json_expectation.json",
+     "sha256": "677159ebd4895b7f193f5a881d638b4f83dc90d5212868319751f3dc00ec23f7"
+    },
+    {
+     "bytes": 3603,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_list_with_accumulable_json_expectation.json",
+     "sha256": "2d3c0b9e2b0cb7c2caef2014146e77a229ef25fe20da5a0839f2322f4b5c4f4b"
+    },
+    {
+     "bytes": 9631,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_list_with_peak_metrics_expectation.json",
+     "sha256": "ab933ce8eccf45452cbd53ec283a1b01affa3c682aea769f79d0ddf9d5851be2"
+    },
+    {
+     "bytes": 33423,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_expectation.json",
+     "sha256": "8b30e3137b88a7873d95d8aee33a6f0ce3780394c2f67ef7b93788996c8caf8d"
+    },
+    {
+     "bytes": 13937,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_from_multi_attempt_app_json_1__expectation.json",
+     "sha256": "8cf26920239a628873ee9e69b5bcc3d90949fcb1777403695d652fbe4cc247fb"
+    },
+    {
+     "bytes": 13937,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_from_multi_attempt_app_json_2__expectation.json",
+     "sha256": "198687d0ad3b3bba398deed51e9d63b6d188930f169327c493606e7c4d40ea2c"
+    },
+    {
+     "bytes": 83507,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_w__offset___length_expectation.json",
+     "sha256": "cfafe1f59cfce62c1503e4a13a7b8a93a62912acd54ec077264aaa52cf7d6e58"
+    },
+    {
+     "bytes": 33423,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_w__sortBy_expectation.json",
+     "sha256": "8a0e9cb3178e50a43e3d5ada39a8e459d4dea7f2f7f8e5f8b35a936df58f6f2c"
+    },
+    {
+     "bytes": 33423,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_w__sortBy_short_names___runtime_expectation.json",
+     "sha256": "8a0e9cb3178e50a43e3d5ada39a8e459d4dea7f2f7f8e5f8b35a936df58f6f2c"
+    },
+    {
+     "bytes": 33400,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_w__sortBy_short_names__runtime_expectation.json",
+     "sha256": "d311d4965c93f919e1bfa96bda7e0d6e314835a1a75a50058668d26f84c23319"
+    },
+    {
+     "bytes": 3347,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_w__status___offset___length_expectation.json",
+     "sha256": "50cd039aff732506480bcef020b8fe03e3957197f84bc618bf699a145f7ad98a"
+    },
+    {
+     "bytes": 33400,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_w__status___sortBy_short_names__runtime_expectation.json",
+     "sha256": "d311d4965c93f919e1bfa96bda7e0d6e314835a1a75a50058668d26f84c23319"
+    },
+    {
+     "bytes": 30583,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_w__status_expectation.json",
+     "sha256": "040ac38ed9df01b9605c1c01e8a092456d697d1b6764122c8dcb48ec1dcac3c5"
+    },
+    {
+     "bytes": 13490,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_list_with_partitionId_expectation.json",
+     "sha256": "fbf6187708b773db0029e28b40afbc764df249242ff08b10756af0758c5abc68"
+    },
+    {
+     "bytes": 1966,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_summary_w__custom_quantiles_expectation.json",
+     "sha256": "f7282831fa3088d5bed25e621a1e06a7ad1ecaa5e37c0b5f6a5ef2369a22249c"
+    },
+    {
+     "bytes": 2363,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_summary_w_shuffle_read_expectation.json",
+     "sha256": "92c3376b59a6e286ae5df9b16b7087ea862b69e1f06686c17cfa767990b6aef2"
+    },
+    {
+     "bytes": 2402,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_task_summary_w_shuffle_write_expectation.json",
+     "sha256": "d6f4074f57cece94699ee6a801b80ab00bab5310edd13582de14553a1daad2b3"
+    },
+    {
+     "bytes": 21103,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_with_accumulable_json_expectation.json",
+     "sha256": "8d155f0ed82013eb41fce8b3683a5fdd7ccd25cc42b7514d20ceffc44badb2d4"
+    },
+    {
+     "bytes": 41049,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_with_peak_metrics_expectation.json",
+     "sha256": "5171b20ad4cece0f32bcbb2da89de3a25b0a8607948dfdf58a9d9f1a791366d0"
+    },
+    {
+     "bytes": 20081,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_with_speculation_summary_expectation.json",
+     "sha256": "f0ec18ec5d65d1f0c6e1b74f45352da20c5c1d8a25d1ff2ebe978e6bfca1381a"
+    },
+    {
+     "bytes": 45980,
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_with_summaries_expectation.json",
+     "sha256": "5178f105add227339e58b012637c6b8207fbe87186897171273175647846619c"
+    },
+    {
+     "bytes": 1287,
+     "path": "core/src/test/resources/HistoryServerExpectations/succeeded_failed_job_list_json_expectation.json",
+     "sha256": "bdcc010a2422b7ff48d0567ff01b0edcdd5aac8f126fa018fcf44ea4de1c25c9"
+    },
+    {
+     "bytes": 857,
+     "path": "core/src/test/resources/HistoryServerExpectations/succeeded_job_list_json_expectation.json",
+     "sha256": "805c268c8ac4d99acd1166c8027484ca04c037ca3964eea36bc67ae6e30c466a"
+    }
+   ],
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "licence_file_sha256": "b8ea0873b8410497804dbb19dac00ffa5017d2ab33582b9e7ce46692fa4a0da1",
+   "paths": [
+    "core/src/test/resources/HistoryServerExpectations"
+   ],
+   "redaction_review": "not reviewed",
+   "ref": "v4.1.4",
+   "repo": "apache/spark",
+   "url": "https://github.com/apache/spark"
+  },
+  "delight-example": {
+   "commit": "de7d5412dc32bb0df35ffe3a2e344e2278bf0d36",
+   "files": [
+    {
+     "bytes": 851432,
+     "path": "documentation/resources/example_spark_event_log.txt",
+     "sha256": "720a376243d0541ae8320b950f37812f01e058e383fe63bf2787e0f46df234c2"
+    }
+   ],
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "licence_file_sha256": "2ac2e00fd21799d6501ebd47e462cc70bd9566b5e8335574d9ef6d0279b35640",
+   "paths": [
+    "documentation/resources/example_spark_event_log.txt"
+   ],
+   "redaction_review": "not reviewed",
+   "ref": "main",
+   "repo": "datamechanics/delight",
+   "url": "https://github.com/datamechanics/delight"
+  },
+  "sparkdoctor-fixtures": {
+   "commit": "6705f29b55140b4eac7e72fa72a2205857ac85c5",
+   "files": [
+    {
+     "bytes": 1164,
+     "path": "src/test/resources/fixtures/failed-eventlog.json",
+     "sha256": "42a549d5959e26dde50eae0fda60a56fa8d7fa53f66a9f7218ff8bc85509c425"
+    },
+    {
+     "bytes": 1878,
+     "path": "src/test/resources/fixtures/low-shuffle-parallelism-eventlog.json",
+     "sha256": "7079206e897593f44c9c38b8763d64e3095489ec20c663cd33a9420efd1ade95"
+    },
+    {
+     "bytes": 3334,
+     "path": "src/test/resources/fixtures/memory-spill-skew-eventlog.json",
+     "sha256": "6e970f3fb7c6df034148ecf5d9c810ff92063661f255b15f3adc68ccbc382f37"
+    },
+    {
+     "bytes": 1436,
+     "path": "src/test/resources/fixtures/minimal-eventlog.json",
+     "sha256": "6873f75fab7f0cec7dc8c9e057439d911447d85cb4c45a7834ef93affc2f8c05"
+    },
+    {
+     "bytes": 1379,
+     "path": "src/test/resources/fixtures/oversized-shuffle-eventlog.json",
+     "sha256": "504c27363190128e7d321db852f5563c2e0b594ae6efda1ba33a642e58463116"
+    },
+    {
+     "bytes": 333542,
+     "path": "src/test/resources/fixtures/real-spark-eventlog.json",
+     "sha256": "b8e651f12e79d2407d198bb74ce99a56edfa357975ecbeeea22fb22113ba5e61"
+    },
+    {
+     "bytes": 1999,
+     "path": "src/test/resources/fixtures/retry-waste-eventlog.json",
+     "sha256": "ec22d8bae79eee4902476ff95248eda78adca97405c6c0a4e04074e4cc9fbb68"
+    },
+    {
+     "bytes": 2788,
+     "path": "src/test/resources/fixtures/shuffle-skewed-eventlog.json",
+     "sha256": "5007728066b5145f5d13e4431c6ed76bf5d9974ddbc87cea0416fad8decf53dd"
+    },
+    {
+     "bytes": 2729,
+     "path": "src/test/resources/fixtures/skewed-eventlog.json",
+     "sha256": "db73fe86e280a4a7abbcf3b7bb7b7020732f54dde6011256e689033ee3b6219c"
+    },
+    {
+     "bytes": 3511,
+     "path": "src/test/resources/fixtures/speculation-heavy-eventlog.json",
+     "sha256": "2b3b0ce7c45d4fde4282836165e0f38931a555d67312759497eabb9b910d3ac1"
+    },
+    {
+     "bytes": 1012,
+     "path": "src/test/resources/fixtures/spill-heavy-eventlog.json",
+     "sha256": "557d3b330ea6ed804cf21a54ec1d3fe69b074714d0154669fc01f4f72b7bf32e"
+    },
+    {
+     "bytes": 2493,
+     "path": "src/test/resources/fixtures/sql-duplicate-exchange-eventlog.json",
+     "sha256": "c8940a2d613f47e95971d25b57e85e97d27daef0d7aa9bd5cddffba5fddeeb4e"
+    },
+    {
+     "bytes": 949,
+     "path": "src/test/resources/fixtures/sql-many-exchanges-eventlog.json",
+     "sha256": "293ea87c9fe2c0d83bb8d963f8d012b526824047af1d70c97a66ebc0fd2c4136"
+    },
+    {
+     "bytes": 16807,
+     "path": "src/test/resources/fixtures/tiny-tasks-eventlog.json",
+     "sha256": "515ab990570dfbdd072493ff35faefcb003822999111794951587256b228b7a6"
+    },
+    {
+     "bytes": 2903,
+     "path": "src/test/resources/fixtures/worker-imbalanced-eventlog.json",
+     "sha256": "7e35c1985186677926a2c11596e565801ace414f9b169d65abe7419af4a2e358"
+    },
+    {
+     "bytes": 30,
+     "path": "src/test/resources/fixtures/spark4-eventlog-directory/eventlog_v2_local-test/appstatus_local-test",
+     "sha256": "164357e0695e3ece2b44f95b611bac3cbbba1048785a6deb3785dcbff599cddf"
+    },
+    {
+     "bytes": 1291,
+     "path": "src/test/resources/fixtures/spark4-eventlog-directory/eventlog_v2_local-test/events_1_local-test",
+     "sha256": "ccc2c9bbfeb3485332ee860e05697d43ea3964de45b14db1a88d374f17c68221"
+    },
+    {
+     "bytes": 30,
+     "path": "src/test/resources/fixtures/spark4-rolling-eventlog-directory/eventlog_v2_local-test/appstatus_local-test",
+     "sha256": "164357e0695e3ece2b44f95b611bac3cbbba1048785a6deb3785dcbff599cddf"
+    },
+    {
+     "bytes": 689,
+     "path": "src/test/resources/fixtures/spark4-rolling-eventlog-directory/eventlog_v2_local-test/events_1_local-test",
+     "sha256": "efc8376b06b640dafab9784b166d7f160fd3f1a253ed38a8369703ed3f07bdde"
+    },
+    {
+     "bytes": 634,
+     "path": "src/test/resources/fixtures/spark4-rolling-eventlog-directory/eventlog_v2_local-test/events_2_local-test",
+     "sha256": "ab1fa1df59c501370be65b0bf7698e3587352e5c5291b395ac01a6c6cccb24a3"
+    }
+   ],
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "licence_file_sha256": "9aa970fdd003c74ae02b3f0c6dd5e1327054805bb571de1b414f3dffd4460e94",
+   "paths": [
+    "src/test/resources/fixtures"
+   ],
+   "redaction_review": "not reviewed",
+   "ref": "main",
+   "repo": "khodosko/sparkDoctor",
+   "url": "https://github.com/khodosko/sparkDoctor"
+  },
+  "sparklens-event-history": {
+   "commit": "7f2ea4bac91eff4435923881c263e6d42caa0949",
+   "files": [
+    {
+     "bytes": 56749,
+     "path": "src/test/event-history-test-files/local-1532512550423",
+     "sha256": "04ffa4f9a7f806e69f184153f3a572968e2207e20217e99399df71b10e1172b0"
+    },
+    {
+     "bytes": 29647,
+     "path": "src/test/event-history-test-files/local-1532512550423.sparklens.json",
+     "sha256": "c16684d691e7311bea5fac7d39a8ed5d26de06877f7ce89de19a66b69c79f5cf"
+    }
+   ],
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "licence_file_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+   "paths": [
+    "src/test/event-history-test-files"
+   ],
+   "redaction_review": "not reviewed",
+   "ref": "master",
+   "repo": "qubole/sparklens",
+   "url": "https://github.com/qubole/sparklens"
+  },
+  "sync-computing-logs": {
+   "commit": "798e2c2e09e80c5390226d5eb173772d55239cfa",
+   "files": [
+    {
+     "bytes": 4103745,
+     "members": [
+      {
+       "bytes": 69,
+       "name": "databricks-rollover/databricks_example_1/databricks_pricing.json",
+       "sha256": "06208e28aa582b24fe3217685a94790169b1895cc794e6a8f4051d433578657c",
+       "zip_mtime": "2022-07-26T07:14:42"
+      },
+      {
+       "bytes": 6148,
+       "name": "databricks-rollover/databricks_example_1/.DS_Store",
+       "sha256": "d65165279105ca6773180500688df4bdc69a2c7b771752f0a46ef120b7fd8ec3",
+       "zip_mtime": "2022-07-26T07:21:14"
+      },
+      {
+       "bytes": 68010,
+       "name": "databricks-rollover/databricks_example_1/eventlog-2022-01-14--17-00.zip.gz",
+       "sha256": "95593fe10b2e72d7a2e6dc24c83498c085d81f5f74ebb4a4134aaaaf9468f633",
+       "zip_mtime": "2022-07-28T15:12:04"
+      },
+      {
+       "bytes": 45117171,
+       "name": "databricks-rollover/databricks_example_1/eventlog",
+       "sha256": "b0dea666701fa977b4d2c7229f08c714057f32bd21fde8b5c8af596d3311393c",
+       "zip_mtime": "2022-07-26T08:39:54"
+      },
+      {
+       "bytes": 768949,
+       "name": "databricks-rollover/databricks_example_1/eventlog-2022-01-14--18-00.gz",
+       "sha256": "2d393a23940d59f39a363cc588ff9dd94b1529f4ec1d130593b31c2588cff4ec",
+       "zip_mtime": "2022-07-26T07:32:02"
+      },
+      {
+       "bytes": 120,
+       "name": "databricks-rollover/__MACOSX/databricks_example_1/._.DS_Store",
+       "sha256": "2f380f4a3d05a8d90c2106f50da75064e9ce57a598599dc5404f8f69a0223aa9",
+       "zip_mtime": "2022-07-26T07:21:14"
+      },
+      {
+       "bytes": 2338,
+       "name": "databricks-rollover/__MACOSX/databricks_example_1/._eventlog-2022-01-14--17-00.gz",
+       "sha256": "8469e0a7f7f92bd100b5b0ed218d45822d768ca17cbbad811fec63f803d37a96",
+       "zip_mtime": "2022-07-26T07:31:58"
+      },
+      {
+       "bytes": 631,
+       "name": "databricks-rollover/__MACOSX/databricks_example_1/._databricks_pricing.json",
+       "sha256": "6d542d9aebc027a43903ce6de9f4c7a8bd8178354e210a75084524d515b1fba5",
+       "zip_mtime": "2022-07-26T07:14:42"
+      },
+      {
+       "bytes": 2547,
+       "name": "databricks-rollover/__MACOSX/databricks_example_1/._eventlog",
+       "sha256": "d4dcde69d0da9c7b594072b944e615e71f2ba92fc28886f37f394d5e5d847056",
+       "zip_mtime": "2022-07-26T08:39:54"
+      },
+      {
+       "bytes": 2338,
+       "name": "databricks-rollover/__MACOSX/databricks_example_1/._eventlog-2022-01-14--18-00.gz",
+       "sha256": "3c1ace0044771d1a9b46576537802bcce2965c8aa9cbdfb37afa3d74c19cf97a",
+       "zip_mtime": "2022-07-26T07:32:02"
+      }
+     ],
+     "path": "tests/logs/databricks-rollover-messy.zip",
+     "sha256": "fc844c239dfee4eb59c5502361a5deb9ec090c63c925ae1b7d8d5060308d8c2f"
+    },
+    {
+     "bytes": 4086138,
+     "members": [
+      {
+       "bytes": 69,
+       "name": "databricks_example_1/databricks_pricing.json",
+       "sha256": "06208e28aa582b24fe3217685a94790169b1895cc794e6a8f4051d433578657c",
+       "zip_mtime": "2022-07-26T10:14:42"
+      },
+      {
+       "bytes": 631,
+       "name": "__MACOSX/databricks_example_1/._databricks_pricing.json",
+       "sha256": "6d542d9aebc027a43903ce6de9f4c7a8bd8178354e210a75084524d515b1fba5",
+       "zip_mtime": "2022-07-26T10:14:42"
+      },
+      {
+       "bytes": 6148,
+       "name": "databricks_example_1/.DS_Store",
+       "sha256": "d65165279105ca6773180500688df4bdc69a2c7b771752f0a46ef120b7fd8ec3",
+       "zip_mtime": "2022-07-26T10:21:12"
+      },
+      {
+       "bytes": 120,
+       "name": "__MACOSX/databricks_example_1/._.DS_Store",
+       "sha256": "2f380f4a3d05a8d90c2106f50da75064e9ce57a598599dc5404f8f69a0223aa9",
+       "zip_mtime": "2022-07-26T10:21:12"
+      },
+      {
+       "bytes": 67974,
+       "name": "databricks_example_1/eventlog-2022-01-14--17-00.gz",
+       "sha256": "84e4012521e6e75b08dec5ccba3a1bbe9783c812458f93e9d39c10642e333dc0",
+       "zip_mtime": "2022-07-26T10:31:58"
+      },
+      {
+       "bytes": 2338,
+       "name": "__MACOSX/databricks_example_1/._eventlog-2022-01-14--17-00.gz",
+       "sha256": "8469e0a7f7f92bd100b5b0ed218d45822d768ca17cbbad811fec63f803d37a96",
+       "zip_mtime": "2022-07-26T10:31:58"
+      },
+      {
+       "bytes": 45117171,
+       "name": "databricks_example_1/eventlog",
+       "sha256": "b0dea666701fa977b4d2c7229f08c714057f32bd21fde8b5c8af596d3311393c",
+       "zip_mtime": "2022-07-26T11:39:52"
+      },
+      {
+       "bytes": 2547,
+       "name": "__MACOSX/databricks_example_1/._eventlog",
+       "sha256": "d4dcde69d0da9c7b594072b944e615e71f2ba92fc28886f37f394d5e5d847056",
+       "zip_mtime": "2022-07-26T11:39:52"
+      },
+      {
+       "bytes": 768949,
+       "name": "databricks_example_1/eventlog-2022-01-14--18-00.gz",
+       "sha256": "2d393a23940d59f39a363cc588ff9dd94b1529f4ec1d130593b31c2588cff4ec",
+       "zip_mtime": "2022-07-26T10:32:00"
+      },
+      {
+       "bytes": 2338,
+       "name": "__MACOSX/databricks_example_1/._eventlog-2022-01-14--18-00.gz",
+       "sha256": "3c1ace0044771d1a9b46576537802bcce2965c8aa9cbdfb37afa3d74c19cf97a",
+       "zip_mtime": "2022-07-26T10:32:00"
+      }
+     ],
+     "path": "tests/logs/databricks-rollover.zip",
+     "sha256": "eac696ceabff871dd2327d1c1cf98e5f6538be2196a2cc03a9b2277b189b6701"
+    },
+    {
+     "bytes": 4886073,
+     "path": "tests/logs/databricks.json",
+     "sha256": "5909023029b52f964e603b4b2b738d3cb42b4b8cc3c114011b164157599235f8"
+    },
+    {
+     "bytes": 403955,
+     "members": [
+      {
+       "bytes": 4886073,
+       "name": "eventlog-2",
+       "sha256": "5909023029b52f964e603b4b2b738d3cb42b4b8cc3c114011b164157599235f8",
+       "zip_mtime": "2022-04-07T10:19:10"
+      }
+     ],
+     "path": "tests/logs/databricks.zip",
+     "sha256": "16b646c6ac15926790924750eb6f9cf746cafe821dbdcd1c67e087253859d148"
+    },
+    {
+     "bytes": 3908769,
+     "members": [
+      {
+       "bytes": 75628621,
+       "name": "application_1640227485896_0002",
+       "sha256": "2c46b2704700e4f73993436b31f196ca0a34708b569ba6066521b4c332558230",
+       "zip_mtime": "2022-01-03T22:26:38"
+      }
+     ],
+     "path": "tests/logs/emr.zip",
+     "sha256": "33cc84509e120d89e5d2b1272399d9e734047f8777c8a26e681e332e51751586"
+    },
+    {
+     "bytes": 5754413,
+     "members": [
+      {
+       "bytes": 90753826,
+       "name": "emr_missing_sql_events",
+       "sha256": "309ea71f46e33869235a966d7e96c602ff5fea3bae33e4fbf8496a226bcfee42",
+       "zip_mtime": "2022-08-18T19:52:34"
+      },
+      {
+       "bytes": 327,
+       "name": "__MACOSX/._emr_missing_sql_events",
+       "sha256": "f83287acafd02b8132b9a4285c630d2473f6b3cc6d82aabf329a163d38ce7c97",
+       "zip_mtime": "2022-08-18T19:52:34"
+      }
+     ],
+     "path": "tests/logs/emr_missing_sql_events.zip",
+     "sha256": "2c1f1803d24dd24f900a9e828c45c3f4327157a0e77e4cef03d6c4c6db277585"
+    },
+    {
+     "bytes": 621201,
+     "path": "tests/logs/similarity_parsed.json.gz",
+     "sha256": "ea3e2e5b932dbccad119bd45260255818eb3b67a8dbb2e152b8c2a5b06a5aab1"
+    },
+    {
+     "bytes": 426,
+     "path": "tests/logs/bad/duplicate-part.tgz",
+     "sha256": "8f38733fbea65ede29e556c13985f90209df04fc3d8810f6b8a3cce4c8ee039f"
+    },
+    {
+     "bytes": 1370,
+     "members": [
+      {
+       "bytes": 151,
+       "name": "eventlog-2022-01-18--19-00",
+       "sha256": "522534ce4cb3977f85b8dde21a6e38b5c9cf28a353bb2aa5ba8292fd600668de",
+       "zip_mtime": "2022-06-13T08:42:04"
+      },
+      {
+       "bytes": 328,
+       "name": "eventlog-2022-01-18--20-00-missing-DBC",
+       "sha256": "0fe08935ee63f33eb3c7b46ab53bf2541958027695ce0c1dc1a05775421ce432",
+       "zip_mtime": "2022-06-13T08:42:04"
+      },
+      {
+       "bytes": 151,
+       "name": "eventlog-2022-01-18--21-00",
+       "sha256": "1f54520ee977ad630fe1860f9e574009546ff077580baf34480a9883cb1281d6",
+       "zip_mtime": "2022-06-13T08:42:04"
+      },
+      {
+       "bytes": 151,
+       "name": "eventlog",
+       "sha256": "678f090cb4e042aa461d0e3db263e400fba2fed9479c76463e806006128233c9",
+       "zip_mtime": "2022-06-13T08:42:04"
+      }
+     ],
+     "path": "tests/logs/bad/missing-dbc-event.zip",
+     "sha256": "21120e05e14c4bc861be54e1a8d547b45f4dfec2376dbe250ddf4471da9def63"
+    },
+    {
+     "bytes": 1214,
+     "members": [
+      {
+       "bytes": 151,
+       "name": "missing-first-part/eventlog-2022-01-18--20-00",
+       "sha256": "622a640e22116e46a0a802a97452d9094b619cbfb418b662985ec37c7bb028ec",
+       "zip_mtime": "2022-07-28T15:56:00"
+      },
+      {
+       "bytes": 151,
+       "name": "missing-first-part/eventlog-2022-01-18--21-00",
+       "sha256": "1f54520ee977ad630fe1860f9e574009546ff077580baf34480a9883cb1281d6",
+       "zip_mtime": "2022-07-28T15:56:00"
+      },
+      {
+       "bytes": 151,
+       "name": "missing-first-part/eventlog",
+       "sha256": "678f090cb4e042aa461d0e3db263e400fba2fed9479c76463e806006128233c9",
+       "zip_mtime": "2022-07-28T15:56:00"
+      }
+     ],
+     "path": "tests/logs/bad/missing-first-part.zip",
+     "sha256": "0cc7ea69b21edf59018ebb61fb4f076adce04d8acf426e33d5486092e8823634"
+    },
+    {
+     "bytes": 933,
+     "members": [
+      {
+       "bytes": 151,
+       "name": "eventlog-2022-01-18--19-00",
+       "sha256": "522534ce4cb3977f85b8dde21a6e38b5c9cf28a353bb2aa5ba8292fd600668de",
+       "zip_mtime": "2022-06-13T08:42:04"
+      },
+      {
+       "bytes": 151,
+       "name": "eventlog-2022-01-18--21-00",
+       "sha256": "1f54520ee977ad630fe1860f9e574009546ff077580baf34480a9883cb1281d6",
+       "zip_mtime": "2022-06-13T08:42:04"
+      },
+      {
+       "bytes": 151,
+       "name": "eventlog",
+       "sha256": "678f090cb4e042aa461d0e3db263e400fba2fed9479c76463e806006128233c9",
+       "zip_mtime": "2022-06-13T08:42:04"
+      }
+     ],
+     "path": "tests/logs/bad/missing-part.zip",
+     "sha256": "f8c5b05f5650d3cba9cbb04cd3b94f56afd09084664637237e6951492e423e7a"
+    },
+    {
+     "bytes": 4103815,
+     "members": [
+      {
+       "bytes": 3800781,
+       "name": "mixed_parsed/similarity.gz",
+       "sha256": "ef653759ec297b02ef6aac1311b8a0c8cdf7d8a790c35f4e7bb3ae13a6cfb8af",
+       "zip_mtime": "2022-09-19T10:29:12"
+      },
+      {
+       "bytes": 2155,
+       "name": "__MACOSX/mixed_parsed/._similarity.gz",
+       "sha256": "7401aa3271db4fa398004b327b5f5802dfe6742b1986876c5ce353a90967ba3c",
+       "zip_mtime": "2022-09-19T10:29:12"
+      },
+      {
+       "bytes": 621201,
+       "name": "mixed_parsed/similarity_parsed.json.gz",
+       "sha256": "ea3e2e5b932dbccad119bd45260255818eb3b67a8dbb2e152b8c2a5b06a5aab1",
+       "zip_mtime": "2022-09-19T10:29:44"
+      },
+      {
+       "bytes": 220,
+       "name": "__MACOSX/mixed_parsed/._similarity_parsed.json.gz",
+       "sha256": "55776917c8de92b57fc400b1e32f34098d0724e6aa8cb60d790167ce4644ceac",
+       "zip_mtime": "2022-09-19T10:29:44"
+      }
+     ],
+     "path": "tests/logs/bad/mixed_parsed.zip",
+     "sha256": "ad938955f8a01eef6381e8faa0d6c39f6eb4308d6cdcae01ea2644aa6dc2b6b4"
+    },
+    {
+     "bytes": 1555,
+     "members": [
+      {
+       "bytes": 151,
+       "name": "eventlog-diff-context",
+       "sha256": "b40d292cc326fdce87b1bee3da147538fb9fd36ab2ec2602c5e6b9e7f1153a95",
+       "zip_mtime": "2022-06-13T08:42:04"
+      },
+      {
+       "bytes": 151,
+       "name": "eventlog-2022-01-18--19-00",
+       "sha256": "522534ce4cb3977f85b8dde21a6e38b5c9cf28a353bb2aa5ba8292fd600668de",
+       "zip_mtime": "2022-06-13T08:42:04"
+      },
+      {
+       "bytes": 151,
+       "name": "eventlog-2022-01-18--20-00",
+       "sha256": "622a640e22116e46a0a802a97452d9094b619cbfb418b662985ec37c7bb028ec",
+       "zip_mtime": "2022-06-13T08:42:04"
+      },
+      {
+       "bytes": 151,
+       "name": "eventlog-2022-01-18--21-00",
+       "sha256": "1f54520ee977ad630fe1860f9e574009546ff077580baf34480a9883cb1281d6",
+       "zip_mtime": "2022-06-13T08:42:04"
+      },
+      {
+       "bytes": 151,
+       "name": "eventlog",
+       "sha256": "678f090cb4e042aa461d0e3db263e400fba2fed9479c76463e806006128233c9",
+       "zip_mtime": "2022-06-13T08:42:04"
+      }
+     ],
+     "path": "tests/logs/bad/non-unique-context-id.zip",
+     "sha256": "0ac6705d6c5eb8b3ed3e220c7621a9fb520f05163b6e9891daaa97bbed1078a7"
+    },
+    {
+     "bytes": 403187,
+     "path": "tests/logs/log_in_dir/databricks.json.gz",
+     "sha256": "482f03d3da629a12867f56b1d3ea97d899bbcc144850457bc1497f4ac0c4d10f"
+    }
+   ],
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "licence_file_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+   "paths": [
+    "tests/logs"
+   ],
+   "redaction_review": "not reviewed",
+   "ref": "main",
+   "repo": "synccomputingcode/spark_log_parser",
+   "url": "https://github.com/synccomputingcode/spark_log_parser"
+  }
+ }
+}

@@ -1,0 +1,556 @@
+{
+  "groups": {
+    "bulk-000": [
+      {
+        "job_id": 23,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 24,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 25,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 26,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-001": [
+      {
+        "job_id": 27,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 28,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 29,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 30,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-002": [
+      {
+        "job_id": 31,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 32,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 33,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 34,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-003": [
+      {
+        "job_id": 35,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 36,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 37,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 38,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-004": [
+      {
+        "job_id": 39,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 40,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 41,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 42,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-005": [
+      {
+        "job_id": 43,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 44,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 45,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 46,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-006": [
+      {
+        "job_id": 47,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 48,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 49,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 50,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-007": [
+      {
+        "job_id": 51,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 52,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 53,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 54,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-008": [
+      {
+        "job_id": 55,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 56,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 57,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 58,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-009": [
+      {
+        "job_id": 59,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 60,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 61,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 62,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-010": [
+      {
+        "job_id": 63,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 64,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 65,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 66,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-011": [
+      {
+        "job_id": 67,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 68,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 69,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 70,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-012": [
+      {
+        "job_id": 71,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 72,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 73,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 74,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-013": [
+      {
+        "job_id": 75,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 76,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 77,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 78,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-014": [
+      {
+        "job_id": 79,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 80,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 81,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 82,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-015": [
+      {
+        "job_id": 83,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 84,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 85,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 86,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-016": [
+      {
+        "job_id": 87,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 88,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 89,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 90,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-017": [
+      {
+        "job_id": 91,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 92,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 93,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 94,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-018": [
+      {
+        "job_id": 95,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 96,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 97,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 98,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-019": [
+      {
+        "job_id": 99,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 100,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 101,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 102,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-020": [
+      {
+        "job_id": 103,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 104,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 105,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 106,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-021": [
+      {
+        "job_id": 107,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 108,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 109,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 110,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-022": [
+      {
+        "job_id": 111,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 112,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 113,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 114,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "bulk-023": [
+      {
+        "job_id": 115,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 116,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 117,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 118,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "controlled-failure": [
+      {
+        "job_id": 22,
+        "status": "FAILED"
+      }
+    ],
+    "materialise-read": [
+      {
+        "job_id": 15,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 16,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 17,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 18,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 19,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "materialise-write": [
+      {
+        "job_id": 14,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "overlap-a": [
+      {
+        "job_id": 21,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "overlap-b": [
+      {
+        "job_id": 20,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "range-agg": [
+      {
+        "job_id": 0,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 1,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 2,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 3,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 4,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "skew-agg": [
+      {
+        "job_id": 5,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 6,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 7,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 8,
+        "status": "SUCCEEDED"
+      }
+    ],
+    "skew-partitions": [
+      {
+        "job_id": 9,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 10,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 11,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 12,
+        "status": "SUCCEEDED"
+      },
+      {
+        "job_id": 13,
+        "status": "SUCCEEDED"
+      }
+    ]
+  },
+  "overlap": {
+    "overlap-a": [
+      1798569048199,
+      1798569054399
+    ],
+    "overlap-b": [
+      1798569048198,
+      1798569052280
+    ],
+    "overlapped": true
+  },
+  "source": "SparkContext.statusTracker on the driver, keyed by job group"
+}

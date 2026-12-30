@@ -15,7 +15,7 @@ verified it and committed it.
 | T04 | Exact bounded task store: benchmark the write path of the in-memory and SQLite options; choose and record the decision. | K1. | done |
 | FX1 | Fixture capture: pinned Spark 3.5.x and 4.1.x containers producing plain, Zstandard, and rolling event logs (brief section 15); corpus manifest and an opt-in fetch script for the public fixtures. | K1. | done |
 | M0 | Record the M0 decisions under `docs/decisions/` and close slice 000. | T01, T02, T03, T04. | done |
-| SP1 | Blood feasibility of `serve`: loopback-only HTTP, exact headers and bodies against the History Server, streaming, capabilities, signals (ADR 0005). | M0. | running |
+| SP1 | Blood feasibility of `serve`: loopback-only HTTP, exact headers and bodies against the History Server, streaming, capabilities, signals (ADR 0005). | M0. | done |
 | SP2 | Blood feasibility of byte-exact History Server JSON: Java double formatting checked against a real JVM, escaping, dates, ordering, streaming (ADR 0006). | M0. | running |
 | S001 | Slice 001 (M1) through Spec Kit (001a specified and implementing; 001b and 001c specified, planning waits for ADRs 0006 and 0005), split into 001a (`analyse` and shared reading), 001b (`api`, every endpoint) and 001c (`serve`): specify, clarify, plan, tasks, analyse, implement (T05 to T10). | M0, K2; U3 passing, then re-specify for `api`, `serve` and the revised report. | running |
 | OR1 | Independent reference reducer for the test oracle, not written in Blood (brief section 15). First part (done): 9 vectors, 2 diffs, 12 rounding cases, all passing. First part now: hand-written section 6 and 12 vectors and a Python reducer that matches them. The rest follows slice 001's spec. | K1; S001 spec for the rest. | done |

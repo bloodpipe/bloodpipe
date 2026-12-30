@@ -31,6 +31,13 @@ SUITES = [
     ("privacy/test_canaries.py", "python"),
 ]
 
+# The `api` suites of slice 001b, in their fixed order (task T003). Each is
+# added here by the task that writes it.
+API_SUITES = [
+    ("jackson/test_pow10.py", "python"),
+]
+SUITES = SUITES + API_SUITES
+
 
 def command(path, how):
     full = os.path.join(TESTS, path)

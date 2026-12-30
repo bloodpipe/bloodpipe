@@ -1,8 +1,8 @@
 # Text output contract, slice 001
 
-Brief section 5 ("Text mode presents coverage first, then wall time and outcomes, resource metrics, stage rows, findings and warnings") as clarified in [spec.md](../spec.md) (TXT-01 to TXT-03). Text mode renders the same frozen report as JSON mode; it adds no value JSON lacks and drops none that the sections below name.
+Brief section 5 ("Text mode presents coverage first, then wall time and outcomes, resource metrics, stage rows, findings and warnings") and the accepted changes of 30 December 2026, as clarified in [spec.md](../spec.md) (TXT-01 to TXT-03). Text mode renders the same frozen report as JSON mode; it adds no value JSON lacks and drops none that the sections below name.
 
-The text is plain ASCII with LF line endings and a final LF. It contains no colour, cursor or other control sequence, and no value taken from input text except the Spark version, which appears only after it has passed the grammar of spec RP-08 (ASCII letters, digits, `.` and `-`): otherwise only numbers, registry codes and the fixed labels below. It does not depend on terminal width, locale or time zone.
+The text is plain ASCII with LF line endings and a final LF. It contains no colour, cursor or other control sequence, and no value taken from input text except the Spark version and the allowlisted settings, which appear only after passing the grammars of spec RP-08 and of `data-model.md` Settings (ASCII letters, digits, `.` and `-`): otherwise only numbers, registry codes and the fixed labels below. It does not depend on terminal width, locale or time zone.
 
 ## Value formats
 
@@ -31,7 +31,7 @@ Coverage: <status>, <records> records, <ignored> ignored, <invalid> invalid, <un
 Source: spark, Spark version <version or n/a>, 1 segment
 Wall time: <runtime>
 Jobs: <succeeded> succeeded, <failed> failed, <unresolved> unresolved
-Tasks: <success> success, <failed> failed, <killed> killed, <other> other
+Tasks: <success> success, <failed> failed, <killed> killed, <other> other; <speculative> speculative; <unmeasured> without metrics
 
 Resource metrics:
   executor run time: <duration> (<samples>)
@@ -43,9 +43,13 @@ Resource metrics:
   memory spill: <bytes> (<samples>)
   max task peak execution memory: <bytes> (<samples>)
 
+Settings:
+  spark.memory.fraction: <value or n/a>
+  ... one line per allowlisted setting, in data-model.md order
+
 Stage attempts: <shown> shown of <stage_count>, longest first
   <stage attempt>: <outcome>, <duration>
-    tasks: <success> success, <failed> failed, <killed> killed, <other> other
+    tasks: <success> success, <failed> failed, <killed> killed, <other> other; <speculative> speculative; <unmeasured> without metrics
     durations: median <median>, max <max> (<duration_samples>)
     executor run time <duration>, shuffle read <bytes>, shuffle write <bytes>, disk spill <bytes>, memory spill <bytes>
     slowest: task <id> <duration>[ (speculative)], ...
@@ -79,7 +83,7 @@ Coverage: complete, 22 records, 0 ignored, 0 invalid, 0 unknown
 Source: spark, Spark version n/a, 1 segment
 Wall time: 12.00 s
 Jobs: 1 succeeded, 0 failed, 0 unresolved
-Tasks: 8 success, 0 failed, 0 killed, 0 other
+Tasks: 8 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
 
 Resource metrics:
   executor run time: 15.00 s (8 samples)
@@ -91,9 +95,22 @@ Resource metrics:
   memory spill: 0 B (8 samples)
   max task peak execution memory: 0 B (8 samples)
 
+Settings:
+  spark.memory.fraction: n/a
+  spark.memory.storageFraction: n/a
+  spark.sql.shuffle.partitions: n/a
+  spark.default.parallelism: n/a
+  spark.executor.memory: n/a
+  spark.executor.cores: n/a
+  spark.executor.instances: n/a
+  spark.driver.memory: n/a
+  spark.speculation: n/a
+  spark.sql.adaptive.enabled: n/a
+  spark.dynamicAllocation.enabled: n/a
+
 Stage attempts: 1 shown of 1, longest first
   stage 7 attempt 0: succeeded, 9.00 s
-    tasks: 8 success, 0 failed, 0 killed, 0 other
+    tasks: 8 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
     durations: median 1.00 s, max 8.00 s (8 samples)
     executor run time 15.00 s, shuffle read 800 B, shuffle write 0 B, disk spill 4.00 KiB, memory spill 0 B
     slowest: task 7 8.00 s, task 0 1.00 s, task 1 1.00 s, task 2 1.00 s, task 3 1.00 s
@@ -112,7 +129,7 @@ Coverage: complete, 2 records, 0 ignored, 0 invalid, 0 unknown
 Source: spark, Spark version n/a, 1 segment
 Wall time: 1.00 s
 Jobs: 0 succeeded, 0 failed, 0 unresolved
-Tasks: 0 success, 0 failed, 0 killed, 0 other
+Tasks: 0 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
 
 Resource metrics:
   executor run time: n/a (0 samples)
@@ -124,9 +141,56 @@ Resource metrics:
   memory spill: n/a (0 samples)
   max task peak execution memory: n/a (0 samples)
 
+Settings:
+  spark.memory.fraction: n/a
+  spark.memory.storageFraction: n/a
+  spark.sql.shuffle.partitions: n/a
+  spark.default.parallelism: n/a
+  spark.executor.memory: n/a
+  spark.executor.cores: n/a
+  spark.executor.instances: n/a
+  spark.driver.memory: n/a
+  spark.speculation: n/a
+  spark.sql.adaptive.enabled: n/a
+  spark.dynamicAllocation.enabled: n/a
+
 Stage attempts: none
 
 Findings: none
 
+Warnings: none
+```
+
+## Summary layout (`--summary`)
+
+The summary prints the same values as the JSON summary view, in this order:
+
+```text
+Coverage: <status>, <records> records, <ignored> ignored, <invalid> invalid, <unknown> unknown
+Wall time: <runtime>
+Jobs: <succeeded> succeeded, <failed> failed, <unresolved> unresolved
+Tasks: <success> success, <failed> failed, <killed> killed, <other> other; <speculative> speculative; <unmeasured> without metrics
+Totals: executor run time <duration>, JVM GC time <duration>, input <bytes>, shuffle read <bytes>, shuffle write <bytes>, disk spill <bytes>, memory spill <bytes>, max task peak execution memory <bytes>
+Longest stage attempts (<shown> of <stage_count>):
+  <stage attempt>: <outcome>, <duration>[, <standout label> <value>]...[; <finding codes>]
+Findings: <code> <n>, ... or none
+Warnings: <code> <n>, ... or none
+```
+
+Standout labels are `input`, `shuffle read`, `shuffle write`, `disk spill`, `memory spill` (bytes) and `failed`, `killed`, `speculative` (counts), only for non-zero values, in that order. Finding codes for a stage are joined with `, ` in code order. Totals keep `n/a` for nulls.
+
+## Worked example: baseline B summary
+
+Hand-derived from brief section 12 and the summary rules; it matches `examples/summary-baseline-b.json`:
+
+```text
+Coverage: complete, 22 records, 0 ignored, 0 invalid, 0 unknown
+Wall time: 12.00 s
+Jobs: 1 succeeded, 0 failed, 0 unresolved
+Tasks: 8 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
+Totals: executor run time 15.00 s, JVM GC time 0 ms, input 0 B, shuffle read 800 B, shuffle write 0 B, disk spill 4.00 KiB, memory spill 0 B, max task peak execution memory 0 B
+Longest stage attempts (1 of 1):
+  stage 7 attempt 0: succeeded, 9.00 s, shuffle read 800 B, disk spill 4.00 KiB; DISK_SPILL, LONG_TASK_TAIL
+Findings: DISK_SPILL 1, LONG_TASK_TAIL 1
 Warnings: none
 ```

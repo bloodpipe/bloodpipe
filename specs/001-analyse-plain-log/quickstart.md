@@ -47,7 +47,7 @@ python3 -I tests/golden/test_vectors.py
 
 Expected outcomes:
 
-- The idle report equals the brief's section 6 example in compact form, exit 0.
+- The idle report equals the brief's section 6 example in compact form with the accepted fields `settings` (all null), `tasks.speculative` (0) and `unmeasured_attempts` (0) added, exit 0.
 - The baseline B text equals the worked example in [contracts/text-output.md](./contracts/text-output.md): `Wall time: 12.00 s`, `8 success`, `shuffle read: 800 B` (AC-01).
 - `test_vectors.py` compares each US1 vector in `oracle/vectors/` byte for byte with its `expected.json` and checks the exit code, and compares text mode with the hand-written goldens in `tests/golden/text/`; the damaged vectors are checked by `tests/inputs/test_damaged.py` below.
 
@@ -73,11 +73,26 @@ Expected outcomes:
 - `coverage.records` equals the number of nonblank lines in every case (SC-04).
 - With `--strict`, the same inputs give `error` with the first defect's code and exit 3.
 
+### Read a ZIP download (US2, owner decision of 30 December 2026)
+
+```sh
+python3 -I tests/inputs/test_zip.py
+python3 -I tests/limits/test_zip_memory.py
+```
+
+Expected outcomes:
+
+- Every ZIP vector built by `oracle/vectors/generate.py` (Deflate and Stored, root and one folder, with `__MACOSX/` and `.DS_Store` entries, ZIP64, data descriptors) gives a JSON report byte-identical to the plain vector's.
+- The Sync Computing `emr.zip` and `databricks.zip` (fetched corpus) and the History Server `/logs` ZIP captured from the FX1 image give the reference reducer's report.
+- Two attempts give `AMBIGUOUS_ARCHIVE`; unsafe names `UNSAFE_ARCHIVE_MEMBER`; a nested archive `NESTED_ARCHIVE`; a rolling layout `UNSUPPORTED_LAYOUT`; encryption or another method `UNSUPPORTED_ARCHIVE`; a damaged central directory `CORRUPT_ARCHIVE`, all exit 3; damaged member data after valid records `CORRUPT_ARCHIVE_DATA`, exit 4; a declared size above 64 GiB `RESOURCE_LIMIT`, exit 6.
+- A 4.6 GB member at more than 100 to 1 decodes with peak resident memory under 32 MiB, and no member bytes are extracted to disk.
+
 ### Use the output in an agent or CI job (US5)
 
 ```sh
 .venv/bin/python -I tests/contract/test_schema.py   # needs the .venv from tests/setup.sh
 python3 -I tests/contract/test_registry.py
+python3 -I tests/contract/test_fields.py
 python3 -I tests/cli/test_exit_codes.py
 tests/determinism/run.sh
 ```
@@ -86,6 +101,8 @@ Expected outcomes:
 
 - Every report, every file in `schema/fixtures/` and every file in [contracts/examples/](./contracts/examples/) validates against the published `schema/report-1.0.schema.json`, a copy of [contracts/report.schema.json](./contracts/report.schema.json); documents with a missing key or an unknown status do not. Each error code's real output equals its fixture.
 - Every emitted code is in [contracts/registry.md](./contracts/registry.md).
+- `analyse --help` lists every field of [contracts/fields.md](./contracts/fields.md), and the list matches the schema's leaf paths.
+- `analyse --summary --json` on baseline B equals [contracts/examples/summary-baseline-b.json](./contracts/examples/summary-baseline-b.json), every summary is at most 4,096 bytes, and their median over the non-error summaries of the vectors is at most 1,024 bytes, with the FX1 capture and real-log sizes printed separately; `--fields` returns only the named keys in full-report order.
 - Each exit code in [contracts/cli.md](./contracts/cli.md) is produced by its case, and no run exits 101.
 - Every vector's JSON is byte-identical across locales, time zones, `COLUMNS` and a pseudo-terminal (SC-03).
 
@@ -111,7 +128,8 @@ Run the whole guide on both targets before the slice ships (constitution princip
 
 ## Known limits of this slice
 
-- Only plain single files are read. Spark 4.1.4 writes Zstandard rolling logs by default, so a 4.1.4 log is readable here only if `spark.eventLog.compress=false` and `spark.eventLog.rolling.enabled=false` were set, or after it has been decompressed. Compressed files, directories and ZIP downloads are refused with exit 3 (slice 002).
+- Only one plain event file is read, given directly or inside a ZIP. Spark 4.1.4 writes Zstandard rolling logs by default, so a 4.1.4 log is readable here only if `spark.eventLog.compress=false` and `spark.eventLog.rolling.enabled=false` were set, or after it has been decompressed. Compressed files, directories, and ZIPs of rolling or compressed logs are refused with exit 3 (slice 002). To download a single attempt from a History Server, use `/api/v1/applications/<app-id>/<attempt-id>/logs`; without the attempt ID, an application with several attempts gives `AMBIGUOUS_ARCHIVE`.
+- Settings are limited to the eleven allowlisted keys; other configuration is never read.
 - Compatibility is claimed only for plain logs from Spark 3.5.10 and 4.1.4 (FX1). Other versions are analysed by the same rules without a claim.
 - No performance figure is published by this slice (slice 004).
 - After an abrupt kill (SIGKILL or power loss) a `bloodpipe-<random>` directory can remain under `TMPDIR` or `/tmp`. Check that you own it before removing it; Bloodpipe never removes other files.

@@ -2,35 +2,120 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bloodpipe/bloodpipe/schema/report-1.0.schema.json",
   "title": "Bloodpipe report, schema version 1.0: analyse envelope and its error variants",
-  "description": "Brief revision 1.0, section 6, as clarified in specs/001-analyse-plain-log/spec.md. Describes what a 1.0 producer emits for the analyse command. It describes a 1.0 producer exactly, so additionalProperties is false and the finding codes are closed; each minor release republishes the schema with its additions. Consumers ignore unknown fields, reject unknown major versions and treat unknown status values as inconclusive (section 6), and validate a document against the schema of the version it declares, never a newer minor document against an older schema.",
+  "description": "Brief revision 1.0, section 6, as clarified in specs/001-analyse-plain-log/spec.md. Describes what a 1.0 producer emits for the analyse command. It describes a 1.0 producer exactly, so additionalProperties is false and the finding codes are closed; each minor release republishes the schema with its additions. Consumers ignore unknown fields, reject unknown major versions and treat unknown status values as inconclusive (section 6), and validate a document against the schema of the version it declares, never a newer minor document against an older schema. The result takes one of three views: full (default), summary (--summary) or a selection of top-level keys (--fields).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "tool_version", "command", "status", "result", "warnings", "warnings_omitted", "error"],
+  "required": [
+    "schema_version",
+    "tool_version",
+    "command",
+    "status",
+    "result",
+    "warnings",
+    "warnings_omitted",
+    "error"
+  ],
   "properties": {
-    "schema_version": {"const": "1.0"},
-    "tool_version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"},
-    "command": {"const": "analyse"},
-    "status": {"enum": ["complete", "partial", "error"]},
-    "result": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/analysis"}]},
-    "warnings": {"type": "array", "maxItems": 50, "items": {"$ref": "#/$defs/warning"}},
-    "warnings_omitted": {"$ref": "#/$defs/count"},
-    "error": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/error"}]}
+    "schema_version": {
+      "const": "1.0"
+    },
+    "tool_version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "command": {
+      "const": "analyse"
+    },
+    "status": {
+      "enum": [
+        "complete",
+        "partial",
+        "error"
+      ]
+    },
+    "result": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/analysis"
+        },
+        {
+          "$ref": "#/$defs/summary"
+        },
+        {
+          "$ref": "#/$defs/selection"
+        }
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/warning"
+      }
+    },
+    "warnings_omitted": {
+      "$ref": "#/$defs/count"
+    },
+    "error": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/error"
+        }
+      ]
+    }
   },
   "allOf": [
     {
-      "if": {"properties": {"status": {"const": "error"}}, "required": ["status"]},
+      "if": {
+        "properties": {
+          "status": {
+            "const": "error"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
       "then": {
         "properties": {
-          "result": {"type": "null"},
-          "error": {"$ref": "#/$defs/error"},
-          "warnings": {"maxItems": 0},
-          "warnings_omitted": {"const": 0}
+          "result": {
+            "type": "null"
+          },
+          "error": {
+            "$ref": "#/$defs/error"
+          },
+          "warnings": {
+            "maxItems": 0
+          },
+          "warnings_omitted": {
+            "const": 0
+          }
         }
       },
       "else": {
         "properties": {
-          "result": {"$ref": "#/$defs/analysis"},
-          "error": {"type": "null"}
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/analysis"
+              },
+              {
+                "$ref": "#/$defs/summary"
+              },
+              {
+                "$ref": "#/$defs/selection"
+              }
+            ]
+          },
+          "error": {
+            "type": "null"
+          }
         }
       }
     }
@@ -38,204 +123,857 @@
   "$defs": {
     "count": {
       "description": "A bounded JSON integer (section 6).",
-      "type": "integer", "minimum": 0, "maximum": 9007199254740991
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "unmeasured": {
+      "description": "Distinct terminal task attempts in scope with no Task Metrics object; they count towards task outcomes but not towards any metric total or sample count (accepted change of 30 December 2026).",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
     },
     "exact": {
       "description": "An exact base-10 string: a duration in milliseconds, a byte value or an identifier.",
-      "type": "string", "pattern": "^(0|[1-9][0-9]*)$", "maxLength": 39
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "maxLength": 39
     },
-    "exact_or_null": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/exact"}]},
+    "exact_or_null": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/exact"
+        }
+      ]
+    },
     "half_ms": {
       "description": "An exact millisecond value that may end in .5 (median of an even count; clarification OQ-1).",
-      "type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.5)?$", "maxLength": 41
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)(\\.5)?$",
+      "maxLength": 41
     },
     "ratio": {
       "description": "A decimal rounded half away from zero to two places.",
-      "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
     },
     "code": {
       "description": "A registry code. The closed list for this build is contracts/registry.md; the pattern lets later minor versions add codes.",
-      "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 64
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "maxLength": 64
     },
     "spark_version": {
-      "type": "string", "maxLength": 64,
+      "type": "string",
+      "maxLength": 64,
       "pattern": "^(0|[1-9][0-9]{0,8})(\\.(0|[1-9][0-9]{0,8})){1,3}(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$"
     },
     "metric_values": {
-      "type": "object", "additionalProperties": false,
-      "required": ["executor_run_ms", "jvm_gc_ms", "input_bytes", "shuffle_read_bytes", "shuffle_write_bytes", "disk_spill_bytes", "memory_spill_bytes", "max_task_peak_execution_bytes"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "executor_run_ms",
+        "jvm_gc_ms",
+        "input_bytes",
+        "shuffle_read_bytes",
+        "shuffle_write_bytes",
+        "disk_spill_bytes",
+        "memory_spill_bytes",
+        "max_task_peak_execution_bytes"
+      ],
       "properties": {
-        "executor_run_ms": {"$ref": "#/$defs/exact_or_null"},
-        "jvm_gc_ms": {"$ref": "#/$defs/exact_or_null"},
-        "input_bytes": {"$ref": "#/$defs/exact_or_null"},
-        "shuffle_read_bytes": {"$ref": "#/$defs/exact_or_null"},
-        "shuffle_write_bytes": {"$ref": "#/$defs/exact_or_null"},
-        "disk_spill_bytes": {"$ref": "#/$defs/exact_or_null"},
-        "memory_spill_bytes": {"$ref": "#/$defs/exact_or_null"},
-        "max_task_peak_execution_bytes": {"$ref": "#/$defs/exact_or_null"}
+        "executor_run_ms": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "jvm_gc_ms": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "input_bytes": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "shuffle_read_bytes": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "shuffle_write_bytes": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "disk_spill_bytes": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "memory_spill_bytes": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "max_task_peak_execution_bytes": {
+          "$ref": "#/$defs/exact_or_null"
+        }
       }
     },
     "metric_samples": {
-      "type": "object", "additionalProperties": false,
-      "required": ["executor_run_ms", "jvm_gc_ms", "input_bytes", "shuffle_read_bytes", "shuffle_write_bytes", "disk_spill_bytes", "memory_spill_bytes", "max_task_peak_execution_bytes"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "executor_run_ms",
+        "jvm_gc_ms",
+        "input_bytes",
+        "shuffle_read_bytes",
+        "shuffle_write_bytes",
+        "disk_spill_bytes",
+        "memory_spill_bytes",
+        "max_task_peak_execution_bytes"
+      ],
       "properties": {
-        "executor_run_ms": {"$ref": "#/$defs/count"},
-        "jvm_gc_ms": {"$ref": "#/$defs/count"},
-        "input_bytes": {"$ref": "#/$defs/count"},
-        "shuffle_read_bytes": {"$ref": "#/$defs/count"},
-        "shuffle_write_bytes": {"$ref": "#/$defs/count"},
-        "disk_spill_bytes": {"$ref": "#/$defs/count"},
-        "memory_spill_bytes": {"$ref": "#/$defs/count"},
-        "max_task_peak_execution_bytes": {"$ref": "#/$defs/count"}
+        "executor_run_ms": {
+          "$ref": "#/$defs/count"
+        },
+        "jvm_gc_ms": {
+          "$ref": "#/$defs/count"
+        },
+        "input_bytes": {
+          "$ref": "#/$defs/count"
+        },
+        "shuffle_read_bytes": {
+          "$ref": "#/$defs/count"
+        },
+        "shuffle_write_bytes": {
+          "$ref": "#/$defs/count"
+        },
+        "disk_spill_bytes": {
+          "$ref": "#/$defs/count"
+        },
+        "memory_spill_bytes": {
+          "$ref": "#/$defs/count"
+        },
+        "max_task_peak_execution_bytes": {
+          "$ref": "#/$defs/count"
+        }
       }
     },
     "task_counts": {
-      "type": "object", "additionalProperties": false,
-      "required": ["success", "failed", "killed", "other"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "success",
+        "failed",
+        "killed",
+        "other",
+        "speculative"
+      ],
       "properties": {
-        "success": {"$ref": "#/$defs/count"},
-        "failed": {"$ref": "#/$defs/count"},
-        "killed": {"$ref": "#/$defs/count"},
-        "other": {"$ref": "#/$defs/count"}
-      }
+        "success": {
+          "$ref": "#/$defs/count"
+        },
+        "failed": {
+          "$ref": "#/$defs/count"
+        },
+        "killed": {
+          "$ref": "#/$defs/count"
+        },
+        "other": {
+          "$ref": "#/$defs/count"
+        },
+        "speculative": {
+          "$ref": "#/$defs/count"
+        }
+      },
+      "description": "success, failed, killed and other partition distinct terminal attempts by outcome; speculative counts those whose Speculative flag is true, whatever their outcome."
     },
     "analysis": {
-      "type": "object", "additionalProperties": false,
-      "required": ["source", "coverage", "runtime_ms", "jobs", "tasks", "metrics", "samples", "stage_count", "stages_omitted", "stages", "findings_omitted", "findings"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "settings",
+        "coverage",
+        "runtime_ms",
+        "jobs",
+        "tasks",
+        "metrics",
+        "samples",
+        "unmeasured_attempts",
+        "stage_count",
+        "stages_omitted",
+        "stages",
+        "findings_omitted",
+        "findings"
+      ],
       "properties": {
         "source": {
-          "type": "object", "additionalProperties": false,
-          "required": ["family", "spark_version", "segments", "compacted"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "family",
+            "spark_version",
+            "segments",
+            "compacted"
+          ],
           "properties": {
-            "family": {"const": "spark"},
-            "spark_version": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/spark_version"}]},
-            "segments": {"const": 1},
-            "compacted": {"const": false}
+            "family": {
+              "const": "spark"
+            },
+            "spark_version": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/spark_version"
+                }
+              ]
+            },
+            "segments": {
+              "const": 1
+            },
+            "compacted": {
+              "const": false
+            }
           }
+        },
+        "settings": {
+          "$ref": "#/$defs/settings"
         },
         "coverage": {
-          "type": "object", "additionalProperties": false,
-          "required": ["records", "ignored", "invalid", "unknown"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "records",
+            "ignored",
+            "invalid",
+            "unknown"
+          ],
           "properties": {
-            "records": {"$ref": "#/$defs/count"},
-            "ignored": {"$ref": "#/$defs/count"},
-            "invalid": {"$ref": "#/$defs/count"},
-            "unknown": {"$ref": "#/$defs/count"}
+            "records": {
+              "$ref": "#/$defs/count"
+            },
+            "ignored": {
+              "$ref": "#/$defs/count"
+            },
+            "invalid": {
+              "$ref": "#/$defs/count"
+            },
+            "unknown": {
+              "$ref": "#/$defs/count"
+            }
           }
         },
-        "runtime_ms": {"$ref": "#/$defs/exact_or_null"},
+        "runtime_ms": {
+          "$ref": "#/$defs/exact_or_null"
+        },
         "jobs": {
-          "type": "object", "additionalProperties": false,
-          "required": ["succeeded", "failed", "unresolved"],
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "succeeded",
+            "failed",
+            "unresolved"
+          ],
           "properties": {
-            "succeeded": {"$ref": "#/$defs/count"},
-            "failed": {"$ref": "#/$defs/count"},
-            "unresolved": {"$ref": "#/$defs/count"}
+            "succeeded": {
+              "$ref": "#/$defs/count"
+            },
+            "failed": {
+              "$ref": "#/$defs/count"
+            },
+            "unresolved": {
+              "$ref": "#/$defs/count"
+            }
           }
         },
-        "tasks": {"$ref": "#/$defs/task_counts"},
-        "metrics": {"$ref": "#/$defs/metric_values"},
-        "samples": {"$ref": "#/$defs/metric_samples"},
-        "stage_count": {"$ref": "#/$defs/count"},
-        "stages_omitted": {"$ref": "#/$defs/count"},
-        "stages": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/stage"}},
-        "findings_omitted": {"$ref": "#/$defs/count"},
-        "findings": {"type": "array", "maxItems": 50, "items": {"$ref": "#/$defs/finding"}}
-      }
+        "tasks": {
+          "$ref": "#/$defs/task_counts"
+        },
+        "metrics": {
+          "$ref": "#/$defs/metric_values"
+        },
+        "samples": {
+          "$ref": "#/$defs/metric_samples"
+        },
+        "unmeasured_attempts": {
+          "$ref": "#/$defs/unmeasured"
+        },
+        "stage_count": {
+          "$ref": "#/$defs/count"
+        },
+        "stages_omitted": {
+          "$ref": "#/$defs/count"
+        },
+        "stages": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/stage"
+          }
+        },
+        "findings_omitted": {
+          "$ref": "#/$defs/count"
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/finding"
+          }
+        }
+      },
+      "description": "The full result (default view)."
     },
     "stage": {
-      "type": "object", "additionalProperties": false,
-      "required": ["stage_id", "attempt_id", "outcome", "duration_ms", "tasks", "metrics", "samples", "duration_samples", "median_ms", "max_ms", "slowest_tasks"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage_id",
+        "attempt_id",
+        "outcome",
+        "duration_ms",
+        "tasks",
+        "metrics",
+        "samples",
+        "unmeasured_attempts",
+        "duration_samples",
+        "median_ms",
+        "max_ms",
+        "slowest_tasks"
+      ],
       "properties": {
-        "stage_id": {"$ref": "#/$defs/exact"},
-        "attempt_id": {"$ref": "#/$defs/exact"},
-        "outcome": {"enum": ["succeeded", "failed", "unresolved"]},
-        "duration_ms": {"$ref": "#/$defs/exact_or_null"},
-        "tasks": {"$ref": "#/$defs/task_counts"},
-        "metrics": {"$ref": "#/$defs/metric_values"},
-        "samples": {"$ref": "#/$defs/metric_samples"},
-        "duration_samples": {"$ref": "#/$defs/count"},
-        "median_ms": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/half_ms"}]},
-        "max_ms": {"$ref": "#/$defs/exact_or_null"},
-        "slowest_tasks": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/slow_task"}}
+        "stage_id": {
+          "$ref": "#/$defs/exact"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/exact"
+        },
+        "outcome": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "unresolved"
+          ]
+        },
+        "duration_ms": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "tasks": {
+          "$ref": "#/$defs/task_counts"
+        },
+        "metrics": {
+          "$ref": "#/$defs/metric_values"
+        },
+        "samples": {
+          "$ref": "#/$defs/metric_samples"
+        },
+        "unmeasured_attempts": {
+          "$ref": "#/$defs/unmeasured"
+        },
+        "duration_samples": {
+          "$ref": "#/$defs/count"
+        },
+        "median_ms": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/half_ms"
+            }
+          ]
+        },
+        "max_ms": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "slowest_tasks": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/slow_task"
+          }
+        }
       }
     },
     "slow_task": {
-      "type": "object", "additionalProperties": false,
-      "required": ["task_id", "index", "attempt", "duration_ms", "speculative"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "index",
+        "attempt",
+        "duration_ms",
+        "speculative"
+      ],
       "properties": {
-        "task_id": {"$ref": "#/$defs/exact"},
-        "index": {"$ref": "#/$defs/exact_or_null"},
-        "attempt": {"$ref": "#/$defs/exact_or_null"},
-        "duration_ms": {"$ref": "#/$defs/exact"},
-        "speculative": {"type": ["boolean", "null"]}
+        "task_id": {
+          "$ref": "#/$defs/exact"
+        },
+        "index": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "attempt": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "duration_ms": {
+          "$ref": "#/$defs/exact"
+        },
+        "speculative": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
       }
     },
     "finding": {
-      "type": "object", "additionalProperties": false,
-      "required": ["code", "stage_id", "attempt_id", "evidence"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "stage_id",
+        "attempt_id",
+        "evidence"
+      ],
       "properties": {
-        "code": {"enum": ["DISK_SPILL", "FAILED_ATTEMPTS", "LONG_TASK_TAIL"]},
-        "stage_id": {"$ref": "#/$defs/exact"},
-        "attempt_id": {"$ref": "#/$defs/exact"},
-        "evidence": {"type": "object"}
+        "code": {
+          "enum": [
+            "DISK_SPILL",
+            "FAILED_ATTEMPTS",
+            "LONG_TASK_TAIL"
+          ]
+        },
+        "stage_id": {
+          "$ref": "#/$defs/exact"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/exact"
+        },
+        "evidence": {
+          "type": "object"
+        }
       },
       "allOf": [
         {
-          "if": {"properties": {"code": {"const": "LONG_TASK_TAIL"}}},
-          "then": {"properties": {"evidence": {
-            "type": "object", "additionalProperties": false,
-            "required": ["duration_samples", "median_ms", "max_ms", "ratio", "slowest_task_id"],
+          "if": {
             "properties": {
-              "duration_samples": {"$ref": "#/$defs/count"},
-              "median_ms": {"$ref": "#/$defs/half_ms"},
-              "max_ms": {"$ref": "#/$defs/exact"},
-              "ratio": {"$ref": "#/$defs/ratio"},
-              "slowest_task_id": {"$ref": "#/$defs/exact"}
+              "code": {
+                "const": "LONG_TASK_TAIL"
+              }
             }
-          }}}
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "duration_samples",
+                  "median_ms",
+                  "max_ms",
+                  "ratio",
+                  "slowest_task_id"
+                ],
+                "properties": {
+                  "duration_samples": {
+                    "$ref": "#/$defs/count"
+                  },
+                  "median_ms": {
+                    "$ref": "#/$defs/half_ms"
+                  },
+                  "max_ms": {
+                    "$ref": "#/$defs/exact"
+                  },
+                  "ratio": {
+                    "$ref": "#/$defs/ratio"
+                  },
+                  "slowest_task_id": {
+                    "$ref": "#/$defs/exact"
+                  }
+                }
+              }
+            }
+          }
         },
         {
-          "if": {"properties": {"code": {"const": "DISK_SPILL"}}},
-          "then": {"properties": {"evidence": {
-            "type": "object", "additionalProperties": false,
-            "required": ["disk_spill_bytes", "measured_attempts"],
+          "if": {
             "properties": {
-              "disk_spill_bytes": {"$ref": "#/$defs/exact"},
-              "measured_attempts": {"$ref": "#/$defs/count"}
+              "code": {
+                "const": "DISK_SPILL"
+              }
             }
-          }}}
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "disk_spill_bytes",
+                  "measured_attempts"
+                ],
+                "properties": {
+                  "disk_spill_bytes": {
+                    "$ref": "#/$defs/exact"
+                  },
+                  "measured_attempts": {
+                    "$ref": "#/$defs/count"
+                  }
+                }
+              }
+            }
+          }
         },
         {
-          "if": {"properties": {"code": {"const": "FAILED_ATTEMPTS"}}},
-          "then": {"properties": {"evidence": {
-            "type": "object", "additionalProperties": false,
-            "required": ["failed_count", "total_attempts"],
+          "if": {
             "properties": {
-              "failed_count": {"$ref": "#/$defs/count"},
-              "total_attempts": {"$ref": "#/$defs/count"}
+              "code": {
+                "const": "FAILED_ATTEMPTS"
+              }
             }
-          }}}
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "failed_count",
+                  "total_attempts"
+                ],
+                "properties": {
+                  "failed_count": {
+                    "$ref": "#/$defs/count"
+                  },
+                  "total_attempts": {
+                    "$ref": "#/$defs/count"
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },
     "warning": {
-      "type": "object", "additionalProperties": false,
-      "required": ["code", "side", "segment", "line", "count"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "side",
+        "segment",
+        "line",
+        "count"
+      ],
       "properties": {
-        "code": {"$ref": "#/$defs/code"},
-        "side": {"const": "input"},
-        "segment": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1, "maximum": 9007199254740991}]},
-        "line": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1, "maximum": 9007199254740991}]},
-        "count": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+        "code": {
+          "$ref": "#/$defs/code"
+        },
+        "side": {
+          "const": "input"
+        },
+        "segment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          ]
+        },
+        "line": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
       }
     },
     "error": {
-      "type": "object", "additionalProperties": false,
-      "required": ["code", "message"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
       "properties": {
-        "code": {"$ref": "#/$defs/code"},
-        "message": {"type": "string", "pattern": "^[ -~]{1,200}$"}
+        "code": {
+          "$ref": "#/$defs/code"
+        },
+        "message": {
+          "type": "string",
+          "pattern": "^[ -~]{1,200}$"
+        }
+      }
+    },
+    "setting_value": {
+      "description": "An allowlisted setting exactly as written when it is a plain number, a size or a boolean (data-model.md Settings); otherwise null.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^((0|[1-9][0-9]{0,17})(\\.[0-9]{1,9})?|[1-9][0-9]{0,17}([bB]|[kKmMgGtTpP][bB]?)|[tT][rR][uU][eE]|[fF][aA][lL][sS][eE])$"
+        }
+      ]
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "spark.memory.fraction",
+        "spark.memory.storageFraction",
+        "spark.sql.shuffle.partitions",
+        "spark.default.parallelism",
+        "spark.executor.memory",
+        "spark.executor.cores",
+        "spark.executor.instances",
+        "spark.driver.memory",
+        "spark.speculation",
+        "spark.sql.adaptive.enabled",
+        "spark.dynamicAllocation.enabled"
+      ],
+      "properties": {
+        "spark.memory.fraction": {
+          "$ref": "#/$defs/setting_value"
+        },
+        "spark.memory.storageFraction": {
+          "$ref": "#/$defs/setting_value"
+        },
+        "spark.sql.shuffle.partitions": {
+          "$ref": "#/$defs/setting_value"
+        },
+        "spark.default.parallelism": {
+          "$ref": "#/$defs/setting_value"
+        },
+        "spark.executor.memory": {
+          "$ref": "#/$defs/setting_value"
+        },
+        "spark.executor.cores": {
+          "$ref": "#/$defs/setting_value"
+        },
+        "spark.executor.instances": {
+          "$ref": "#/$defs/setting_value"
+        },
+        "spark.driver.memory": {
+          "$ref": "#/$defs/setting_value"
+        },
+        "spark.speculation": {
+          "$ref": "#/$defs/setting_value"
+        },
+        "spark.sql.adaptive.enabled": {
+          "$ref": "#/$defs/setting_value"
+        },
+        "spark.dynamicAllocation.enabled": {
+          "$ref": "#/$defs/setting_value"
+        }
+      }
+    },
+    "selection": {
+      "description": "The --fields view: a non-empty subset of the full result's top-level keys, each with its full-result shape, in full-result order.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/analysis/properties/source"
+        },
+        "settings": {
+          "$ref": "#/$defs/analysis/properties/settings"
+        },
+        "coverage": {
+          "$ref": "#/$defs/analysis/properties/coverage"
+        },
+        "runtime_ms": {
+          "$ref": "#/$defs/analysis/properties/runtime_ms"
+        },
+        "jobs": {
+          "$ref": "#/$defs/analysis/properties/jobs"
+        },
+        "tasks": {
+          "$ref": "#/$defs/analysis/properties/tasks"
+        },
+        "metrics": {
+          "$ref": "#/$defs/analysis/properties/metrics"
+        },
+        "samples": {
+          "$ref": "#/$defs/analysis/properties/samples"
+        },
+        "unmeasured_attempts": {
+          "$ref": "#/$defs/analysis/properties/unmeasured_attempts"
+        },
+        "stage_count": {
+          "$ref": "#/$defs/analysis/properties/stage_count"
+        },
+        "stages_omitted": {
+          "$ref": "#/$defs/analysis/properties/stages_omitted"
+        },
+        "stages": {
+          "$ref": "#/$defs/analysis/properties/stages"
+        },
+        "findings_omitted": {
+          "$ref": "#/$defs/analysis/properties/findings_omitted"
+        },
+        "findings": {
+          "$ref": "#/$defs/analysis/properties/findings"
+        }
+      }
+    },
+    "standout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input_bytes": {
+          "$ref": "#/$defs/exact"
+        },
+        "shuffle_read_bytes": {
+          "$ref": "#/$defs/exact"
+        },
+        "shuffle_write_bytes": {
+          "$ref": "#/$defs/exact"
+        },
+        "disk_spill_bytes": {
+          "$ref": "#/$defs/exact"
+        },
+        "memory_spill_bytes": {
+          "$ref": "#/$defs/exact"
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "killed": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "speculative": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "description": "Only non-null, non-zero values; zero and null are omitted."
+    },
+    "summary_stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage_id",
+        "attempt_id",
+        "outcome",
+        "duration_ms",
+        "standout",
+        "findings"
+      ],
+      "properties": {
+        "stage_id": {
+          "$ref": "#/$defs/exact"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/exact"
+        },
+        "outcome": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "unresolved"
+          ]
+        },
+        "duration_ms": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "standout": {
+          "$ref": "#/$defs/standout"
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "DISK_SPILL",
+              "FAILED_ATTEMPTS",
+              "LONG_TASK_TAIL"
+            ]
+          }
+        }
+      }
+    },
+    "code_counts": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/code"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      }
+    },
+    "summary": {
+      "description": "The --summary view (accepted change of 30 December 2026, after U0).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coverage",
+        "runtime_ms",
+        "jobs",
+        "tasks",
+        "unmeasured_attempts",
+        "metrics",
+        "stage_count",
+        "longest_stages",
+        "finding_counts",
+        "warning_counts"
+      ],
+      "properties": {
+        "coverage": {
+          "$ref": "#/$defs/analysis/properties/coverage"
+        },
+        "runtime_ms": {
+          "$ref": "#/$defs/exact_or_null"
+        },
+        "jobs": {
+          "$ref": "#/$defs/analysis/properties/jobs"
+        },
+        "tasks": {
+          "$ref": "#/$defs/task_counts"
+        },
+        "unmeasured_attempts": {
+          "$ref": "#/$defs/unmeasured"
+        },
+        "metrics": {
+          "$ref": "#/$defs/metric_values"
+        },
+        "stage_count": {
+          "$ref": "#/$defs/count"
+        },
+        "longest_stages": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/summary_stage"
+          }
+        },
+        "finding_counts": {
+          "$ref": "#/$defs/code_counts"
+        },
+        "warning_counts": {
+          "$ref": "#/$defs/code_counts"
+        }
       }
     }
   }

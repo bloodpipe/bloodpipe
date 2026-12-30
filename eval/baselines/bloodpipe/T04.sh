@@ -1,0 +1,2 @@
+# T04: was the extra wall time inside or outside stages? Compare the runtime delta with the change in the ranked stage durations.
+"$BLOODPIPE" diff "$LOG_B" "$LOG_C" --json | jq -c '.result as $r | ($r.deltas.runtime_ms.absolute|tonumber) as $dr | (([$r.candidate.stages[].duration_ms|tonumber]|add) - ([$r.baseline.stages[].duration_ms|tonumber]|add)) as $ds | {answer:{runtime_delta_ms:$dr, location:(if $ds >= 0.5*$dr then "inside_stages" else "outside_stages" end)}}'

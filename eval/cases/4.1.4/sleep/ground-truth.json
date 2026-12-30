@@ -1,0 +1,687 @@
+{
+ "app_id": "local-1798613273763",
+ "case": "sleep",
+ "construction": {
+  "app_id": "local-1798613273763",
+  "case": "sleep",
+  "driver_memory": "1g",
+  "driver_sleep_ms": 8000,
+  "extra_shuffle": false,
+  "hot_key": null,
+  "hot_partition_index": null,
+  "master": "local[4,2]",
+  "retry": false,
+  "rows": 2000000,
+  "settings": {
+   "spark.app.name": "bloodpipe-eval",
+   "spark.driver.host": "spark-fixture",
+   "spark.eventLog.compress": "false",
+   "spark.eventLog.enabled": "true",
+   "spark.eventLog.rolling.enabled": "false",
+   "spark.local.dir": "/tmp/spark-local",
+   "spark.master": "local[4,2]",
+   "spark.scheduler.mode": "FIFO",
+   "spark.sql.adaptive.enabled": "false",
+   "spark.sql.session.timeZone": "UTC",
+   "spark.sql.shuffle.partitions": "8",
+   "spark.ui.enabled": "true",
+   "spark.ui.port": "4040",
+   "spark.ui.retainedTasks": "1000000"
+  },
+  "skew": false,
+  "spark_version": "4.1.4",
+  "speculation": false
+ },
+ "event_path": "events/local-1798613273763",
+ "facts": {
+  "disk_spill_bytes": 0,
+  "disk_spill_stage_ids": [],
+  "executor_run_ms": 34237,
+  "failed_stage_attempts": 0,
+  "failed_task_attempts": 0,
+  "input_bytes": 132492,
+  "jobs_failed": 0,
+  "jobs_succeeded": 6,
+  "killed_task_attempts": 0,
+  "long_task_tails": [],
+  "longest_stage_attempt": {
+   "attempt_id": 0,
+   "duration_ms": 5886,
+   "job_group": "aggregate",
+   "stage_id": 3
+  },
+  "memory_spill_bytes": 0,
+  "retried_stage_ids": [],
+  "shuffle_read_bytes": 43763817,
+  "shuffle_write_bytes": 43763817,
+  "speculative_task_attempts": 0,
+  "stage_attempts_timed": 8,
+  "sum_stage_duration_ms": 9635
+ },
+ "group_outcomes": [
+  {
+   "driver_ms": 1798613275494,
+   "event": "started",
+   "group": "prepare",
+   "seq": 1
+  },
+  {
+   "driver_ms": 1798613278977,
+   "error_class": null,
+   "event": "finished",
+   "group": "prepare",
+   "seq": 1,
+   "status": "succeeded"
+  },
+  {
+   "driver_ms": 1798613278983,
+   "event": "started",
+   "group": "aggregate",
+   "seq": 2
+  },
+  {
+   "driver_ms": 1798613286594,
+   "error_class": null,
+   "event": "finished",
+   "group": "aggregate",
+   "seq": 2,
+   "status": "succeeded"
+  },
+  {
+   "driver_ms": 1798613286599,
+   "event": "driver-sleep",
+   "ms": 8000
+  },
+  {
+   "driver_ms": 1798613294619,
+   "event": "driver-sleep-end"
+  },
+  {
+   "driver_ms": 1798613294621,
+   "event": "started",
+   "group": "sort",
+   "seq": 3
+  },
+  {
+   "driver_ms": 1798613295829,
+   "error_class": null,
+   "event": "finished",
+   "group": "sort",
+   "seq": 3,
+   "status": "succeeded"
+  }
+ ],
+ "jobs": [
+  {
+   "group": "prepare",
+   "job_id": 0,
+   "stage_ids": [
+    0
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "aggregate",
+   "job_id": 1,
+   "stage_ids": [
+    1
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "aggregate",
+   "job_id": 2,
+   "stage_ids": [
+    2,
+    3
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "sort",
+   "job_id": 3,
+   "stage_ids": [
+    4
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "sort",
+   "job_id": 4,
+   "stage_ids": [
+    5
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "sort",
+   "job_id": 5,
+   "stage_ids": [
+    6,
+    7
+   ],
+   "status": "SUCCEEDED"
+  }
+ ],
+ "session_stopped_cleanly": true,
+ "source": "Driver only: construction flags, job groups and SparkContext.statusTracker, and the driver's live status store through its REST API before the session stopped. Never derived from the event log file.",
+ "spark_version": "4.1.4",
+ "stage_attempts": [
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613278905,
+   "disk_spill_bytes": 0,
+   "duration_ms": 1953,
+   "executor_run_ms": 6009,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 8,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 0,
+   "stage_id": 0,
+   "status": "COMPLETE",
+   "submission_ms": 1798613276952,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 1286,
+     "host": "spark-fixture",
+     "index": 0,
+     "launch_ms": 1798613277137,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 0
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1294,
+     "host": "spark-fixture",
+     "index": 1,
+     "launch_ms": 1798613277151,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 1
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1297,
+     "host": "spark-fixture",
+     "index": 2,
+     "launch_ms": 1798613277152,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 2
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1288,
+     "host": "spark-fixture",
+     "index": 3,
+     "launch_ms": 1798613277153,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 3
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 458,
+     "host": "spark-fixture",
+     "index": 4,
+     "launch_ms": 1798613278399,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 4
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 496,
+     "host": "spark-fixture",
+     "index": 5,
+     "launch_ms": 1798613278404,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 5
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 486,
+     "host": "spark-fixture",
+     "index": 6,
+     "launch_ms": 1798613278414,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 6
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 466,
+     "host": "spark-fixture",
+     "index": 7,
+     "launch_ms": 1798613278422,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 7
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613279171,
+   "disk_spill_bytes": 0,
+   "duration_ms": 83,
+   "executor_run_ms": 30,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 1,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 0,
+   "stage_id": 1,
+   "status": "COMPLETE",
+   "submission_ms": 1798613279088,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 58,
+     "host": "spark-fixture",
+     "index": 0,
+     "launch_ms": 1798613279110,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 8
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613280659,
+   "disk_spill_bytes": 0,
+   "duration_ms": 687,
+   "executor_run_ms": 2417,
+   "input_bytes": 44164,
+   "memory_spill_bytes": 0,
+   "num_tasks": 4,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 16863130,
+   "stage_id": 2,
+   "status": "COMPLETE",
+   "submission_ms": 1798613279972,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 647,
+     "host": "spark-fixture",
+     "index": 0,
+     "launch_ms": 1798613279994,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 9
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 657,
+     "host": "spark-fixture",
+     "index": 1,
+     "launch_ms": 1798613279997,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 10
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 587,
+     "host": "spark-fixture",
+     "index": 2,
+     "launch_ms": 1798613280001,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 11
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 637,
+     "host": "spark-fixture",
+     "index": 3,
+     "launch_ms": 1798613280002,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 12
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613286558,
+   "disk_spill_bytes": 0,
+   "duration_ms": 5886,
+   "executor_run_ms": 22245,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 8,
+   "shuffle_read_bytes": 16863130,
+   "shuffle_write_bytes": 0,
+   "stage_id": 3,
+   "status": "COMPLETE",
+   "submission_ms": 1798613280672,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 3036,
+     "host": "spark-fixture",
+     "index": 0,
+     "launch_ms": 1798613280687,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 13
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 3772,
+     "host": "spark-fixture",
+     "index": 1,
+     "launch_ms": 1798613280689,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 14
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 3250,
+     "host": "spark-fixture",
+     "index": 2,
+     "launch_ms": 1798613280691,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 15
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 3671,
+     "host": "spark-fixture",
+     "index": 3,
+     "launch_ms": 1798613280693,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 16
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2401,
+     "host": "spark-fixture",
+     "index": 4,
+     "launch_ms": 1798613283715,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 17
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2216,
+     "host": "spark-fixture",
+     "index": 5,
+     "launch_ms": 1798613283940,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 18
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2022,
+     "host": "spark-fixture",
+     "index": 6,
+     "launch_ms": 1798613284357,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 19
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2100,
+     "host": "spark-fixture",
+     "index": 7,
+     "launch_ms": 1798613284457,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 20
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613294677,
+   "disk_spill_bytes": 0,
+   "duration_ms": 22,
+   "executor_run_ms": 2,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 1,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 0,
+   "stage_id": 4,
+   "status": "COMPLETE",
+   "submission_ms": 1798613294655,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 11,
+     "host": "spark-fixture",
+     "index": 0,
+     "launch_ms": 1798613294665,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 21
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613295029,
+   "disk_spill_bytes": 0,
+   "duration_ms": 229,
+   "executor_run_ms": 766,
+   "input_bytes": 44164,
+   "memory_spill_bytes": 0,
+   "num_tasks": 4,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 0,
+   "stage_id": 5,
+   "status": "COMPLETE",
+   "submission_ms": 1798613294800,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 215,
+     "host": "spark-fixture",
+     "index": 0,
+     "launch_ms": 1798613294805,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 22
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 191,
+     "host": "spark-fixture",
+     "index": 1,
+     "launch_ms": 1798613294806,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 23
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 221,
+     "host": "spark-fixture",
+     "index": 2,
+     "launch_ms": 1798613294807,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 24
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 209,
+     "host": "spark-fixture",
+     "index": 3,
+     "launch_ms": 1798613294810,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 25
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613295338,
+   "disk_spill_bytes": 0,
+   "duration_ms": 291,
+   "executor_run_ms": 958,
+   "input_bytes": 44164,
+   "memory_spill_bytes": 0,
+   "num_tasks": 4,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 26900687,
+   "stage_id": 6,
+   "status": "COMPLETE",
+   "submission_ms": 1798613295047,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 235,
+     "host": "spark-fixture",
+     "index": 0,
+     "launch_ms": 1798613295058,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 26
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 231,
+     "host": "spark-fixture",
+     "index": 1,
+     "launch_ms": 1798613295058,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 27
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 279,
+     "host": "spark-fixture",
+     "index": 2,
+     "launch_ms": 1798613295058,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 28
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 279,
+     "host": "spark-fixture",
+     "index": 3,
+     "launch_ms": 1798613295059,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 29
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613295825,
+   "disk_spill_bytes": 0,
+   "duration_ms": 484,
+   "executor_run_ms": 1810,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 8,
+   "shuffle_read_bytes": 26900687,
+   "shuffle_write_bytes": 0,
+   "stage_id": 7,
+   "status": "COMPLETE",
+   "submission_ms": 1798613295341,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 383,
+     "host": "spark-fixture",
+     "index": 0,
+     "launch_ms": 1798613295344,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 30
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 356,
+     "host": "spark-fixture",
+     "index": 1,
+     "launch_ms": 1798613295344,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 31
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 383,
+     "host": "spark-fixture",
+     "index": 2,
+     "launch_ms": 1798613295344,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 32
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 379,
+     "host": "spark-fixture",
+     "index": 3,
+     "launch_ms": 1798613295345,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 33
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 109,
+     "host": "spark-fixture",
+     "index": 4,
+     "launch_ms": 1798613295700,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 34
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 85,
+     "host": "spark-fixture",
+     "index": 5,
+     "launch_ms": 1798613295723,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 35
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 100,
+     "host": "spark-fixture",
+     "index": 6,
+     "launch_ms": 1798613295725,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 36
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 94,
+     "host": "spark-fixture",
+     "index": 7,
+     "launch_ms": 1798613295725,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 37
+    }
+   ]
+  }
+ ]
+}

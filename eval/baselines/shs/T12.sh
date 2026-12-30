@@ -1,0 +1,2 @@
+# T12: the job group that submitted the longest stage attempt.
+S=$(shs "/applications/$APP/stages" | jq 'def ms: (.[0:19]+"Z"|fromdateiso8601)*1000 + (.[20:23]|tonumber); map(select(.completionTime!=null and .submissionTime!=null) | {s:.stageId, d:((.completionTime|ms)-(.submissionTime|ms))}) | max_by(.d).s'); shs "/applications/$APP/jobs" | jq -c --argjson s "$S" '{answer:{job_group:(map(select(any(.stageIds[]; .==$s)))[0].jobGroup)}}'

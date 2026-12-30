@@ -1,0 +1,17 @@
+{
+ "app_id": "local-1798613120327",
+ "case": "cut-mid-line",
+ "cut": "inside a record",
+ "cut_offset": 270540,
+ "derived_from": {
+  "bytes": 450901,
+  "case": "4.1.4/base",
+  "event_path": "events/local-1798613120327",
+  "sha256": "9babc678aea812c6462358391ce23babfabcddac831c4e957b1e4e1a47a0b6a7"
+ },
+ "event_path": "events/local-1798613120327",
+ "facts": {
+  "complete": false
+ },
+ "source": "Construction only: a strict byte prefix of a complete, cleanly stopped capture."
+}

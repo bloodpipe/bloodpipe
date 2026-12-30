@@ -1,0 +1,33 @@
+{
+ "captured_utc": "2026-12-30T06:47:32Z",
+ "case": "base2",
+ "container_network": "none",
+ "driver_memory": "1g",
+ "files": [
+  {
+   "bytes": 450743,
+   "path": "events/local-1798613235478",
+   "sha256": "34b9c5d62126c1b3f8bc305a2549a0eb9eb00a59281ca0a1b250a975f5d2df44"
+  },
+  {
+   "bytes": 14183,
+   "path": "ground-truth.json",
+   "sha256": "461a07cafe6f2027759c1f9457f38dd7331b0d2d5c08f4c0ea7b41591f5e7d31"
+  }
+ ],
+ "generator": "eval/capture/capture.sh",
+ "image": {
+  "digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "platform": "linux/arm64",
+  "tag": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu"
+ },
+ "java_version_line": "openjdk version \"21.0.12.1\" 2026-08-18 LTS",
+ "manifest_version": 1,
+ "mode": "local",
+ "placeholder_hosts": [
+  "spark-fixture"
+ ],
+ "placeholder_user": "fixture",
+ "synthetic": true,
+ "workload_flags": []
+}

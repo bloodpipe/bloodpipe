@@ -1,0 +1,12 @@
+#!/bin/bash
+# GET a Spark History Server REST path, for example: shs /applications
+# The server runs in the pinned container named by $SHS_CONTAINER with no
+# network, so the request is made from inside it. The body goes to stdout;
+# curl's own request time is appended to $SHS_TIMING when set.
+set -euo pipefail
+out=$("${DOCKER:-docker}" exec "$SHS_CONTAINER" \
+  curl -sS -w '\n__T__%{time_total} %{http_code}' "http://127.0.0.1:18080/api/v1$1")
+meta=${out##*__T__}
+body=${out%$'\n'__T__*}
+[ -n "${SHS_TIMING:-}" ] && echo "$meta" >> "$SHS_TIMING"
+printf '%s\n' "$body"

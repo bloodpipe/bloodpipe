@@ -1,0 +1,89 @@
+{
+ "note": "Public inputs for the utility evaluation. Fetched by eval/capture/fetch_public.py into the gitignored eval/.out/fetched/ and never committed. Ground truth for each is in ground-truth.json beside this file, taken from the source repository's own tests.",
+ "repositories": [
+  {
+   "key": "apache-spark",
+   "repo": "apache/spark",
+   "commit": "e221b56be7b6d9e48e107fc4d1cf0c15f02700f8",
+   "ref": "v4.1.0",
+   "licence": "Apache-2.0",
+   "files": [
+    {
+     "path": "core/src/test/resources/spark-events/local-1422981780767",
+     "role": "event log",
+     "bytes": 68182,
+     "sha256": "c40d196fdc29a6e1ca52c27eb6479db39b3c081621b1982ee1587361f8e356bc"
+    },
+    {
+     "path": "core/src/test/resources/spark-events/application_1628109047826_1317105",
+     "role": "event log",
+     "bytes": 63358,
+     "sha256": "cece39c18753dcb3f43e246e6ed619fdb3f259919ef727de904e675dfbe9ce15"
+    },
+    {
+     "path": "core/src/test/resources/HistoryServerExpectations/job_list_json_expectation.json",
+     "role": "expectation",
+     "bytes": 1287,
+     "sha256": "bdcc010a2422b7ff48d0567ff01b0edcdd5aac8f126fa018fcf44ea4de1c25c9"
+    },
+    {
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_list_json_expectation.json",
+     "role": "expectation",
+     "bytes": 15404,
+     "sha256": "677159ebd4895b7f193f5a881d638b4f83dc90d5212868319751f3dc00ec23f7"
+    },
+    {
+     "path": "core/src/test/resources/HistoryServerExpectations/failed_stage_list_json_expectation.json",
+     "role": "expectation",
+     "bytes": 4777,
+     "sha256": "5c66157cfdd10fe1ca8ce4f14d1ef54e33ed00119f3299a6b9f6cf6bfba252cb"
+    },
+    {
+     "path": "core/src/test/resources/HistoryServerExpectations/stage_with_speculation_summary_expectation.json",
+     "role": "expectation",
+     "bytes": 20081,
+     "sha256": "f0ec18ec5d65d1f0c6e1b74f45352da20c5c1d8a25d1ff2ebe978e6bfca1381a"
+    },
+    {
+     "path": "core/src/test/scala/org/apache/spark/deploy/history/HistoryServerSuite.scala",
+     "role": "test source",
+     "bytes": 33750,
+     "sha256": "df10bc93380b1b39e2144d6fa0c32ad6cc16786c6f11c60b155f86ffca6f7159"
+    }
+   ]
+  },
+  {
+   "key": "sparkdoctor",
+   "repo": "khodosko/sparkDoctor",
+   "commit": "6705f29b55140b4eac7e72fa72a2205857ac85c5",
+   "ref": "main",
+   "licence": "Apache-2.0",
+   "files": [
+    {
+     "path": "src/test/resources/fixtures/real-spark-eventlog.json",
+     "role": "event log",
+     "bytes": 333542,
+     "sha256": "b8e651f12e79d2407d198bb74ce99a56edfa357975ecbeeea22fb22113ba5e61"
+    },
+    {
+     "path": "src/test/resources/fixtures/skewed-eventlog.json",
+     "role": "event log",
+     "bytes": 2729,
+     "sha256": "db73fe86e280a4a7abbcf3b7bb7b7020732f54dde6011256e689033ee3b6219c"
+    },
+    {
+     "path": "src/test/resources/fixtures/memory-spill-skew-eventlog.json",
+     "role": "event log",
+     "bytes": 3334,
+     "sha256": "6e970f3fb7c6df034148ecf5d9c810ff92063661f255b15f3adc68ccbc382f37"
+    },
+    {
+     "path": "src/test/java/com/sparkdoctor/parser/SparkEventLogParserTest.java",
+     "role": "test source",
+     "bytes": 78626,
+     "sha256": "a0a3e4838b84a5bf8fe742833027579cc059c44a7655b9ceee379806056d2f86"
+    }
+   ]
+  }
+ ]
+}

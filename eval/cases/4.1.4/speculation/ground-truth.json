@@ -1,0 +1,815 @@
+{
+ "app_id": "app-20261230064623-0000",
+ "case": "speculation",
+ "construction": {
+  "app_id": "app-20261230064623-0000",
+  "case": "speculation",
+  "driver_memory": "512m",
+  "driver_sleep_ms": 0,
+  "extra_shuffle": false,
+  "hot_key": null,
+  "hot_partition_index": null,
+  "master": "spark://spark-fixture:7077",
+  "retry": false,
+  "rows": 2000000,
+  "settings": {
+   "spark.app.name": "bloodpipe-eval",
+   "spark.cores.max": "4",
+   "spark.driver.host": "spark-fixture",
+   "spark.eventLog.compress": "false",
+   "spark.eventLog.enabled": "true",
+   "spark.eventLog.rolling.enabled": "false",
+   "spark.executor.cores": "2",
+   "spark.executor.memory": "512m",
+   "spark.local.dir": "/tmp/spark-local",
+   "spark.master": "spark://spark-fixture:7077",
+   "spark.scheduler.mode": "FIFO",
+   "spark.speculation": "true",
+   "spark.speculation.interval": "200ms",
+   "spark.speculation.minTaskRuntime": "500ms",
+   "spark.speculation.multiplier": "1.5",
+   "spark.speculation.quantile": "0.5",
+   "spark.sql.adaptive.enabled": "false",
+   "spark.sql.session.timeZone": "UTC",
+   "spark.sql.shuffle.partitions": "8",
+   "spark.ui.enabled": "true",
+   "spark.ui.port": "4040",
+   "spark.ui.retainedTasks": "1000000"
+  },
+  "skew": false,
+  "spark_version": "4.1.4",
+  "speculation": true
+ },
+ "event_path": "events/app-20261230064623-0000",
+ "facts": {
+  "disk_spill_bytes": 0,
+  "disk_spill_stage_ids": [],
+  "executor_run_ms": 60362,
+  "failed_stage_attempts": 0,
+  "failed_task_attempts": 0,
+  "input_bytes": 132492,
+  "jobs_failed": 0,
+  "jobs_succeeded": 7,
+  "killed_task_attempts": 1,
+  "long_task_tails": [],
+  "longest_stage_attempt": {
+   "attempt_id": 0,
+   "duration_ms": 6220,
+   "job_group": "aggregate",
+   "stage_id": 3
+  },
+  "memory_spill_bytes": 0,
+  "retried_stage_ids": [],
+  "shuffle_read_bytes": 43763817,
+  "shuffle_write_bytes": 43763817,
+  "speculative_task_attempts": 1,
+  "stage_attempts_timed": 9,
+  "sum_stage_duration_ms": 17139
+ },
+ "group_outcomes": [
+  {
+   "driver_ms": 1798613188243,
+   "event": "started",
+   "group": "prepare",
+   "seq": 1
+  },
+  {
+   "driver_ms": 1798613193485,
+   "error_class": null,
+   "event": "finished",
+   "group": "prepare",
+   "seq": 1,
+   "status": "succeeded"
+  },
+  {
+   "driver_ms": 1798613193488,
+   "event": "started",
+   "group": "aggregate",
+   "seq": 2
+  },
+  {
+   "driver_ms": 1798613202200,
+   "error_class": null,
+   "event": "finished",
+   "group": "aggregate",
+   "seq": 2,
+   "status": "succeeded"
+  },
+  {
+   "driver_ms": 1798613202203,
+   "event": "started",
+   "group": "sort",
+   "seq": 3
+  },
+  {
+   "driver_ms": 1798613204246,
+   "error_class": null,
+   "event": "finished",
+   "group": "sort",
+   "seq": 3,
+   "status": "succeeded"
+  },
+  {
+   "driver_ms": 1798613204253,
+   "event": "started",
+   "group": "straggler",
+   "seq": 4
+  },
+  {
+   "driver_ms": 1798613208350,
+   "error_class": null,
+   "event": "finished",
+   "group": "straggler",
+   "seq": 4,
+   "status": "succeeded"
+  }
+ ],
+ "jobs": [
+  {
+   "group": "prepare",
+   "job_id": 0,
+   "stage_ids": [
+    0
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "aggregate",
+   "job_id": 1,
+   "stage_ids": [
+    1
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "aggregate",
+   "job_id": 2,
+   "stage_ids": [
+    2,
+    3
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "sort",
+   "job_id": 3,
+   "stage_ids": [
+    4
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "sort",
+   "job_id": 4,
+   "stage_ids": [
+    5
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "sort",
+   "job_id": 5,
+   "stage_ids": [
+    6,
+    7
+   ],
+   "status": "SUCCEEDED"
+  },
+  {
+   "group": "straggler",
+   "job_id": 6,
+   "stage_ids": [
+    8
+   ],
+   "status": "SUCCEEDED"
+  }
+ ],
+ "session_stopped_cleanly": true,
+ "source": "Driver only: construction flags, job groups and SparkContext.statusTracker, and the driver's live status store through its REST API before the session stopped. Never derived from the event log file.",
+ "spark_version": "4.1.4",
+ "stage_attempts": [
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613193443,
+   "disk_spill_bytes": 0,
+   "duration_ms": 3712,
+   "executor_run_ms": 11319,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 8,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 0,
+   "stage_id": 0,
+   "status": "COMPLETE",
+   "submission_ms": 1798613189731,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 2915,
+     "host": "worker-b",
+     "index": 0,
+     "launch_ms": 1798613189843,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 0
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2958,
+     "host": "worker-a",
+     "index": 1,
+     "launch_ms": 1798613189854,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 1
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2896,
+     "host": "worker-b",
+     "index": 2,
+     "launch_ms": 1798613189858,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 2
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2963,
+     "host": "worker-a",
+     "index": 3,
+     "launch_ms": 1798613189859,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 3
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 637,
+     "host": "worker-b",
+     "index": 4,
+     "launch_ms": 1798613192736,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 4
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 623,
+     "host": "worker-b",
+     "index": 5,
+     "launch_ms": 1798613192742,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 5
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 630,
+     "host": "worker-a",
+     "index": 6,
+     "launch_ms": 1798613192809,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 6
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 627,
+     "host": "worker-a",
+     "index": 7,
+     "launch_ms": 1798613192815,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 7
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613193863,
+   "disk_spill_bytes": 0,
+   "duration_ms": 241,
+   "executor_run_ms": 36,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 1,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 0,
+   "stage_id": 1,
+   "status": "COMPLETE",
+   "submission_ms": 1798613193622,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 173,
+     "host": "worker-a",
+     "index": 0,
+     "launch_ms": 1798613193685,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 8
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613195935,
+   "disk_spill_bytes": 0,
+   "duration_ms": 1167,
+   "executor_run_ms": 3746,
+   "input_bytes": 44164,
+   "memory_spill_bytes": 0,
+   "num_tasks": 4,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 16863130,
+   "stage_id": 2,
+   "status": "COMPLETE",
+   "submission_ms": 1798613194768,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 1114,
+     "host": "worker-b",
+     "index": 0,
+     "launch_ms": 1798613194783,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 9
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1138,
+     "host": "worker-a",
+     "index": 1,
+     "launch_ms": 1798613194788,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 10
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1103,
+     "host": "worker-b",
+     "index": 2,
+     "launch_ms": 1798613194789,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 11
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1138,
+     "host": "worker-a",
+     "index": 3,
+     "launch_ms": 1798613194790,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 12
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613202166,
+   "disk_spill_bytes": 0,
+   "duration_ms": 6220,
+   "executor_run_ms": 22680,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 8,
+   "shuffle_read_bytes": 16863130,
+   "shuffle_write_bytes": 0,
+   "stage_id": 3,
+   "status": "COMPLETE",
+   "submission_ms": 1798613195946,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 3364,
+     "host": "worker-b",
+     "index": 0,
+     "launch_ms": 1798613195955,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 13
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 3392,
+     "host": "worker-a",
+     "index": 1,
+     "launch_ms": 1798613195956,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 14
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 3669,
+     "host": "worker-b",
+     "index": 2,
+     "launch_ms": 1798613195956,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 15
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 4009,
+     "host": "worker-a",
+     "index": 3,
+     "launch_ms": 1798613195957,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 16
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2513,
+     "host": "worker-b",
+     "index": 4,
+     "launch_ms": 1798613199316,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 17
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2253,
+     "host": "worker-a",
+     "index": 5,
+     "launch_ms": 1798613199337,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 18
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2388,
+     "host": "worker-b",
+     "index": 6,
+     "launch_ms": 1798613199622,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 19
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 2207,
+     "host": "worker-a",
+     "index": 7,
+     "launch_ms": 1798613199958,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 20
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613202351,
+   "disk_spill_bytes": 0,
+   "duration_ms": 82,
+   "executor_run_ms": 14,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 1,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 0,
+   "stage_id": 4,
+   "status": "COMPLETE",
+   "submission_ms": 1798613202269,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 48,
+     "host": "worker-b",
+     "index": 0,
+     "launch_ms": 1798613202299,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 21
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613202877,
+   "disk_spill_bytes": 0,
+   "duration_ms": 367,
+   "executor_run_ms": 1120,
+   "input_bytes": 44164,
+   "memory_spill_bytes": 0,
+   "num_tasks": 4,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 0,
+   "stage_id": 5,
+   "status": "COMPLETE",
+   "submission_ms": 1798613202510,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 310,
+     "host": "worker-a",
+     "index": 0,
+     "launch_ms": 1798613202515,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 22
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 342,
+     "host": "worker-b",
+     "index": 1,
+     "launch_ms": 1798613202515,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 23
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 355,
+     "host": "worker-a",
+     "index": 2,
+     "launch_ms": 1798613202516,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 24
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 359,
+     "host": "worker-b",
+     "index": 3,
+     "launch_ms": 1798613202517,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 25
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613203421,
+   "disk_spill_bytes": 0,
+   "duration_ms": 515,
+   "executor_run_ms": 1601,
+   "input_bytes": 44164,
+   "memory_spill_bytes": 0,
+   "num_tasks": 4,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 26900687,
+   "stage_id": 6,
+   "status": "COMPLETE",
+   "submission_ms": 1798613202906,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 452,
+     "host": "worker-a",
+     "index": 0,
+     "launch_ms": 1798613202914,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 26
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 505,
+     "host": "worker-b",
+     "index": 1,
+     "launch_ms": 1798613202915,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 27
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 483,
+     "host": "worker-a",
+     "index": 2,
+     "launch_ms": 1798613202915,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 28
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 503,
+     "host": "worker-b",
+     "index": 3,
+     "launch_ms": 1798613202916,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 29
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613204237,
+   "disk_spill_bytes": 0,
+   "duration_ms": 814,
+   "executor_run_ms": 2835,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 8,
+   "shuffle_read_bytes": 26900687,
+   "shuffle_write_bytes": 0,
+   "stage_id": 7,
+   "status": "COMPLETE",
+   "submission_ms": 1798613203423,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 521,
+     "host": "worker-b",
+     "index": 0,
+     "launch_ms": 1798613203429,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 30
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 556,
+     "host": "worker-a",
+     "index": 1,
+     "launch_ms": 1798613203430,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 31
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 486,
+     "host": "worker-b",
+     "index": 2,
+     "launch_ms": 1798613203430,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 32
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 563,
+     "host": "worker-a",
+     "index": 3,
+     "launch_ms": 1798613203431,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 33
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 279,
+     "host": "worker-b",
+     "index": 4,
+     "launch_ms": 1798613203909,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 34
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 237,
+     "host": "worker-b",
+     "index": 5,
+     "launch_ms": 1798613203944,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 35
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 252,
+     "host": "worker-a",
+     "index": 6,
+     "launch_ms": 1798613203984,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 36
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 235,
+     "host": "worker-a",
+     "index": 7,
+     "launch_ms": 1798613203988,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 37
+    }
+   ]
+  },
+  {
+   "attempt_id": 0,
+   "completion_ms": 1798613208339,
+   "disk_spill_bytes": 0,
+   "duration_ms": 4021,
+   "executor_run_ms": 17011,
+   "input_bytes": 0,
+   "memory_spill_bytes": 0,
+   "num_tasks": 8,
+   "shuffle_read_bytes": 0,
+   "shuffle_write_bytes": 0,
+   "stage_id": 8,
+   "status": "COMPLETE",
+   "submission_ms": 1798613204318,
+   "tasks": [
+    {
+     "attempt": 0,
+     "duration_ms": 6614,
+     "host": "worker-a",
+     "index": 0,
+     "launch_ms": 1798613204340,
+     "speculative": false,
+     "status": "KILLED",
+     "task_id": 38
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1824,
+     "host": "worker-b",
+     "index": 1,
+     "launch_ms": 1798613204341,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 39
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1800,
+     "host": "worker-a",
+     "index": 2,
+     "launch_ms": 1798613204342,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 40
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1762,
+     "host": "worker-b",
+     "index": 3,
+     "launch_ms": 1798613204345,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 41
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1089,
+     "host": "worker-b",
+     "index": 4,
+     "launch_ms": 1798613206106,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 42
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1095,
+     "host": "worker-a",
+     "index": 5,
+     "launch_ms": 1798613206144,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 43
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1095,
+     "host": "worker-b",
+     "index": 6,
+     "launch_ms": 1798613206163,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 44
+    },
+    {
+     "attempt": 0,
+     "duration_ms": 1080,
+     "host": "worker-b",
+     "index": 7,
+     "launch_ms": 1798613207191,
+     "speculative": false,
+     "status": "SUCCESS",
+     "task_id": 45
+    },
+    {
+     "attempt": 1,
+     "duration_ms": 1079,
+     "host": "worker-b",
+     "index": 0,
+     "launch_ms": 1798613207257,
+     "speculative": true,
+     "status": "SUCCESS",
+     "task_id": 46
+    }
+   ]
+  }
+ ]
+}

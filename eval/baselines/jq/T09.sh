@@ -1,0 +1,2 @@
+# T09: detectable differences between two runs.
+for L in "$LOG_B" "$LOG_C"; do jq -c -n '[inputs] | {v:(map(select(.Event=="SparkListenerLogStart"))[0]["Spark Version"]), i:(map(select(.Event=="SparkListenerTaskEnd") | .["Task Metrics"]["Input Metrics"]["Bytes Read"]//0)|add)}' "$L"; done | jq -c -s '{per_run:., answer:{changes:[(if .[0].i!=.[1].i then "input_bytes" else empty end), (if .[0].v!=.[1].v then "spark_version" else empty end)]}}'

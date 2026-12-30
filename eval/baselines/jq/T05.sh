@@ -1,0 +1,2 @@
+# T05: shuffle write and read deltas between two runs.
+for L in "$LOG_B" "$LOG_C"; do jq -c -n '[inputs | select(.Event=="SparkListenerTaskEnd") | .["Task Metrics"]] | {w:(map(.["Shuffle Write Metrics"]["Shuffle Bytes Written"]//0)|add), r:(map((.["Shuffle Read Metrics"]["Local Bytes Read"]//0)+(.["Shuffle Read Metrics"]["Remote Bytes Read"]//0))|add)}' "$L"; done | jq -c -s '{per_run:., answer:{shuffle_write_delta_bytes:(.[1].w-.[0].w), shuffle_read_delta_bytes:(.[1].r-.[0].r)}}'

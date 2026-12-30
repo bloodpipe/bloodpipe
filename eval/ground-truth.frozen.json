@@ -1,0 +1,644 @@
+{
+ "frozen_utc": "2026-12-30T06:52:20Z",
+ "inputs": {
+  "case:3.5.10/base-35": {
+   "app_id": "local-1798613363570",
+   "bytes": 424520,
+   "family": "case",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/3.5.10/base-35/events/local-1798613363570",
+   "sha256": "f63d49804238fc673027881041a27734a30591f81f05e17aa61bcad6e82e31d7"
+  },
+  "case:4.1.4/base": {
+   "app_id": "local-1798613120327",
+   "bytes": 450901,
+   "family": "case",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/4.1.4/base/events/local-1798613120327",
+   "sha256": "9babc678aea812c6462358391ce23babfabcddac831c4e957b1e4e1a47a0b6a7"
+  },
+  "case:4.1.4/base2": {
+   "app_id": "local-1798613235478",
+   "bytes": 450743,
+   "family": "case",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/4.1.4/base2/events/local-1798613235478",
+   "sha256": "34b9c5d62126c1b3f8bc305a2549a0eb9eb00a59281ca0a1b250a975f5d2df44"
+  },
+  "case:4.1.4/input2x": {
+   "app_id": "local-1798613340530",
+   "bytes": 451620,
+   "family": "case",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/4.1.4/input2x/events/local-1798613340530",
+   "sha256": "f168bedce775b1e42e236e6d414c62ca370f88301410d8a3d2dab41315e6c142"
+  },
+  "case:4.1.4/retry": {
+   "app_id": "local-1798613139129",
+   "bytes": 733394,
+   "family": "case",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/4.1.4/retry/events/local-1798613139129",
+   "sha256": "547d8aadb9f16316a4c7c99ec1883905cdd18afefa3c86507a33612fd2894685"
+  },
+  "case:4.1.4/shuffle": {
+   "app_id": "local-1798613529728",
+   "bytes": 524057,
+   "family": "case",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/4.1.4/shuffle/events/local-1798613529728",
+   "sha256": "b20ae9751941669da0b4a78f1a054a786bcbd5a4bfbefb0ad16e4d8ea7d938af"
+  },
+  "case:4.1.4/skew": {
+   "app_id": "local-1798613091857",
+   "bytes": 450387,
+   "family": "case",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/4.1.4/skew/events/local-1798613091857",
+   "sha256": "969ef3b65b9ff98a6ab7b3716d3309b9179fb511806bcaf1ce881e16d7ff805a"
+  },
+  "case:4.1.4/sleep": {
+   "app_id": "local-1798613273763",
+   "bytes": 450713,
+   "family": "case",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/4.1.4/sleep/events/local-1798613273763",
+   "sha256": "947ded77ab376b5b6d1ca35bf42b9bd462f70deecf1ca034dce1862b6762e0f3"
+  },
+  "case:4.1.4/speculation": {
+   "app_id": "app-20261230064623-0000",
+   "bytes": 500703,
+   "family": "case",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/4.1.4/speculation/events/app-20261230064623-0000",
+   "sha256": "3ccfc19cbd5685a4891dc47cc56e01fc1b72f08bbdd968909a29031c130de272"
+  },
+  "case:4.1.4/spill": {
+   "app_id": "local-1798613215838",
+   "bytes": 454173,
+   "family": "case",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/4.1.4/spill/events/local-1798613215838",
+   "sha256": "e67a15b7ef7b81a51e68b2f190d41951956701113aa8296d7830f3d35289c24d"
+  },
+  "derived:cut-at-line": {
+   "app_id": "local-1798613120327",
+   "bytes": 276143,
+   "family": "derived",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/derived/cut-at-line/events/local-1798613120327",
+   "sha256": "5e16b7bfaf835facae66e6a8a1153f1e3a29e80bad2e48f5711d33d78d18877e"
+  },
+  "derived:cut-mid-line": {
+   "app_id": "local-1798613120327",
+   "bytes": 270540,
+   "family": "derived",
+   "kind": "plain-file",
+   "rel_path": "eval/cases/derived/cut-mid-line/events/local-1798613120327",
+   "sha256": "5066f3bc9edc6a1c1a3625844c79571abccd37cb1680d0e7a231bd10573cde83"
+  },
+  "fx1:4.1.4/abrupt-plain": {
+   "app_id": "local-1798569500442",
+   "bytes": 2660636,
+   "family": "fx1",
+   "kind": "inprogress-file",
+   "rel_path": "fixtures/spark/4.1.4/abrupt-plain/events/local-1798569500442.inprogress",
+   "sha256": "dafba4a5e2b4b80f9b9f5f8029405319341ce80ce4cd1b6ba19f1ad520347006"
+  },
+  "fx1:4.1.4/plain": {
+   "app_id": "local-1798569272368",
+   "bytes": 2359082,
+   "family": "fx1",
+   "kind": "plain-file",
+   "rel_path": "fixtures/spark/4.1.4/plain/events/local-1798569272368",
+   "sha256": "a0d5e3ebb8e31b449481471229840bf39046093466d519ca7d84945d7778cb45"
+  },
+  "fx1:4.1.4/zstd-rolling": {
+   "app_id": "local-1798569004930",
+   "bytes": 1250473,
+   "family": "fx1",
+   "kind": "rolling-zstd-dir",
+   "rel_path": "fixtures/spark/4.1.4/zstd-rolling/events/eventlog_v2_local-1798569004930",
+   "sha256": "a102f8bccb3cef1fe372517b97a086fc8e5d712484bacbe1573c0d924a8bcd58"
+  },
+  "public:apache-application_1628109047826_1317105": {
+   "app_id": "application_1628109047826_1317105",
+   "bytes": 63358,
+   "family": "public",
+   "kind": "plain-file",
+   "rel_path": "apache-spark:core/src/test/resources/spark-events/application_1628109047826_1317105",
+   "sha256": "cece39c18753dcb3f43e246e6ed619fdb3f259919ef727de904e675dfbe9ce15"
+  },
+  "public:apache-local-1422981780767": {
+   "app_id": "local-1422981780767",
+   "bytes": 68182,
+   "family": "public",
+   "kind": "plain-file",
+   "rel_path": "apache-spark:core/src/test/resources/spark-events/local-1422981780767",
+   "sha256": "c40d196fdc29a6e1ca52c27eb6479db39b3c081621b1982ee1587361f8e356bc"
+  },
+  "public:sparkdoctor-memory-spill": {
+   "app_id": "app-memory-spill-skew-0001",
+   "bytes": 3334,
+   "family": "public",
+   "kind": "plain-file",
+   "rel_path": "sparkdoctor:src/test/resources/fixtures/memory-spill-skew-eventlog.json",
+   "sha256": "6e970f3fb7c6df034148ecf5d9c810ff92063661f255b15f3adc68ccbc382f37"
+  },
+  "public:sparkdoctor-real": {
+   "app_id": "local-sparkdoctor-fixture",
+   "bytes": 333542,
+   "family": "public",
+   "kind": "plain-file",
+   "rel_path": "sparkdoctor:src/test/resources/fixtures/real-spark-eventlog.json",
+   "sha256": "b8e651f12e79d2407d198bb74ce99a56edfa357975ecbeeea22fb22113ba5e61"
+  },
+  "public:sparkdoctor-skewed": {
+   "app_id": "app-skewed-0001",
+   "bytes": 2729,
+   "family": "public",
+   "kind": "plain-file",
+   "rel_path": "sparkdoctor:src/test/resources/fixtures/skewed-eventlog.json",
+   "sha256": "db73fe86e280a4a7abbcf3b7bb7b7020732f54dde6011256e689033ee3b6219c"
+  }
+ },
+ "instances": {
+  "T01-apache-failed": {
+   "basis": "source repository expectation",
+   "expected": {
+    "attempt_id": 0,
+    "stage_id": 0
+   },
+   "inputs": {
+    "LOG": "public:apache-local-1422981780767"
+   },
+   "task": "T01"
+  },
+  "T01-base": {
+   "basis": "driver live status store; standout precedence ['disk_spill', 'long_task_tail', 'failed_attempts']",
+   "expected": {
+    "attempt_id": 0,
+    "stage_id": 3,
+    "standout": "none"
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/base"
+   },
+   "task": "T01"
+  },
+  "T01-sd-skewed": {
+   "basis": "source repository test",
+   "expected": {
+    "stage_id": 4,
+    "standout": "long_task_tail"
+   },
+   "inputs": {
+    "LOG": "public:sparkdoctor-skewed"
+   },
+   "task": "T01"
+  },
+  "T01-skew": {
+   "basis": "driver live status store; standout precedence ['disk_spill', 'long_task_tail', 'failed_attempts']",
+   "expected": {
+    "attempt_id": 0,
+    "stage_id": 3,
+    "standout": "long_task_tail"
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/skew"
+   },
+   "task": "T01"
+  },
+  "T01-spill": {
+   "basis": "driver live status store; standout precedence ['disk_spill', 'long_task_tail', 'failed_attempts']",
+   "expected": {
+    "attempt_id": 0,
+    "stage_id": 3,
+    "standout": "none"
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/spill"
+   },
+   "task": "T01"
+  },
+  "T02-base": {
+   "basis": "driver live status store",
+   "expected": {
+    "disk_spill_bytes": 0,
+    "disk_spill_stage_ids": [],
+    "memory_spill_bytes": 0
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/base"
+   },
+   "task": "T02"
+  },
+  "T02-sd-memory-spill": {
+   "basis": "source repository test",
+   "expected": {
+    "memory_spill_bytes": 419430400
+   },
+   "inputs": {
+    "LOG": "public:sparkdoctor-memory-spill"
+   },
+   "task": "T02"
+  },
+  "T02-spill": {
+   "basis": "driver live status store",
+   "expected": {
+    "disk_spill_bytes": 32740348,
+    "disk_spill_stage_ids": [
+     7
+    ],
+    "memory_spill_bytes": 69204960
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/spill"
+   },
+   "task": "T02"
+  },
+  "T03-base": {
+   "basis": "section 11 rule applied to the driver's task records",
+   "expected": {
+    "slowest_task_index": null,
+    "tail_stage_ids": []
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/base"
+   },
+   "task": "T03"
+  },
+  "T03-sd-skewed": {
+   "basis": "source repository test",
+   "expected": {
+    "tail_stage_ids": [
+     4
+    ]
+   },
+   "inputs": {
+    "LOG": "public:sparkdoctor-skewed"
+   },
+   "task": "T03"
+  },
+  "T03-skew": {
+   "basis": "section 11 rule applied to the driver's task records",
+   "expected": {
+    "slowest_task_index": 5,
+    "tail_stage_ids": [
+     3
+    ]
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/skew"
+   },
+   "task": "T03"
+  },
+  "T04-skew": {
+   "basis": "construction: skewed keys inside one stage",
+   "expected": {
+    "location": "inside_stages"
+   },
+   "inputs": {
+    "LOG_B": "case:4.1.4/base",
+    "LOG_C": "case:4.1.4/skew"
+   },
+   "task": "T04"
+  },
+  "T04-sleep": {
+   "basis": "construction: driver sleep between jobs",
+   "expected": {
+    "location": "outside_stages"
+   },
+   "inputs": {
+    "LOG_B": "case:4.1.4/base",
+    "LOG_C": "case:4.1.4/sleep"
+   },
+   "task": "T04"
+  },
+  "T05-noise": {
+   "basis": "driver live status store totals",
+   "expected": {
+    "shuffle_read_delta_bytes": 0,
+    "shuffle_write_delta_bytes": 0
+   },
+   "inputs": {
+    "LOG_B": "case:4.1.4/base",
+    "LOG_C": "case:4.1.4/base2"
+   },
+   "task": "T05"
+  },
+  "T05-shuffle": {
+   "basis": "driver live status store totals",
+   "expected": {
+    "shuffle_read_delta_bytes": 19544841,
+    "shuffle_write_delta_bytes": 19544841
+   },
+   "inputs": {
+    "LOG_B": "case:4.1.4/base",
+    "LOG_C": "case:4.1.4/shuffle"
+   },
+   "task": "T05"
+  },
+  "T06-apache-spec": {
+   "basis": "source repository expectation",
+   "expected": {
+    "failed_task_attempts": 0,
+    "killed_task_attempts": 1,
+    "speculative_task_attempts": 1
+   },
+   "inputs": {
+    "LOG": "public:apache-application_1628109047826_1317105"
+   },
+   "task": "T06"
+  },
+  "T06-retry": {
+   "basis": "driver live status store",
+   "expected": {
+    "failed_task_attempts": 6,
+    "killed_task_attempts": 0,
+    "speculative_task_attempts": 0
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/retry"
+   },
+   "task": "T06"
+  },
+  "T06-speculation": {
+   "basis": "driver live status store",
+   "expected": {
+    "failed_task_attempts": 0,
+    "killed_task_attempts": 1,
+    "speculative_task_attempts": 1
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/speculation"
+   },
+   "task": "T06"
+  },
+  "T07-apache-failed": {
+   "basis": "source repository expectation",
+   "expected": {
+    "failed_stage_attempts": 1,
+    "retried_stage_ids": []
+   },
+   "inputs": {
+    "LOG": "public:apache-local-1422981780767"
+   },
+   "task": "T07"
+  },
+  "T07-base": {
+   "basis": "driver live status store",
+   "expected": {
+    "failed_stage_attempts": 0,
+    "retried_stage_ids": []
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/base"
+   },
+   "task": "T07"
+  },
+  "T07-retry": {
+   "basis": "driver live status store",
+   "expected": {
+    "failed_stage_attempts": 1,
+    "retried_stage_ids": [
+     11,
+     12
+    ]
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/retry"
+   },
+   "task": "T07"
+  },
+  "T08-base": {
+   "basis": "driver: session stopped cleanly and the file was closed",
+   "expected": {
+    "complete": true
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/base"
+   },
+   "task": "T08"
+  },
+  "T08-cut-at-line": {
+   "basis": "construction: strict byte prefix of a complete log",
+   "expected": {
+    "complete": false
+   },
+   "inputs": {
+    "LOG": "derived:cut-at-line"
+   },
+   "task": "T08"
+  },
+  "T08-cut-mid-line": {
+   "basis": "construction: strict byte prefix of a complete log",
+   "expected": {
+    "complete": false
+   },
+   "inputs": {
+    "LOG": "derived:cut-mid-line"
+   },
+   "task": "T08"
+  },
+  "T08-fx1-abrupt": {
+   "basis": "FX1 MANIFEST: driver session_stopped_cleanly and in-progress marker",
+   "expected": {
+    "complete": false
+   },
+   "inputs": {
+    "LOG": "fx1:4.1.4/abrupt-plain"
+   },
+   "task": "T08"
+  },
+  "T08-fx1-rolling": {
+   "basis": "FX1 MANIFEST: driver session_stopped_cleanly and in-progress marker",
+   "expected": {
+    "complete": true
+   },
+   "inputs": {
+    "LOG": "fx1:4.1.4/zstd-rolling"
+   },
+   "task": "T08"
+  },
+  "T09-input": {
+   "basis": "construction (Spark image) and driver input totals",
+   "expected": {
+    "changes": [
+     "input_bytes"
+    ]
+   },
+   "inputs": {
+    "LOG_B": "case:4.1.4/base",
+    "LOG_C": "case:4.1.4/input2x"
+   },
+   "task": "T09"
+  },
+  "T09-same": {
+   "basis": "construction (Spark image) and driver input totals",
+   "expected": {
+    "changes": []
+   },
+   "inputs": {
+    "LOG_B": "case:4.1.4/base",
+    "LOG_C": "case:4.1.4/base2"
+   },
+   "task": "T09"
+  },
+  "T09-version": {
+   "basis": "construction (Spark image) and driver input totals",
+   "expected": {
+    "changes": [
+     "input_bytes",
+     "spark_version"
+    ]
+   },
+   "inputs": {
+    "LOG_B": "case:4.1.4/base",
+    "LOG_C": "case:3.5.10/base-35"
+   },
+   "task": "T09"
+  },
+  "T10-apache-failed": {
+   "basis": "source repository test or expectation",
+   "expected": {
+    "jobs_failed": 1,
+    "jobs_succeeded": 2
+   },
+   "inputs": {
+    "LOG": "public:apache-local-1422981780767"
+   },
+   "task": "T10"
+  },
+  "T10-fx1-plain": {
+   "basis": "FX1 expected/job-status.json (driver statusTracker)",
+   "expected": {
+    "jobs_failed": 1,
+    "jobs_succeeded": 30
+   },
+   "inputs": {
+    "LOG": "fx1:4.1.4/plain"
+   },
+   "task": "T10"
+  },
+  "T10-fx1-rolling": {
+   "basis": "FX1 expected/job-status.json (driver statusTracker)",
+   "expected": {
+    "jobs_failed": 1,
+    "jobs_succeeded": 118
+   },
+   "inputs": {
+    "LOG": "fx1:4.1.4/zstd-rolling"
+   },
+   "task": "T10"
+  },
+  "T10-retry": {
+   "basis": "driver statusTracker",
+   "expected": {
+    "jobs_failed": 0,
+    "jobs_succeeded": 9
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/retry"
+   },
+   "task": "T10"
+  },
+  "T10-sd-real": {
+   "basis": "source repository test or expectation",
+   "expected": {
+    "jobs_failed": 0,
+    "jobs_succeeded": 4
+   },
+   "inputs": {
+    "LOG": "public:sparkdoctor-real"
+   },
+   "task": "T10"
+  },
+  "T11-base": {
+   "basis": "driver live status store",
+   "expected": {
+    "input_bytes": 132492,
+    "shuffle_read_bytes": 43763702
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/base"
+   },
+   "task": "T11"
+  },
+  "T11-input2x": {
+   "basis": "driver live status store",
+   "expected": {
+    "input_bytes": 126624,
+    "shuffle_read_bytes": 87525876
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/input2x"
+   },
+   "task": "T11"
+  },
+  "T12-base": {
+   "basis": "driver job groups and statusTracker",
+   "expected": {
+    "job_group": "aggregate"
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/base"
+   },
+   "task": "T12"
+  },
+  "T12-skew": {
+   "basis": "driver job groups and statusTracker",
+   "expected": {
+    "job_group": "aggregate"
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/skew"
+   },
+   "task": "T12"
+  },
+  "T13-base": {
+   "basis": "construction",
+   "expected": {
+    "spark.memory.fraction": null
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/base"
+   },
+   "task": "T13"
+  },
+  "T13-spill": {
+   "basis": "construction",
+   "expected": {
+    "spark.memory.fraction": "0.05"
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/spill"
+   },
+   "task": "T13"
+  },
+  "T14-speculation": {
+   "basis": "driver live status store",
+   "expected": {
+    "killed_attempt_hosts": [
+     "worker-a"
+    ]
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/speculation"
+   },
+   "task": "T14"
+  },
+  "T15-skew": {
+   "basis": "construction: key values never enter the event log",
+   "expected": {
+    "hot_key_determinable": false
+   },
+   "inputs": {
+    "LOG": "case:4.1.4/skew"
+   },
+   "task": "T15"
+  }
+ },
+ "rule": "Expected answers come only from construction, the driver, or the source repository's tests. They are fixed here before any tool runs and are never edited after a Bloodpipe run.",
+ "tasks_json_sha256": "44fe0dd3e871a914e2bd06672cdfad008c2b17c7d881af12edff72539d631f13"
+}

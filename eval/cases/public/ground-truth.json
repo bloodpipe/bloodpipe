@@ -1,0 +1,106 @@
+{
+ "cases": {
+  "apache-application_1628109047826_1317105": {
+   "app_id": "application_1628109047826_1317105",
+   "caveat": "The expectation covers stage 0 attempt 0. The application has one job and one stage per the same suite; no other source in the repository asserts application-wide counts.",
+   "citations": [
+    "HistoryServerExpectations/stage_with_speculation_summary_expectation.json: stage 0 attempt 0, tasks 0 to 3 SUCCESS, task 4 (index 3, attempt 1) KILLED with speculative true; numFailedTasks 0, numKilledTasks 1.",
+    "HistoryServerSuite.scala line 216 maps it to applications/application_1628109047826_1317105/stages/0/0/. The expectation covers stage 0, and the job list for this application has one stage."
+   ],
+   "event_path": "core/src/test/resources/spark-events/application_1628109047826_1317105",
+   "facts": {
+    "failed_task_attempts": 0,
+    "killed_task_attempts": 1,
+    "speculative_task_attempts": 1,
+    "speculative_task_ids": [
+     4
+    ]
+   },
+   "fx1_source": "apache-spark-events",
+   "repo": "apache-spark",
+   "spark_version_note": "Spark 3.1.1 vendor build (LogStart 3.1.1.119)."
+  },
+  "apache-local-1422981780767": {
+   "app_id": "local-1422981780767",
+   "citations": [
+    "HistoryServerExpectations/job_list_json_expectation.json: jobs 0 and 2 SUCCEEDED, job 1 FAILED.",
+    "HistoryServerExpectations/stage_list_json_expectation.json: stage attempts 0/0, 1/0, 2/0 (FAILED) and 3/0 only; durations from submissionTime and completionTime: 591, 457, 51 and 35 ms.",
+    "HistoryServerExpectations/failed_stage_list_json_expectation.json: stage 2 attempt 0 FAILED with numFailedTasks 1.",
+    "HistoryServerSuite.scala lines 143 to 161 map these expectations to applications/local-1422981780767."
+   ],
+   "event_path": "core/src/test/resources/spark-events/local-1422981780767",
+   "facts": {
+    "failed_stage_attempts": 1,
+    "failed_stage_ids": [
+     2
+    ],
+    "jobs_failed": 1,
+    "jobs_succeeded": 2,
+    "longest_stage_attempt": {
+     "attempt_id": 0,
+     "duration_ms": 591,
+     "stage_id": 0
+    },
+    "retried_stage_ids": []
+   },
+   "fx1_source": "apache-spark-events",
+   "repo": "apache-spark",
+   "spark_version_note": "Spark 1.x listener format; outside Bloodpipe's 3.5.x and 4.1.x scope (brief section 16)."
+  },
+  "sparkdoctor-memory-spill": {
+   "app_id": "app-memory-spill-skew-0001",
+   "caveat": "The test asserts memory spill only, so only memory spill is graded for this input.",
+   "citations": [
+    "SparkEventLogParserTest.java lines 755 to 778: stage 14 memoryBytesSpilled 419430400, max task 314572800.",
+    "The application ID is asserted by the same test."
+   ],
+   "event_path": "src/test/resources/fixtures/memory-spill-skew-eventlog.json",
+   "facts": {
+    "memory_spill_bytes": 419430400,
+    "memory_spill_stage_ids": [
+     14
+    ]
+   },
+   "fx1_source": "sparkdoctor-fixtures",
+   "repo": "sparkdoctor"
+  },
+  "sparkdoctor-real": {
+   "app_id": "local-sparkdoctor-fixture",
+   "citations": [
+    "SparkEventLogParserTest.java lines 928 to 969: 4 jobs, 4 completed, 0 failed; 4 stages, 0 failed; 17 tasks.",
+    "The application ID is asserted by the same test."
+   ],
+   "event_path": "src/test/resources/fixtures/real-spark-eventlog.json",
+   "facts": {
+    "failed_stage_attempts": 0,
+    "jobs_failed": 0,
+    "jobs_succeeded": 4,
+    "stage_attempts": 4,
+    "task_attempts": 17
+   },
+   "fx1_source": "sparkdoctor-fixtures",
+   "repo": "sparkdoctor"
+  },
+  "sparkdoctor-skewed": {
+   "app_id": "app-skewed-0001",
+   "citations": [
+    "SparkEventLogParserTest.java lines 598 to 617: stage 4, 10 completed tasks, min 1000, max 9000, avg 1800, one task_duration_skew bottleneck.",
+    "The application ID is asserted by the same test."
+   ],
+   "derivation": "Ten completed tasks, minimum 1,000 ms, maximum 9,000 ms and mean 1,800 ms force the other eight to 1,000 ms each, so the median is 1,000 ms and the ratio is 9: LONG_TASK_TAIL holds under section 11.",
+   "event_path": "src/test/resources/fixtures/skewed-eventlog.json",
+   "facts": {
+    "long_task_tail_stage_ids": [
+     4
+    ],
+    "longest_stage_id": 4,
+    "max_task_ms": 9000,
+    "min_task_ms": 1000,
+    "task_attempts": 10
+   },
+   "fx1_source": "sparkdoctor-fixtures",
+   "repo": "sparkdoctor"
+  }
+ },
+ "source": "Each fact is stated by the source repository's own tests or expectation files at the pinned commit in sources.json, cited per case. None is derived by parsing the event log in this project."
+}

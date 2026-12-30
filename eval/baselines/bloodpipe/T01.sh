@@ -1,0 +1,2 @@
+# T01: longest completed stage attempt and its standout metric.
+"$BLOODPIPE" analyse "$LOG" --json --top 1 | jq -c '.result as $r | $r.stages[0] as $s | ([$r.findings[] | select(.stage_id==$s.stage_id and .attempt_id==$s.attempt_id) | .code]) as $c | {answer:{stage_id:($s.stage_id|tonumber), attempt_id:($s.attempt_id|tonumber), standout:(if ($c|index("DISK_SPILL")) then "disk_spill" elif ($c|index("LONG_TASK_TAIL")) then "long_task_tail" elif ($c|index("FAILED_ATTEMPTS")) then "failed_attempts" else "none" end)}}'

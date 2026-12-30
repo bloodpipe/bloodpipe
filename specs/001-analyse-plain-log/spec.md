@@ -1,12 +1,12 @@
-# Feature specification: analyse one plain Spark event log
+# Feature specification: analyse a Spark event log and answer the History Server API
 
 **Feature directory**: `specs/001-analyse-plain-log` (the project works on `main`; no feature branch)
 
 **Created**: 2026-12-30
 
-**Status**: Draft
+**Status**: Draft; re-specified on 2026-12-30 for `api` and `serve` after gate U3 passed (`eval/results/U3.md`)
 
-**Governing revision**: `docs/brief.md` revision 1.0, including the accepted changes of 29 December 2026 (the name Bloodpipe, the utility evaluation in place of interviews, and the U0 gate) and of 30 December 2026 (the M0 close-out: sorted spill runs for the task store, ADRs 0001 to 0004), and the owner decisions on slice 001 of 30 December 2026: task ends without `Task Metrics` are unmeasured, ZIP input from the outset, and `UNTESTED_VERSION`; and the revised report contract accepted after the failed U0 gate (30 December 2026; `eval/results/U0.md`): a speculative count, `LEGACY_ATTEMPT_ID`, the `settings` allowlist, `--summary`, `--fields` and self-describing help.
+**Governing revision**: `docs/brief.md` revision 1.0, including the accepted changes of 29 December 2026 (the name Bloodpipe, the utility evaluation in place of interviews, and the U0 gate) and of 30 December 2026 (the M0 close-out: sorted spill runs for the task store, ADRs 0001 to 0004), and the owner decisions on slice 001 of 30 December 2026: task ends without `Task Metrics` are unmeasured, ZIP input from the outset, and `UNTESTED_VERSION`; and the revised report contract accepted after the failed U0 gate (30 December 2026; `eval/results/U0.md`): a speculative count, `LEGACY_ATTEMPT_ID`, the `settings` allowlist, `--summary`, `--fields` and self-describing help; the History Server API direction (`bloodpipe api` and `bloodpipe serve`) and the tool-survey decision on exact projection of every task counter, both accepted on 30 December 2026; constitution 1.1.0.
 
 **Milestone and backlog**: M1 developer preview; brief section 18, slice 001, tasks T05 to T10.
 
@@ -20,11 +20,11 @@ The slice covers these brief IDs:
 
 | Kind | In scope |
 | --- | --- |
-| Stories | US1; the single-file parts of US2, including a ZIP archive holding one plain event file (accepted change of 30 December 2026); US5 for FR-08, with the `--summary` and `--fields` views and self-describing help accepted after U0. |
-| Requirements | FR-01, FR-02, FR-05, FR-08; FR-04, pulled forward because the section 12 baseline includes its findings (see Clarifications). |
+| Stories | US1; the single-file parts of US2, including a ZIP archive holding one plain event file (accepted change of 30 December 2026); US5 for FR-08, with the `--summary` and `--fields` views and self-describing help accepted after U0; US7, `api`, and US8, `serve`, added by the History Server API change. |
+| Requirements | FR-01, FR-02, FR-05, FR-08; FR-04, pulled forward because the section 12 baseline includes its findings (see Clarifications); API-01 to API-10, SRV-01 to SRV-08 and CNT-01 for the History Server API change and the counter projection. |
 | Acceptance | AC-01, AC-02, the single-file parts of AC-03, and AC-05 (pulled forward with FR-04). |
 | Product criteria | SC-02, SC-03, SC-04. |
-| Verification | V01, V02, V03, V05, V06, V07 and V08, for the cases that apply to one plain file. |
+| Verification | V01, V02, V03, V05, V06, V07 and V08, for the cases that apply to one plain file; for `api` and `serve`, the differential parity harness `eval/parity/` against the pinned History Server is the acceptance test. |
 | Backlog | T05 to T10. |
 
 ### Permitted exclusions
@@ -38,7 +38,11 @@ The slice excludes the following, each with its brief basis:
 | `diff`, FR-06, FR-07 and AC-06. | Section 17 input. | Slice 003. |
 | `check`, FR-09 and AC-07. | Section 17 input ("policy"); section 18 T23 to T25. | Slice 005. |
 | `tui`, FR-10 and AC-08. | Section 17 input. | Slice 006. |
-| Provider APIs and adapters: Databricks query profiles, Snowflake exports, History Server calls. | Section 17 input; section 16. | Later decisions. |
+| Provider APIs and adapters: Databricks query profiles, Snowflake exports. (Answering the History Server REST API from a log is now in scope as `api` and `serve`.) | Section 17 input; section 16. | Later decisions. |
+| `api` and `serve` on rolling, compressed, directory or multi-file ZIP inputs, although the prototype reads Zstandard and rolling logs. | Slice scope set on 30 December 2026: plain single files and single-file ZIPs. | Slice 002. |
+| History Server endpoints `taskTable` and `/metrics/.../prometheus`, and every UI page. | `docs/shs-compatibility.md`, Endpoints; the API accepted change ("the UI pages are out of scope"). | Not planned. |
+| Exposing the newly projected task counters (nanosecond counters included) in `analyse` reports. | Tool-survey decision: projection in slice 001, exposure in slice 003 (`docs/research/existing-tools.md`, recommendation C02). | Slice 003. |
+| Gate 2's resource criteria 6 and 7 (startup and memory against the History Server). | `docs/utility-gate-2.md`, "Resource criteria (Blood build, later)". | Slice 004. |
 | SC-05 performance budgets and every performance claim. | Section 14; section 18 slice 004. | Slice 004. This slice publishes no timing. |
 | SC-01 and SC-06. | Replaced on 29 December 2026 by the utility evaluation (U1); U0 gates this slice's implement step. | U0 and U1. |
 | V04, V09 to V13. | Section 18 ship gate for slice 001. | Slices 002 to 006. |
@@ -102,7 +106,7 @@ The orchestrating session answered these questions itself, taking the most liter
 
 - Q: Which code and exit does arithmetic overflow use (`docs/plan.md`, T02)? → A: `ARITHMETIC_OVERFLOW`, status `error`, exit 6 (section 11). Every operation on input values uses explicit checked arithmetic; Blood's default overflow trap, which exits 101, is a safety net that no test may reach.
 - Q: What does `--strict` return? → A: For the first defect that would mark the report partial, status `error` with that defect's own code (for example `TRUNCATED_RECORD`), a null result, and exit 3 (section 5: "strict rejection"). Informational warnings (`DUPLICATE_EVENT`, `INVALID_VERSION`) and unknown events never trigger it.
-- Q: What is the finite code registry (OQ-10)? → A: The codes listed in the plan's `contracts/registry.md`: the reducer's provisional names, plus `OVERSIZED_RECORD`, `TRUNCATED_RECORD`, `INVALID_VERSION`, `INPUT_CHANGED`, `IN_PROGRESS_INPUT`, `USAGE`, `INPUT_NOT_FOUND`, `INPUT_UNREADABLE`, `UNSUPPORTED_INPUT`, `UNSUPPORTED_FORMAT`, `UNSUPPORTED_CODEC`, `CODEC_CONFLICT`, `UNSUPPORTED_ARCHIVE`, and, after the owner decisions, `UNSAFE_ARCHIVE_MEMBER`, `NESTED_ARCHIVE`, `AMBIGUOUS_ARCHIVE`, `UNSUPPORTED_LAYOUT`, `CORRUPT_ARCHIVE`, `CORRUPT_ARCHIVE_DATA`, `UNTESTED_VERSION` and, after U0, `LEGACY_ATTEMPT_ID`, `ARITHMETIC_OVERFLOW`, `INTERNAL_ERROR`, `OUTPUT_FAILED` and `INTERRUPTED`. `INVALID_UTF8` is dropped (see above). A condition detected only at end of input carries a null segment and line.
+- Q: What is the finite code registry (OQ-10)? → A: The codes listed in the plan's `contracts/registry.md`: the reducer's provisional names, plus `OVERSIZED_RECORD`, `TRUNCATED_RECORD`, `INVALID_VERSION`, `INPUT_CHANGED`, `IN_PROGRESS_INPUT`, `USAGE`, `INPUT_NOT_FOUND`, `INPUT_UNREADABLE`, `UNSUPPORTED_INPUT`, `UNSUPPORTED_FORMAT`, `UNSUPPORTED_CODEC`, `CODEC_CONFLICT`, `UNSUPPORTED_ARCHIVE`, and, after the owner decisions, `UNSAFE_ARCHIVE_MEMBER`, `NESTED_ARCHIVE`, `AMBIGUOUS_ARCHIVE`, `UNSUPPORTED_LAYOUT`, `CORRUPT_ARCHIVE`, `CORRUPT_ARCHIVE_DATA`, `UNTESTED_VERSION`, after U0 `LEGACY_ATTEMPT_ID`, and for `api` and `serve` `HISTORY_SERVER_CANNOT_LOAD`, `PORT_UNAVAILABLE` and `DUPLICATE_ATTEMPT`, `ARITHMETIC_OVERFLOW`, `INTERNAL_ERROR`, `OUTPUT_FAILED` and `INTERRUPTED`. `INVALID_UTF8` is dropped (see above). A condition detected only at end of input carries a null segment and line.
 - Q: How is a file that changes while it is read, or is still being written, reported? → A: Bloodpipe reads only up to the length seen at open and re-checks length, modification time and identity at end of input; a change, or a path that has disappeared (as when Spark renames a finished `.inprogress` file), gives `INPUT_CHANGED`, and a name ending in `.inprogress` gives `IN_PROGRESS_INPUT`. Both mark the report partial (section 10, "flag in-progress markers or changed file identity").
 - Q: What does an interrupt or a broken pipe return? → A: SIGINT or SIGTERM removes the private temporary directory and exits 130 without a stdout document; a failed write to stdout exits 1 (`OUTPUT_FAILED`, on stderr), as ADR 0001 already does (section 5).
 - Q: How is text mode rendered? → A: Without colour or other control sequences in this slice, which satisfies section 5's rule for redirected output and `NO_COLOR` in every case. Durations below one second show in milliseconds, whole or half (`850 ms`, `999.5 ms`), durations of one second or more as seconds with two decimals (`12.00 s`), bytes below 1 KiB as raw bytes (`800 B`), larger values in the largest IEC unit not above the value with two decimals (`4.00 KiB`), all rounded half away from zero, and missing values as `n/a`. The exact layout is in the plan's `contracts/text-output.md`.
@@ -131,6 +135,26 @@ The U0 gate failed criterion 1 (`eval/results/U0.md`; a second run on this revis
 - Q: What does `--fields` select, and in which order? → A: Top-level `result` keys only, named in a comma-separated list, emitted in the full report's order with their full values, inside the normal envelope with its normal warnings. Unknown, repeated or nested names are usage errors (exit 2). It requires `--json`, because text mode has no field structure.
 - Q: What must `analyse --help` list? → A: Every JSON field of the full and summary views, with its path, type, unit and meaning, exactly as `contracts/fields.md` lists them, so an agent can choose `--fields` or a `jq` path without reading a report.
 - Q: What is "stage-covered time"? → A: The length of the union of the timed stage attempts' [submission, completion] intervals, clipped to the application window, never a sum; the remainder of `runtime_ms` is time outside all stages. It is defined in `data-model.md` now and emitted by `diff --summary` in slice 003.
+
+### Session 2026-12-30 (History Server API, after gate U3)
+
+Gate U3 passed (`eval/results/U3.md`): the prototype's `api` matched the pinned History Server on 12,281 of 12,281 responses after the documented normalisations, and agents answered at least as well as with the History Server at lower median cost. The brief's accepted change makes `docs/shs-compatibility.md` the contract for `api` and `serve`, and the slice scope set by the owner is `analyse` plus `api` and `serve` for plain single files and single-file ZIPs. These answers come from the brief, constitution 1.1.0, `docs/shs-compatibility.md`, `docs/utility-gate-2.md`, `eval/parity/` and the U3 results. **Escalated** marks a product decision.
+
+- Q: Does `api` follow `analyse`'s record rules? → A: No. `api` replays with Spark 4.1.4's own semantics as `docs/shs-compatibility.md` records them: `JsonProtocol` defaults for missing optional fields (`Stage Attempt ID` 0, `Attempt` 1, an all-zero metrics object for a task end without `Task Metrics`), replay stopping at a missing required field with everything before kept, unknown events skipped, a non-JSON line tolerated only as the last line of an in-progress log, and the listener's write points and orders. `analyse` keeps every rule in this spec unchanged. The two commands share only reading: path checks, sniffing, the ZIP reader, the line reader and the JSON parser.
+- Q: Which inputs do `api` and `serve` accept in this slice? → A: A plain single file or a ZIP holding one plain event file, under the same inventory, sniffing and ZIP rules as `analyse` (IN-01 to IN-13); everything else is refused as `analyse` refuses it, exit 3. Zstandard, rolling and directory inputs, which the prototype reads, wait for slice 002.
+- Q: For a ZIP input, what is the log's file name and modification time? → A: The event member's final name component is the file name (it decides `.inprogress` handling and the `/logs` member name), and the archive file's modification time stands for the log's (N1 and N2 below). The ZIP's own stored member times are never used, because they carry no time zone.
+- Q: Which endpoints must `api` answer? → A: Every endpoint marked "Yes" or "Yes, as the same error" in `docs/shs-compatibility.md`, with every documented query parameter, field derivation, order and error text, including SQL executions, environment, executors, storage, `/logs`, thread dumps and streaming; `taskTable` and the Prometheus endpoint are not served. That file is the contract the brief names. **Escalated** with the slice split below: the SQL endpoints carry much of the work (plan graph, metric formatting), and the owner may prefer to stage them.
+- Q: What does Bloodpipe put where the History Server uses its own clock or file system (N1, N2)? → A: `lastUpdated` and `lastUpdatedEpoch` are the input file's (or ZIP archive's) modification time in milliseconds, and "now" for a running task, SQL execution or driver duration in an incomplete log is the same time. Every answer is then repeatable and independent of when it is asked, as `docs/shs-compatibility.md` states.
+- Q: What exactly does `bloodpipe api` print, and with which exit code? → A: The response body, byte for byte, on stdout, followed by LF unless the body is a `/logs` ZIP; nothing on stderr unless Bloodpipe itself refuses the input. Exit 0 for a 2xx status; 2 for 400 and 404, because the request names something that is absent or malformed and the caller must fix it (brief section 5, "fix command"); 3 for 500 and 503, because the answer is not available from this log (brief section 5, "obtain a supported export"). The prototype exited 1 for every non-200 status, which section 5 reserves for internal failures. **Escalated**: the mapping of HTTP statuses to exit codes is a public contract the brief does not fix.
+- Q: How is ENDPOINT written? → A: As the path after `/api/v1`, starting with `/` (`/applications`), with an optional query string; a leading `/api/v1` is also accepted. Anything else is a usage error, exit 2, before the log is read.
+- Q: What happens to a log the History Server cannot load? → A: A log it never lists (for example an application start without `User`) is refused with exit 3 and the new code `HISTORY_SERVER_CANNOT_LOAD`, whose message names the missing field from a fixed list and never a value, and no body is printed, as the prototype did and U3 counted as correct. A log it lists but cannot build answers status 500 with a plain-text explanation, the documented normalisation N4, and exit 3.
+- Q: Do `api` and `serve` keep section 13's privacy rules? → A: No, by the accepted change and constitution 1.1.0, principle II, which scopes the exclusions to `analyse`, `diff`, `check` and `tui`: they return what the History Server returns, including application names, hosts, properties and SQL text, redacted with Spark's default `spark.redaction.regex`. Bloodpipe's own messages on stderr still name no path or value.
+- Q: Do section 13's ceilings apply to `api` and `serve`? → A: Yes (constitution 1.1.0, principle V). A ceiling reached gives `RESOURCE_LIMIT`, exit 6, with no partial body. Where a ceiling makes Bloodpipe refuse a log the History Server would load (for example a line above 16 MiB), that is a documented difference and needs an entry in `docs/shs-compatibility.md`; the History Server's retention defaults (1,000 jobs, 1,000 stages, 100,000 tasks per stage, 100 dead executors, 1,000 SQL executions) apply as output semantics.
+- Q: How is `serve` started, bound and stopped? → A: `bloodpipe serve [--port N] [--] PATH...` with N a decimal from 1 to 65535, default 18080. It binds `127.0.0.1` only, with no option to bind anything else, reads and replays every PATH before listening, never re-reads them (logs are snapshotted, never tailed, brief section 10), answers only `/api/v1` paths with exactly the status and body `api` gives for the same path, writes one line naming the URL on stderr, and stops on SIGINT or SIGTERM with exit 130, removing its scratch directory. A port that cannot be bound gives `PORT_UNAVAILABLE`, exit 3. HTTP framing, headers, methods and concurrency follow ADR 0005 (spike SP1).
+- Q: What if a `serve` PATH is refused, or two PATHs hold the same application attempt? → A: Any PATH Bloodpipe refuses (unsupported, unsafe, ambiguous, damaged) stops startup with its code, exit 3, before listening, so a server never runs with silently missing inputs. A PATH the History Server could not list is left out of the listing with a note on stderr, as the History Server leaves it out. Attempts of one application in different PATHs are merged as the History Server merges them; the same application attempt in two PATHs gives `DUPLICATE_ATTEMPT`, exit 3. **Escalated**: whether one bad PATH should stop the whole server is a usability choice.
+- Q: What does "exact projection of every task counter, including nanosecond ones" add to this slice? → A: The projection decodes every counter Spark 4.1.4 writes in `Task Metrics` (the list in `data-model.md`), nanosecond counters such as `Executor CPU Time`, `Executor Deserialize CPU Time` and `Shuffle Write Time` included, as exact integers, because `api` returns them in stage and task data. `analyse`'s report keeps its eight metrics; exposing the rest there is slice 003 (`docs/research/existing-tools.md`, recommendation C02).
+- Q: Where do expected outputs come from? → A: For `api` and `serve`, from the pinned History Server through the parity harness `eval/parity/`, never from the prototype or from Bloodpipe (`docs/utility-gate-2.md`, honesty rules; constitution IX). For `analyse`, from `oracle/` as before. The prototype in `proto/` is a behavioural reference only.
+- Q: Should slice 001 split? → A: Recommended, not decided. **Escalated**: (a) 001a, `analyse` as specified plus the shared reading layer; (b) 001b, `api` over that layer, with all endpoints or with SQL staged later; (c) 001c, `serve`, once ADR 0005 lands. Each part has its own acceptance test (oracle goldens, the parity harness, and the parity harness over HTTP), and `api` and `serve` replay semantics share nothing with `analyse`'s beyond reading. This spec keeps all three as stories US1, US2 and US5, then US7 and US8, so either shape can follow.
 
 ## User scenarios and testing *(mandatory)*
 
@@ -210,7 +234,52 @@ A coding agent or CI script runs `bloodpipe analyse --json` and relies on the ex
 
 ---
 
+### User story 7: answer the History Server API from a log (priority P1), added by the accepted change of 30 December 2026
+
+A coding agent or engineer asks `bloodpipe api PATH ENDPOINT` for any History Server `/api/v1` read endpoint and gets exactly the JSON the pinned Spark History Server 4.1.4 would return for that log, with no Java and no server.
+
+**Why this priority**: Gate U3 showed agents answer at lowest cost through this API, which they already know. It is now the slice's main agent interface.
+
+**Independent test**: Run the parity harness (`eval/parity/`) against the built binary on every slice-001 input and compare each response with the History Server's capture.
+
+**Acceptance scenarios**:
+
+1. **Given** the FX1 Spark 4.1.4 `plain` capture, **When** I run `bloodpipe api PATH /applications`, **Then** stdout is the History Server's body for the same log, byte for byte after normalisation N1, followed by LF, and the exit code is 0.
+2. **Given** any slice-001 input of the parity corpus, **When** the harness sends every request it derives (application list filters, jobs, stages with every variant, task summaries and lists, executors, storage, environment, SQL, `/logs`, thread dumps, streaming and error cases), **Then** every status and body equals the History Server's after only normalisations N1 to N5, and none differs.
+3. **Given** a request for a job that does not exist, **When** I run `api`, **Then** stdout is `unknown job: 7` and LF, and the exit code is 2.
+4. **Given** a ZIP holding the same log, **When** I run any request, **Then** the answer equals the plain file's, except `lastUpdated`, which follows the archive's modification time, and `/logs` returns a ZIP whose member is the event member with identical bytes.
+5. **Given** a log whose application start lacks `User`, **When** I run `api`, **Then** nothing is printed on stdout, stderr names the missing field, and the exit code is 3 (`HISTORY_SERVER_CANNOT_LOAD`).
+6. **Given** a task end without `Task Metrics`, **When** I ask for its stage's tasks, **Then** the task shows Spark's all-zero metrics, as the History Server does, while `analyse` on the same log counts it in `unmeasured_attempts`.
+7. **Given** a task whose `Executor CPU Time` in nanoseconds is above 2^53, **When** I ask for its stage, **Then** the value appears exactly as the History Server writes it.
+8. **Given** the same request run twice, under different time zones and locales, **When** I compare the outputs, **Then** they are byte-identical.
+
+---
+
+### User story 8: serve the History Server API on loopback (priority P2), added by the accepted change of 30 December 2026
+
+An engineer runs `bloodpipe serve PATH...` so existing History Server clients (scripts, notebooks, tools that call `/api/v1`) work unchanged against local logs, for as long as the command runs in the foreground.
+
+**Why this priority**: It reuses `api`'s answers over HTTP for clients that cannot run a command; agents need only `api`.
+
+**Independent test**: Start `serve` on the slice-001 parity inputs, send every harness request over HTTP to `127.0.0.1`, and compare with the History Server's captures and with `api`'s answers.
+
+**Acceptance scenarios**:
+
+1. **Given** two plain logs, **When** I run `bloodpipe serve --port 18081 A B` and request `http://127.0.0.1:18081/api/v1/applications`, **Then** both applications are listed, newest end time first, and every request's status and body equal `api`'s for the same path.
+2. **Given** a running `serve`, **When** a client connects to any non-loopback address of the machine, **Then** the connection is refused, and no option exists to bind elsewhere.
+3. **Given** a port already in use, **When** I start `serve` on it, **Then** it exits 3 with `PORT_UNAVAILABLE` and serves nothing.
+4. **Given** a running `serve`, **When** I press Ctrl-C or send SIGTERM, **Then** it stops listening, removes its scratch directory and exits 130.
+5. **Given** one PATH that Bloodpipe refuses (for example a Zstandard file), **When** I start `serve` with it, **Then** startup stops with that PATH's code and exit 3, before any port is bound.
+6. **Given** a log changed on disk after startup, **When** I request it again, **Then** the answer is still the snapshot taken at startup.
+
+---
+
 ### Edge cases
+
+- `api` and `analyse` disagree by design where Spark's replay and this spec's record rules differ (for example a task end without `Task Metrics`, or a missing `Stage Attempt ID` in a log where others carry it); each follows its own contract.
+- A log named `*.json` is read by `api`; the History Server would misread the suffix as a codec, so the parity harness renames such inputs, as U0 and U3 did.
+- A `/logs` request on a ZIP input returns a ZIP built as the History Server builds one for a single file, whose member name is the event member's final name component.
+- A request path outside `/api/v1` sent to `serve` gets 404, because the UI pages are out of scope.
 
 - A final record with no trailing newline is accepted when it is complete JSON.
 - An initial UTF-8 byte order mark is accepted only at byte 0; anywhere else it makes that record invalid.
@@ -245,7 +314,7 @@ A coding agent or CI script runs `bloodpipe analyse --json` and relies on the ex
 - **CLI-01**: The binary MUST accept `bloodpipe --version`, `bloodpipe --help`, `bloodpipe analyse --help`, and `bloodpipe analyse PATH [--json] [--top N] [--summary | --fields NAMES] [--strict]`, with options before or after `PATH`, and `--` ending option parsing.
 - **CLI-02**: `--top` MUST take an integer from 1 to 100, default 5. It limits returned stage rows only, never totals. A missing, malformed or out-of-range value, a repeated option, a second path, or an unknown option MUST exit 2.
 - **CLI-03**: Bloodpipe MUST validate the whole command line before opening any file.
-- **CLI-04**: The commands `diff`, `check` and `tui`, which this build does not provide, MUST exit 2 with a stderr message saying the command is not available in this build, and the root help MUST mark them so.
+- **CLI-04**: The commands `diff`, `check` and `tui`, which this build does not provide, MUST exit 2 with a stderr message saying the command is not available in this build, and the root help MUST mark them so. The root help MUST list `analyse`, `api` and `serve` as available.
 - **CLI-05**: The program MUST NOT expand globs, and MUST reject URLs, `-` for stdin, devices, sockets, FIFOs and directories.
 - **CLI-06**: `--help`, `-h`, `--version` and `analyse --help` MUST write to stdout and exit 0; any argument after them MUST exit 2. `analyse --help` MUST list every JSON field of the full and summary views with its path, type, unit and meaning, as `contracts/fields.md` does (accepted change after U0). With `--json` recognised (the command is `analyse` and `--json` precedes any `--`), a usage error MUST print the error envelope with code `USAGE` and exit 2.
 - **CLI-07**: `--summary` MUST replace `result` with the summary view defined in `contracts/fields.md`, leave `warnings` empty with `warnings_omitted` counting every group, keep the whole JSON document within 4,096 bytes, and print the summary text layout in text mode. It MUST NOT be combined with `--top` or `--fields` (exit 2).
@@ -340,13 +409,43 @@ A coding agent or CI script runs `bloodpipe analyse --json` and relies on the ex
 
 - **PRV-01**: Output MUST NOT contain SQL text, application names, host names, user names, environment values other than the eleven allowlisted settings in their validated form (FR-01.9), stack traces, failure reason text, literal paths, archive member names, `App ID` values or raw identifiers other than numeric stage and task IDs, task indices and attempt numbers.
 - **PRV-02**: Temporary storage MUST be a private directory with a random name, created exclusively with owner-only permissions, holding only projected fields, and removed after success, error and catchable termination. Bloodpipe MUST NOT scan for or remove any other file.
-- **PRV-03**: The program MUST NOT open network connections, start processes, write caches, collect usage data or read input from anywhere but the named path.
+- **PRV-03**: The program MUST NOT open network connections, start processes, write caches, collect usage data or read input from anywhere but the named paths. The one exception is `serve`'s listener on the IPv4 loopback address (SRV-02; constitution 1.1.0, principle I); no command makes an outbound connection.
+
+#### History Server API (`api`; accepted change of 30 December 2026)
+
+- **API-01**: `bloodpipe api [--] PATH ENDPOINT` MUST take exactly one PATH and one ENDPOINT, where ENDPOINT is a path after `/api/v1` starting with `/`, optionally with a query string, or the same path with a leading `/api/v1`; anything else MUST exit 2 before the log is read. `bloodpipe api --help` MUST describe it and point to `docs/shs-compatibility.md`.
+- **API-02**: PATH MUST be a plain single file or a ZIP holding one plain event file, checked by the same rules as `analyse` (IN-01 to IN-13); every other input MUST be refused with `analyse`'s code, exit 3.
+- **API-03**: For every endpoint marked "Yes" or "Yes, as the same error" in `docs/shs-compatibility.md`, the status and body MUST equal, byte for byte, what the pinned Spark History Server 4.1.4 with the default settings listed there returns for the same log and request, after only normalisations N1 to N5; field derivations, write points, orders and error texts MUST follow that file.
+- **API-04**: `api` MUST replay with Spark 4.1.4's `JsonProtocol` and listener semantics as `docs/shs-compatibility.md` records them, independently of `analyse`'s record classification, which MUST NOT change.
+- **API-05**: Where the History Server uses its clock or file system (N1, N2), `api` MUST use the input file's, or the ZIP archive's, modification time in milliseconds, so that every answer is repeatable and independent of time zone and locale.
+- **API-06**: A log the History Server never lists MUST be refused with `HISTORY_SERVER_CANNOT_LOAD`, exit 3, naming the missing field and printing no body; a log it lists but cannot build MUST answer 500 with a plain-text explanation (N4) and exit 3.
+- **API-07**: `api` MUST print the body byte for byte on stdout, followed by LF unless the body is a `/logs` ZIP, and exit 0 for 2xx, 2 for 400 and 404, and 3 for 500 and 503.
+- **API-08**: `api` and `serve` MUST return what the History Server returns, including application names, hosts, properties and SQL text, redacted with Spark's default `spark.redaction.regex`; Bloodpipe's own stderr messages MUST still name no path or value (constitution 1.1.0, principle II).
+- **API-09**: Section 13's ceilings MUST apply to `api` and `serve`; reaching one MUST give `RESOURCE_LIMIT`, exit 6, with no partial body. The History Server's retention defaults MUST apply as output semantics.
+- **API-10**: For a ZIP input, the event member's final name component MUST stand for the log's file name, and the archive's modification time for the log's.
+
+#### History Server API over HTTP (`serve`; accepted change of 30 December 2026)
+
+- **SRV-01**: `bloodpipe serve [--port N] [--] PATH...` MUST take one or more PATHs and an optional port N, a decimal from 1 to 65535, default 18080; anything else MUST exit 2 before any file is read.
+- **SRV-02**: `serve` MUST bind `127.0.0.1` only, offer no way to bind another address, make no outbound connection, run only in the foreground, and never write to its inputs (constitution 1.1.0, principle I).
+- **SRV-03**: `serve` MUST read and replay every PATH before listening and never re-read them. A PATH Bloodpipe refuses MUST stop startup with its code, exit 3; a PATH the History Server could not list MUST be left out of the listing with a note on stderr; attempts of one application in different PATHs MUST merge as the History Server merges them, and the same application attempt in two PATHs MUST give `DUPLICATE_ATTEMPT`, exit 3.
+- **SRV-04**: For every `/api/v1` request, `serve` MUST answer with the status and body `api` gives for the same path and inputs; framing, headers, methods and concurrency MUST follow ADR 0005.
+- **SRV-05**: `serve` MUST answer 404 for every path outside `/api/v1`.
+- **SRV-06**: `serve` MUST write one line naming its URL on stderr once listening, and MUST stop on SIGINT or SIGTERM by closing the listener, removing its scratch directory and exiting 130.
+- **SRV-07**: A port that cannot be bound MUST give `PORT_UNAVAILABLE`, exit 3, with nothing served.
+- **SRV-08**: `serve`'s memory and scratch use MUST stay within section 13's ceilings for its inputs while it runs.
+
+#### Task counters (tool-survey decision of 30 December 2026)
+
+- **CNT-01**: The projection MUST decode every counter Spark 4.1.4 writes in `Task Metrics`, as listed in `data-model.md`, nanosecond counters included, as exact integers, for use by `api`; `analyse`'s report MUST keep its eight metrics until slice 003.
 
 ### Key entities *(include if feature involves data)*
 
 - **Analysis report**: the section 6 envelope (schema and tool versions, command, status, result, warnings, error) for one application attempt.
 - **Source**: the family (`spark` only in this slice), the validated Spark version or null, one segment, not compacted.
 - **Coverage**: disjoint counts of records, ignored, invalid and unknown lines.
+- **History Server answer**: one `/api/v1` response (status, media type, body) for one log and request, as `docs/shs-compatibility.md` defines it.
+- **Served application**: one application attempt loaded by `serve` at startup, with its snapshot replay.
 - **Settings**: the eleven allowlisted performance settings, each a validated plain value or null.
 - **Summary view**: the compact `--summary` result: totals, the three longest stage attempts with their non-zero standout values, and finding and warning counts.
 - **Archive member**: one entry of a ZIP's central directory: its name (internal only), method, flags, sizes, CRC and data offset, and whether it is ignored, a candidate, or refused.
@@ -370,9 +469,14 @@ A coding agent or CI script runs `bloodpipe analyse --json` and relies on the ex
 - **SO-03**: Every ceiling this slice introduces ends a test run with exit 6 or the documented invalid-record outcome, with no crash and no leftover temporary directory.
 - **SO-04**: The full offline test suite passes on Apple Silicon macOS and Linux x86-64.
 - **SO-06**: The `--summary` JSON is at most 4,096 bytes for every input, including a constructed worst case at the schema maxima; its median over the non-error summaries of the oracle vectors is at most 1,024 bytes, the FX1 capture and fetched real-log sizes are reported separately, every size is recorded in the test output, and baseline B's is 879 bytes; every field listed by `analyse --help` exists in the schema and every schema field is listed.
+- **SO-07**: On the parity harness's `eval` corpus restricted to slice-001 inputs (every plain single-file input, and a single-file ZIP of each), every response of `bloodpipe api` equals the pinned History Server's after only normalisations N1 to N5, none differs, at least 95% are byte-identical without normalisation, and every input the History Server cannot load is refused with a named cause; the `apache` corpus is reported separately as extra coverage.
+- **SO-08**: For every request of SO-07, `serve` over HTTP on `127.0.0.1` gives the same status and body as `api`, and a connection to any non-loopback address is refused.
 - **SO-05**: For every plain vector and both FX1 plain captures, the report for a ZIP holding the file (Deflate and Stored, at the root and in one folder) is byte-identical to the report for the file, and peak resident memory for a ZIP decoding 4 GiB or more at a ratio above 100 to 1 stays under 32 MiB.
 
 ## Assumptions
+
+- ADR 0005 (SP1, HTTP server feasibility) and ADR 0006 (SP2, byte-exact Jackson JSON) decide how `serve` and the History Server JSON are built; the plan waits for both.
+- The parity harness `eval/parity/` and its pinned History Server container are the acceptance oracle for `api` and `serve`; captures contain log content and are never committed.
 
 - The pinned Blood toolchain and the M0 decisions (ADRs 0001 to 0004) hold; the plan names them.
 - The oracle under `oracle/` is the source of expected values; where this spec's clarifications differ from the oracle's current reading, task OR1 updates the oracle by hand before the affected golden test is trusted.

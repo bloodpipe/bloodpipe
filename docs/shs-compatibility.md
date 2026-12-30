@@ -102,6 +102,18 @@ These limits are inherent or deliberate:
 - **Merging attempts:** several attempt logs of one application in one directory are merged as the History Server does, newest start first; only Spark's own test logs exercise this.
 - **Logs the History Server cannot list:** a log whose application start event lacks a required field (for example `User`), or whose lines do not begin with exactly `{"Event":"SparkListener...`, is never listed by the History Server. Bloodpipe refuses such a log with an error that names the missing field, rather than guessing. Bloodpipe also reads logs named `*.json`, which the History Server misreads as a compression codec called `json`; the harness renames them, as U0 did.
 
+## Differences from Bloodpipe's resource ceilings
+
+Brief section 13 sets ceilings that the History Server does not have, such as
+16 MiB per decoded line, nesting depth 128, and the job, stage-attempt and
+task-attempt counts. A log within the History Server's own limits but beyond
+one of these is answered by the History Server and refused by Bloodpipe with
+exit 6 and the ceiling's code, never with a partial or different answer.
+These refusals are not parity differences: the parity harness records them
+separately, by input and ceiling, and they count neither as matches nor as
+mismatches. Raising a ceiling needs a recorded decision, as constitution
+principle V requires.
+
 ## Parity status
 
 The latest differential run is summarised in `eval/results/U3.md`; `eval/parity/README.md` says how to rerun it.

@@ -1,0 +1,23 @@
+namespace bloodpipe
+
+// Stages (task T074).
+
+/// The frames of a stage's details: `tasks`, `executorSummary` and `speculationSummary`.
+pub fn stage_details_frames(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, flags: RenderFlags, mut out: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
+    let _ = cat
+    let _ = s
+    let _ = stage
+    let _ = flags
+    let _ = out.len()
+    fail StoreError.Io
+}
+
+/// The frames of a stage's summaries.
+pub fn stage_summary_frames(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, flags: RenderFlags, mut out: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
+    let _ = cat
+    let _ = s
+    let _ = stage
+    let _ = flags
+    let _ = out.len()
+    fail StoreError.Io
+}

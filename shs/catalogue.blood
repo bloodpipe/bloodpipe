@@ -1,0 +1,91 @@
+namespace bloodpipe
+
+// The read-only set of applications and attempts the engine loaded from one or
+// more PATHs (data-model.md LoadOptions and Catalogue; contracts/engine.md
+// `load`, `Catalogue.listed`, `Catalogue.close`; API-02, API-06, API-16;
+// research R10). It holds the one record log every attempt's store points
+// into, and the scratch directory that holds it.
+
+/// One input the catalogue loaded (data-model.md LoadedLog).
+@derive(Eq, std.Show)
+pub struct LoadedLog {
+    /// The file's or ZIP member's final name component (API-10).
+    pub name: str
+    /// The file's, or the ZIP archive's, modification time in ms (N1, N2).
+    pub mtime_ms: i64
+    /// The name ends in `.inprogress`.
+    pub in_progress: bool
+    /// The PATH as given, to reopen it for `/logs`; never printed.
+    pub path: str
+    /// The snapshot a `/logs` reopen must match.
+    pub snapshot: InputSnapshot
+    /// The decoded size.
+    pub size: u64
+    /// For a ZIP member, the CRC-32 the load verified.
+    pub member_crc32: Option<u32>
+    /// The PATH's position in `load`'s arguments.
+    pub input_index: u64
+}
+
+/// Whether the History Server could build an attempt's data.
+pub enum AttemptBuild {
+    Built { store: AttemptStore }
+    CannotBuild { explanation: Explanation }
+}
+
+pub struct AttemptEntry {
+    pub listing: ListingInfo
+    pub build: AttemptBuild
+    pub log: LoadedLog
+}
+
+pub struct ApplicationEntry {
+    pub id: JText
+    pub name: Option<JText>
+    /// Sorted by start time, descending.
+    pub attempts: Vec<AttemptEntry>
+}
+
+/// The engine's catalogue. Linear: it holds the record log's descriptor and
+/// the scratch directory, which `close` removes.
+pub linear struct Catalogue {
+    priv log: Option<LogReader>
+    priv scratch: Scratch
+    pub apps: Vec<ApplicationEntry>
+}
+
+/// A catalogue with no application, for tests and empty loads.
+pub fn Catalogue.empty() -> Catalogue { Catalogue { log: .None, scratch: Scratch.new(0), apps: [] } }
+
+/// The number of loaded attempts.
+pub fn Catalogue.listed(c: Catalogue) -> u64 {
+    let n: u64 = 0
+    for a in c.apps { n += a.attempts.len() }
+    n
+}
+
+/// The record log, for positioned reads.
+pub fn Catalogue.log_reader(c: Catalogue) -> view LogReader from { c } fails { StoreError } {
+    if c.log is .Some(l) { return l }
+    fail StoreError.Io
+}
+
+/// An attempt's store; an attempt that could not be built has none.
+pub fn Catalogue.store(c: Catalogue, a: AttemptRef) -> view AttemptStore from { c } fails { StoreError } {
+    if a.app >= c.apps.len() { fail StoreError.Io }
+    let app = c.apps[a.app]
+    if a.attempt >= app.attempts.len() { fail StoreError.Io }
+    if app.attempts[a.attempt].build is .Built { store } { return store }
+    fail StoreError.Io
+}
+
+/// Removes the scratch directory and closes every descriptor. Every producer
+/// must be closed first.
+pub fn Catalogue.close(move c: Catalogue) needs { std.sys.Fs } {
+    let Catalogue { log, scratch, .. } = c
+    match move log {
+        .Some(l) => l.close(),
+        .None => {},
+    }
+    scratch.cleanup()
+}

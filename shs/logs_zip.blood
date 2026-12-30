@@ -1,0 +1,28 @@
+namespace bloodpipe
+
+// The `/logs` producer (data-model.md ZipPlan; contracts/engine.md `/logs`;
+// API-10, API-14, API-15; research R13). Written in task T080; until then
+// the state is inert.
+
+/// The streaming state of a `/logs` answer.
+pub struct ZipState {
+    priv active: bool
+}
+
+pub fn ZipState.none() -> ZipState { ZipState { active: false } }
+
+/// Appends at most `want` + 8,192 bytes of the archive; true when complete.
+pub fn ZipState.fill(mut z: ZipState, cat: Catalogue, mut out: std.bytes.Bytes, want: u64) -> bool needs { std.sys.Fs } fails { Failure } {
+    let _ = cat
+    let _ = want
+    let _ = out.len()
+    if z.active { fail Failure { code: .InternalError } }
+    true
+}
+
+/// Frees buffers and closes the input. Idempotent.
+pub fn ZipState.release(mut z: ZipState) needs { std.sys.Fs } { z.active = false }
+
+pub fn ZipState.close(move z: ZipState) needs { std.sys.Fs } {
+    let ZipState { .. } = z
+}

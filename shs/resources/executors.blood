@@ -1,0 +1,10 @@
+namespace bloodpipe
+
+// Executors (task T075).
+
+/// The driver's totalDuration and totalGCTime as the History Server computes them on read.
+pub fn driver_overrides(cat: Catalogue, s: AttemptStore, duration: i64, gc: i64) -> (i64, i64) needs { std.sys.Fs } fails { StoreError } {
+    let _ = cat
+    let _ = s
+    (duration, gc)
+}

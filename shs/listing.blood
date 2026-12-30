@@ -1,0 +1,45 @@
+namespace bloodpipe
+
+// What FsHistoryProvider's AppListingListener derives for one attempt
+// (data-model.md ListingInfo, MissingField; API-05, API-06; research R7).
+
+/// One attempt as the application listing shows it.
+@derive(Eq, std.Show)
+pub struct ListingInfo {
+    pub app_id: JText
+    pub app_name: Option<JText>
+    pub attempt_id: Option<JText>
+    pub start_time: i64
+    /// -1 when the log has no application end.
+    pub end_time: i64
+    /// 0 when the log has no application end.
+    pub duration: i64
+    /// The log's modification time (N1).
+    pub last_updated: i64
+    pub spark_user: Option<JText>
+    pub completed: bool
+    /// Empty when the log has no log start.
+    pub app_spark_version: JText
+}
+
+/// A field the application start lacks, printed by name only.
+@derive(Copy, Eq, std.Show)
+pub enum MissingField {
+    AppName
+    AppId
+    Timestamp
+    User
+    Event
+    ApplicationStart
+}
+
+pub fn MissingField.name(f: MissingField) -> str {
+    match f {
+        .AppName => "App Name",
+        .AppId => "App ID",
+        .Timestamp => "Timestamp",
+        .User => "User",
+        .Event => "Event",
+        .ApplicationStart => "application start",
+    }
+}

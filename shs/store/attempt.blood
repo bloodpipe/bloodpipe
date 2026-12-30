@@ -1,0 +1,79 @@
+namespace bloodpipe
+
+// One application attempt's replayed store after load (research R8): the
+// latest-version index of every kind, the task index, and the orders that do
+// not depend on query parameters, fixed at end of input. Read-only once load
+// returns; every record lives in the catalogue's one record log.
+
+/// The stored kinds (data-model.md StoreRecord.kind).
+pub const SK_JOB: u8 = 1
+pub const SK_STAGE: u8 = 2
+pub const SK_EXECUTOR: u8 = 3
+pub const SK_EXEC_LOGS: u8 = 4
+pub const SK_EXEC_STAGE: u8 = 5
+pub const SK_SPEC: u8 = 6
+pub const SK_RDD: u8 = 7
+pub const SK_RDD_PARTS: u8 = 8
+pub const SK_ENV: u8 = 9
+pub const SK_RP: u8 = 10
+pub const SK_PROCESS: u8 = 11
+pub const SK_SQL: u8 = 12
+pub const SK_SQL_PLAN: u8 = 13
+pub const SK_SQL_NODES: u8 = 14
+pub const SK_PEAK_EXEC: u8 = 15
+pub const SK_PEAK_STAGE: u8 = 16
+pub const SK_PEAK_EXEC_STAGE: u8 = 17
+pub const SK_DRIVER: u8 = 18
+
+/// One entry of an order fixed at load: the key and its latest record.
+@derive(Eq, std.Show)
+pub struct Ordered {
+    pub key: StoreKey
+    pub rec: RecordRef
+    pub m1: i64
+    pub m2: i64
+    pub flag: u8
+}
+
+pub struct AttemptStore {
+    pub kv: ShsKv
+    pub tasks: TaskIndex
+    /// Jobs by job ID descending.
+    pub jobs: Vec<Ordered>
+    /// Stage attempts by (stage ID, attempt) ascending.
+    pub stages: Vec<Ordered>
+    /// Executors by ID in Java string order.
+    pub executors: Vec<Ordered>
+    /// Cached RDDs by RDD ID.
+    pub rdds: Vec<Ordered>
+    /// Miscellaneous processes by ID in Java string order.
+    pub processes: Vec<Ordered>
+    /// Resource profiles by ID.
+    pub profiles: Vec<Ordered>
+    /// SQL executions by execution ID.
+    pub sqls: Vec<Ordered>
+    /// Executor-stage summaries per stage attempt, in their Scala map order.
+    pub exec_stage: Map<ShsStageKey, Vec<Ordered>>
+    /// The application's start and end in the status store's own record.
+    pub app_start: i64
+    pub app_end: i64
+}
+
+pub fn AttemptStore.new(max_entities: u64, max_task_ends: u64) -> AttemptStore {
+    AttemptStore {
+        kv: ShsKv.new(max_entities), tasks: TaskIndex.new(max_task_ends), jobs: [], stages: [], executors: [],
+        rdds: [], processes: [], profiles: [], sqls: [], exec_stage: Map.new(), app_start: -1, app_end: -1,
+    }
+}
+
+/// The latest record of a key, if the store holds it.
+pub fn AttemptStore.lookup(s: AttemptStore, key: StoreKey) -> Option<RecordRef> {
+    if s.kv.get(key) is .Some(e) { return .Some(e.rec) }
+    .None
+}
+
+/// The executor-stage summaries of a stage attempt, in Scala map order.
+pub fn AttemptStore.exec_summaries(s: AttemptStore, k: ShsStageKey) -> [Ordered] from { s } {
+    if s.exec_stage.get_view(k) is .Some(v) { return v.view_of() }
+    s.stages[0..0]
+}

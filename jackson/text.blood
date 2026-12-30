@@ -1,0 +1,302 @@
+namespace bloodpipe
+
+// JText: a string as a JVM String holds it, which a Blood `str` cannot
+// (data-model.md JText; spec API-11; research R4). The bytes are WTF-8:
+// UTF-8, except that a lone UTF-16 surrogate U+D800 to U+DFFF is held as its
+// three-byte generalised UTF-8 form (ED A0..BF 80..BF). A surrogate pair is
+// always the four-byte UTF-8 of its scalar value, so equal Java strings have
+// equal bytes however a log escaped them. A JText is built only from a JSON
+// string's raw text (`from_raw`), from UTF-16 units, or from Bloodpipe's own
+// valid UTF-8.
+
+/// A JVM string in WTF-8.
+@derive(Eq, Hash, std.Show)
+pub struct JText {
+    priv b: Vec<u8>
+}
+
+/// A JSON string's raw text holds an escape that does not decode.
+@derive(Copy, Eq, std.Show)
+pub struct JTextBad {
+    pub at: u64
+}
+
+pub fn JText.empty() -> JText { JText { b: [] } }
+
+/// From valid UTF-8, which is valid WTF-8.
+pub fn JText.from_str(s: str) -> JText { JText { b: std.bytes.of_str(s) } }
+
+/// From bytes already known to be WTF-8 (a stored record's text).
+pub fn JText.from_wtf8(b: [u8]) -> JText {
+    let v: Vec<u8> = Vec.with_capacity(b.len())
+    for x in b { v.push(x) }
+    JText { b: v }
+}
+
+/// The WTF-8 bytes.
+pub fn JText.view(t: JText) -> [u8] from { t } { t.b.view_of() }
+
+pub fn JText.len(t: JText) -> u64 { t.b.len() }
+
+pub fn JText.is_empty(t: JText) -> bool { t.b.is_empty() }
+
+priv fn jt_push_scalar(mut v: Vec<u8>, cp: u32) {
+    if cp < 0x80 {
+        v.push(cp.to_u8())
+    } else if cp < 0x800 {
+        v.push((0xc0 | (cp >> 6)).to_u8())
+        v.push((0x80 | (cp & 0x3f)).to_u8())
+    } else if cp < 0x1_0000 {
+        // Also the generalised form of a lone surrogate.
+        v.push((0xe0 | (cp >> 12)).to_u8())
+        v.push((0x80 | ((cp >> 6) & 0x3f)).to_u8())
+        v.push((0x80 | (cp & 0x3f)).to_u8())
+    } else {
+        v.push((0xf0 | (cp >> 18)).to_u8())
+        v.push((0x80 | ((cp >> 12) & 0x3f)).to_u8())
+        v.push((0x80 | ((cp >> 6) & 0x3f)).to_u8())
+        v.push((0x80 | (cp & 0x3f)).to_u8())
+    }
+}
+
+priv fn jt_hex(c: u8) -> Option<u32> {
+    if c >= '0' && c <= '9' { return .Some((c - '0').to_u32()) }
+    if c >= 'a' && c <= 'f' { return .Some((c - 'a' + 10).to_u32()) }
+    if c >= 'A' && c <= 'F' { return .Some((c - 'A' + 10).to_u32()) }
+    .None
+}
+
+/// The four hex digits of a `\uXXXX` escape whose backslash is at `i`.
+priv fn jt_u_escape(raw: [u8], i: u64) -> Option<u32> {
+    if i + 6 > raw.len() || raw[i + 1] != 'u' { return .None }
+    let v: u32 = 0
+    for k in 2u64..6 {
+        let .Some(d) = jt_hex(raw[i + k]) else { return .None }
+        v = (v << 4) | d
+    }
+    .Some(v)
+}
+
+/// Decodes a JSON string's raw text (without its quotes), as Jackson parses
+/// it into a String: every escape, a surrogate-pair escape into its scalar
+/// value, and a lone surrogate escape into its three-byte form. Raw UTF-8 is
+/// copied as it is.
+pub fn JText.from_raw(raw: [u8]) -> JText fails { JTextBad } {
+    let v: Vec<u8> = Vec.with_capacity(raw.len())
+    let n = raw.len()
+    let i: u64 = 0
+    while i < n {
+        let c = raw[i]
+        if c != '\\' {
+            v.push(c)
+            i += 1
+            continue
+        }
+        if i + 1 >= n { fail JTextBad { at: i } }
+        let e = raw[i + 1]
+        if e == 'u' {
+            let .Some(u) = jt_u_escape(raw, i) else { fail JTextBad { at: i } }
+            i += 6
+            if u >= 0xd800 && u < 0xdc00 && i + 1 < n && raw[i] == '\\' && raw[i + 1] == 'u' {
+                if jt_u_escape(raw, i) is .Some(lo) && lo >= 0xdc00 && lo < 0xe000 {
+                    jt_push_scalar(mut v, 0x1_0000 + ((u - 0xd800) << 10) + (lo - 0xdc00))
+                    i += 6
+                    continue
+                }
+            }
+            jt_push_scalar(mut v, u)
+            continue
+        }
+        let d: u8 = match e {
+            '"' => '"',
+            '\\' => '\\',
+            '/' => '/',
+            'b' => 0x08,
+            'f' => 0x0c,
+            'n' => 0x0a,
+            'r' => 0x0d,
+            't' => 0x09,
+            _ => fail JTextBad { at: i },
+        }
+        v.push(d)
+        i += 2
+    }
+    JText { b: v }
+}
+
+/// From UTF-16 code units, as a JVM String holds them: a high surrogate
+/// followed by a low one is one scalar value; any other surrogate is lone.
+pub fn JText.from_utf16(units: [u16]) -> JText {
+    let v: Vec<u8> = []
+    let n = units.len()
+    let i: u64 = 0
+    while i < n {
+        let u = units[i].to_u32()
+        if u >= 0xd800 && u < 0xdc00 && i + 1 < n {
+            let lo = units[i + 1].to_u32()
+            if lo >= 0xdc00 && lo < 0xe000 {
+                jt_push_scalar(mut v, 0x1_0000 + ((u - 0xd800) << 10) + (lo - 0xdc00))
+                i += 2
+                continue
+            }
+        }
+        jt_push_scalar(mut v, u)
+        i += 1
+    }
+    JText { b: v }
+}
+
+/// The length in bytes of the WTF-8 sequence starting with `c`.
+pub fn jt_seq_len(c: u8) -> u64 {
+    if c < 0x80 { 1 } else if c < 0xe0 { 2 } else if c < 0xf0 { 3 } else { 4 }
+}
+
+/// The scalar value (or lone surrogate) of the sequence at `i`.
+pub fn jt_decode_at(b: [u8], i: u64) -> u32 {
+    let c = b[i]
+    if c < 0x80 { return c.to_u32() }
+    if c < 0xe0 { return ((c.to_u32() & 0x1f) << 6) | (b[i + 1].to_u32() & 0x3f) }
+    if c < 0xf0 {
+        return ((c.to_u32() & 0x0f) << 12) | ((b[i + 1].to_u32() & 0x3f) << 6) | (b[i + 2].to_u32() & 0x3f)
+    }
+    ((c.to_u32() & 0x07) << 18) | ((b[i + 1].to_u32() & 0x3f) << 12) | ((b[i + 2].to_u32() & 0x3f) << 6)
+        | (b[i + 3].to_u32() & 0x3f)
+}
+
+/// The UTF-16 code units a JVM String holds for this text.
+pub fn JText.utf16_units(t: JText) -> Vec<u16> {
+    let out: Vec<u16> = Vec.with_capacity(t.b.len())
+    let b = t.b.view_of()
+    let i: u64 = 0
+    while i < b.len() {
+        let cp = jt_decode_at(b, i)
+        i += jt_seq_len(b[i])
+        if cp >= 0x1_0000 {
+            let v = cp - 0x1_0000
+            out.push((0xd800 + (v >> 10)).to_u16())
+            out.push((0xdc00 + (v & 0x3ff)).to_u16())
+        } else {
+            out.push(cp.to_u16())
+        }
+    }
+    out
+}
+
+/// String.hashCode: the JVM's 32-bit hash over the UTF-16 units.
+pub fn JText.java_hash(t: JText) -> i32 { sc_java_string_hash(t.utf16_units()).to_i32() }
+
+/// String.compareTo: lexicographic over UTF-16 code units.
+pub fn JText.compare_java(a: JText, b: JText) -> Ordering { jt_compare_java(a.b.view_of(), b.b.view_of()) }
+
+/// String.compareTo over two WTF-8 byte slices.
+pub fn jt_compare_java(a: [u8], b: [u8]) -> Ordering {
+    let i: u64 = 0
+    let j: u64 = 0
+    let pa: u32 = 0
+    let pb: u32 = 0
+    loop {
+        // The next UTF-16 unit of each side: a pending low half first.
+        let ua: u32 = 0
+        let ub: u32 = 0
+        let ha = pa != 0 || i < a.len()
+        let hb = pb != 0 || j < b.len()
+        if !ha || !hb {
+            if ha { return .Greater }
+            if hb { return .Less }
+            return .Equal
+        }
+        if pa != 0 {
+            ua = pa
+            pa = 0
+        } else {
+            let cp = jt_decode_at(a, i)
+            i += jt_seq_len(a[i])
+            if cp >= 0x1_0000 {
+                ua = 0xd800 + ((cp - 0x1_0000) >> 10)
+                pa = 0xdc00 + ((cp - 0x1_0000) & 0x3ff)
+            } else {
+                ua = cp
+            }
+        }
+        if pb != 0 {
+            ub = pb
+            pb = 0
+        } else {
+            let cp = jt_decode_at(b, j)
+            j += jt_seq_len(b[j])
+            if cp >= 0x1_0000 {
+                ub = 0xd800 + ((cp - 0x1_0000) >> 10)
+                pb = 0xdc00 + ((cp - 0x1_0000) & 0x3ff)
+            } else {
+                ub = cp
+            }
+        }
+        if ua < ub { return .Less }
+        if ua > ub { return .Greater }
+    }
+}
+
+priv fn jt_lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+/// Whether `needle` (ASCII) occurs in the text, folding ASCII letters only, as
+/// Java's `(?i)` matches without UNICODE_CASE.
+pub fn JText.contains_ascii_ci(t: JText, needle: str) -> bool { jt_contains_ascii_ci(t.b.view_of(), needle) }
+
+pub fn jt_contains_ascii_ci(hay: [u8], needle: str) -> bool {
+    let n = needle.len()
+    if n == 0 { return true }
+    if hay.len() < n { return false }
+    for i in 0..(hay.len() - n + 1) {
+        let hit = true
+        for k in 0..n {
+            if jt_lower(hay[i + k]) != jt_lower(needle.byte(k)) {
+                hit = false
+                break
+            }
+        }
+        if hit { return true }
+    }
+    false
+}
+
+/// UTF-8 as Java's encoder writes a String: a lone surrogate becomes U+FFFD.
+pub fn JText.push_text_plain(t: JText, mut out: std.bytes.Bytes) { jt_push_plain(mut out, t.b.view_of()) }
+
+pub fn jt_push_plain(mut out: std.bytes.Bytes, b: [u8]) {
+    let i: u64 = 0
+    let run: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let n = jt_seq_len(c)
+        if c == 0xed && i + 1 < b.len() && b[i + 1] >= 0xa0 {
+            out.push_bytes(b[run..i])
+            out.push_str("\u{fffd}")
+            i += 3
+            run = i
+            continue
+        }
+        i += n
+    }
+    out.push_bytes(b[run..b.len()])
+}
+
+/// Whether the text is valid UTF-8, holding no lone surrogate.
+pub fn JText.is_utf8(t: JText) -> bool {
+    let b = t.b.view_of()
+    let i: u64 = 0
+    while i + 1 < b.len() {
+        if b[i] == 0xed && b[i + 1] >= 0xa0 { return false }
+        i += 1
+    }
+    true
+}
+
+/// The text as a Blood str, a lone surrogate as U+FFFD.
+pub fn JText.to_str_lossy(t: JText) -> str {
+    let out = std.bytes.Bytes.new()
+    jt_push_plain(mut out, t.b.view_of())
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Whether the text equals the ASCII or UTF-8 `s`.
+pub fn JText.eq_str(t: JText, s: str) -> bool { t.b.view_of() == std.bytes.of_str(s).view_of() }

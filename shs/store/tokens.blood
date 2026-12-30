@@ -1,0 +1,155 @@
+namespace bloodpipe
+
+// The stored form of a History Server document (data-model.md
+// StoreRecord.payload; research R8): a token stream that JWriter renders in
+// bounded steps. A record holds one v1 view in declared member order, absent
+// members already left out (ADR 0006 decision 5), Scala map entries already
+// in their Scala order (decision 6), and text as JText's WTF-8. A slot marks
+// a place an answer fills from elsewhere: a value the History Server stores by
+// reference (peak metrics, cached partitions), or members that depend on the
+// request (stage details and summaries, SQL details).
+
+pub const TK_OBJ: u8 = 1
+pub const TK_END_OBJ: u8 = 2
+pub const TK_ARR: u8 = 3
+pub const TK_END_ARR: u8 = 4
+/// A member key: u32 length, then WTF-8.
+pub const TK_KEY: u8 = 5
+/// A string: u32 length, then WTF-8.
+pub const TK_TEXT: u8 = 6
+/// A Java long or int: i64.
+pub const TK_LONG: u8 = 7
+/// A Java double: its 64 bits.
+pub const TK_DOUBLE: u8 = 8
+/// A java.util.Date: epoch milliseconds as i64.
+pub const TK_DATE: u8 = 9
+pub const TK_TRUE: u8 = 10
+pub const TK_FALSE: u8 = 11
+pub const TK_NULL: u8 = 12
+/// A slot: kind u8, then a u32-length parameter.
+pub const TK_SLOT: u8 = 13
+
+/// A token stream being built in memory.
+pub struct TokBuf {
+    priv b: std.bytes.Bytes
+}
+
+pub fn TokBuf.new() -> TokBuf { TokBuf { b: std.bytes.Bytes.new() } }
+
+pub fn TokBuf.len(t: TokBuf) -> u64 { t.b.len() }
+
+pub fn TokBuf.view(t: TokBuf) -> [u8] from { t } { t.b.view_of() }
+
+pub fn TokBuf.into_vec(move t: TokBuf) -> Vec<u8> {
+    let TokBuf { b } = t
+    std.bytes.Bytes.into_vec(move b)
+}
+
+pub fn TokBuf.clear(mut t: TokBuf) { t.b.clear() }
+
+pub fn TokBuf.begin_object(mut t: TokBuf) { t.b.push_byte(TK_OBJ) }
+
+pub fn TokBuf.end_object(mut t: TokBuf) { t.b.push_byte(TK_END_OBJ) }
+
+pub fn TokBuf.begin_array(mut t: TokBuf) { t.b.push_byte(TK_ARR) }
+
+pub fn TokBuf.end_array(mut t: TokBuf) { t.b.push_byte(TK_END_ARR) }
+
+priv fn TokBuf.bytes_field(mut t: TokBuf, tag: u8, v: [u8]) {
+    t.b.push_byte(tag)
+    t.b.push_u32_le(v.len().to_u32())
+    t.b.push_bytes(v)
+}
+
+/// A member with a fixed ASCII key.
+pub fn TokBuf.key(mut t: TokBuf, k: str) { t.bytes_field(TK_KEY, std.bytes.of_str(k)) }
+
+/// A member whose key is text from the input.
+pub fn TokBuf.key_text(mut t: TokBuf, k: [u8]) { t.bytes_field(TK_KEY, k) }
+
+pub fn TokBuf.text(mut t: TokBuf, v: [u8]) { t.bytes_field(TK_TEXT, v) }
+
+pub fn TokBuf.str(mut t: TokBuf, v: str) { t.bytes_field(TK_TEXT, std.bytes.of_str(v)) }
+
+pub fn TokBuf.long(mut t: TokBuf, v: i64) {
+    t.b.push_byte(TK_LONG)
+    t.b.push_u64_le(v.to_u64())
+}
+
+pub fn TokBuf.double(mut t: TokBuf, v: f64) {
+    t.b.push_byte(TK_DOUBLE)
+    t.b.push_u64_le(v.to_bits())
+}
+
+pub fn TokBuf.date(mut t: TokBuf, ms: i64) {
+    t.b.push_byte(TK_DATE)
+    t.b.push_u64_le(ms.to_u64())
+}
+
+pub fn TokBuf.bool(mut t: TokBuf, v: bool) { t.b.push_byte(if v { TK_TRUE } else { TK_FALSE }) }
+
+pub fn TokBuf.null(mut t: TokBuf) { t.b.push_byte(TK_NULL) }
+
+pub fn TokBuf.slot(mut t: TokBuf, kind: u8, param: [u8]) {
+    t.b.push_byte(TK_SLOT)
+    t.b.push_byte(kind)
+    t.b.push_u32_le(param.len().to_u32())
+    t.b.push_bytes(param)
+}
+
+/// Appends another token stream.
+pub fn TokBuf.append(mut t: TokBuf, toks: [u8]) { t.b.push_bytes(toks) }
+
+/// Convenience members.
+pub fn TokBuf.field_long(mut t: TokBuf, k: str, v: i64) {
+    t.key(k)
+    t.long(v)
+}
+
+pub fn TokBuf.field_text(mut t: TokBuf, k: str, v: [u8]) {
+    t.key(k)
+    t.text(v)
+}
+
+pub fn TokBuf.field_str(mut t: TokBuf, k: str, v: str) {
+    t.key(k)
+    t.str(v)
+}
+
+pub fn TokBuf.field_bool(mut t: TokBuf, k: str, v: bool) {
+    t.key(k)
+    t.bool(v)
+}
+
+pub fn TokBuf.field_date(mut t: TokBuf, k: str, ms: i64) {
+    t.key(k)
+    t.date(ms)
+}
+
+pub fn TokBuf.field_double(mut t: TokBuf, k: str, v: f64) {
+    t.key(k)
+    t.double(v)
+}
+
+/// A member whose value is optional text: left out when absent (NON_ABSENT).
+pub fn TokBuf.field_opt_text(mut t: TokBuf, k: str, v: Option<JText>) {
+    if v is .Some(x) {
+        t.key(k)
+        t.text(x.view())
+    }
+}
+
+/// Little-endian helpers for slot parameters.
+pub fn tk_push_i64(mut b: std.bytes.Bytes, v: i64) { b.push_u64_le(v.to_u64()) }
+
+pub fn tk_read_i64(b: [u8], at: u64) -> i64 {
+    let v: u64 = 0
+    for k in 0u64..8 { v = v | (b[at + k].to_u64() << (8 * k)) }
+    v.to_i64()
+}
+
+pub fn tk_read_u32(b: [u8], at: u64) -> u32 {
+    let v: u32 = 0
+    for k in 0u64..4 { v = v | (b[at + k].to_u32() << (8 * k).to_u32()) }
+    v
+}

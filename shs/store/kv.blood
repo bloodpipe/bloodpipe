@@ -1,0 +1,252 @@
+namespace bloodpipe
+
+// The engine's store (data-model.md StoreRecord, RecordRef; research R8; API-09,
+// API-16). Every write point appends a versioned record to an append-only
+// record log in 001a's private scratch directory (store/scratch.blood), in
+// 64 KiB blocks charged to the scratch budget before each write; an in-memory
+// index maps each key to its latest record, so a later read sees "the value at
+// the last write", as the History Server's KVStore does. Superseded records
+// stay in the log and stay charged. After load the log is read-only: one
+// shared read-only descriptor, and each reader keeps its own offsets and block
+// buffer (positioned reads), so any number of readers interleave.
+
+/// The record log's write block.
+pub const KV_BLOCK_BYTES: u64 = 65_536
+
+/// Where one written record lies in the record log.
+@derive(Copy, Eq, Hash, std.Show)
+pub struct RecordRef {
+    pub offset: u64
+    pub length: u32
+}
+
+/// A store key: the kind and its natural key, integers as an `i64` pair and
+/// text keys as their WTF-8 bytes.
+@derive(Eq, Hash, std.Show)
+pub struct StoreKey {
+    pub kind: u8
+    pub a: i64
+    pub b: i64
+    pub t: Vec<u8>
+}
+
+pub fn StoreKey.ints(kind: u8, a: i64, b: i64) -> StoreKey { StoreKey { kind, a, b, t: [] } }
+
+pub fn StoreKey.text(kind: u8, t: [u8]) -> StoreKey {
+    let v: Vec<u8> = Vec.with_capacity(t.len())
+    for x in t { v.push(x) }
+    StoreKey { kind, a: 0, b: 0, t: v }
+}
+
+/// The latest version of one key, with index values its kind needs.
+@derive(Copy, Eq, std.Show)
+pub struct KvEntry {
+    pub rec: RecordRef
+    pub seq: u64
+    pub m1: i64
+    pub m2: i64
+    pub flag: u8
+}
+
+/// The record log while it is written. Linear: it must be finished or abandoned.
+pub linear struct LogWriter {
+    priv run: RunWriter
+    priv block: std.bytes.Bytes
+    priv offset: u64
+    priv max_record: u64
+}
+
+/// Starts the record log: creates its file in the scratch directory.
+pub fn LogWriter.open(mut sc: Scratch, max_record: u64) -> LogWriter needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let run = sc.new_run()?
+    LogWriter { run, block: std.bytes.Bytes.with_capacity(KV_BLOCK_BYTES), offset: 0, max_record }
+}
+
+priv fn LogWriter.flush(mut lw: LogWriter, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
+    if lw.block.is_empty() { return }
+    lw.run.write(lw.block.view_of(), mut sc)?
+    lw.block.clear()
+}
+
+/// Appends one record and returns where it lies. A record above the record
+/// ceiling is refused before anything is written.
+pub fn LogWriter.append(mut lw: LogWriter, payload: [u8], mut sc: Scratch) -> RecordRef needs { std.sys.Fs } fails { StoreError } {
+    let n = payload.len()
+    if n > lw.max_record || n > 0xffff_ffff { fail StoreError.Limit }
+    let at = lw.offset
+    if lw.block.len() + n > KV_BLOCK_BYTES {
+        lw.flush(mut sc)?
+    }
+    if n >= KV_BLOCK_BYTES {
+        lw.run.write(payload, mut sc)?
+    } else {
+        lw.block.push_bytes(payload)
+    }
+    lw.offset = at + n
+    RecordRef { offset: at, length: n.to_u32() }
+}
+
+/// The bytes appended so far.
+pub fn LogWriter.size(lw: LogWriter) -> u64 { lw.offset }
+
+/// Writes the last block and opens the log read-only for answers.
+pub fn LogWriter.finish(move lw: LogWriter, mut sc: Scratch) -> LogReader needs { std.sys.Fs } fails { StoreError } {
+    let LogWriter { run, block, offset, .. } = lw
+    if !block.is_empty() {
+        let wrote = try run.write(block.view_of(), mut sc)
+        if wrote is .Err(e) {
+            sc.abandon_run(move run)
+            fail e
+        }
+    }
+    let file = sc.finish_run(move run)?
+    let opened = try std.sys.Fs.open(file.path, .Read)
+    match move opened {
+        .Ok(fd) => LogReader { fd, size: offset },
+        .Err(_) => fail StoreError.Io,
+    }
+}
+
+/// Closes and removes a log that will not be finished.
+pub fn LogWriter.abandon(move lw: LogWriter, mut sc: Scratch) needs { std.sys.Fs } {
+    let LogWriter { run, .. } = lw
+    sc.abandon_run(move run)
+}
+
+/// The finished record log: the catalogue's one read-only descriptor.
+pub linear struct LogReader {
+    priv fd: std.os.Fd
+    priv size: u64
+}
+
+pub fn LogReader.size(r: LogReader) -> u64 { r.size }
+
+/// Reads `len` bytes at `at` into `into`, replacing its contents.
+pub fn LogReader.read_at(r: LogReader, at: u64, len: u64, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
+    into.clear()
+    if at + len > r.size { fail StoreError.Io }
+    let got = std.sys.Fs.read_at(r.fd, at, len, mut into) catch { _ => fail StoreError.Io }
+    if got != len { fail StoreError.Io }
+}
+
+/// Reads one whole record.
+pub fn LogReader.read(r: LogReader, rec: RecordRef, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
+    r.read_at(rec.offset, rec.length.to_u64(), mut into)?
+}
+
+pub fn LogReader.close(move r: LogReader) needs { std.sys.Fs } {
+    let LogReader { fd, .. } = r
+    std.sys.Fs.close_quiet(move fd)
+}
+
+/// A reader's position in one record, with its own block buffer: a positioned
+/// read of at most 64 KiB whenever the bytes it needs are not buffered.
+pub struct RecordCursor {
+    pub pos: u64
+    pub end: u64
+    priv buf: std.bytes.Bytes
+    priv buf_at: u64
+}
+
+pub fn RecordCursor.new(rec: RecordRef) -> RecordCursor {
+    RecordCursor { pos: rec.offset, end: rec.offset + rec.length.to_u64(), buf: std.bytes.Bytes.new(), buf_at: 0 }
+}
+
+pub fn RecordCursor.at_end(c: RecordCursor) -> bool { c.pos >= c.end }
+
+/// Makes sure the next `n` bytes (at most one block) are buffered.
+pub fn RecordCursor.ensure(mut c: RecordCursor, log: LogReader, n: u64) needs { std.sys.Fs } fails { StoreError } {
+    if c.pos + n > c.end { fail StoreError.Io }
+    if c.pos >= c.buf_at && c.pos + n <= c.buf_at + c.buf.len() { return }
+    let len = std.num.min(KV_BLOCK_BYTES, c.end - c.pos)
+    if len < n { fail StoreError.Io }
+    log.read_at(c.pos, len, mut c.buf)?
+    c.buf_at = c.pos
+}
+
+/// The byte at the position, after `ensure`.
+pub fn RecordCursor.peek(c: RecordCursor, k: u64) -> u8 { c.buf.view_of()[c.pos - c.buf_at + k] }
+
+/// The buffered bytes from the position, at most `max`, after `ensure(1)`.
+pub fn RecordCursor.avail(c: RecordCursor, max: u64) -> [u8] from { c } {
+    let from = c.pos - c.buf_at
+    let to = std.num.min(c.buf.len(), from + max)
+    c.buf.view_of()[from..to]
+}
+
+pub fn RecordCursor.u8(mut c: RecordCursor, log: LogReader) -> u8 needs { std.sys.Fs } fails { StoreError } {
+    c.ensure(log, 1)?
+    let v = c.peek(0)
+    c.pos += 1
+    v
+}
+
+pub fn RecordCursor.u32(mut c: RecordCursor, log: LogReader) -> u32 needs { std.sys.Fs } fails { StoreError } {
+    c.ensure(log, 4)?
+    let v: u32 = 0
+    for k in 0u64..4 { v = v | (c.peek(k).to_u32() << (8 * k).to_u32()) }
+    c.pos += 4
+    v
+}
+
+pub fn RecordCursor.u64(mut c: RecordCursor, log: LogReader) -> u64 needs { std.sys.Fs } fails { StoreError } {
+    c.ensure(log, 8)?
+    let v: u64 = 0
+    for k in 0u64..8 { v = v | (c.peek(k).to_u64() << (8 * k)) }
+    c.pos += 8
+    v
+}
+
+/// The latest-version index of the non-task kinds, with their ceilings.
+pub struct ShsKv {
+    priv index: Map<StoreKey, KvEntry>
+    priv seq: u64
+    priv counted: u64
+    priv max_entities: u64
+    priv text_bytes: u64
+}
+
+pub fn ShsKv.new(max_entities: u64) -> ShsKv {
+    ShsKv { index: Map.new(), seq: 0, counted: 0, max_entities, text_bytes: 0 }
+}
+
+/// Points `key` at a newly written record, the highest sequence number so
+/// far. A new key beyond `max_entities` is RESOURCE_LIMIT before insertion.
+pub fn ShsKv.put(mut kv: ShsKv, move key: StoreKey, rec: RecordRef, m1: i64, m2: i64, flag: u8) fails { StoreError } {
+    kv.seq += 1
+    let seq = kv.seq
+    if !kv.index.contains(key) {
+        if kv.counted >= kv.max_entities { fail StoreError.Limit }
+        kv.counted += 1
+        kv.text_bytes += key.t.len()
+    }
+    kv.index.insert(move key, KvEntry { rec, seq, m1, m2, flag })
+}
+
+/// The latest version of `key`.
+pub fn ShsKv.get(kv: ShsKv, key: StoreKey) -> Option<KvEntry> {
+    if kv.index.get_view(key) is .Some(e) { return .Some(e) }
+    .None
+}
+
+/// Removes `key` from the index (retention). Its records stay in the log.
+pub fn ShsKv.delete(mut kv: ShsKv, key: StoreKey) {
+    if kv.index.remove(key) is .Some(_) {
+        kv.counted -= 1
+        kv.text_bytes -= key.t.len()
+    }
+}
+
+pub fn ShsKv.len(kv: ShsKv) -> u64 { kv.index.len() }
+
+/// Text held by the index's keys.
+pub fn ShsKv.text_bytes(kv: ShsKv) -> u64 { kv.text_bytes }
+
+/// Every key of `kind` with its entry, in no particular order.
+pub fn ShsKv.of_kind(kv: ShsKv, kind: u8) -> Vec<(StoreKey, KvEntry)> {
+    let out: Vec<(StoreKey, KvEntry)> = []
+    kv.index.for_each { k, e =>
+        if k.kind == kind { out.push((k.clone(), e)) }
+    }
+    out
+}

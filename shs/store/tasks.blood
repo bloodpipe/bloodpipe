@@ -1,0 +1,113 @@
+namespace bloodpipe
+
+// The per-stage task index (data-model.md TaskIndexEntry; research R8; API-09).
+// The History Server keeps tasks in its store keyed by task ID, indexed by
+// stage attempt and by completion time; Bloodpipe keeps the task records in
+// the record log and, per stage attempt, a vector of index entries: the task
+// ID, the record, and the completion-time index value (`launchTime +
+// duration`) that retention orders by. Retention deletes entries only; the
+// records stay in the log. At end of input each vector is sorted by task ID,
+// the in-memory store's natural key, and a task written twice keeps its last
+// write. Every stored entry counts against `Limits.max_task_ends`, checked
+// before insertion.
+
+/// A stage attempt: stage ID and attempt ID.
+@derive(Copy, Eq, Ord, Hash, std.Show)
+pub struct ShsStageKey {
+    pub id: i64
+    pub attempt: i64
+}
+
+/// One stored task.
+@derive(Copy, Eq, std.Show)
+pub struct TaskIndexEntry {
+    pub task_id: i64
+    pub rec: RecordRef
+    pub completion: i64
+}
+
+pub struct TaskIndex {
+    priv stages: Map<ShsStageKey, Vec<TaskIndexEntry>>
+    priv count: u64
+    priv max: u64
+    priv sorted: bool
+    priv none: Vec<TaskIndexEntry>
+}
+
+pub fn TaskIndex.new(max_task_ends: u64) -> TaskIndex {
+    TaskIndex { stages: Map.new(), count: 0, max: max_task_ends, sorted: false, none: [] }
+}
+
+/// Stores one task write under its stage attempt; RESOURCE_LIMIT before the
+/// insertion that would exceed the ceiling.
+pub fn TaskIndex.add(mut ti: TaskIndex, stage: ShsStageKey, e: TaskIndexEntry) fails { StoreError } {
+    if ti.count >= ti.max { fail StoreError.Limit }
+    ti.count += 1
+    if !ti.stages.contains(stage) { ti.stages.insert(stage, []) }
+    ti.stages.push_entry(stage, e)
+}
+
+/// The number of stored entries over every stage.
+pub fn TaskIndex.len(ti: TaskIndex) -> u64 { ti.count }
+
+/// The number of stored entries of one stage attempt.
+pub fn TaskIndex.stage_len(ti: TaskIndex, stage: ShsStageKey) -> u64 {
+    if ti.stages.get_view(stage) is .Some(v) { v.len() } else { 0 }
+}
+
+/// Retention (AppStatusListener.cleanupTasks): deletes the `n` entries of the
+/// stage with the smallest (completion, task ID). Returns how many it deleted.
+pub fn TaskIndex.remove_oldest(mut ti: TaskIndex, stage: ShsStageKey, n: u64) -> u64 {
+    let .Some(v) = ti.stages.get_view(stage) else { return 0 }
+    let order: Vec<(i64, i64, u64)> = Vec.with_capacity(v.len())
+    for i in 0..v.len() { order.push((v[i].completion, v[i].task_id, i)) }
+    order.sort()
+    let take = std.num.min(n, order.len())
+    let gone: Set<u64> = Set.new()
+    for k in 0..take { let _ = gone.insert(order[k].2) }
+    let keep: Vec<TaskIndexEntry> = Vec.with_capacity(v.len() - take)
+    for i in 0..v.len() {
+        if !gone.contains(i) { keep.push(v[i]) }
+    }
+    ti.stages.insert(stage, keep)
+    ti.count -= take
+    take
+}
+
+/// Retention of a whole stage (AppStatusListener.cleanupStages).
+pub fn TaskIndex.drop_stage(mut ti: TaskIndex, stage: ShsStageKey) {
+    if ti.stages.remove(stage) is .Some(v) { ti.count -= v.len() }
+}
+
+/// End of input: each stage's entries sorted by task ID; a task written more
+/// than once keeps its last write.
+pub fn TaskIndex.finish(mut ti: TaskIndex) {
+    let keys: Vec<ShsStageKey> = []
+    ti.stages.for_each { k, _ => keys.push(k) }
+    for k in keys {
+        let .Some(v) = ti.stages.remove(k) else { continue }
+        let order: Vec<(i64, u64)> = Vec.with_capacity(v.len())
+        for i in 0..v.len() { order.push((v[i].task_id, i)) }
+        order.sort()
+        let out: Vec<TaskIndexEntry> = Vec.with_capacity(v.len())
+        for j in 0..order.len() {
+            // The last write of a task ID is the last of its run in this order.
+            if j + 1 < order.len() && order[j + 1].0 == order[j].0 {
+                ti.count -= 1
+                continue
+            }
+            out.push(v[order[j].1])
+        }
+        ti.stages.insert(k, out)
+    }
+    ti.sorted = true
+}
+
+/// The stored entries of one stage attempt: sorted by task ID after `finish`.
+pub fn TaskIndex.stage(ti: TaskIndex, stage: ShsStageKey) -> [TaskIndexEntry] from { ti } {
+    if ti.stages.get_view(stage) is .Some(v) { return v.view_of() }
+    ti.none.view_of()
+}
+
+/// Whether `finish` has run.
+pub fn TaskIndex.is_sorted(ti: TaskIndex) -> bool { ti.sorted }

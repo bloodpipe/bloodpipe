@@ -11,7 +11,7 @@ bloodpipe analyse --help | -h
 bloodpipe analyse [--json] [--top N] [--summary | --fields NAME[,NAME...]] [--strict] [--] PATH
 ```
 
-`PATH` names one regular file: a plain JSON Lines event log, or a ZIP archive holding one (spec IN-08 to IN-13). Options and `PATH` may come in any order; `--` ends options, so a path that begins with `-` can follow it. `diff`, `check` and `tui` are listed in the root help as "not available in this build"; `diff --summary` arrives with `diff` in slice 003.
+`api` and `serve` arrive with 001b and 001c (`specs/001b-api/`, `specs/001c-serve/`); until then they exit 2 like `diff`, `check` and `tui`. `PATH` names one regular file: a plain JSON Lines event log, or a ZIP archive holding one (spec IN-08 to IN-13). Options and `PATH` may come in any order; `--` ends options, so a path that begins with `-` can follow it. `diff`, `check` and `tui` are listed in the root help as "not available in this build"; `diff --summary` arrives with `diff` in slice 003.
 
 ## Parsing rules
 
@@ -80,6 +80,6 @@ Exit 5 (policy breach) belongs to `check` (slice 005). Exit 101, Blood's default
 
 ## Help text
 
-The root help lists, in this order: `bloodpipe --version`, `bloodpipe --help`, the `analyse` synopsis, then `diff`, `check` and `tui` with "(not available in this build)", then the exit-code summary.
+The root help lists, in this order: `bloodpipe --version`, `bloodpipe --help`, the `analyse` synopsis, then `api`, `serve`, `diff`, `check` and `tui` with "(not available in this build)", then the exit-code summary.
 
 `analyse --help` is self-describing (accepted change of 30 December 2026, after U0). It gives, in this order: the synopsis; one line per option; the inputs accepted (a plain file or a ZIP holding one); the exit codes; then the heading `JSON fields (path, type, unit, meaning):` followed by every row of [fields.md](./fields.md), in its order, one per line as `PATH  TYPE  UNIT  MEANING` with two spaces between columns, so an agent can choose `--fields` or a `jq` path without reading a whole report. It mentions no path from the user's system and no environment value. `tests/contract/test_fields.py` checks it against `fields.md` and the schema.

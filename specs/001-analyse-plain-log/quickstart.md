@@ -118,7 +118,7 @@ python3 -I tests/policy/test_source_policy.py
 Expected outcomes:
 
 - No canary string or control byte planted in an input text field appears in stdout or stderr (V07).
-- The job and stage-attempt ceilings end the run with `RESOURCE_LIMIT`, exit 6, and leave no `bloodpipe-*` directory under `TMPDIR`; the other ceilings are covered by unit tests with lowered limits.
+- The job and stage-attempt ceilings end the run with `RESOURCE_LIMIT`, exit 6, and leave no `bloodpipe-*` directory under `TMPDIR`; the input, store, scratch and ZIP ceilings end with exit 6, the error envelope and no leftover directory through `run()` with lowered limits (`cli/run_tests.blood`).
 - The vectors pass with the network disabled and a read-only input directory (constitution principle I).
 - No source file outside `spikes/` uses `@overflow(wrap)`, a network API, or a process-spawning API.
 

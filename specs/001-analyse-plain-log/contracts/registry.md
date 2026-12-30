@@ -22,7 +22,7 @@ An error ends the run with status `error`, a null result, no warnings, and the f
 | `NESTED_ARCHIVE` | 3 | The ZIP's event member is itself an archive. | `The archive holds another archive; nested archives are not supported.` |
 | `AMBIGUOUS_ARCHIVE` | 3 | The ZIP holds more than one candidate event file. | `The archive holds more than one event log; download or analyse one application attempt at a time.` |
 | `UNSUPPORTED_LAYOUT` | 3 | The ZIP holds a rolling event log or an event file deeper than one folder. | `The archive layout is not supported in this version; only one plain event file is.` |
-| `CORRUPT_ARCHIVE` | 3 | The ZIP's end record, central directory or local header is damaged or inconsistent; the event member's CRC or size does not match its cleanly decoded data; or its Deflate data is damaged before any useful event. Found by the verification pass before replay. | `The archive is damaged.` |
+| `CORRUPT_ARCHIVE` | 3 | The ZIP's end record, central directory or local header is damaged or inconsistent; the event member's CRC or size does not match its cleanly decoded data; or its Deflate data is damaged before any useful event (a valid used event other than the metadata events of spec RP-07). The directory, header, CRC and size faults are found by the verification pass before replay; the no-useful-event case is decided by `analyse` after replaying the lines before the boundary that the reading layer reports. | `The archive is damaged.` |
 | `NO_USABLE_EVENTS` | 3 | No valid used event other than `SparkListenerLogStart` and `SparkListenerEnvironmentUpdate`, or a ZIP with no candidate event file. | `The input holds no usable Spark listener events.` |
 | `MULTIPLE_APPLICATIONS` | 3 | Two application starts with different identities. | `The input holds more than one application; analyse one application attempt at a time.` |
 | `AMBIGUOUS_APPLICATION` | 3 | A second, non-identical application start where either lacks an `App ID`. | `The input holds application starts that cannot be told apart.` |
@@ -39,7 +39,7 @@ Two outcomes have no stdout document, so they appear only on stderr:
 | `OUTPUT_FAILED` | 1 | Writing to stdout failed, including a broken pipe. | `bloodpipe: OUTPUT_FAILED: The report could not be written.` |
 | `INTERRUPTED` | 130 | SIGINT or SIGTERM arrived. | `bloodpipe: INTERRUPTED: Interrupted; no report was written.` |
 
-A command this build lacks (`diff`, `check`, `tui`) exits 2 with `bloodpipe: 'NAME' is not available in this build.` on stderr and no code (spec CLI-04).
+A command this build lacks (`api` and `serve` until 001b and 001c land, and `diff`, `check`, `tui`) exits 2 with `bloodpipe: 'NAME' is not available in this build.` on stderr and no code (spec CLI-04).
 
 ## Warnings
 

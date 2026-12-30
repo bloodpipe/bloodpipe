@@ -64,10 +64,10 @@ Brief section 17 asks the plan to record these before implementation. Only item 
 1. **Slice scope versus section 12.** Section 17 assigns FR-04 and AC-05 to no slice-001 story, but asks slice 001 to "include the section 12 baseline", whose expected result includes two findings; section 18 places T15 and T16 in slice 003. This plan implements the three findings in slice 001 (spec Clarifications) and leaves slice 003 the comparison work.
 2. **Spark 4.1.4 defaults.** Section 10 notes that Spark 4.1.4 writes Zstandard rolling logs by default, yet M1 reads one plain file. A default 4.1.4 log is therefore refused until slice 002. Recorded in [quickstart.md](./quickstart.md).
 3. **ADR 0001 decision 6.** Its placeholder exit 1 for unimplemented commands is superseded by exit 2 (spec CLI-04); ADR 0001 labelled the placeholder as lasting "until slice 001".
-4. **Oracle readings.** The reference reducer differs from the clarified spec in the twenty-four places listed in research R12, from whole-file `INVALID_UTF8` to the missing summary and fields views. Task OR1 updates the oracle by hand before the affected goldens are trusted (T006 in [tasks.md](./tasks.md)). The new report fields change all nine committed expectations, which OR1 updates by hand.
+4. **Oracle readings.** The reference reducer differs from the clarified spec in the twenty-five places listed in research R12, from whole-file `INVALID_UTF8` to the validation of the extra task counters. Task OR1 updates the oracle by hand before the affected goldens are trusted (T006 in [tasks.md](./tasks.md)). The new report fields change all nine committed expectations, which OR1 updates by hand.
 5. **Section 9 SQLite preference and section 13 "database" wording.** Already resolved by the accepted change of 30 December 2026 (ADR 0004).
 6. **"10 million distinct task attempts" (section 13).** Distinctness is known only after the identity merge, but section 13 asks for the check before insertion. The plan therefore counts task-end records and task-start records separately, repeats included (research R8). That is stricter than the brief by the number of repeated records, which section 12's variant D shows to be rare. Recorded rather than changed.
-7. **Task record width versus ADR 0004.** The spike's 128-byte record packs identifiers into u32, which would reject valid u64 identifiers that section 11 and spec IN-04 accept. This slice uses 144-byte task-end records and separate 64-byte task-start runs (research R8). The store design in ADR 0004 is unchanged. Its scratch figures (about 171 bytes per task end) rise to an estimated 2.8 GB at both 10-million ceilings, still inside 4 GiB. T031 measures the real figure.
+7. **Task record width versus ADR 0004.** The spike's 128-byte record packs identifiers into u32, which would reject valid u64 identifiers that section 11 and spec IN-04 accept. This slice uses 144-byte task-end records and separate 64-byte task-start runs (research R8). The store design in ADR 0004 is unchanged. Its scratch figures (about 171 bytes per task end) rise to an estimated 2.8 GB at both 10-million ceilings, still inside 4 GiB. T033 measures the real figure.
 8. **The section 6 idle example.** Section 6 calls its idle report a complete contract test, but the accepted changes of 30 December 2026 add `settings`, `tasks.speculative` and `unmeasured_attempts`, which it lacks. The contract test therefore uses the example with those fields added (all null or 0, as an idle log implies), and the brief's example should be updated to match. Nothing else in the brief needs changing for this slice.
 9. **Missing `Task End Reason` on skeletal logs.** U0 found that the SparkDoctor skeletal logs lack `Task End Reason` as well as `Stage Attempt ID`. The accepted change defaults only the attempt ID, so their task ends stay invalid records, and those U1 tasks may still fail. Recorded for the owner, not changed.
 10. **SC-01 and SC-06.** Replaced by the utility evaluation on 29 December 2026; U0 failed twice (`eval/results/U0.md`, `eval/results/U0-run2.md`); this slice's implement step now waits for utility gate U3 (`docs/utility-gate-2.md`) and the re-specification `docs/plan.md` schedules after it.
@@ -88,6 +88,8 @@ specs/001-analyse-plain-log/
 │   ├── registry.md          # The finite code registry
 │   ├── cli.md               # Synopsis, parsing, streams, exit codes
 │   ├── text-output.md       # Text layout and worked examples
+│   ├── fields.md            # The JSON field dictionary that analyse --help prints
+│   ├── reading-layer.md     # The shared reading layer interface (001a to 001b)
 │   └── examples/            # Hand-written error envelopes
 ├── checklists/
 │   └── requirements.md      # Spec quality checklist
@@ -112,9 +114,11 @@ source/
 ├── open.blood               # open, fstat snapshot, change detection, limits on size
 ├── sniff.blood              # codec, archive and format signatures (research R4)
 ├── zip.blood                # bounded streaming ZIP reader and membership rules (research R16)
+├── reading.blood            # the shared reading layer facade (contracts/reading-layer.md), used by analyse and 001b's api
+├── json.blood               # shared JSON pull parser: parse_counter and read_raw (Phase 2)
 └── lines.blood              # bounded LineReader (ported from spikes/reader)
 spark/
-├── project.blood            # std.json.Pull projection of approved keys
+├── project.blood            # approved-key projection, reading numbers through source/json.blood
 ├── events.blood             # event, reason and job-result enumerations
 ├── version.blood            # Spark Version grammar and tested matrix
 └── settings.blood           # allowlisted settings and their plain-value grammar
@@ -171,6 +175,19 @@ No constitution principle is violated under version 1.1.0, so no exception recor
 | --- | --- | --- |
 | `.Process` capability granted (principle I). | `std.sys.Signals.Live` requires it; clean-up on SIGINT and SIGTERM is a section 13 requirement. | Leaving signals at their default leaves scratch files behind on Ctrl-C, which section 13 forbids. The capability is unused otherwise, and `tests/policy/test_source_policy.py` fails on any process-spawning call. |
 
-## Out of this specification: the History Server API direction
+## Split of slice 001 (30 December 2026)
 
-On 30 December 2026, after U0 run 2 (`eval/results/U0-run2.md`), the brief accepted `bloodpipe api PATH ENDPOINT` and `bloodpipe serve`, which answer the Spark History Server REST API from a log (commit `4a269ac`). `docs/plan.md` gates slice 001 on utility gate U3 (`docs/utility-gate-2.md`) and then a re-specification of this slice for `api`, `serve` and the revised report, and the endpoint list it needs, `docs/shs-compatibility.md`, does not exist yet. This specification therefore covers `analyse` with the two sets of accepted changes it was asked to fold in, and leaves `api` and `serve` to that re-specification.
+After gate U3 passed (`eval/results/U3.md`), the owner split slice 001 into three Spec Kit features:
+
+| Part | Feature directory | Contents | Plan gate |
+| --- | --- | --- | --- |
+| 001a | `specs/001-analyse-plain-log/` (this plan) | `analyse`, the shared reading layer (RL-01 to RL-03), the counter projection (CNT-01). | Planned here. |
+| 001b | `specs/001b-api/` | `api`, every endpoint in `docs/shs-compatibility.md`, SQL included; acceptance by the parity harness `eval/parity/`. | ADR 0006 (spike SP2). |
+| 001c | `specs/001c-serve/` | `serve` on loopback. | ADR 0005 (spike SP1). |
+
+What the split changes here:
+
+- **Shared reading layer.** The modules `source/open.blood`, `source/sniff.blood`, `source/zip.blood` and `source/lines.blood`, with the JSON pull parser and exact integer reads, form a layer with no event semantics, behind the facade `source/reading.blood` fixed in [contracts/reading-layer.md](./contracts/reading-layer.md). 001b plans its Spark-faithful decoding against that contract; the layer's own unit tests (RL-03) keep it stable.
+- **Counter projection (CNT-01).** The projection now decodes and validates all 36 `Task Metrics` counters Spark 4.1.4 writes ([data-model.md](./data-model.md#approved-keys)), but the task store keeps only the nine counters behind the eight metrics `analyse` reports. Storing the other 27 would add about 220 bytes per task end, roughly 2.2 GB more at the 10-million ceiling, which the 4 GiB scratch budget cannot absorb with the other runs, so storing them waits for slice 003, which exposes them (research R18). Validating them is deliberately stricter: a malformed value in any of them makes the task end an invalid record (spec clarification on CNT-01).
+- **No network in 001a.** `serve`'s loopback listener belongs to 001c, so the source policy test T092 stays as it is: it forbids `.Net` and network APIs in this build. 001c amends it.
+- **Commands.** `api` and `serve` are commands this build lacks until 001b and 001c land (spec CLI-04).

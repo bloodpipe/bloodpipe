@@ -12,7 +12,7 @@ The parsed arguments for one invocation (brief section 5; spec CLI-01 to CLI-06)
 
 | Field | Type | Constraint |
 | --- | --- | --- |
-| `command` | enum `Analyse`, `Help`, `AnalyseHelp`, `Version`. | `diff`, `check` and `tui` are not values: they exit 2 (CLI-04). |
+| `command` | enum `Analyse`, `Help`, `AnalyseHelp`, `Version`. | `api` and `serve` (until 001b and 001c land), `diff`, `check` and `tui` are not values: they exit 2 (CLI-04). |
 | `path` | bytes | Exactly one for `Analyse`; taken literally, never glob-expanded; `-` and `scheme://` prefixes are refused at open with `UNSUPPORTED_INPUT`. |
 | `json` | bool | At most one `--json`; recognised for errors only when `command` is `Analyse` and it precedes `--`. |
 | `top` | u64 | 1 to 100, default 5; decimal digits, first digit 1 to 9; at most one `--top`; not with `--summary`, whose stage list is fixed at 3. |
@@ -79,7 +79,7 @@ One central-directory entry of a ZIP input (spec IN-08 to IN-13; research R16). 
 
 **Archive rules**: the end-of-central-directory record is searched for in the last 65,557 bytes; a ZIP64 locator is followed when present; a disk number other than 0 gives `UNSUPPORTED_ARCHIVE`; entry counts and central-directory size are checked against `Limits.max_archive_entries` and `Limits.max_central_directory_bytes` before reading. Exactly one `Candidate` is required: none gives `NO_USABLE_EVENTS`; two or more give `AMBIGUOUS_ARCHIVE`; a candidate whose name has more than one folder component, or a rolling name (`eventlog_v2_` folder or `events_<n>_` file), gives `UNSUPPORTED_LAYOUT`; a candidate named `.zip`, `.jar`, `.tar`, `.tgz`, `.7z` or `.rar`, or whose decoded bytes start with a ZIP signature, gives `NESTED_ARCHIVE`. Otherwise the candidate's name and decoded leading bytes go through exactly the sniffing rules of research R4 for a plain file: a codec signature gives `UNSUPPORTED_CODEC`, a codec suffix on plain content gives `CODEC_CONFLICT`, and an array or pretty-printed document gives `UNSUPPORTED_FORMAT`.
 
-**Verification pass** (spec IN-12; research R16): before replay, the event member is decoded once with the output discarded, stopping one byte past `uncompressed_size`. Clean data with a matching CRC and size proceeds to replay. A CRC or size mismatch on cleanly decoded data is `CORRUPT_ARCHIVE`. Structural Deflate damage or truncation detected after the decoder has emitted D bytes limits replay to the complete lines ending at or before the last LF within those D bytes; the incomplete text after that LF is dropped, uncounted and without `TRUNCATED_RECORD`. The result is `CORRUPT_ARCHIVE_DATA` (partial) if those lines hold a useful event, `CORRUPT_ARCHIVE` if not. During replay the CRC is recomputed over the bytes read; if it differs from the verification pass's value for the same span, the archive changed between passes and the report is partial with `INPUT_CHANGED`.
+**Verification pass** (spec IN-12; research R16): before replay, the event member is decoded once with the output discarded, stopping one byte past `uncompressed_size`. Clean data with a matching CRC and size proceeds to replay. A CRC or size mismatch on cleanly decoded data is `CORRUPT_ARCHIVE`. Structural Deflate damage or truncation detected after the decoder has emitted D bytes limits replay to the complete lines ending at or before the last LF within those D bytes; the incomplete text after that LF is dropped, uncounted and without `TRUNCATED_RECORD`. The result is `CORRUPT_ARCHIVE_DATA` (partial) if those lines hold a useful event (a valid used event other than the metadata events of spec RP-07), `CORRUPT_ARCHIVE` if not. The reading layer only reports the boundary; `analyse` makes this decision after replaying the lines (`contracts/reading-layer.md`). During replay the CRC is recomputed over the bytes read; if it differs from the verification pass's value for the same span, the archive changed between passes and the report is partial with `INPUT_CHANGED`.
 
 ## Location
 
@@ -145,11 +145,17 @@ Only these keys are decoded, and only inside the parent shown (brief section 10;
 | TaskEnd | `Task End Reason` | `Reason` | string, mapped to `TaskReason` | req |
 | TaskEnd | record | `Task Metrics` | object; absent or `null` makes the attempt unmeasured (`TaskRecord.metrics_present` false) | opt |
 | TaskEnd | `Task Metrics` | `Executor Run Time`, `JVM GC Time`, `Peak Execution Memory`, `Memory Bytes Spilled`, `Disk Bytes Spilled` | u64 | opt |
+| TaskEnd | `Task Metrics` | `Executor Deserialize Time`, `Executor Deserialize CPU Time` (ns), `Executor CPU Time` (ns), `Peak On Heap Execution Memory` and `Peak Off Heap Execution Memory` (both Spark 4.1 only), `Result Size`, `Result Serialization Time` | u64; decoded and validated, not stored (CNT-01) | opt |
+| TaskEnd | `Task Metrics`.`Shuffle Read Metrics` | `Remote Blocks Fetched`, `Local Blocks Fetched`, `Fetch Wait Time`, `Remote Bytes Read To Disk`, `Total Records Read`, `Remote Requests Duration` | u64; decoded and validated, not stored (CNT-01) | opt |
+| TaskEnd | `Task Metrics`.`Shuffle Read Metrics`.`Push Based Shuffle` | `Corrupt Merged Block Chunks`, `Merged Fetch Fallback Count`, `Merged Remote Blocks Fetched`, `Merged Local Blocks Fetched`, `Merged Remote Chunks Fetched`, `Merged Local Chunks Fetched`, `Merged Remote Bytes Read`, `Merged Local Bytes Read`, `Merged Remote Requests Duration` | u64; decoded and validated, not stored (CNT-01) | opt |
+| TaskEnd | `Task Metrics`.`Shuffle Write Metrics` | `Shuffle Write Time` (ns), `Shuffle Records Written` | u64; decoded and validated, not stored (CNT-01) | opt |
+| TaskEnd | `Task Metrics`.`Input Metrics` | `Records Read` | u64; decoded and validated, not stored (CNT-01) | opt |
+| TaskEnd | `Task Metrics`.`Output Metrics` | `Bytes Written`, `Records Written` | u64; decoded and validated, not stored (CNT-01) | opt |
 | TaskEnd | `Task Metrics`.`Input Metrics` | `Bytes Read` | u64 | opt |
 | TaskEnd | `Task Metrics`.`Shuffle Read Metrics` | `Local Bytes Read`, `Remote Bytes Read` | u64 | opt |
 | TaskEnd | `Task Metrics`.`Shuffle Write Metrics` | `Shuffle Bytes Written` | u64 | opt |
 
-`Remote Bytes Read To Disk`, merged shuffle subcounters, `Accumulables`, `Task Executor Metrics`, `App Name`, `User`, `Kill Reason`, stack traces and every SQL or environment field are never decoded (brief sections 10, 11 and 13).
+With the rows above, these are the 36 counters Spark 4.1.4 writes in `Task Metrics` (34 in 3.5.10, without the on-heap and off-heap peaks), read from the FX1 plain captures on 2026-12-30. `Updated Blocks`, `Accumulables`, `Task Executor Metrics`, `App Name`, `User`, `Kill Reason`, stack traces and every SQL or environment field are never decoded (brief sections 10, 11 and 13).
 
 ## Legacy attempt IDs
 

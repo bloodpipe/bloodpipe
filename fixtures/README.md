@@ -20,6 +20,7 @@ The directory is organised as follows:
 | --- | --- | --- |
 | `capture/` | `capture.sh`, the container script, the PySpark job, the manifest writer, and `scan.py`. | Yes. |
 | `spark/<version>/<case>/` | One captured application: `MANIFEST.json`, `events/` as Spark wrote it, and `expected/`. | Yes. |
+| `spark/3.5.10/shs-zip/` | History Server `/logs` ZIP downloads (slice 001a T060): `single.zip` for the 3.5.10 `plain` capture, and `attempt-1.zip` and `two-attempts.zip` for a two-attempt copy of it, with a `MANIFEST.json` of their SHA-256 and member layout. Synthetic, derived only from the FX1 capture; rebuild with `capture/shs-zip.sh`, which runs the pinned image's History Server with no network but loopback. | Yes. |
 | `generated/<version>/<case>/` | Captures larger than 6 MiB, with the same layout. | No; regenerate with `capture.sh`. |
 | `.work/` | Staging area for `capture.sh`, including driver logs. | No. |
 | `MANIFEST.md`, `corpus.lock.json` | Pinned public sources with paths, sizes, SHA-256, licence, and review status. | Yes. |

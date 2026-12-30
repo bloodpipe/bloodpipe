@@ -1,0 +1,58 @@
+namespace bloodpipe
+
+// Sniffing (tasks.md T066; IN-02, IN-08; research R4).
+
+priv fn sniff_all(name: str, data: [u8], member: bool) -> SniffVerdict {
+    let s = Sniffer.new(name, member)
+    let _ = s.feed(data)
+    s.finish()
+}
+
+priv fn sniff_bytewise(name: str, data: [u8]) -> SniffVerdict {
+    let s = Sniffer.new(name, false)
+    for k in 0..data.len() { let _ = s.feed(data[k..k + 1]) }
+    s.finish()
+}
+
+test "codec signatures are UNSUPPORTED_CODEC, also after a byte order mark" {
+    let sigs: Vec<Vec<u8>> = [[0x28, 0xB5, 0x2F, 0xFD, 1], [0x1F, 0x8B, 8], b"LZ4Block....", [0x82, 0x53, 0x4E, 0x41, 0x50, 0x50, 0x59, 0x00, 1], [0x5A, 0x56, 0]]
+    for sig in sigs {
+        assert sniff_all("log", sig.view_of(), false) == SniffVerdict.Refuse(.UnsupportedCodec)
+        let bom: Vec<u8> = [0xEF, 0xBB, 0xBF]
+        bom.append_copy(sig.clone())
+        assert sniff_all("log", bom.view_of(), false) == SniffVerdict.Refuse(.UnsupportedCodec)
+    }
+}
+
+test "a codec suffix on plain content conflicts, and with a matching signature is a codec" {
+    let plain = std.bytes.of_str("{\"Event\":\"x\"}\n")
+    for name in ["x.zstd", "x.zst", "x.lz4", "x.lzf", "x.snappy", "x.gz"] {
+        assert sniff_all(name, plain.view_of(), false) == SniffVerdict.Refuse(.CodecConflict)
+    }
+    assert sniff_all("x.zst", [0x28, 0xB5, 0x2F, 0xFD, 0], false) == SniffVerdict.Refuse(.UnsupportedCodec)
+}
+
+test "arrays and pretty-printed documents are UNSUPPORTED_FORMAT" {
+    assert sniff_all("a", std.bytes.of_str(" \n\t[{}]").view_of(), false) == SniffVerdict.Refuse(.UnsupportedFormat)
+    let bom_array: Vec<u8> = [0xEF, 0xBB, 0xBF, '[', ']']
+    assert sniff_all("a", bom_array.view_of(), false) == SniffVerdict.Refuse(.UnsupportedFormat)
+    assert sniff_all("a", std.bytes.of_str("\n \r\n  { \r\n\"a\":1}").view_of(), false) == SniffVerdict.Refuse(.UnsupportedFormat)
+    assert sniff_all("a", std.bytes.of_str("{").view_of(), false) == SniffVerdict.Refuse(.UnsupportedFormat)
+    assert sniff_bytewise("a", std.bytes.of_str("   \n{\n").view_of()) == SniffVerdict.Refuse(.UnsupportedFormat)
+}
+
+test "JSON Lines, blank input and other first bytes are replayed" {
+    assert sniff_all("a", std.bytes.of_str("{\"Event\":\"x\"}\n").view_of(), false) == SniffVerdict.Replay
+    assert sniff_all("a", std.bytes.of_str("").view_of(), false) == SniffVerdict.Replay
+    assert sniff_all("a", std.bytes.of_str(" \n\t\n").view_of(), false) == SniffVerdict.Replay
+    assert sniff_all("a", [0x0C, '\n'], false) == SniffVerdict.Replay
+    assert sniff_bytewise("a", std.bytes.of_str("  {\"a\":1}\n").view_of()) == SniffVerdict.Replay
+}
+
+test "a ZIP signature is read as an archive, and inside an archive it is nested" {
+    let sigs: Vec<[u8; 4]> = [[0x50, 0x4B, 3, 4], [0x50, 0x4B, 5, 6], [0x50, 0x4B, 7, 8]]
+    for sig in sigs {
+        assert sniff_all("a", sig, false) == SniffVerdict.Zip
+        assert sniff_all("a", sig, true) == SniffVerdict.Refuse(.NestedArchive)
+    }
+}

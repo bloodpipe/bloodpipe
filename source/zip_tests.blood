@@ -1,0 +1,136 @@
+namespace bloodpipe
+
+// The ZIP reader (tasks.md T061; IN-08 to IN-12; research R16), on the
+// oracle's ZIP vectors, whose layouts oracle/vectors/README.md documents.
+
+priv fn vector_zip(name: str) -> str { "oracle/vectors/$name/events.zip" }
+
+/// The refusal from open and select, or `.None` when the member was selected.
+priv fn select_code(path: str, limits: Limits) -> Option<Code> needs { std.sys.Fs } {
+    let opened = try reading_open(path, limits)
+    match move opened {
+        .Err(OpenError { code }) => .Some(code),
+        .Ok(i) => {
+            let s = try i.select()
+            i.close()
+            if s is .Err(OpenError { code }) { .Some(code) } else { .None }
+        },
+    }
+}
+
+priv fn input_lines(path: str, limits: Limits) -> Vec<str> needs { std.sys.Fs } fails { OpenError, NotFound } {
+    let i = reading_open(path, limits)?
+    let s = try i.select()
+    if s.is_err() {
+        i.close()
+        fail NotFound {}
+    }
+    let out: Vec<str> = []
+    let r = try i.lines({ item, body =>
+        if item.kind is .Line | .Unterminated { out.push(std.text.from_utf8_slice(body) ?? "") }
+    })
+    let _ = i.finish()
+    if r.is_err() { fail NotFound {} }
+    out
+}
+
+test "accepted layouts give the plain file's lines" {
+    provide { std.sys.Host } {
+        let plain = input_lines("oracle/vectors/baseline-b/events.jsonl", Limits.brief())?
+        for name in ["zip-baseline-b", "zip-stored", "zip-folder", "zip-macos", "zip-descriptor", "zip64", "zip-comment"] {
+            assert input_lines(vector_zip(name), Limits.brief())? == plain
+        }
+    }
+}
+
+test "each refusal rule gives its code before anything is replayed" {
+    provide { std.sys.Host } {
+        let cases: Vec<(str, Code)> = [
+            ("zip-two-attempts", .AmbiguousArchive), ("zip-empty", .NoUsableEvents), ("zip-rolling", .UnsupportedLayout),
+            ("zip-deep", .UnsupportedLayout), ("zip-nested", .NestedArchive), ("zip-nested-content", .NestedArchive),
+            ("zip-compressed-member", .UnsupportedCodec), ("zip-unsafe-absolute", .UnsafeArchiveMember),
+            ("zip-unsafe-backslash", .UnsafeArchiveMember), ("zip-unsafe-control", .UnsafeArchiveMember),
+            ("zip-unsafe-dotdot", .UnsafeArchiveMember), ("zip-unsafe-drive", .UnsafeArchiveMember),
+            ("zip-unsafe-empty-component", .UnsafeArchiveMember), ("zip-unsafe-long", .UnsafeArchiveMember),
+            ("zip-unsafe-not-utf8", .UnsafeArchiveMember), ("zip-unsafe-symlink", .UnsafeArchiveMember),
+            ("zip-encrypted", .UnsupportedArchive), ("zip-bzip2", .UnsupportedArchive), ("zip-bad-cd", .CorruptArchive),
+            ("zip-local-mismatch", .CorruptArchive), ("zip-crc-mismatch", .CorruptArchive), ("zip-stored-flip", .CorruptArchive),
+            ("zip-size-overrun", .CorruptArchive), ("zip-declared-huge", .ResourceLimit),
+        ]
+        for (name, code) in cases {
+            assert select_code(vector_zip(name), Limits.brief()) == .Some(code)
+        }
+        // A file with a ZIP signature but no end record is damaged.
+        let t = std.r#test.TempDir.with_prefix("zip")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "noend.zip")
+        std.sys.Fs.write(p, b"PK\x03\x04 nothing else here at all")?
+        assert select_code(p, Limits.brief()) == .Some(.CorruptArchive)
+    }
+}
+
+test "lowered archive ceilings are reached before the directory is read" {
+    provide { std.sys.Host } {
+        assert select_code(vector_zip("zip-macos"), Limits { max_archive_entries: 1, ..Limits.brief() }) == .Some(.ResourceLimit)
+        assert select_code(vector_zip("zip-macos"), Limits { max_central_directory_bytes: 10, ..Limits.brief() }) == .Some(.ResourceLimit)
+        assert select_code(vector_zip("zip-baseline-b"), Limits { max_decoded_bytes: 100, ..Limits.brief() }) == .Some(.ResourceLimit)
+        assert select_code(vector_zip("zip-baseline-b"), Limits { max_member_name_bytes: 3, ..Limits.brief() }) == .Some(.UnsafeArchiveMember)
+    }
+}
+
+test "decoding with the staging bound lowered gives the same lines" {
+    provide { std.sys.Host } {
+        let plain = input_lines("oracle/vectors/baseline-b/events.jsonl", Limits.brief())?
+        assert input_lines(vector_zip("zip-baseline-b"), Limits { inflate_stage_high_bytes: 1, ..Limits.brief() })? == plain
+    }
+}
+
+test "structural damage stops the lines at the last LF before it, reporting a boundary" {
+    provide { std.sys.Host } {
+        for name in ["zip-damaged-late", "zip-truncated-late", "zip-damaged-midline", "zip-damaged-early"] {
+            let i = reading_open(vector_zip(name), Limits.brief()) catch { _ => fail NotFound {} }
+            let s = try i.select()
+            let tail: u8 = '\n'
+            let r = try i.bytes({ chunk => if chunk.len() > 0 { tail = chunk[chunk.len() - 1] } })
+            let end = i.finish()
+            assert s.is_ok() && r.is_ok()
+            assert end.boundary
+            assert tail == '\n'
+            assert !end.changed
+        }
+    }
+}
+
+test "a member rewritten in place between verification and replay is a change" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("zip")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "events.zip")
+        let data = std.sys.Fs.read(vector_zip("zip-stored"))?
+        std.sys.Fs.write(p, data.clone())?
+        let before = std.sys.Fs.stat(p)?
+        let i = reading_open(p, Limits.brief()) catch { _ => fail NotFound {} }
+        let s = try i.select()
+        // Flip one digit inside the Stored member, keeping size and mtime.
+        let at = data.len() / 3
+        let w = try rewrite_byte(p, at, before.modified)
+        let r = try i.lines({ _, _ => {} })
+        let end = i.finish()
+        assert s.is_ok() && w.is_ok() && r.is_ok()
+        assert end.changed
+    }
+}
+
+priv fn rewrite_byte(path: str, at: u64, mtime: std.time.Timestamp) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadWrite)?
+    let buf = std.bytes.Bytes.new()
+    let r = try std.sys.Fs.read_at(fd, at, 1, mut buf)
+    let b = if buf.len() == 1 { buf.view_of()[0] } else { 0 }
+    let flipped: [u8; 1] = [b ^ 1]
+    let w = try std.sys.Fs.write_at(fd, at, flipped)
+    std.sys.Fs.close(move fd)?
+    let _ = r?
+    let _ = w?
+    let ft = std.sys.FileTime.At(mtime)
+    std.sys.Fs.set_times(path, ft, ft)?
+}

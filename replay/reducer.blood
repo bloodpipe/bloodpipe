@@ -74,6 +74,8 @@ pub struct Reducer {
     pub legacy_count: u64
     pub legacy_first: u64
     pub fatal: Option<Fatal>
+    /// The ZIP member's replay stopped at structural damage (spec IN-12).
+    pub archive_damaged: bool
 }
 
 pub fn Reducer.new(limits: Limits) -> Reducer needs { std.sys.Random } fails { std.sys.IoError } {
@@ -101,6 +103,7 @@ pub fn Reducer.new(limits: Limits) -> Reducer needs { std.sys.Random } fails { s
         legacy_count: 0,
         legacy_first: std.u64.MAX,
         fatal: .None,
+        archive_damaged: false,
     }
 }
 

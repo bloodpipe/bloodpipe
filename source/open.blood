@@ -60,7 +60,6 @@ pub linear struct OpenInput {
     priv fd: std.os.Fd
     pub snapshot: InputSnapshot
     priv path_s: str
-    priv offset: u64
 }
 
 pub fn open_input(path: str, limits: Limits) -> OpenInput needs { std.sys.Fs } fails { OpenError } {
@@ -103,25 +102,7 @@ pub fn open_input(path: str, limits: Limits) -> OpenInput needs { std.sys.Fs } f
         size: st.len, mtime: st.modified, device: st.dev, inode: st.inode,
         in_progress: is_in_progress_name(path),
     }
-    OpenInput { fd, snapshot, path_s: path.clone(), offset: 0 }
-}
-
-/// Reads the next chunk into `into` (replacing its contents), never past the
-/// size recorded at open. Answers 0 at the recorded end.
-pub fn OpenInput.read_chunk(mut inp: OpenInput, mut into: std.bytes.Bytes) -> u64 needs { std.sys.Fs } fails { OpenError } {
-    into.clear()
-    let size = inp.snapshot.size
-    if inp.offset >= size { return 0 }
-    let want = std.num.min(READ_CHUNK_BYTES, size - inp.offset)
-    let r = try std.sys.Fs.read_some_max(inp.fd, mut into, want)
-    let .Ok(got) = r else { fail refuse(.InputUnreadable) }
-    // A file that shrank after open ends early; finish() reports the change.
-    if got == 0 {
-        inp.offset = size
-        return 0
-    }
-    inp.offset += got
-    got
+    OpenInput { fd, snapshot, path_s: path.clone() }
 }
 
 /// Whether the input changed or vanished while it was read (IN-03): the open
@@ -139,4 +120,16 @@ pub fn OpenInput.changed(inp: OpenInput) -> bool needs { std.sys.Fs } {
 pub fn OpenInput.close(move inp: OpenInput) needs { std.sys.Fs } {
     let OpenInput { fd, .. } = inp
     std.sys.Fs.close_quiet(move fd)
+}
+
+/// Reads up to `len` bytes at offset `at` into `into` (replacing its
+/// contents), never past the size recorded at open.
+pub fn OpenInput.read_at(inp: OpenInput, at: u64, len: u64, mut into: std.bytes.Bytes) -> u64 needs { std.sys.Fs } fails { OpenError } {
+    into.clear()
+    let size = inp.snapshot.size
+    if at >= size { return 0 }
+    let want = std.num.min(len, size - at)
+    let r = try std.sys.Fs.read_at(inp.fd, at, want, mut into)
+    let .Ok(got) = r else { fail refuse(.InputUnreadable) }
+    got
 }

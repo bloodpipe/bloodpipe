@@ -24,6 +24,9 @@ SUITES = [
     ("contract/test_registry.py", "python"),
     ("golden/test_vectors.py", "python"),
     ("golden/test_captures.py", "python"),
+    ("inputs/test_damaged.py", "python"),
+    ("inputs/test_zip.py", "python"),
+    ("limits/test_zip_memory.py", "python"),
     ("limits/test_ceilings.py", "python"),
     ("privacy/test_canaries.py", "python"),
 ]

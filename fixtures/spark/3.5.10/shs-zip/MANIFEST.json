@@ -1,0 +1,65 @@
+{
+  "manifest_version": 1,
+  "case": "shs-zip",
+  "synthetic": true,
+  "captured_utc": "2026-12-30T22:10:40Z",
+  "image": "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+  "network": "none (loopback only)",
+  "sources": {
+    "single.zip": "fixtures/spark/3.5.10/plain events, unchanged",
+    "attempt-1.zip": "the plain events as local-two-attempts attempt 1",
+    "two-attempts.zip": "the plain events as local-two-attempts attempts 1 and 2"
+  },
+  "requests": {
+    "single.zip": "/api/v1/applications/local-1798568476174/logs",
+    "attempt-1.zip": "/api/v1/applications/local-two-attempts/1/logs",
+    "two-attempts.zip": "/api/v1/applications/local-two-attempts/logs"
+  },
+  "files": [
+    {
+      "path": "single.zip",
+      "bytes": 165046,
+      "sha256": "6583dc757c1182c34fc21bc9f4be79057fad40dd58db98158f789b78eafa4e1d",
+      "members": [
+        {
+          "name": "local-1798568476174",
+          "method": 8,
+          "bytes": 2232826,
+          "data_descriptor": true
+        }
+      ]
+    },
+    {
+      "path": "attempt-1.zip",
+      "bytes": 165057,
+      "sha256": "ec25a1aaa4dee9b9602f0e4ecd6029985ee479054de0b6e191513c8b3999c271",
+      "members": [
+        {
+          "name": "local-two-attempts_1",
+          "method": 8,
+          "bytes": 2232846,
+          "data_descriptor": true
+        }
+      ]
+    },
+    {
+      "path": "two-attempts.zip",
+      "bytes": 330092,
+      "sha256": "125c5aad1d72ecd1d365d65376f8da5c495f43079e20fedbd42a8d058b0664ae",
+      "members": [
+        {
+          "name": "local-two-attempts_2",
+          "method": 8,
+          "bytes": 2232846,
+          "data_descriptor": true
+        },
+        {
+          "name": "local-two-attempts_1",
+          "method": 8,
+          "bytes": 2232846,
+          "data_descriptor": true
+        }
+      ]
+    }
+  ]
+}

@@ -72,9 +72,9 @@ test "reading stops at the size recorded at open, and a change is detected" {
         let inp = open_input(p, Limits.brief()) catch { _ => fail NotFound {} }
         let grew = try std.sys.write_text(p, "abcdef")
         let buf = std.bytes.Bytes.new()
-        let first = try inp.read_chunk(mut buf)
+        let first = try inp.read_at(0, 1024, mut buf)
         let seen = buf.len()
-        let second = try inp.read_chunk(mut buf)
+        let second = try inp.read_at(3, 1024, mut buf)
         let changed = inp.changed()
         let snapshot = inp.snapshot
         inp.close()
@@ -99,5 +99,45 @@ test "a .inprogress name is marked in the snapshot" {
         inp.close()
         assert marked
         assert !changed
+    }
+}
+
+test "a file replaced at the path after open is still read from the original descriptor, and is a change" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("open")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "log")
+        std.sys.write_text(p, "original\n")?
+        let inp = open_input(p, Limits.brief()) catch { _ => fail NotFound {} }
+        let swapped = try std.sys.write_text(p, "replaced, longer\n")
+        let buf = std.bytes.Bytes.new()
+        let got = try inp.read_at(0, 1024, mut buf)
+        let text = buf.to_str() ?? ""
+        let changed = inp.changed()
+        inp.close()
+        assert swapped.is_ok() && got is .Ok(9)
+        assert text == "original\n"
+        assert changed
+    }
+}
+
+test "a path removed or renamed before the re-check is a change" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("open")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "app.inprogress")
+        std.sys.write_text(p, "x\n")?
+        let inp = open_input(p, Limits.brief()) catch { _ => fail NotFound {} }
+        let moved = try std.sys.Fs.rename(p, std.path.join(t.path(), "app"))
+        let changed = inp.changed()
+        inp.close()
+        assert moved.is_ok() && changed
+        let q = std.path.join(t.path(), "gone")
+        std.sys.write_text(q, "x\n")?
+        let inp2 = open_input(q, Limits.brief()) catch { _ => fail NotFound {} }
+        let removed = try std.sys.Fs.remove(q)
+        let changed2 = inp2.changed()
+        inp2.close()
+        assert removed.is_ok() && changed2
     }
 }

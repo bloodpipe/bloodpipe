@@ -164,3 +164,23 @@ priv fn analyse_bytes(cl: CommandLine, limits: Limits, data: [u8], cuts: [u64]) 
     }
 }
 
+
+test "lowered ZIP ceilings end the run with RESOURCE_LIMIT, exit 6 and no scratch left" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("run")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            let cases = [
+                Limits { max_archive_entries: 1, ..Limits.brief() },
+                Limits { max_central_directory_bytes: 10, ..Limits.brief() },
+                Limits { max_decoded_bytes: 100, ..Limits.brief() },
+            ]
+            for limits in cases {
+                let r = run(["analyse", "--json", "oracle/vectors/zip-macos/events.zip"], limits)
+                assert r.code == 6
+                assert r.out == error_envelope(.ResourceLimit)
+                assert scratch_dirs(t.path())? == 0
+            }
+        }
+    }
+}

@@ -1,0 +1,90 @@
+namespace bloodpipe
+
+// The shared reading layer's facade (tasks.md T069; RL-01 to RL-03),
+// independent of analyse's replay.
+
+priv struct ReadAll {
+    name: str
+    lines: Vec<(LineKind, u64, str)>
+    raw: Vec<u8>
+    end: ReadFinish
+    mtime_ms: u64
+}
+
+priv fn read_all(path: str) -> ReadAll needs { std.sys.Fs } fails { OpenError } {
+    let i = reading_open(path, Limits.brief())?
+    let s = try i.select()
+    if s is .Err(e) {
+        i.close()
+        fail e
+    }
+    let lines: Vec<(LineKind, u64, str)> = []
+    let l = try i.lines({ item, body => lines.push((item.kind, item.line, std.text.from_utf8_lossy(body))) })
+    let raw: Vec<u8> = []
+    let b = try i.bytes({ chunk => raw.append_copy(chunk.to_vec()) })
+    let name = input_name(i)
+    let mtime_ms = input_mtime_ms(i)
+    let end = i.finish()
+    if l is .Err(e) { fail e }
+    if b is .Err(e) { fail e }
+    ReadAll { name, lines, raw, end, mtime_ms }
+}
+
+test "a plain file and its ZIP give the same lines, locations and kinds" {
+    provide { std.sys.Host } {
+        let plain = read_all("oracle/vectors/baseline-b/events.jsonl") catch { _ => fail NotFound {} }
+        for name in ["zip-baseline-b", "zip-stored", "zip-folder"] {
+            let z = read_all("oracle/vectors/$name/events.zip") catch { _ => fail NotFound {} }
+            assert z.lines == plain.lines
+            assert z.raw == plain.raw
+            assert !z.end.boundary && !z.end.changed
+        }
+        assert plain.name == "events.jsonl"
+    }
+}
+
+test "bytes are exactly as stored, terminators, CR and byte order mark included" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "log.jsonl")
+        let data: Vec<u8> = [0xEF, 0xBB, 0xBF, '{', '}', '\r', '\n', ' ', '\n', '{', '}']
+        std.sys.Fs.write(p, data.clone())?
+        let r = read_all(p) catch { _ => fail NotFound {} }
+        assert r.raw == data
+        assert r.lines == [(LineKind.Line, 1, "{}"), (LineKind.Blank, 2, ""), (LineKind.Unterminated, 3, "{}")]
+        assert !r.end.in_progress && !r.end.changed
+    }
+}
+
+test "the modification time is floor milliseconds, and a ZIP member names the log" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "log")
+        std.sys.write_text(p, "{}\n")?
+        let ft = std.sys.FileTime.At { value: std.time.Timestamp { ns: 1_700_000_000_123_999_999 } }
+        std.sys.Fs.set_times(p, ft, ft)?
+        let r = read_all(p) catch { _ => fail NotFound {} }
+        assert r.mtime_ms == 1_700_000_000_123
+        let z = read_all("oracle/vectors/zip-inprogress/events.zip") catch { _ => fail NotFound {} }
+        assert z.name.ends_with(".inprogress")
+        assert z.end.in_progress
+    }
+}
+
+test "a damaged member reports its boundary and stops at the last LF, choosing no code" {
+    provide { std.sys.Host } {
+        let r = read_all("oracle/vectors/zip-damaged-midline/events.zip") catch { _ => fail NotFound {} }
+        assert r.end.boundary
+        assert r.raw.len() > 0 && r.raw[r.raw.len() - 1] == '\n'
+        for (kind, _, _) in r.lines { assert kind != LineKind.Unterminated }
+    }
+}
+
+test "the facade's JSON parser is the shared one" {
+    let doc = std.bytes.of_str(r#"{"a":"\ud800"}"#)
+    let p = reading_json_pull(doc.view_of())
+    let r = try p.skip_value()
+    assert r.is_err()
+}

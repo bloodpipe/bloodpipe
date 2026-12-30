@@ -54,30 +54,34 @@ pub fn analyse(cl: CommandLine, limits: Limits) -> Outcome needs { std.sys.Env, 
     }
 }
 
+priv fn source_fatal(code: Code) -> Fatal { Fatal { code, phase: .Source, line: 0 } }
+
+/// Reads the input through the shared reading layer (contracts/reading-layer.md)
+/// and replays its lines. The layer reports a ZIP member's damage boundary;
+/// `analyse` decides what it means (spec IN-12).
 priv fn read_input(path: str, limits: Limits, mut r: Reducer) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
-    let inp = open_input(path, limits) catch { OpenError { code } => fail Fatal { code, phase: .Source, line: 0 } }
-    let reader = LineReader.new(limits.max_line_bytes)
-    let buf = std.bytes.Bytes.with_capacity(READ_CHUNK_BYTES)
-    let failed: Option<Code> = .None
-    loop {
-        let got = try inp.read_chunk(mut buf)
-        let .Ok(n) = got else {
-            failed = .Some(.InputUnreadable)
-            break
-        }
-        if n == 0 { break }
-        reader.feed(buf.view_of(), { item, body => r.feed(item, body) })
-        if r.fatal.is_some() { break }
+    let i = reading_open(path, limits) catch { OpenError { code } => fail source_fatal(code) }
+    let selected = try i.select()
+    if selected is .Err(OpenError { code }) {
+        i.close()
+        fail source_fatal(code)
     }
-    if failed.is_none() && r.fatal.is_none() {
-        reader.finish({ item, body => r.feed(item, body) })
+    let replayed = try i.lines({ item, body => r.feed(item, body) })
+    if replayed is .Err(OpenError { code }) {
+        i.close()
+        fail source_fatal(code)
     }
-    let in_progress = inp.snapshot.in_progress
-    let changed = failed.is_none() && r.fatal.is_none() && inp.changed()
-    inp.close()
-    if failed is .Some(code) { fail Fatal { code, phase: .Source, line: 0 } }
-    if in_progress { r.tally.add_eof(.InProgressInput) }
-    if changed { r.tally.add_eof(.InputChanged) }
+    if r.fatal.is_some() {
+        i.close()
+        return
+    }
+    let end = i.finish()
+    if end.in_progress { r.tally.add_eof(.InProgressInput) }
+    if end.boundary {
+        r.tally.add_eof(.CorruptArchiveData)
+        r.archive_damaged = true
+    }
+    if end.changed { r.tally.add_eof(.InputChanged) }
 }
 
 priv fn analyse_into(cl: CommandLine, limits: Limits, mut r: Reducer) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
@@ -101,7 +105,9 @@ priv fn complete(cl: CommandLine, limits: Limits, mut r: Reducer) -> Outcome nee
     let finished = try r.finalise()
     let a = match finished {
         .Ok(a) => a,
-        .Err(f) => {
+        .Err(ended) => {
+            // Damage before any useful event is a damaged archive (spec IN-12).
+            let f = if r.archive_damaged && ended.code is .NoUsableEvents { source_fatal(.CorruptArchive) } else { ended }
             if cl.strict && r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
             fail f
         },

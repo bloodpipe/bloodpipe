@@ -1,0 +1,162 @@
+namespace bloodpipe
+
+// Input sniffing (research R4; IN-02, IN-08). Fed the input's first bytes as
+// they stream, it decides, in this order: a ZIP signature (an archive to read,
+// or for a ZIP's event member a nested archive); a codec signature in the
+// first 16 bytes after a byte order mark (UNSUPPORTED_CODEC); a codec suffix
+// on the name (CODEC_CONFLICT); then, after spaces, tabs, CR and LF, a `[`
+// (a JSON array) or a first nonblank line that is `{` alone (a pretty-printed
+// document), both UNSUPPORTED_FORMAT. Anything else is replayed as JSON Lines.
+
+// Zstandard, gzip, Spark's LZ4 block stream, Spark's Snappy stream and LZF,
+// each padded to 8 bytes, with its length.
+const CODEC_SIGNATURES: [[u8; 8]; 5] = [
+    [0x28, 0xB5, 0x2F, 0xFD, 0, 0, 0, 0],
+    [0x1F, 0x8B, 0, 0, 0, 0, 0, 0],
+    [0x4C, 0x5A, 0x34, 0x42, 0x6C, 0x6F, 0x63, 0x6B],
+    [0x82, 0x53, 0x4E, 0x41, 0x50, 0x50, 0x59, 0x00],
+    [0x5A, 0x56, 0, 0, 0, 0, 0, 0],
+]
+const CODEC_SIGNATURE_LENGTHS: [u64; 5] = [4, 2, 8, 8, 2]
+
+pub const CODEC_SUFFIXES: [str; 6] = [".zstd", ".zst", ".lz4", ".lzf", ".snappy", ".gz"]
+
+@derive(Copy, Eq, std.Show)
+pub enum SniffVerdict {
+    /// Undecided: feed more bytes.
+    More
+    /// Replay as JSON Lines.
+    Replay
+    /// A ZIP archive (top-level input only).
+    Zip
+    /// Refused with this code.
+    Refuse(Code)
+}
+
+@derive(Copy, Eq, std.Show)
+priv enum ScanState {
+    Prefix
+    Whitespace
+    BraceLine
+    Done
+}
+
+pub struct Sniffer {
+    priv member: bool
+    priv codec_suffix: bool
+    priv prefix: [u8; 19]
+    priv prefix_len: u64
+    priv state: ScanState
+    priv verdict: SniffVerdict
+}
+
+/// A sniffer for a file named `name`; `member` when the bytes are a ZIP's
+/// event member rather than the input file itself.
+pub fn Sniffer.new(name: str, member: bool) -> Sniffer {
+    let codec_suffix = false
+    for s in CODEC_SUFFIXES {
+        if name.ends_with(s) { codec_suffix = true }
+    }
+    Sniffer { member, codec_suffix, prefix: [0; 19], prefix_len: 0, state: .Prefix, verdict: .More }
+}
+
+pub fn Sniffer.verdict(s: Sniffer) -> SniffVerdict { s.verdict }
+
+priv fn starts_with_bytes(hay: [u8], needle: [u8]) -> bool {
+    if hay.len() < needle.len() { return false }
+    for i in 0..needle.len() {
+        if hay[i] != needle[i] { return false }
+    }
+    true
+}
+
+/// Steps 1 to 3 on the stored prefix, then the scan of whatever it holds.
+priv fn Sniffer.decide_prefix(mut s: Sniffer) {
+    let p = s.prefix[0..s.prefix_len]
+    let zip = p.len() >= 4 && p[0] == 'P' && p[1] == 'K' && ((p[2] == 3 && p[3] == 4) || (p[2] == 5 && p[3] == 6) || (p[2] == 7 && p[3] == 8))
+    if zip {
+        s.verdict = if s.member { .Refuse(.NestedArchive) } else { .Zip }
+        s.state = .Done
+        return
+    }
+    let bom = p.len() >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF
+    let start: u64 = if bom { 3 } else { 0 }
+    let end = std.num.min(p.len(), start + 16)
+    for k in 0..5 {
+        let sig: [u8; 8] = CODEC_SIGNATURES[k]
+        if starts_with_bytes(p[start..end], sig[0..CODEC_SIGNATURE_LENGTHS[k]]) {
+            s.verdict = .Refuse(.UnsupportedCodec)
+            s.state = .Done
+            return
+        }
+    }
+    if s.codec_suffix {
+        s.verdict = .Refuse(.CodecConflict)
+        s.state = .Done
+        return
+    }
+    s.state = .Whitespace
+    let rest: [u8; 19] = s.prefix
+    s.scan(rest[start..s.prefix_len])
+}
+
+priv fn Sniffer.scan(mut s: Sniffer, bytes: [u8]) {
+    for c in bytes {
+        if s.state is .Whitespace {
+            if c == ' ' || c == '\t' || c == '\r' || c == '\n' { continue }
+            if c == '[' {
+                s.verdict = .Refuse(.UnsupportedFormat)
+                s.state = .Done
+                return
+            }
+            if c == '{' {
+                s.state = .BraceLine
+                continue
+            }
+            s.verdict = .Replay
+            s.state = .Done
+            return
+        } else if s.state is .BraceLine {
+            if c == '\n' {
+                s.verdict = .Refuse(.UnsupportedFormat)
+                s.state = .Done
+                return
+            }
+            if c == ' ' || c == '\t' || c == '\r' { continue }
+            s.verdict = .Replay
+            s.state = .Done
+            return
+        } else {
+            return
+        }
+    }
+}
+
+/// Feeds the next bytes; answers the verdict so far.
+pub fn Sniffer.feed(mut s: Sniffer, bytes: [u8]) -> SniffVerdict {
+    if s.state is .Done { return s.verdict }
+    let i: u64 = 0
+    if s.state is .Prefix {
+        while i < bytes.len() && s.prefix_len < 19 {
+            s.prefix[s.prefix_len] = bytes[i]
+            s.prefix_len += 1
+            i += 1
+        }
+        if s.prefix_len < 19 { return s.verdict }
+        s.decide_prefix()
+    }
+    if !(s.state is .Done) { s.scan(bytes[i..bytes.len()]) }
+    s.verdict
+}
+
+/// Ends the input: decides from what was seen.
+pub fn Sniffer.finish(mut s: Sniffer) -> SniffVerdict {
+    if s.state is .Prefix { s.decide_prefix() }
+    if s.state is .BraceLine {
+        s.verdict = .Refuse(.UnsupportedFormat)
+    } else if !(s.state is .Done) {
+        s.verdict = .Replay
+    }
+    s.state = .Done
+    s.verdict
+}

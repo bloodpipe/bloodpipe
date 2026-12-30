@@ -1,0 +1,435 @@
+namespace bloodpipe
+
+// The bounded, streaming ZIP reader (research R16; IN-08 to IN-12, IN-03;
+// data-model.md ArchiveMember). Nothing is extracted to disk. The end record
+// is found in the last 65,557 bytes and a ZIP64 locator is followed; the
+// central directory is checked against its ceilings before it is read, then
+// scanned in 1 MiB windows, keeping only the event member's record. Every
+// member's name and features are checked in directory order; candidates are
+// checked for layout before they are counted (oracle OQ-16, OQ-17). The event
+// member is decoded twice: a verification pass that discards its output, then
+// the replay. Stored data is checked with std.hash.crc32_from; Deflate data
+// goes through std.compress.gzip.Decoder behind a synthetic gzip header and a
+// trailer built from the central directory's CRC and size, with max_out one
+// byte past the declared size, and staged input drained above
+// Limits.inflate_stage_high_bytes.
+
+pub const ZIP_WINDOW_BYTES: u64 = 1_048_576
+const INFLATE_INPUT_BYTES: u64 = 65_536
+const INFLATE_STEP_BYTES: u64 = 1_048_576
+const EOCD_SEARCH_BYTES: u64 = 65_557
+const NESTED_SUFFIXES: [str; 6] = [".zip", ".jar", ".tar", ".tgz", ".7z", ".rar"]
+
+/// The event member, kept after the central-directory scan.
+@derive(Eq, std.Show)
+pub struct ZipMember {
+    /// The member's final name component: internal only, never emitted.
+    pub final_name: str
+    pub method: u16
+    pub crc32: u32
+    pub compressed_size: u64
+    pub uncompressed_size: u64
+    pub data_offset: u64
+}
+
+/// What the verification pass found about a member that decoded cleanly or
+/// was structurally damaged.
+@derive(Eq, std.Show)
+pub struct ZipVerified {
+    pub member: ZipMember
+    /// Structural damage or truncation: replay stops at `replay_bytes`.
+    pub damaged: bool
+    /// The bytes to replay: every byte, or those up to the last LF before damage.
+    pub replay_bytes: u64
+    /// The CRC-32 of those bytes, for the replay's change check.
+    pub replay_crc: u32
+}
+
+priv fn zip_refuse(code: Code) -> OpenError { OpenError { code } }
+
+priv fn le16(b: [u8], at: u64) -> u64 { b[at].to_u64() | (b[at + 1].to_u64() << 8) }
+
+priv fn le32(b: [u8], at: u64) -> u64 { le16(b, at) | (le16(b, at + 2) << 16) }
+
+priv fn le64(b: [u8], at: u64) -> u64 { le32(b, at) | (le32(b, at + 4) << 32) }
+
+priv fn sig_at(b: [u8], at: u64, third: u8, fourth: u8) -> bool {
+    at + 4 <= b.len() && b[at] == 'P' && b[at + 1] == 'K' && b[at + 2] == third && b[at + 3] == fourth
+}
+
+/// A window over the central directory, refilled in 1 MiB reads.
+priv struct CdWindow {
+    off: u64
+    end: u64
+    buf: std.bytes.Bytes = std.bytes.Bytes.new()
+    pos: u64 = 0
+}
+
+/// Makes `n` bytes available from `w.pos`; false when the directory ends first.
+priv fn CdWindow.ensure(mut w: CdWindow, inp: OpenInput, n: u64) -> bool needs { std.sys.Fs } fails { OpenError } {
+    while w.buf.len() - w.pos < n {
+        if w.off >= w.end { return false }
+        let keep: Vec<u8> = w.buf.view_of()[w.pos..w.buf.len()].to_vec()
+        let more = std.bytes.Bytes.new()
+        let got = inp.read_at(w.off, std.num.min(ZIP_WINDOW_BYTES, w.end - w.off), mut more)?
+        if got == 0 { return false }
+        w.off += got
+        let next = std.bytes.Bytes.with_capacity(keep.len() + got)
+        next.push_bytes(keep.view_of())
+        next.push_bytes(more.view_of())
+        w.buf = next
+        w.pos = 0
+    }
+    true
+}
+
+/// Spec IN-10: absolute, `..`, backslash, empty component, a control
+/// character, not UTF-8, or longer than the name ceiling.
+priv fn unsafe_member_name(name: [u8], max: u64) -> bool {
+    if name.len() > max { return true }
+    if (try std.bytes.validate_utf8(name)).is_err() { return true }
+    for c in name {
+        if c < 0x20 || c == 0x7F || c == '\\' { return true }
+    }
+    if name.len() > 0 && name[0] == '/' { return true }
+    if name.len() >= 2 && name[1] == ':' && ((name[0] >= 'a' && name[0] <= 'z') || (name[0] >= 'A' && name[0] <= 'Z')) { return true }
+    let n = if name.len() > 0 && name[name.len() - 1] == '/' { name.len() - 1 } else { name.len() }
+    let start: u64 = 0
+    for i in 0..=n {
+        if i == n || name[i] == '/' {
+            let part = name[start..i]
+            if part.len() == 0 { return true }
+            if part.len() == 2 && part[0] == '.' && part[1] == '.' { return true }
+            start = i + 1
+        }
+    }
+    false
+}
+
+priv fn final_component(name: str) -> str {
+    let n = if name.ends_with("/") { name.len() - 1 } else { name.len() }
+    let start: u64 = 0
+    for i in 0..n {
+        if name.byte(i) == '/' { start = i + 1 }
+    }
+    let tail: view str = name[start..n]
+    tail.to_owned()
+}
+
+/// data-model.md ArchiveMember.role: ignored members.
+priv fn ignored_member(name: str) -> bool {
+    let last = final_component(name)
+    name.ends_with("/") || name.starts_with("__MACOSX/") || last.starts_with(".") || last.starts_with("appstatus_")
+}
+
+/// A rolling layout or a candidate deeper than one folder.
+priv fn bad_layout(name: str) -> bool {
+    let parts = name.split("/")
+    if parts.len() > 2 { return true }
+    if parts[0].starts_with("eventlog_v2_") { return true }
+    let last = parts[parts.len() - 1]
+    if !last.starts_with("events_") { return false }
+    let i: u64 = 7
+    while i < last.len() && last.byte(i) >= '0' && last.byte(i) <= '9' { i += 1 }
+    i > 7 && i < last.len() && last.byte(i) == '_'
+}
+
+priv fn lower_ascii(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        b.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    b.to_str() ?? ""
+}
+
+/// The ZIP64 extra field (tag 1) replaces each 32-bit field that is
+/// 0xFFFFFFFF, in the order uncompressed size, compressed size, offset.
+priv fn zip64_fields(extra: [u8], usize: u64, csize: u64, offset: u64) -> (u64, u64, u64) fails { OpenError } {
+    let pos: u64 = 0
+    while pos + 4 <= extra.len() {
+        let tag = le16(extra, pos)
+        let size = le16(extra, pos + 2)
+        let body_end = std.num.min(pos + 4 + size, extra.len())
+        if tag == 1 {
+            let body = extra[pos + 4..body_end]
+            let vals = [usize, csize, offset]
+            let at: u64 = 0
+            for k in 0..3 {
+                if vals[k] == 0xFFFFFFFF {
+                    if at + 8 > body.len() { fail zip_refuse(.CorruptArchive) }
+                    vals[k] = le64(body, at)
+                    at += 8
+                }
+            }
+            return (vals[0], vals[1], vals[2])
+        }
+        pos += 4 + size
+    }
+    if usize == 0xFFFFFFFF || csize == 0xFFFFFFFF || offset == 0xFFFFFFFF { fail zip_refuse(.CorruptArchive) }
+    (usize, csize, offset)
+}
+
+/// Finds the one event member and checks its local header.
+pub fn zip_locate(inp: OpenInput, limits: Limits) -> ZipMember needs { std.sys.Fs } fails { OpenError } {
+    let size = inp.snapshot.size
+    let tail_start = if size > EOCD_SEARCH_BYTES { size - EOCD_SEARCH_BYTES } else { 0 }
+    let tail = std.bytes.Bytes.new()
+    let got = inp.read_at(tail_start, size - tail_start, mut tail)?
+    let t = tail.view_of()
+    let found: Option<u64> = .None
+    let i = got
+    while i >= 4 {
+        i -= 1
+        if sig_at(t, i - 3, 5, 6) {
+            found = .Some(i - 3)
+            break
+        }
+    }
+    let .Some(e) = found else { fail zip_refuse(.CorruptArchive) }
+    if e + 22 > t.len() { fail zip_refuse(.CorruptArchive) }
+    let disk = le16(t, e + 4)
+    let cd_disk = le16(t, e + 6)
+    let on_disk = le16(t, e + 8)
+    let total = le16(t, e + 10)
+    let cd_size = le32(t, e + 12)
+    let cd_offset = le32(t, e + 16)
+    let comment_len = le16(t, e + 20)
+    if tail_start + e + 22 + comment_len != size { fail zip_refuse(.CorruptArchive) }
+    let end_of_cd = tail_start + e
+    if tail_start + e >= 20 {
+        let loc = std.bytes.Bytes.new()
+        let lg = inp.read_at(tail_start + e - 20, 20, mut loc)?
+        let l = loc.view_of()
+        if lg == 20 && sig_at(l, 0, 6, 7) {
+            let z_disk = le32(l, 4)
+            let z_off = le64(l, 8)
+            let disks = le32(l, 16)
+            if z_disk != 0 || disks != 1 { fail zip_refuse(.UnsupportedArchive) }
+            let locator = tail_start + e - 20
+            if z_off > locator || locator - z_off < 56 { fail zip_refuse(.CorruptArchive) }
+            let rec = std.bytes.Bytes.new()
+            let rg = inp.read_at(z_off, 56, mut rec)?
+            let r = rec.view_of()
+            if rg != 56 || !sig_at(r, 0, 6, 6) { fail zip_refuse(.CorruptArchive) }
+            disk = le32(r, 16)
+            cd_disk = le32(r, 20)
+            on_disk = le64(r, 24)
+            total = le64(r, 32)
+            cd_size = le64(r, 40)
+            cd_offset = le64(r, 48)
+            end_of_cd = z_off
+        }
+    }
+    if disk != 0 || cd_disk != 0 || on_disk != total { fail zip_refuse(.UnsupportedArchive) }
+    if total > limits.max_archive_entries || cd_size > limits.max_central_directory_bytes { fail zip_refuse(.ResourceLimit) }
+    if cd_offset > end_of_cd || end_of_cd - cd_offset < cd_size { fail zip_refuse(.CorruptArchive) }
+    let w = CdWindow { off: cd_offset, end: cd_offset + cd_size }
+    let first_refusal: Option<Code> = .None
+    let layout = false
+    let candidates: u64 = 0
+    let chosen: Option<(Vec<u8>, u16, u16, u32, u64, u64, u64)> = .None
+    for _ in 0..total {
+        if !w.ensure(inp, 46)? { fail zip_refuse(.CorruptArchive) }
+        let h = w.buf.view_of()[w.pos..w.pos + 46]
+        if !sig_at(h, 0, 1, 2) { fail zip_refuse(.CorruptArchive) }
+        let made_by = le16(h, 4)
+        let flags = le16(h, 8)
+        let method = le16(h, 10)
+        let crc = le32(h, 16)
+        let csize32 = le32(h, 20)
+        let usize32 = le32(h, 24)
+        let name_len = le16(h, 28)
+        let extra_len = le16(h, 30)
+        let comment = le16(h, 32)
+        let disk_start = le16(h, 34)
+        let ext_attr = le32(h, 38)
+        let offset32 = le32(h, 42)
+        let rec_len = 46 + name_len + extra_len + comment
+        if !w.ensure(inp, rec_len)? { fail zip_refuse(.CorruptArchive) }
+        let rec = w.buf.view_of()[w.pos..w.pos + rec_len]
+        let name: Vec<u8> = rec[46..46 + name_len].to_vec()
+        let (usize, csize, offset) = zip64_fields(rec[46 + name_len..46 + name_len + extra_len], usize32, csize32, offset32)?
+        w.pos += rec_len
+        if first_refusal.is_none() {
+            let symlink = (made_by >> 8) == 3 && ((ext_attr >> 16) & 0o170000) == 0o120000
+            if unsafe_member_name(name.view_of(), limits.max_member_name_bytes) || symlink {
+                first_refusal = .Some(.UnsafeArchiveMember)
+            } else if flags & 0x41 != 0 || (method != 0 && method != 8) || disk_start != 0 {
+                first_refusal = .Some(.UnsupportedArchive)
+            }
+        }
+        if first_refusal.is_none() {
+            let text = std.text.from_utf8_slice(name.view_of()) ?? ""
+            if !ignored_member(text) {
+                if bad_layout(text) { layout = true }
+                candidates += 1
+                if chosen.is_none() { chosen = .Some((name, flags.to_u16(), method.to_u16(), crc.to_u32(), csize, usize, offset)) }
+            }
+        }
+    }
+    if w.pos != w.buf.len() || w.off != w.end { fail zip_refuse(.CorruptArchive) }
+    if first_refusal is .Some(code) { fail zip_refuse(code) }
+    if layout { fail zip_refuse(.UnsupportedLayout) }
+    if candidates == 0 { fail zip_refuse(.NoUsableEvents) }
+    if candidates > 1 { fail zip_refuse(.AmbiguousArchive) }
+    let .Some((name, flags, method, crc, csize, usize, offset)) = chosen else { fail zip_refuse(.NoUsableEvents) }
+    let text = std.text.from_utf8_slice(name.view_of()) ?? ""
+    let last = final_component(text)
+    let lower = lower_ascii(last)
+    for s in NESTED_SUFFIXES {
+        if lower.ends_with(s) { fail zip_refuse(.NestedArchive) }
+    }
+    if usize > limits.max_decoded_bytes { fail zip_refuse(.ResourceLimit) }
+    if offset > cd_offset || cd_offset - offset < 30 { fail zip_refuse(.CorruptArchive) }
+    let lh = std.bytes.Bytes.new()
+    let lg = inp.read_at(offset, 30, mut lh)?
+    let l = lh.view_of()
+    if lg != 30 || !sig_at(l, 0, 3, 4) { fail zip_refuse(.CorruptArchive) }
+    let l_flags = le16(l, 6)
+    let l_method = le16(l, 8)
+    let l_name_len = le16(l, 26)
+    let l_extra_len = le16(l, 28)
+    let ln = std.bytes.Bytes.new()
+    let _ = inp.read_at(offset + 30, l_name_len, mut ln)?
+    let start = offset + 30 + l_name_len + l_extra_len
+    let same_name = ln.view_of() == name.view_of()
+    if !same_name || l_method != method.to_u64() || (l_flags & 0x41) != (flags.to_u64() & 0x41) || start > cd_offset || cd_offset - start < csize {
+        fail zip_refuse(.CorruptArchive)
+    }
+    ZipMember { final_name: last, method, crc32: crc, compressed_size: csize, uncompressed_size: usize, data_offset: start }
+}
+
+/// How a member's decoding ended.
+@derive(Copy, Eq, std.Show)
+pub enum DecodeEnd {
+    Clean
+    /// Structural Deflate damage or truncation, detected after the bytes emitted.
+    Damaged
+    /// The trailer's CRC or size disagreed with cleanly decoded data.
+    Mismatch
+    /// More bytes than declared.
+    Overrun
+}
+
+priv fn gzip_end(e: std.compress.gzip.Error) -> DecodeEnd {
+    match e {
+        .Corrupt | .Truncated => .Damaged,
+        .OutputTooLarge => .Overrun,
+        _ => .Mismatch,
+    }
+}
+
+/// Decodes the member, calling `on` with each decoded chunk (never more than
+/// the declared size in total), and says how decoding ended.
+pub fn zip_decode(inp: OpenInput, m: ZipMember, limits: Limits, on: ([u8]) -> () fails E) -> DecodeEnd needs { std.sys.Fs } fails { OpenError, E } {
+    let declared = m.uncompressed_size
+    let raw = std.bytes.Bytes.new()
+    let at = m.data_offset
+    let end = m.data_offset + m.compressed_size
+    if m.method == 0 {
+        let total: u64 = 0
+        let crc: u32 = 0
+        while at < end {
+            let got = inp.read_at(at, std.num.min(INFLATE_STEP_BYTES, end - at), mut raw)?
+            if got == 0 { return .Damaged }
+            at += got
+            let chunk = raw.view_of()
+            crc = std.hash.crc32_from(crc, chunk)
+            let room = if total < declared { declared - total } else { 0 }
+            if room > 0 { on(chunk[0..std.num.min(room, chunk.len())])? }
+            total += got
+        }
+        if total > declared { return .Overrun }
+        if total != declared || crc != m.crc32 { return .Mismatch }
+        return .Clean
+    }
+    let d = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: declared + 1 })
+    let out: Vec<u8> = []
+    let emitted: u64 = 0
+    let header: [u8; 10] = [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 0xFF]
+    let h = try d.push_bounded(header, INFLATE_STEP_BYTES, mut out)
+    if h is .Err(e) { return gzip_end(e) }
+    while at < end {
+        let got = inp.read_at(at, std.num.min(INFLATE_INPUT_BYTES, end - at), mut raw)?
+        if got == 0 { return .Damaged }
+        at += got
+        let r = try d.push_bounded(raw.view_of(), INFLATE_STEP_BYTES, mut out)
+        emitted = emit_capped(out.view_of(), emitted, declared, on)?
+        out.clear()
+        if r is .Err(e) { return gzip_end(e) }
+        while d.staged_input() > limits.inflate_stage_high_bytes {
+            let s = try d.push_bounded([], INFLATE_STEP_BYTES, mut out)
+            emitted = emit_capped(out.view_of(), emitted, declared, on)?
+            let n = out.len()
+            out.clear()
+            if s is .Err(e) { return gzip_end(e) }
+            if n == 0 { break }
+        }
+    }
+    loop {
+        let s = try d.push_bounded([], INFLATE_STEP_BYTES, mut out)
+        emitted = emit_capped(out.view_of(), emitted, declared, on)?
+        let n = out.len()
+        out.clear()
+        if s is .Err(e) { return gzip_end(e) }
+        if n == 0 { break }
+    }
+    if d.bytes_out() < declared { return .Damaged }
+    let trailer: [u8; 8] = [
+        (m.crc32 & 0xFF).to_u8(), ((m.crc32 >> 8) & 0xFF).to_u8(), ((m.crc32 >> 16) & 0xFF).to_u8(), ((m.crc32 >> 24) & 0xFF).to_u8(),
+        (declared & 0xFF).to_u8(), ((declared >> 8) & 0xFF).to_u8(), ((declared >> 16) & 0xFF).to_u8(), ((declared >> 24) & 0xFF).to_u8(),
+    ]
+    let t = try d.push_bounded(trailer, INFLATE_STEP_BYTES, mut out)
+    emitted = emit_capped(out.view_of(), emitted, declared, on)?
+    out.clear()
+    if t is .Err(e) {
+        let ended = gzip_end(e)
+        return if ended is .Mismatch { DecodeEnd.Mismatch } else { DecodeEnd.Damaged }
+    }
+    let f = try d.finish_bounded(INFLATE_STEP_BYTES, mut out)
+    emitted = emit_capped(out.view_of(), emitted, declared, on)?
+    out.clear()
+    if f is .Err(e) {
+        let ended = gzip_end(e)
+        return if ended is .Mismatch { DecodeEnd.Mismatch } else { DecodeEnd.Damaged }
+    }
+    if !d.is_finished() { return .Damaged }
+    let _ = emitted
+    .Clean
+}
+
+/// Passes on at most the declared size in total; answers the new total.
+priv fn emit_capped(chunk: [u8], emitted: u64, declared: u64, on: ([u8]) -> () fails E) -> u64 fails { E } {
+    if chunk.is_empty() { return emitted }
+    let room = if emitted < declared { declared - emitted } else { 0 }
+    if room > 0 { on(chunk[0..std.num.min(room, chunk.len())])? }
+    emitted + chunk.len()
+}
+
+/// The verification pass (spec IN-12): decodes the member with its output
+/// discarded. A CRC or size mismatch on cleanly decoded data, or an overrun,
+/// is CORRUPT_ARCHIVE; structural damage limits replay to the complete lines
+/// before the last LF the decoder emitted.
+pub fn zip_verify(inp: OpenInput, m: ZipMember, limits: Limits) -> ZipVerified needs { std.sys.Fs } fails { OpenError } {
+    let total: u64 = 0
+    let crc: u32 = 0
+    let crc_at_lf: u32 = 0
+    let last_lf_end: u64 = 0
+    let ended = zip_decode(inp, m, limits, { chunk =>
+        let n = chunk.len()
+        let j = n
+        while j > 0 && chunk[j - 1] != '\n' { j -= 1 }
+        if j > 0 {
+            crc_at_lf = std.hash.crc32_from(crc, chunk[0..j])
+            last_lf_end = total + j
+        }
+        crc = std.hash.crc32_from(crc, chunk)
+        total += n
+    })?
+    match ended {
+        .Clean => ZipVerified { member: m.clone(), damaged: false, replay_bytes: total, replay_crc: crc },
+        .Damaged => ZipVerified { member: m.clone(), damaged: true, replay_bytes: last_lf_end, replay_crc: crc_at_lf },
+        _ => fail zip_refuse(.CorruptArchive),
+    }
+}

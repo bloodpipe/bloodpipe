@@ -1,0 +1,157 @@
+namespace bloodpipe
+
+// The shared reading layer (contracts/reading-layer.md; RL-01 to RL-03). It
+// opens, checks, unpacks and splits one input and carries no event semantics:
+// whether a line is useful, and which code follows from a replay boundary, is
+// the calling command's decision. `analyse` reads only through it; 001b's
+// `api` will too. The JSON parser it re-exports is source/json.blood's
+// `json_pull`.
+
+/// An opened input: the descriptor, its snapshot, and, after `select`, the
+/// ZIP event member when the input is an archive.
+pub linear struct Input {
+    priv inp: OpenInput
+    priv path_s: str
+    priv zip: Option<ZipVerified>
+    priv limits: Limits
+    priv sent: u64
+    priv crc: u32
+}
+
+/// End-of-input facts (contracts/reading-layer.md `finish`).
+@derive(Copy, Eq, std.Show)
+pub struct ReadFinish {
+    /// The snapshot changed, the path no longer stats, or a ZIP replay's CRC
+    /// differed from the verification pass's: INPUT_CHANGED for `analyse`.
+    pub changed: bool
+    /// The file name, or the ZIP member's, ends in `.inprogress`.
+    pub in_progress: bool
+    /// The ZIP member's lines stopped at a structural-damage boundary.
+    pub boundary: bool
+}
+
+/// `open`: path checks and the descriptor snapshot.
+pub fn reading_open(path: str, limits: Limits) -> Input needs { std.sys.Fs } fails { OpenError } {
+    let inp = open_input(path, limits)?
+    Input { inp, path_s: path.clone(), zip: .None, limits, sent: 0, crc: 0 }
+}
+
+/// `select`: sniffing, and for a ZIP the event member with its verification
+/// pass. Every refusal of research R4 and data-model.md ArchiveMember.
+pub fn Input.select(mut i: Input) needs { std.sys.Fs } fails { OpenError } {
+    let head = std.bytes.Bytes.new()
+    let _ = i.inp.read_at(0, 19, mut head)?
+    let probe = Sniffer.new(i.path_s, false)
+    let _ = probe.feed(head.view_of())
+    if probe.finish() is .Zip {
+        let m = zip_locate(i.inp, i.limits)?
+        let v = zip_verify(i.inp, m, i.limits)?
+        let sniffer = Sniffer.new(v.member.final_name, true)
+        let limit = v.replay_bytes
+        let seen: u64 = 0
+        let _ = zip_decode(i.inp, v.member, i.limits, { chunk =>
+            if seen < limit && sniffer.verdict() is .More {
+                let take = std.num.min(chunk.len(), limit - seen)
+                let _ = sniffer.feed(chunk[0..take])
+                seen += take
+            }
+        })?
+        if sniffer.finish() is .Refuse(code) { fail OpenError { code } }
+        i.zip = .Some(v)
+        return
+    }
+    let sniffer = Sniffer.new(i.path_s, false)
+    let buf = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while sniffer.verdict() is .More {
+        let got = i.inp.read_at(at, READ_CHUNK_BYTES, mut buf)?
+        if got == 0 { break }
+        at += got
+        let _ = sniffer.feed(buf.view_of())
+    }
+    if sniffer.finish() is .Refuse(code) { fail OpenError { code } }
+}
+
+/// `LogSource.name()` (free and package-private: `analyse` does not need it;
+/// 001b's `api`, in this package, does). The log's file name: the final path component, or the ZIP member's.
+priv fn input_name(i: Input) -> str {
+    if i.zip is .Some(v) { return v.member.final_name.clone() }
+    let n = i.path_s.len()
+    let start: u64 = 0
+    for k in 0..n {
+        if i.path_s.byte(k) == '/' { start = k + 1 }
+    }
+    let tail: view str = i.path_s[start..n]
+    tail.to_owned()
+}
+
+/// The modification time in whole milliseconds since the epoch: the file's,
+/// or the archive's, by floor division.
+priv fn input_mtime_ms(i: Input) -> u64 {
+    let ns = i.inp.snapshot.mtime.ns
+    if ns < 0 { 0 } else { ns.to_u64() / 1_000_000 }
+}
+
+/// `bytes`: the selected log's decoded bytes exactly as stored, in bounded
+/// chunks; for a damaged ZIP member, up to the boundary.
+pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs } fails { OpenError, E } {
+    i.sent = 0
+    i.crc = 0
+    if i.zip is .Some(v) {
+        let limit = v.replay_bytes
+        let sent: u64 = 0
+        let crc: u32 = 0
+        let _ = zip_decode(i.inp, v.member, i.limits, { chunk =>
+            if sent < limit {
+                let part = chunk[0..std.num.min(chunk.len(), limit - sent)]
+                sent += part.len()
+                crc = std.hash.crc32_from(crc, part)
+                on(part)?
+            }
+        })?
+        i.sent = sent
+        i.crc = crc
+        return
+    }
+    // Every pass starts at byte 0 and stops at the size recorded at open.
+    let buf = std.bytes.Bytes.with_capacity(READ_CHUNK_BYTES)
+    let at: u64 = 0
+    loop {
+        let n = i.inp.read_at(at, READ_CHUNK_BYTES, mut buf)?
+        if n == 0 { break }
+        at += n
+        on(buf.view_of())?
+    }
+}
+
+/// `lines`: one call per physical line with its location and kind. A byte
+/// order mark at byte 0 is removed; lines stop at a ZIP member's boundary.
+pub fn Input.lines(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs } fails { OpenError, E } {
+    let reader = LineReader.new(i.limits.max_line_bytes)
+    i.bytes({ chunk => reader.feed(chunk, on)? })?
+    reader.finish(on)?
+}
+
+/// `finish`: the end-of-input facts. Spends the input.
+pub fn Input.finish(move i: Input) -> ReadFinish needs { std.sys.Fs } {
+    let Input { inp, path_s, zip, sent, crc, .. } = i
+    let changed = inp.changed()
+    inp.close()
+    match zip {
+        .Some(v) => ReadFinish {
+            changed: changed || sent != v.replay_bytes || crc != v.replay_crc,
+            in_progress: is_in_progress_name(v.member.final_name),
+            boundary: v.damaged,
+        },
+        .None => ReadFinish { changed, in_progress: is_in_progress_name(path_s), boundary: false },
+    }
+}
+
+/// Closes an input that will not be finished.
+pub fn Input.close(move i: Input) needs { std.sys.Fs } {
+    let Input { inp, .. } = i
+    inp.close()
+}
+
+/// `json.pull`: the shared parser, re-exported.
+priv fn reading_json_pull(bytes: [u8]) -> std.json.Pull from { bytes } { json_pull(bytes) }

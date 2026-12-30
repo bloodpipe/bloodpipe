@@ -198,3 +198,47 @@ test "UNTESTED_VERSION is located at the log-start record" {
         assert tally_groups(tested.tally, 50).0.len() == 0
     }
 }
+
+priv fn start_with(id: str, attempt: str, ts: u64) -> str {
+    "{\"Event\":\"SparkListenerApplicationStart\"$id$attempt,\"Timestamp\":$ts}"
+}
+
+test "application starts: duplicates, conflicts, multiple and ambiguous applications (RP-04, RP-05)" {
+    provide { std.sys.Host } {
+        let a = ",\"App ID\":\"app-1\""
+        let same = replay([start_with(a, "", 1), start_with(a, "", 1), app_end_line(5)], Limits.brief())?
+        assert tally_count(same.tally, .DuplicateEvent) == 1 && same.fatal.is_none()
+        let conflict = replay([start_with(a, "", 1), start_with(a, "", 2), app_end_line(5)], Limits.brief())?
+        assert tally_count(conflict.tally, .ConflictingEvent) == 1
+        let .Some(c) = conflict.analysis else {
+            assert false
+            return
+        }
+        assert c.runtime == .Some(4)
+        let multiple = replay([start_with(a, "", 1), start_with(",\"App ID\":\"app-2\"", "", 1)], Limits.brief())?
+        assert multiple.fatal == .Some(Fatal { code: .MultipleApplications, phase: .Read, line: 2 })
+        let attempts = replay([start_with(a, ",\"App Attempt ID\":\"1\"", 1), start_with(a, ",\"App Attempt ID\":\"2\"", 1)], Limits.brief())?
+        assert attempts.fatal == .Some(Fatal { code: .MultipleApplications, phase: .Read, line: 2 })
+        let ambiguous = replay([start_with(a, "", 1), start_with("", "", 2)], Limits.brief())?
+        assert ambiguous.fatal == .Some(Fatal { code: .AmbiguousApplication, phase: .Read, line: 2 })
+        let first_unnamed = replay([start_with("", "", 1), start_with(a, "", 1)], Limits.brief())?
+        assert first_unnamed.fatal == .Some(Fatal { code: .AmbiguousApplication, phase: .Read, line: 2 })
+    }
+}
+
+test "application ends and versions: conflicts, contradictions and invalid versions (RP-04, RP-08)" {
+    provide { std.sys.Host } {
+        let ends = replay([app_start_line(1), app_end_line(5), app_end_line(5), app_end_line(6)], Limits.brief())?
+        assert tally_count(ends.tally, .DuplicateEvent) == 1 && tally_count(ends.tally, .ConflictingEvent) == 1
+        let v = "{\"Event\":\"SparkListenerLogStart\",\"Spark Version\":"
+        let two = replay([app_start_line(1), "$v\"3.5.10\"}", "$v\"4.1.4\"}", app_end_line(2)], Limits.brief())?
+        assert tally_count(two.tally, .ContradictoryVersion) == 1
+        let bad = replay([app_start_line(1), "$v\"v4\"}", app_end_line(2)], Limits.brief())?
+        assert tally_count(bad.tally, .InvalidVersion) == 1
+        let .Some(b) = bad.analysis else {
+            assert false
+            return
+        }
+        assert b.status == Status.Complete && b.spark_version.is_none()
+    }
+}

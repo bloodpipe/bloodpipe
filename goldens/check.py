@@ -126,6 +126,11 @@ def stage(man):
     if os.path.exists(d):
         shutil.rmtree(d)
     os.makedirs(d)
+    if man["family"] == "synthetic":
+        sys.path.insert(0, os.path.join(HERE, "synthetic"))
+        import make_cases  # noqa: E402  (regenerates the input; its bytes are checked below)
+        if any(not os.path.exists(os.path.join(REPO, e["source"])) for e in man["staged_log_directory"]):
+            make_cases.generate([man["input_id"]])
     for e in man["staged_log_directory"]:
         src = os.path.join(REPO, e["source"])
         if not os.path.exists(src):

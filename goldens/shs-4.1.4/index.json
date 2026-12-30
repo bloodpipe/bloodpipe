@@ -1915,6 +1915,442 @@
    "not_loaded_because": [
     "listing: finished with no error, but no application was listed"
    ]
+  },
+  {
+   "input_id": "synthetic-cpu-time-2p53",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-cpu-time-2p53"
+   ],
+   "input_sha256": "d80ef06934ffed762675e8f6a6c313c60ae304d25824aaee1d4e41cd749c35c9",
+   "input_bytes": 2359089,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-inprogress-truncated",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-inprogress-truncated"
+   ],
+   "input_sha256": "d91d505d88e528b7d21335aff52bfb3605d67ab483a2577adca3944c19b54dde",
+   "input_bytes": 2358938,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": true,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N2": 196,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-no-app-id",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-no-app-id"
+   ],
+   "input_sha256": "ebd0d39d0d949ea04275b87b5c4fbc638c95baa2ba676266be9535c3ea5cd856",
+   "input_bytes": 2359051,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "synthetic-no-user",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-no-user"
+   ],
+   "input_sha256": "6527f17ecb2f301ba1c227f6b533a02e7e5aee84b7f6dc8fd886f45063a266b4",
+   "input_bytes": 2359065,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "replay: java.lang.NullPointerException",
+    "replay: malformed line #6"
+   ]
+  },
+  {
+   "input_id": "synthetic-number-1-0",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-number-1-0"
+   ],
+   "input_sha256": "a4fd495d31f48c3b4ca81de76d584064b9336caaacf1c73a60e19361b3ac6b83",
+   "input_bytes": 2359083,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-number-1e3",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-number-1e3"
+   ],
+   "input_sha256": "b850ea730cd467844488aa7baec71842b370b450c61017a9f19b3d466c66781d",
+   "input_bytes": 2359081,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-number-fraction",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-number-fraction"
+   ],
+   "input_sha256": "5744060ff021db521e617611679542fc7c7b221aef42fc4db15b787ab6820564",
+   "input_bytes": 2359082,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-number-neg-0",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-number-neg-0"
+   ],
+   "input_sha256": "057f0641804802c46635cdc6984b83e929793ebce76223fa0da460db208e6b66",
+   "input_bytes": 2359083,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-retain-dead-executors",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-retain-dead-executors"
+   ],
+   "input_sha256": "0691e66b99e2b99d8b8901355c8661adeb76d709fdfdd1733985ffe369837c51",
+   "input_bytes": 123930,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 55,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 3
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-retain-jobs-stages",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-retain-jobs-stages"
+   ],
+   "input_sha256": "88fc145e84d08a80aa0709892abdf1e57f218b90fb4fd7cd8dcb64fce1945550",
+   "input_bytes": 3810394,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 21681,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-retain-sql",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-retain-sql"
+   ],
+   "input_sha256": "6b3dfe6ea8b026d340b2715ed2bccbdd350da360ac5e934cab9f7776126f485c",
+   "input_bytes": 640425,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 2055,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 3
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-retain-tasks",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-retain-tasks"
+   ],
+   "input_sha256": "2e32f9ba96b33ad7562c5ee8750d41955cfcd147243dcabf3412ee6d6f94b9b1",
+   "input_bytes": 247127384,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 81,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-sql-plan-deep",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-sql-plan-deep"
+   ],
+   "input_sha256": "5c1e5f66501ceecb109798596f2f2acbcd4c2806d27a55c06e6cfd40d34bbc01",
+   "input_bytes": 2366254,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1553,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-task-end-no-metrics",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-task-end-no-metrics"
+   ],
+   "input_sha256": "444d69b48aaf4c68693f435c7681d27fc168be2d72d1786b61b6de87ad470e59",
+   "input_bytes": 2357950,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-text-controls",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-text-controls"
+   ],
+   "input_sha256": "4f5ca37d48a68941bb37fb26f5a5d968d8f176d775c7f7f14485b554304b1d7d",
+   "input_bytes": 2359095,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-text-surrogates",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-text-surrogates"
+   ],
+   "input_sha256": "dc6f52c45e5706f778e40db7e6bb6d62f42747cf09d0d258975bb2acde5b0a69",
+   "input_bytes": 2359148,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-total-above-2p63",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-total-above-2p63"
+   ],
+   "input_sha256": "6862583c79fe090b68aff0f871d3961b54ada170eae9d96fb08d0fbcaeece4b4",
+   "input_bytes": 2359114,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "synthetic-truncated-no-suffix",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-truncated-no-suffix"
+   ],
+   "input_sha256": "d91d505d88e528b7d21335aff52bfb3605d67ab483a2577adca3944c19b54dde",
+   "input_bytes": 2358938,
+   "location": "committed",
+   "loaded": false,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": true,
+   "responses": 55,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N4": 37,
+    "N3": 3
+   },
+   "not_loaded_because": [
+    "ui: HTTP 500 on /jobs",
+    "ui: com.fasterxml.jackson.core.io.JsonEOFException"
+   ]
+  },
+  {
+   "input_id": "synthetic-value-above-2p63",
+   "family": "synthetic",
+   "refs": [
+    "synthetic:synthetic-value-above-2p63"
+   ],
+   "input_sha256": "69c035ec212afe5d7159917d1d5a63f4367a8a3defc22455cd9e048918f5736d",
+   "input_bytes": 2359098,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569272368"
+   ],
+   "incomplete": false,
+   "responses": 1551,
+   "normalisations": {
+    "N1": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
   }
  ]
 }

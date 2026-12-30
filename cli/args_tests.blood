@@ -69,3 +69,24 @@ test "JSON mode is recognised for usage errors only before --" {
     assert parsed(["analyse", "--top", "0", "x"]) is .Usage { json: false, .. }
     assert parsed(["analyse", "--top", "0", "--", "--json"]) is .Usage { json: false, .. }
 }
+
+test "--summary stands alone or with --json and --strict, never with --top or --fields" {
+    assert parsed(["analyse", "--summary", "x"]) is .Run(CommandLine { view: .Summary, .. })
+    assert parsed(["analyse", "--summary", "--json", "--strict", "x"]) is .Run(CommandLine { view: .Summary, json: true, strict: true, .. })
+    assert is_usage(["analyse", "--summary", "--top", "3", "x"])
+    assert is_usage(["analyse", "--summary", "--json", "--fields", "tasks", "x"])
+    assert is_usage(["analyse", "--summary", "--summary", "x"])
+}
+
+test "--fields selects top-level result keys and needs --json" {
+    // runtime_ms is RESULT_KEYS[3] and tasks RESULT_KEYS[5].
+    assert parsed(["analyse", "--json", "--fields", "runtime_ms,tasks", "x"]) is .Run(CommandLine { view: .Fields, fields: 40, .. })
+    assert parsed(["analyse", "--json", "--fields", "tasks,runtime_ms", "x"]) is .Run(CommandLine { fields: 40, .. })
+    assert parsed(["analyse", "--json", "--fields", "stages", "--top", "3", "x"]) is .Run(CommandLine { view: .Fields, top: 3, .. })
+    assert is_usage(["analyse", "--fields", "tasks", "x"])
+    for bad in ["nope", "tasks,tasks", "", "tasks,", "tasks, runtime_ms", "tasks.success"] {
+        let args: Vec<str> = ["analyse", "--json", "--fields", bad.clone(), "x"]
+        assert parse_args(args) is .Usage { json: true, .. }
+    }
+    assert is_usage(["analyse", "--json", "--fields", "tasks", "--fields", "stages", "x"])
+}

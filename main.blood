@@ -12,21 +12,25 @@ pub const EXIT_INTERNAL: u8 = 1
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let result = run(std.os.args(), Limits.brief())
-        // A broken pipe or any other write failure is an output failure, never success.
-        if !result.out.is_empty() {
-            let wrote = try std.sys.Stdio.write_out_no_sigpipe(std.bytes.of_str(result.out))
-            if wrote.is_err() {
-                let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str(error_line(.OutputFailed)))
-                return EXIT_INTERNAL
-            }
-        }
-        if !result.err.is_empty() {
-            let wrote = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str(result.err))
-            if wrote.is_err() && result.code == 0 { return EXIT_INTERNAL }
-        }
-        result.code
+        write_outcome(run(std.os.args(), Limits.brief()))
     }
+}
+
+/// Writes stdout once and stderr once, and answers the exit status. A broken
+/// pipe or any other stdout failure is OUTPUT_FAILED, exit 1, never success.
+pub fn write_outcome(result: Outcome) -> u8 needs { std.sys.Stdio } {
+    if !result.out.is_empty() {
+        let wrote = try std.sys.Stdio.write_out_no_sigpipe(std.bytes.of_str(result.out))
+        if wrote.is_err() {
+            let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str(error_line(.OutputFailed)))
+            return EXIT_INTERNAL
+        }
+    }
+    if !result.err.is_empty() {
+        let wrote = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str(result.err))
+        if wrote.is_err() && result.code == 0 { return EXIT_INTERNAL }
+    }
+    result.code
 }
 
 /// The stderr line of a code: `bloodpipe: CODE: message`.

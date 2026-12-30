@@ -1,0 +1,86 @@
+namespace bloodpipe
+
+// The summary and fields views (tasks.md T085; CLI-07, CLI-08; SO-06).
+// Expected bytes are contracts/examples/summary-baseline-b.json, hand-written.
+
+priv fn analysed_vector(name: str) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { std.sys.IoError, NotFound } {
+    let text = std.sys.Fs.read_text("oracle/vectors/$name/events.jsonl") catch { _ => fail NotFound {} }
+    let lines: Vec<str> = []
+    for l in text.lines() { lines.push(l.clone()) }
+    let got = replay(lines.view_of(), Limits.brief())?
+    let .Some(a) = got.analysis else { fail NotFound {} }
+    a
+}
+
+test "the summary of baseline B equals the contract example byte for byte" {
+    provide { std.sys.Host } {
+        let a = analysed_vector("baseline-b")?
+        let want = std.sys.Fs.read_text("specs/001-analyse-plain-log/contracts/examples/summary-baseline-b.json")?
+        assert summary_json(a)? == want
+    }
+}
+
+test "standout values keep their order and drop zero or null values; warning counts cover every group" {
+    provide { std.sys.Host } {
+        let r = analysed_vector("variant-r")?
+        let s = summary_json(r)?
+        assert s.contains("\"standout\":{\"shuffle_read_bytes\":\"900\",\"disk_spill_bytes\":\"4096\",\"killed\":1,\"speculative\":1}")
+        let w = analysed_vector("many-warnings")?
+        let ws = summary_json(w)?
+        assert ws.contains("\"warnings\":[],\"warnings_omitted\":${w.warnings.len()},")
+        let total: u64 = 0
+        for g in w.warnings { total += g.count }
+        assert total > w.warnings.len()
+    }
+}
+
+test "per-stage finding codes include findings beyond the 50-finding cap" {
+    let a = Analysis {
+        status: .Complete, spark_version: .None, settings: Settings.none(), coverage: Coverage {},
+        runtime: .None, jobs: JobCounts {}, tasks: TaskCounts {}, metrics: Metrics {}, stages: [], findings: [], warnings: [],
+    }
+    for s in 0..60 {
+        a.findings.push(Finding { code: .FailedAttempts, stage_id: s, attempt_id: 0, evidence: .FailedAttempts { failed_count: 1, total_attempts: 1 } })
+    }
+    assert stage_finding_codes(a, 59, 0) == [Code.FailedAttempts]
+    assert finding_counts(a) == [(Code.FailedAttempts, 60)]
+}
+
+test "a constructed worst case stays within 4,096 bytes" {
+    let big = Sum.max_value()
+    let m = Metrics { measured: 1 }
+    for k in 0..N_METRICS {
+        m.totals[k] = big
+        m.samples[k] = 1
+    }
+    let counts = TaskCounts { success: std.u64.MAX, failed: std.u64.MAX, killed: std.u64.MAX, other: std.u64.MAX, speculative: std.u64.MAX }
+    let a = Analysis {
+        status: .Partial, spark_version: .None, settings: Settings.none(),
+        coverage: Coverage { records: std.u64.MAX, ignored: std.u64.MAX, invalid: std.u64.MAX, unknown: std.u64.MAX },
+        runtime: .Some(std.u64.MAX), jobs: JobCounts { succeeded: std.u64.MAX, failed: std.u64.MAX, unresolved: std.u64.MAX },
+        tasks: counts, metrics: m, stages: [], findings: [], warnings: [],
+    }
+    for s in 0..3 {
+        a.stages.push(StageRow {
+            stage_id: std.u64.MAX - s, attempt_id: std.u64.MAX, outcome: .Unresolved, duration: .Some(std.u64.MAX),
+            tasks: counts, metrics: m, duration_samples: 1, median_twice: .None, max: .None, slowest: [],
+        })
+        for code in [Code.DiskSpill, Code.FailedAttempts, Code.LongTaskTail] {
+            a.findings.push(Finding { code, stage_id: std.u64.MAX - s, attempt_id: std.u64.MAX, evidence: .FailedAttempts { failed_count: 1, total_attempts: 1 } })
+        }
+    }
+    for row in REGISTRY {
+        if row.effect is .Partial | .Info { a.warnings.push(WarningGroup { code: row.code, line: .Some(1), count: std.u64.MAX }) }
+    }
+    let s = summary_json(a)?
+    assert s.len() <= 4096
+}
+
+test "the fields view emits the named keys in result order" {
+    provide { std.sys.Host } {
+        let a = analysed_vector("baseline-b")?
+        let doc = report_json(a, (1 << 5) | (1 << 3), 5, Limits.brief())?
+        assert doc.contains("\"result\":{\"runtime_ms\":\"12000\",\"tasks\":{")
+        assert !doc.contains("\"stages\"")
+    }
+}

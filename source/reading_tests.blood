@@ -11,8 +11,8 @@ priv struct ReadAll {
     mtime_ms: u64
 }
 
-priv fn read_all(path: str) -> ReadAll needs { std.sys.Fs } fails { OpenError } {
-    let i = reading_open(path, Limits.brief())?
+priv fn read_all(path: str) -> ReadAll needs { std.sys.Fs, std.sys.Signals } fails { OpenError } {
+    let i = reading_open(path, Limits.brief(), .None)?
     let s = try i.select()
     if s is .Err(e) {
         i.close()

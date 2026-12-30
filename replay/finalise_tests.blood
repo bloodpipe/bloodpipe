@@ -20,7 +20,7 @@ priv fn wrap(tasks: [str]) -> Vec<str> {
     out
 }
 
-priv fn analysed(tasks: [str]) -> (Analysis, Tally) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError, NotFound } {
+priv fn analysed(tasks: [str]) -> (Analysis, Tally) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { std.sys.IoError, NotFound } {
     let lines = wrap(tasks)
     let got = replay(lines.view_of(), Limits { spill_buffer_records: 4, ..Limits.brief() })?
     let .Some(a) = got.analysis else { fail NotFound {} }

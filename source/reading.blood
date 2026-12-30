@@ -16,6 +16,24 @@ pub linear struct Input {
     priv limits: Limits
     priv sent: u64
     priv crc: u32
+    priv watcher: Option<std.sys.SignalWatcher>
+}
+
+/// Whether a watched signal (SIGINT or SIGTERM) has arrived. Never blocks.
+pub fn signalled(w: Option<std.sys.SignalWatcher>) -> bool needs { std.sys.Signals } {
+    if w is .Some(x) {
+        let got = try std.sys.Signals.try_recv(x)
+        return got is .Ok(.Some(_))
+    }
+    false
+}
+
+/// Closes a watcher, if there is one.
+pub fn close_watcher(move w: Option<std.sys.SignalWatcher>) needs { std.sys.Signals } {
+    match move w {
+        .Some(x) => { let _ = try std.sys.Signals.close(move x) },
+        .None => {},
+    }
 }
 
 /// End-of-input facts (contracts/reading-layer.md `finish`).
@@ -30,22 +48,34 @@ pub struct ReadFinish {
     pub boundary: bool
 }
 
-/// `open`: path checks and the descriptor snapshot.
-pub fn reading_open(path: str, limits: Limits) -> Input needs { std.sys.Fs } fails { OpenError } {
-    let inp = open_input(path, limits)?
-    Input { inp, path_s: path.clone(), zip: .None, limits, sent: 0, crc: 0 }
+/// `open`: path checks and the descriptor snapshot. The input keeps the
+/// signal watcher it is given and polls it once per chunk read.
+pub fn reading_open(path: str, limits: Limits, move watcher: Option<std.sys.SignalWatcher>) -> Input needs { std.sys.Fs, std.sys.Signals } fails { OpenError } {
+    let opened = try open_input(path, limits)
+    match move opened {
+        .Ok(inp) => Input { inp, path_s: path.clone(), zip: .None, limits, sent: 0, crc: 0, watcher },
+        .Err(e) => {
+            close_watcher(move watcher)
+            fail e
+        },
+    }
+}
+
+/// Hands the watcher back, for the caller's later polling.
+pub fn Input.take_watcher(mut i: Input) -> Option<std.sys.SignalWatcher> {
+    std.mem.replace(mut i.watcher, .None)
 }
 
 /// `select`: sniffing, and for a ZIP the event member with its verification
 /// pass. Every refusal of research R4 and data-model.md ArchiveMember.
-pub fn Input.select(mut i: Input) needs { std.sys.Fs } fails { OpenError } {
+pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { OpenError } {
     let head = std.bytes.Bytes.new()
     let _ = i.inp.read_at(0, 19, mut head)?
     let probe = Sniffer.new(i.path_s, false)
     let _ = probe.feed(head.view_of())
     if probe.finish() is .Zip {
         let m = zip_locate(i.inp, i.limits)?
-        let v = zip_verify(i.inp, m, i.limits)?
+        let v = zip_verify(i.inp, m, i.limits, i.watcher)?
         let sniffer = Sniffer.new(v.member.final_name, true)
         let limit = v.replay_bytes
         let seen: u64 = 0
@@ -94,7 +124,7 @@ priv fn input_mtime_ms(i: Input) -> u64 {
 
 /// `bytes`: the selected log's decoded bytes exactly as stored, in bounded
 /// chunks; for a damaged ZIP member, up to the boundary.
-pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs } fails { OpenError, E } {
+pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
     i.sent = 0
     i.crc = 0
     if i.zip is .Some(v) {
@@ -103,6 +133,7 @@ pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs } 
         let crc: u32 = 0
         let _ = zip_decode(i.inp, v.member, i.limits, { chunk =>
             if sent < limit {
+                if signalled(i.watcher) { fail OpenError { code: .Interrupted } }
                 let part = chunk[0..std.num.min(chunk.len(), limit - sent)]
                 sent += part.len()
                 crc = std.hash.crc32_from(crc, part)
@@ -119,6 +150,7 @@ pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs } 
     loop {
         let n = i.inp.read_at(at, READ_CHUNK_BYTES, mut buf)?
         if n == 0 { break }
+        if signalled(i.watcher) { fail OpenError { code: .Interrupted } }
         at += n
         on(buf.view_of())?
     }
@@ -126,15 +158,16 @@ pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs } 
 
 /// `lines`: one call per physical line with its location and kind. A byte
 /// order mark at byte 0 is removed; lines stop at a ZIP member's boundary.
-pub fn Input.lines(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs } fails { OpenError, E } {
+pub fn Input.lines(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
     let reader = LineReader.new(i.limits.max_line_bytes)
     i.bytes({ chunk => reader.feed(chunk, on)? })?
     reader.finish(on)?
 }
 
 /// `finish`: the end-of-input facts. Spends the input.
-pub fn Input.finish(move i: Input) -> ReadFinish needs { std.sys.Fs } {
-    let Input { inp, path_s, zip, sent, crc, .. } = i
+pub fn Input.finish(move i: Input) -> ReadFinish needs { std.sys.Fs, std.sys.Signals } {
+    let Input { inp, path_s, zip, sent, crc, watcher, .. } = i
+    close_watcher(move watcher)
     let changed = inp.changed()
     inp.close()
     match zip {
@@ -148,8 +181,9 @@ pub fn Input.finish(move i: Input) -> ReadFinish needs { std.sys.Fs } {
 }
 
 /// Closes an input that will not be finished.
-pub fn Input.close(move i: Input) needs { std.sys.Fs } {
-    let Input { inp, .. } = i
+pub fn Input.close(move i: Input) needs { std.sys.Fs, std.sys.Signals } {
+    let Input { inp, watcher, .. } = i
+    close_watcher(move watcher)
     inp.close()
 }
 

@@ -79,6 +79,13 @@ jobs:
       - name: Show the compiler
         run: blood --version
 
+      # Fetch the dependencies each package.lock pins, verified against it.
+      - name: Fetch locked dependencies
+        run: |
+          for p in $PACKAGES; do
+            (cd "$p" && blood pkg fetch)
+          done
+
       - name: blood check
         id: check
         run: |

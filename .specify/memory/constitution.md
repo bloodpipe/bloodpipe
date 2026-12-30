@@ -60,6 +60,7 @@ non-loopback bind.
   names, paths, application names, SQL text and environment values from any non-synthetic log,
   and credentials of any kind, MUST NOT be committed anywhere: code, fixtures, snapshots,
   specs, issues or commit messages. Every commit is preceded by a review of `git diff --cached`.
+- **Exception for `api` and `serve` (widened):** for these commands, bullet 3 ("Only approved keys in their correct parent object are decoded. Raw environment updates, arbitrary properties and SQL descriptions MUST NOT be captured") is replaced by: they decode the fields the pinned History Server's store keeps, as `docs/shs-compatibility.md` derives them and the feature's data model lists them, hold them only in memory and in the private scratch directory, and write them only in answer bodies. The sentence "Untrusted text is displayed only from an allowlist, so terminal escapes never reach the terminal" is replaced by: Bloodpipe's own messages carry no input text, and when standard output is a terminal, a body that holds a C0 control other than TAB and LF, DEL, a C1 control (U+0080 to U+009F), or a ZIP is refused before its first byte. Bullet 7's "holding only projected fields" means, for these commands, the fields the History Server's store keeps.
 
 **Check**: the plan names every decoded field and every emitted text field; the tests include the
 V07 fake-secret and ANSI-control cases for each untrusted text field the feature touches; every
@@ -83,10 +84,13 @@ new fixture has a manifest entry or is synthetic.
   hundredths of a percentage point and never compare rounded display values (§6, §7, §11).
 - Findings are observations with quantified evidence. They MUST NOT assert a root cause or
   promise savings (§11).
+- **Exception for `api` and `serve`:** their answers follow the History Server's derivations in `docs/shs-compatibility.md`, so for these commands:
+  - In bullet 1, "non-negative" does not apply: input integers are Spark's signed `Int` and `Long` values (for example a `Partition ID` of -1 and the negated metrics Spark stores for unsuccessful tasks). Checked 64-bit arithmetic, the validation of every subtraction and exit 6 on overflow still apply.
+  - In bullet 2, three classes of conversion are permitted: a JSON number that `JsonProtocol` declares as a `Double` (a task resource request's `Amount`) is read with Java's `Double.parseDouble` rounding; a `Long` written where the History Server's document declares a `Double` (task summaries and metric distributions) follows Java's `(double)` cast; and a `Long` that the History Server writes as SQL metric text follows Spark's `MetricUtils.stringValue`, `Utils.msDurationToString` and `Utils.bytesToString` exactly (conversion to `Float` or `Double`, Java's `%.1f` and `%.2f` formatting with `Locale.US`, and their `BigDecimal` branches). Every other lossy conversion of an input number is refused with exit 6.
+  - Bullet 3 does not apply in full: its three sentences ("Each metric MUST follow the formula, source field and scope in the §11 dictionary", "Task resource totals come only from `SparkListenerTaskEnd`", "Cumulative executor or SQL updates are never added") are replaced by the derivations in `docs/shs-compatibility.md`.
+  - Bullets 4, 5 and 6 (counting once per stage attempt, duration statistics, exact medians and decimal-string rounding) do not apply; bullet 7 (findings) has nothing to apply to.
 
-**Check**: every metric in the feature maps to a §11 row; the §12 vectors and V06 cases (empty
-samples, zero baseline, half-millisecond median, very large integer, overflow, threshold equality
-and just over) are listed as tests.
+**Check**: every metric in the feature maps to a section 11 row, or, for `api` and `serve`, to its derivation in `docs/shs-compatibility.md`; the section 12 vectors and V06 cases, or for `api` and `serve` the very-large-integer, negative-value and overflow cases, are listed as tests.
 
 ### IV. Visible uncertainty
 
@@ -108,9 +112,9 @@ and just over) are listed as tests.
   equal datasets. Stage IDs are never matched across runs in v1 (§7).
 - Reason, warning and error codes come from one finite registry shared by the schema and the
   tests (§10).
+- **Exception for `api` and `serve`:** their answers have no coverage, warning or partial status, so bullets 1 to 5 give way to the History Server's behaviour: missing optional fields take Spark's `JsonProtocol` defaults, unknown events are skipped, and replay stops at a missing required field. Bullet 6 (comparability) does not apply. Bullet 7 (one finite registry) applies. Every refusal still carries a registry code, a log the History Server cannot list is refused with a named cause, every reading-layer detection maps to a documented outcome, and `analyse`'s rules are unchanged.
 
-**Check**: each new failure mode has a registry code, a status, an exit code from the §5 table and
-a test; no code path turns an unknown or missing value into zero.
+**Check**: each new failure mode has a registry code, a status, an exit code from the section 5 table and a test; no code path turns an unknown or missing value into zero, except Spark's documented defaults in `api` and `serve`.
 
 ### V. Bounded resource use
 
@@ -145,10 +149,9 @@ the tests show graceful exit 6 at each ceiling the feature introduces.
   candidate. A broken pipe is an output failure, never a successful check (§5).
 - Sorting and tie-breaking rules for stages, slow tasks, findings and warnings are fixed (§5, §6).
 - Text, JSON and the terminal explorer render the same frozen model (§9, §8).
+- **Exception for `api` and `serve`:** their bodies are the pinned History Server's documents, byte for byte, as `docs/shs-compatibility.md` defines them. Bullet 2 (one UTF-8 object and LF, field order, whitespace, exact strings, no NaN), bullet 3 (`schema_version`, `tool_version` and published schemas) and bullet 5 (Bloodpipe's sorting and tie-breaking rules) apply to Bloodpipe's own documents only. Bullet 1 (byte-identical output regardless of terminal width, locale or time zone), bullet 4 (exit codes, syntax before I/O, broken pipe) and bullet 6 (one frozen model for every view) apply to every command.
 
-**Check**: the feature's tests include schema validation and stdout snapshots run under at least
-two locales and time zones (V08); any change to a published field states whether it is a schema
-major or minor change.
+**Check**: the feature's tests include schema validation, or for `api` and `serve` byte comparison with the History Server goldens, and stdout snapshots run under at least two locales and time zones (V08); any change to a published field states whether it is a schema major or minor change.
 
 ### VII. Native Blood builds from the pinned toolchain
 
@@ -225,7 +228,9 @@ measurement and host record.
 - The master brief defines scope. Through M4, cluster provisioning, running user code, cloud
   credentials, log collection, SQL rewriting, cost estimates, remote storage, a History Server
   replacement, an embedded LLM, an MCP service, an editor extension and persistent processes are
-  out of scope (§2).
+  out of scope (§2), except that `bloodpipe api` answers the History Server's REST API for local
+  logs and `bloodpipe serve` serves it on loopback in the foreground while the user keeps it
+  running, for this purpose only (accepted change of 30 December 2026).
 - M2 covers batch workloads only. No claim is made about streaming latency or throughput.
   Application end never proves workload success (§2).
 - The command surface is the §5 synopsis. `analyse` and `diff` ship by M2, `check` at M3 and
@@ -276,4 +281,4 @@ measurement and host record.
 - Runtime guidance for agents is in `AGENTS.md`. When it disagrees with the brief, the brief
   wins.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-30
+**Version**: 1.2.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-30

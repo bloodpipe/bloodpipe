@@ -1,0 +1,29 @@
+{
+  "vector": "invalid-utf8",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-04 to IN-06 and registry.md.",
+  "brief_states": [
+    "Spec clarification: invalid UTF-8 makes only its line invalid (INVALID_RECORD), never the whole file."
+  ],
+  "hand_derived": [
+    "Line 23 is a job start for job 5 holding the byte 0xFF; if accepted it would add an unresolved job.",
+    "The rejected record changes no total: every other value is B's.",
+    "coverage.records 23; --strict gives INVALID_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "INVALID_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "INVALID_RECORD"
+}

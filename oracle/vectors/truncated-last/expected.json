@@ -1,0 +1,29 @@
+{
+  "vector": "truncated-last",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-04 to IN-06 and registry.md.",
+  "brief_states": [
+    "Spec IN-06 and AC-03: an unterminated final line that does not parse is TRUNCATED_RECORD, located, partial."
+  ],
+  "hand_derived": [
+    "B, then an unterminated, incomplete job start at line 23 with no final LF.",
+    "The rejected record changes no total: every other value is B's.",
+    "coverage.records 23; --strict gives TRUNCATED_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "TRUNCATED_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "TRUNCATED_RECORD"
+}

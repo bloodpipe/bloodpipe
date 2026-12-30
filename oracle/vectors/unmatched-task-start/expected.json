@@ -1,0 +1,27 @@
+{
+  "vector": "unmatched-task-start",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Spec RP-06 and edge cases: a task start with no matching task end marks partial (UNMATCHED_TASK_START)."
+  ],
+  "hand_derived": [
+    "A start for task 8 inserted at line 19 with no end: coverage.records 23; terminal attempts and totals are B's.",
+    "--strict gives UNMATCHED_TASK_START."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "UNMATCHED_TASK_START",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "UNMATCHED_TASK_START"
+}

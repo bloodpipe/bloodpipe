@@ -1,13 +1,16 @@
 # Vectors
 
-Each folder holds one synthetic Spark listener log (`events.jsonl`) and its
-hand-written expected `analyse` envelope (`expected.json`). The logs are
-synthetic: the application name, user, host, and IDs are placeholders, so the
-folder is safe for a public repository.
+Each folder holds one synthetic input (usually `events.jsonl`, or
+`events.zip` for an archive) and its hand-written expectation
+(`expected.json`). The inputs are synthetic: the application name, user,
+host, IDs and settings canaries are placeholders, so the folder is safe for a
+public repository. Most slice 001 vectors are baseline B with one change, so
+their `expected.json` names `baseline-b` in `same_as` and lists only what the
+change moves.
 
 ## The vectors
 
-The vectors and their sources in the brief are:
+The section 6 and 12 vectors and their sources in the brief are:
 
 | Folder | Brief source | What it tests |
 | --- | --- | --- |
@@ -20,6 +23,80 @@ The vectors and their sources in the brief are:
 | `seven-tasks` | AC-05, seven tasks. | Fewer than eight samples suppress `LONG_TASK_TAIL`. |
 | `overlapping-jobs` | AC-02. | Two jobs naming one stage attempt count its task metrics once. |
 | `half-ms-median` | Section 11; V06. | An even-count median of 1000.5 ms. |
+
+The slice 001 vectors that test a value or a view are:
+
+| Folder | Source | What it tests |
+| --- | --- | --- |
+| `killed-no-metrics` | Owner decision on OQ-12; US1 scenario 12. | A killed attempt without `Task Metrics` counts as killed but is unmeasured: totals and samples cover the eight measured attempts; `unmeasured_attempts` 1. |
+| `speculative-counts` | Accepted change after U0; US1 scenario 14. | A killed and a superseded successful speculative attempt: `tasks.speculative` 2 at both scopes; summary standout counts. |
+| `speculative-success` | FR-05.1; OQ-7. | Two successes of one index finishing together: the lower task ID wins. |
+| `stage-retry` | Section 10; V03. | Stage 3 attempt 0 fails with a `FetchFailed` task, attempt 1 succeeds: two rows and `FAILED_ATTEMPTS`; summary with a `failed` standout. |
+| `huge-counters` | Section 11; V06. | Two `Executor Run Time` values of 2^64 - 1 sum exactly to 36893488147419103230. |
+| `many-stages` | Section 5. | Seven stage attempts with ties and an untimed row: ranking, `--top 1`, `--top 100`, `stages_omitted`, and the summary's three longest. |
+| `job-end-only` | FR-01.2a. | A job end without a start counts by its result, with no warning. |
+| `task-reasons` | Section 11; FR-01.3. | `TaskResultLost` failed; `UnknownReason`, `TaskCommitDenied`, `Resubmitted` other, with no warning. |
+| `untested-version`, `tested-version` | RP-10. | 3.4.1 raises an informational `UNTESTED_VERSION` at its record; 4.1.4 raises nothing. |
+| `legacy-attempt-ids` | IN-07. | No record carries `Stage Attempt ID`: attempt 0 and one `LEGACY_ATTEMPT_ID` counting 18 records. |
+| `mixed-attempt-ids` | IN-07. | One task end lacks it while others carry it: quarantined as `INVALID_RECORD`, which also leaves its start unmatched. |
+| `settings`, `settings-conflict` | FR-01.9. | The allowlist: plain numbers, sizes and booleans as written; `016`, `auto`, `${VAR}`, a JSON boolean and an absent key null; canaries never read; an equal second update used silently, a different one `CONFLICTING_EVENT`. |
+| `unknown-extension` | AC-03. | An unknown event is counted in `coverage.unknown`, with no warning. |
+| `job-start-stage-ids` | Research R6. | A job start repeated with different `Stage IDs` is an exact repeat. |
+| `mixed-crlf-no-final-lf`, `bom-start` | IN-01. | Mixed line endings, no final LF, and a byte order mark at byte 0 change nothing. |
+
+`baseline-b` also carries views: its `--summary` must equal the 879-byte
+`contracts/examples/summary-baseline-b.json`, and it lists a `--fields`
+selection and two usage errors.
+
+The damaged inputs, each with a `--strict` expectation, are:
+
+| Folders | Code | What changes |
+| --- | --- | --- |
+| `malformed-middle`, `invalid-utf8`, `duplicate-key`, `negative-counter`, `above-u64`, `minus-zero`, `lone-surrogate`, `deep-nesting`, `long-app-id`, `form-feed-line`, `bom-mid-file`, `non-boolean-speculative` | `INVALID_RECORD` | One added or inserted line is refused and changes no total. `duplicate-key` and `deep-nesting` also hold a line just inside the rule (an unapproved repeated key, depth exactly 128) that is accepted. |
+| `truncated-last` | `TRUNCATED_RECORD` | An unterminated, incomplete last line. |
+| `oversized-line` | `OVERSIZED_RECORD` | A 16 MiB line (accepted) and a line one byte longer (refused). Generated, gitignored. |
+| `conflicting-task-end`, `conflicting-app-end`, `app-start-conflict` | `CONFLICTING_EVENT` | The first record is kept. |
+| `unknown-task-reason`, `unclassified-job-result` | `UNKNOWN_TASK_END_REASON`, `UNCLASSIFIED_JOB_RESULT` | The latter also raises `UNRESOLVED_JOB`. |
+| `job-without-end`, `missing-app-start`, `missing-app-end`, `app-end-before-start`, `stage-end-before-start`, `unmatched-task-start`, `untimed-success`, `stage-without-events` | The end-of-input codes | One each of `UNRESOLVED_JOB` (counted per job), `MISSING_APPLICATION_START`, `MISSING_APPLICATION_END`, `CONTRADICTORY_ENDPOINTS` (application and stage), `UNMATCHED_TASK_START`, `UNTIMED_SUCCESS` and `UNRESOLVED_STAGE`. |
+| `invalid-version`, `contradictory-version` | `INVALID_VERSION`, `CONTRADICTORY_VERSION` | The first is informational and complete. |
+| `inprogress` | `IN_PROGRESS_INPUT` | B named `events.jsonl.inprogress`. |
+| `many-warnings` | All located codes | Every located warning code in one log, each twice where the registry allows it, fixing group order, counts and first locations; with its summary. |
+
+The inputs that end in an error are:
+
+| Folders | Code |
+| --- | --- |
+| `two-applications` | `MULTIPLE_APPLICATIONS` |
+| `ambiguous-application`, `ambiguous-application-first` | `AMBIGUOUS_APPLICATION` (the second or the first start lacks an `App ID`) |
+| `empty`, `whitespace-only`, `metadata-only`, `unknown-only`, `invalid-only` | `NO_USABLE_EVENTS` (`invalid-only` gives `INVALID_RECORD` under `--strict`) |
+| `too-many-jobs` | `RESOURCE_LIMIT` (100,001 jobs; generated, gitignored) |
+| `json-array`, `pretty-printed` | `UNSUPPORTED_FORMAT` |
+| `zstd-content`, `gzip-content` | `UNSUPPORTED_CODEC` |
+| `codec-conflict` | `CODEC_CONFLICT` |
+| `input-directory`, `input-dash`, `input-url` | `UNSUPPORTED_INPUT` |
+| `input-missing` | `INPUT_NOT_FOUND` |
+
+The ZIP vectors (spec IN-08 to IN-13) are:
+
+| Folders | Outcome |
+| --- | --- |
+| `zip-baseline-b`, `zip-stored`, `zip-folder`, `zip-macos`, `zip-descriptor`, `zip64`, `zip-comment` | Exactly B's report. |
+| `zip-inprogress` | B's report with `IN_PROGRESS_INPUT`, from the member's name. |
+| `zip-damaged-late` | All 22 lines, then structural damage: B's report with `CORRUPT_ARCHIVE_DATA`. |
+| `zip-truncated-late`, `zip-damaged-midline` | Data cut, or damaged mid-line, after line 19: lines 1 to 19 replayed, partial. |
+| `zip-two-attempts` | `AMBIGUOUS_ARCHIVE`. |
+| `zip-empty` | `NO_USABLE_EVENTS`. |
+| `zip-rolling`, `zip-deep` | `UNSUPPORTED_LAYOUT`. |
+| `zip-nested`, `zip-nested-content` | `NESTED_ARCHIVE`, by name and by content. |
+| `zip-compressed-member` | `UNSUPPORTED_CODEC`. |
+| `zip-unsafe-*` (nine) | `UNSAFE_ARCHIVE_MEMBER`: `..`, absolute, drive letter, backslash, empty component, control character, not UTF-8, over 1,024 bytes, symbolic link. |
+| `zip-encrypted`, `zip-bzip2` | `UNSUPPORTED_ARCHIVE`. |
+| `zip-crc-mismatch`, `zip-stored-flip`, `zip-size-overrun`, `zip-local-mismatch`, `zip-bad-cd`, `zip-damaged-early` | `CORRUPT_ARCHIVE`. |
+| `zip-declared-huge` | `RESOURCE_LIMIT`. |
+
+The damaged ZIP members put the damage at a byte-aligned full-flush boundary
+(research R16). Every conforming decoder has then emitted exactly the
+preceding bytes when it detects the damage.
 
 The diffs in `oracle/diffs/` are:
 
@@ -63,7 +140,11 @@ The following choices are not in the brief. Each is stated in the vector's
 - **`seven-tasks`** keeps B's shape with seven tasks; the slow task and its
   spill move to task 6.
 - **`overlapping-jobs` and `half-ms-median`** use their own small numbers,
-  listed in each `expected.json`.
+  listed in each `expected.json`. So do `stage-retry`, `huge-counters`,
+  `many-stages` and `task-reasons`.
+- **Damaged lines are appended as line 23** unless the vector says otherwise,
+  so B's lines keep their numbers. A refused task end is for a new task 99,
+  so it would change the totals if it were wrongly accepted.
 
 The section 12 stage reads shuffle data but has no parent shuffle-map stage,
 because the brief describes exactly one stage. Spark would normally show a

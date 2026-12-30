@@ -1,0 +1,29 @@
+{
+  "vector": "malformed-middle",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-04 to IN-06 and registry.md.",
+  "brief_states": [
+    "Spec US2 scenario 2: a malformed line in the middle is skipped, counted in coverage.invalid, reported with its line, and the report is partial."
+  ],
+  "hand_derived": [
+    "A terminated, unparseable task end inserted at line 12; B's lines 12 to 22 move to 13 to 23.",
+    "The rejected record changes no total: every other value is B's.",
+    "coverage.records 23; --strict gives INVALID_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "INVALID_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 12,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "INVALID_RECORD"
+}

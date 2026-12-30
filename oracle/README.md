@@ -8,42 +8,68 @@ is ever produced by Bloodpipe.
 
 ## The rule
 
-Expectations come from the brief, never from Bloodpipe:
+Expectations come from the brief and slice 001's spec, never from Bloodpipe:
 
-- Every `expected.json` is written by hand from `docs/brief.md`. Its
-  `brief_states` list names the values the brief gives, and its `hand_derived`
-  list explains every other value, with the arithmetic.
+- Every `expected.json` is written by hand from `docs/brief.md` and
+  `specs/001-analyse-plain-log/`. Its `brief_states` list names the rules and
+  values the brief or spec gives, and its `hand_derived` list explains every
+  other value, with the arithmetic.
 - The reference reducer is checked against those hand-written values. It never
-  writes or updates them.
+  writes or updates them. Error messages are not typed into expectations at
+  all: `check.py` reads them from `contracts/registry.md`.
 - Do not copy Bloodpipe output into this directory, and do not regenerate an
   expectation from the reducer. When Bloodpipe and the oracle disagree, work
-  out the right answer from the brief by hand.
-- Where the brief is ambiguous, the choice is recorded in
+  out the right answer from the brief and spec by hand.
+- Where the spec leaves a reading open, the choice is recorded in
   [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) rather than made silently.
 
 ## Run it
 
-You need Python 3.8 or later and nothing else; the oracle uses only the
+You need Python 3.8 or later and nothing else. The oracle uses only the
 standard library and needs no network:
 
 ```sh
 python3 -I oracle/check.py
 ```
 
-`check.py` runs the reducer on every vector, compares the whole envelope with
-the expectation (key order included), runs the two diffs, and exits 0 only if
-everything matches.
+To also validate every expectation against
+`contracts/report.schema.json` (this needs `jsonschema`, fetched once by `uv`):
 
-To see the reducer's output for one log:
+```sh
+uv run --no-project --with jsonschema python3 -I oracle/check.py --schema
+```
+
+`check.py` does these steps in order, and exits 0 only if all pass:
+
+1. It writes the two generated inputs that are too large to commit
+   (`oversized-line`, about 32 MiB, and `too-many-jobs`, about 6 MiB) if they
+   are missing. It then confirms that every committed input equals
+   `vectors/generate.py`'s output.
+2. It checks the exact-arithmetic helpers on hand-computed cases.
+3. It checks every error example in `contracts/examples/` against the
+   reducer's error envelope and `registry.md`'s message.
+4. It runs deliberate-failure self-tests: a wrong value, a key-order change, a
+   reducer that counts duplicates twice, and a changed registry message must
+   each be detected.
+5. For every vector, it runs the reducer in tolerant mode, with `--strict`, and
+   in every view the vector lists (`--summary`, `--fields`, `--top`, usage
+   errors). It compares each whole envelope with the expectation, key order
+   included.
+6. It runs the two diffs.
+
+To see the reducer's output for one log, use the same options as `bloodpipe
+analyse --json`:
 
 ```sh
 python3 -I oracle/reduce.py analyse oracle/vectors/baseline-b/events.jsonl
+python3 -I oracle/reduce.py analyse --summary oracle/vectors/baseline-b/events.jsonl
+python3 -I oracle/reduce.py analyse --strict --fields tasks,runtime_ms oracle/vectors/variant-d/events.jsonl
 python3 -I oracle/reduce.py diff oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl
 ```
 
-To rebuild the logs after changing a vector's design, run
-`python3 -I oracle/vectors/generate.py` and review the diff of every
-`events.jsonl` before committing it. The generator lays out events only; it
+To rebuild the inputs after changing a vector's design, run
+`python3 -I oracle/vectors/generate.py` and review the diff of every input
+before committing it. The generator lays out events and archives only; it
 computes no expectations.
 
 ## Contents
@@ -52,37 +78,52 @@ The directory holds these files:
 
 | Path | Purpose |
 | --- | --- |
-| `vectors/<name>/events.jsonl` | A synthetic Spark listener log, one JSON object per line. |
-| `vectors/<name>/expected.json` | Hand-written expected `analyse` envelope, in full or as changes to another vector. |
-| `vectors/generate.py` | Writes every `events.jsonl`; committed so its output can be reviewed. |
+| `vectors/<name>/events.jsonl` | A synthetic Spark listener log, one JSON object per line. Some vectors use another name (`events.zip`, `events.jsonl.inprogress`, `events.zst`) because the name is what they test. |
+| `vectors/<name>/expected.json` | The hand-written expectation: a full envelope, changes to another vector's, or an error code; plus `strict` and `views`. `check.py`'s docstring defines the format. |
+| `vectors/generate.py` | Writes every input, including the ZIP archives; committed so its output can be reviewed. |
 | `vectors/README.md` | The vectors, what each one tests, and where each number comes from. |
-| `diffs/<name>.json` | Hand-written expected `diff` deltas for two vectors. |
-| `reduce.py` | The reference reducer: brief sections 10 and 11, plus section 7 deltas. |
+| `diffs/<name>.json` | Hand-written expected `diff` deltas for two vectors (slice 003). |
+| `reduce.py` | The reference reducer. |
 | `check.py` | Cross-checks the reducer against every expectation. |
-| `OPEN-QUESTIONS.md` | Ambiguities in the brief and the reading chosen for now. |
+| `OPEN-QUESTIONS.md` | Questions the spec closed, readings still open, and observations. |
+| `.gitignore` | The two generated inputs too large to commit. |
 
 ## What the reducer covers
 
-`reduce.py` implements, for one plain JSON Lines file:
+`reduce.py` implements slice 001's `analyse` contract for one plain JSON Lines
+file, or a ZIP archive holding one:
 
-- Inventory basics: UTF-8, LF or CRLF, a leading BOM, blank lines, and a final
-  record without a newline.
-- Record classification into used, ignored, unknown, and invalid, with
-  duplicate keys and non-finite numbers rejected and integers kept exact.
-- Application runtime, job outcomes, stage-attempt outcomes and durations, and
-  task outcomes keyed by stage, stage attempt, and task ID.
-- The section 11 metric dictionary at application and stage scope, with sample
-  counts and null semantics.
-- Winner selection per task index, the exact median (whole or half
-  milliseconds, held as a `Fraction`), the maximum, and ratios rounded half
-  away from zero to two places using exact arithmetic.
-- The three findings, ranking, `--top`, the caps of 50 findings and 50 warning
-  groups, and duplicate and conflict detection.
-- Section 7 deltas, comparability, and reason codes for a diff.
+- **Input.** It refuses `-`, URLs, missing paths, non-regular files and inputs
+  above 64 GiB. It applies research R4's sniffing (codec signatures and
+  suffixes, JSON arrays, pretty-printed documents) and marks a `.inprogress`
+  name.
+- **ZIP.** Its own central-directory parser covers ZIP64, data descriptors
+  and comments. It applies `data-model.md` `ArchiveMember`'s rules for ignored
+  members, unsafe names, symbolic links, unsupported features, layout, nesting
+  and the decoded-size ceiling. A verification pass decodes the member with
+  `zlib`, one compressed byte at a time, before replay.
+- **Lines.** LF and CRLF, a byte order mark at byte 0 only, blank lines of
+  spaces, tabs and CR only, the 16 MiB line ceiling, and `TRUNCATED_RECORD`
+  for an unterminated final line that does not parse.
+- **Records.** Per-line UTF-8, depth 128, lone surrogates, duplicate approved
+  keys, exact unsigned 64-bit counters (no `-0`, fractions, exponents or
+  values above 2^64 - 1), and type checks on every approved key.
+- **Replay.** Used, ignored and unknown events, metadata that is not usable on
+  its own, application identity rules, duplicates and conflicts, legacy attempt
+  IDs (held until end of input, then accepted or quarantined), the settings
+  allowlist, version validation, `UNTESTED_VERSION`, and the job, stage and
+  task-record ceilings.
+- **Results.** Outcomes with `tasks.speculative`, the section 11 metric
+  dictionary over measured attempts with `unmeasured_attempts`, winner
+  selection, exact medians, ranking, `--top`, the three findings and both caps.
+- **Output.** Warning groups and first locations, `--strict` in registry
+  detection order, the `--summary` and `--fields` views, command-line usage
+  errors, and the registry's fixed messages.
+- **Diff.** Section 7 deltas, comparability and reason codes (slice 003).
 
-It does not cover rolled or compressed inputs, vendor formats, resource
-limits, `check` policy, or text rendering. Later parts of task OR1 extend it to
-follow slice 001's spec.
+It does not cover rolled or compressed members, vendor formats, `check`
+policy, or text rendering. `INPUT_CHANGED` cannot arise from a static input;
+Blood unit tests cover it.
 
 ## Spark field names
 
@@ -101,6 +142,7 @@ relied on are:
 | 196 to 216 | `SparkListenerTaskEnd`: `Stage ID`, `Stage Attempt ID`, `Task Type`, `Task End Reason`, `Task Info`, `Task Executor Metrics`, and `Task Metrics` (omitted when null). |
 | 218 to 243 | `SparkListenerJobStart`: `Job ID`, `Submission Time`, `Stage Infos`, `Stage IDs`. |
 | 245 to 253 | `SparkListenerJobEnd`: `Job ID`, `Completion Time`, `Job Result`. |
+| 255 to 268 | `SparkListenerEnvironmentUpdate`: `JVM Information`, `Spark Properties`, `Hadoop Properties`, `System Properties`, `Metrics Properties`, `Classpath Entries`, each a map of strings. |
 | 302 to 315 | `SparkListenerApplicationStart`: `App Name`, optional `App ID`, `Timestamp`, `User`, optional `App Attempt ID`. |
 | 317 to 325 | `SparkListenerApplicationEnd`: `Timestamp`, optional `ExitCode`. |
 | 362 to 367 | `SparkListenerLogStart`: `Spark Version`. |
@@ -119,4 +161,5 @@ The names in `Task Executor Metrics` come from `metricGetters` in
 `fd1c78742d5890806e554eae6280e0a72b9feef63432d00be62992affee533fd`). Bloodpipe
 does not read them.
 
-No code was copied from Spark or from any other Spark log parser.
+No code was copied from Spark, from any other Spark log parser, or from a ZIP
+library.

@@ -1,0 +1,114 @@
+{
+  "vector": "mixed-attempt-ids",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from the accepted change after U0 and spec IN-07.",
+  "brief_states": [
+    "Brief accepted change: if any record carries Stage Attempt ID, records without it are quarantined (section 10's ambiguity rule).",
+    "data-model.md Legacy attempt IDs: a quarantined record moves to invalid, adds nothing to any total, and raises INVALID_RECORD at its own line (partial)."
+  ],
+  "hand_derived": [
+    "B with Stage Attempt ID removed from task 3's end (line 15): that line is invalid, so coverage.invalid 1 and coverage.records stays 22.",
+    "Task 3 then has a start (line 7) and no end: UNMATCHED_TASK_START, one occurrence, unlocated.",
+    "Seven terminal attempts: success 7; executor_run_ms 15000 - 1000 = 14000; shuffle_read_bytes 800 - 100 = 700; disk 4096; samples 7.",
+    "Seven winners (1000 x 6 and 8000): median is the fourth value, 1000; max 8000; fewer than eight samples, so no LONG_TASK_TAIL; DISK_SPILL measured_attempts 7.",
+    "slowest_tasks: 7, then 0, 1, 2, 4.",
+    "Strict: the quarantine is detected after the last line and before unlocated codes, so --strict gives INVALID_RECORD (registry.md)."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.invalid": 1,
+    "result.tasks.success": 7,
+    "result.metrics.executor_run_ms": "14000",
+    "result.metrics.shuffle_read_bytes": "700",
+    "result.samples": {
+      "executor_run_ms": 7,
+      "jvm_gc_ms": 7,
+      "input_bytes": 7,
+      "shuffle_read_bytes": 7,
+      "shuffle_write_bytes": 7,
+      "disk_spill_bytes": 7,
+      "memory_spill_bytes": 7,
+      "max_task_peak_execution_bytes": 7
+    },
+    "result.stages.0.tasks.success": 7,
+    "result.stages.0.metrics.executor_run_ms": "14000",
+    "result.stages.0.metrics.shuffle_read_bytes": "700",
+    "result.stages.0.samples": {
+      "executor_run_ms": 7,
+      "jvm_gc_ms": 7,
+      "input_bytes": 7,
+      "shuffle_read_bytes": 7,
+      "shuffle_write_bytes": 7,
+      "disk_spill_bytes": 7,
+      "memory_spill_bytes": 7,
+      "max_task_peak_execution_bytes": 7
+    },
+    "result.stages.0.duration_samples": 7,
+    "result.stages.0.slowest_tasks": [
+      {
+        "task_id": "7",
+        "index": "7",
+        "attempt": "0",
+        "duration_ms": "8000",
+        "speculative": false
+      },
+      {
+        "task_id": "0",
+        "index": "0",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      },
+      {
+        "task_id": "1",
+        "index": "1",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      },
+      {
+        "task_id": "2",
+        "index": "2",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      },
+      {
+        "task_id": "4",
+        "index": "4",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      }
+    ],
+    "result.findings": [
+      {
+        "code": "DISK_SPILL",
+        "stage_id": "7",
+        "attempt_id": "0",
+        "evidence": {
+          "disk_spill_bytes": "4096",
+          "measured_attempts": 7
+        }
+      }
+    ],
+    "warnings": [
+      {
+        "code": "INVALID_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 15,
+        "count": 1
+      },
+      {
+        "code": "UNMATCHED_TASK_START",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "INVALID_RECORD"
+}

@@ -1,0 +1,29 @@
+{
+  "vector": "minus-zero",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-04 to IN-06 and registry.md.",
+  "brief_states": [
+    "research R12 item 15 and T008: -0 is refused for an approved counter."
+  ],
+  "hand_derived": [
+    "Line 23 is task 99's end with Executor Run Time -0.",
+    "The rejected record changes no total: every other value is B's.",
+    "coverage.records 23; --strict gives INVALID_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "INVALID_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "INVALID_RECORD"
+}

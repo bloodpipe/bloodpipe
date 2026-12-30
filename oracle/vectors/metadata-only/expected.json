@@ -1,0 +1,13 @@
+{
+  "vector": "metadata-only",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec RP-07 and US2 scenario 7: no valid used event other than metadata ends the run with NO_USABLE_EVENTS, exit 3."
+  ],
+  "hand_derived": [
+    "A log start and an environment update only: metadata (spec RP-07).",
+    "--strict: no partial-marking defect, so the same error."
+  ],
+  "error": "NO_USABLE_EVENTS"
+}

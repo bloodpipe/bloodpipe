@@ -1,0 +1,32 @@
+{
+  "vector": "settings",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from the accepted change after U0 (settings allowlist) and data-model.md Settings.",
+  "brief_states": [
+    "Brief accepted change: settings is a fixed allowlist of eleven performance settings from SparkListenerEnvironmentUpdate; a value that is not a plain number, size or boolean is null; no other property is read.",
+    "data-model.md Settings: read from the first valid update's Spark Properties only; a later update with equal allowlisted values is used silently."
+  ],
+  "hand_derived": [
+    "Line 1 is an environment update; B follows on lines 2 to 23; line 24 repeats the update with only spark.app.name changed (not allowlisted), so it is used silently. coverage.records 24, ignored 0.",
+    "Accepted as written: 0.6 (plain number), 0.50 (plain number, fraction kept as written), 16, 4g (size), 2048M (size), TRUE (boolean in any case).",
+    "Null: spark.default.parallelism \"016\" (leading zero), spark.executor.cores \"auto\", spark.executor.instances \"${EXECUTORS}\", spark.sql.adaptive.enabled (a JSON boolean, not a string), spark.dynamicAllocation.enabled (absent).",
+    "The canaries (spark.app.name, spark.driver.host, a secret key, and spark.executor.memory \"99g\" under System Properties) never appear."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 24,
+    "result.settings": {
+      "spark.memory.fraction": "0.6",
+      "spark.memory.storageFraction": "0.50",
+      "spark.sql.shuffle.partitions": "16",
+      "spark.default.parallelism": null,
+      "spark.executor.memory": "4g",
+      "spark.executor.cores": null,
+      "spark.executor.instances": null,
+      "spark.driver.memory": "2048M",
+      "spark.speculation": "TRUE",
+      "spark.sql.adaptive.enabled": null,
+      "spark.dynamicAllocation.enabled": null
+    }
+  }
+}

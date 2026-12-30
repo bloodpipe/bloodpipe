@@ -1,0 +1,31 @@
+{
+  "vector": "deep-nesting",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-04 to IN-06 and registry.md.",
+  "brief_states": [
+    "Spec IN-04: nesting deeper than 128 levels makes the record invalid; T010: 128 accepted, 129 refused."
+  ],
+  "hand_derived": [
+    "Line 23 is an unknown event nested exactly 128 levels (the object is level 1): valid, counted unknown.",
+    "Line 24 is the same nested 129 levels: invalid.",
+    "The rejected record changes no total: every other value is B's.",
+    "coverage.records 24; --strict gives INVALID_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 24,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "INVALID_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 24,
+        "count": 1
+      }
+    ],
+    "result.coverage.unknown": 1
+  },
+  "strict": "INVALID_RECORD"
+}

@@ -1,0 +1,273 @@
+{
+  "vector": "stage-retry",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief sections 10 and 11 (V03: a retried stage ID).",
+  "brief_states": [
+    "Section 10: stage attempts are keyed by (stage ID, stage attempt ID), so a retry is a second row.",
+    "Section 11: FAILED_ATTEMPTS when a stage attempt has one or more classified failures, with failed_count and total_attempts; FetchFailed is a failure.",
+    "Section 7: failed attempts subsequently retried may remain in evidence; the job succeeded, so the report is complete."
+  ],
+  "hand_derived": [
+    "Application 1000 to 9000: runtime_ms 8000. Job 0 succeeds.",
+    "Stage 3 attempt 0, 1000 to 3000 (2000 ms), completes with a Failure Reason: task 0 (index 0) succeeds in 1000 ms with run time 1000; task 1 (index 1) ends FetchFailed after 1500 ms with run time 1500.",
+    "Stage 3 attempt 1, 4000 to 7000 (3000 ms): task 2 (index 1) succeeds in 2000 ms with run time 2000.",
+    "Application: success 2, failed 1; executor_run_ms 1000 + 1500 + 2000 = 4500; every other counter a measured 0; samples 3.",
+    "Rows rank attempt 1 (3000 ms) before attempt 0 (2000 ms).",
+    "Attempt 0: executor 2500, samples 2, one winner (task 0): median and max 1000; FAILED_ATTEMPTS failed_count 1, total_attempts 2.",
+    "coverage.records 14."
+  ],
+  "expect": {
+    "schema_version": "1.0",
+    "tool_version": "0.1.0",
+    "command": "analyse",
+    "status": "complete",
+    "result": {
+      "source": {
+        "family": "spark",
+        "spark_version": null,
+        "segments": 1,
+        "compacted": false
+      },
+      "settings": {
+        "spark.memory.fraction": null,
+        "spark.memory.storageFraction": null,
+        "spark.sql.shuffle.partitions": null,
+        "spark.default.parallelism": null,
+        "spark.executor.memory": null,
+        "spark.executor.cores": null,
+        "spark.executor.instances": null,
+        "spark.driver.memory": null,
+        "spark.speculation": null,
+        "spark.sql.adaptive.enabled": null,
+        "spark.dynamicAllocation.enabled": null
+      },
+      "coverage": {
+        "records": 14,
+        "ignored": 0,
+        "invalid": 0,
+        "unknown": 0
+      },
+      "runtime_ms": "8000",
+      "jobs": {
+        "succeeded": 1,
+        "failed": 0,
+        "unresolved": 0
+      },
+      "tasks": {
+        "success": 2,
+        "failed": 1,
+        "killed": 0,
+        "other": 0,
+        "speculative": 0
+      },
+      "metrics": {
+        "executor_run_ms": "4500",
+        "jvm_gc_ms": "0",
+        "input_bytes": "0",
+        "shuffle_read_bytes": "0",
+        "shuffle_write_bytes": "0",
+        "disk_spill_bytes": "0",
+        "memory_spill_bytes": "0",
+        "max_task_peak_execution_bytes": "0"
+      },
+      "samples": {
+        "executor_run_ms": 3,
+        "jvm_gc_ms": 3,
+        "input_bytes": 3,
+        "shuffle_read_bytes": 3,
+        "shuffle_write_bytes": 3,
+        "disk_spill_bytes": 3,
+        "memory_spill_bytes": 3,
+        "max_task_peak_execution_bytes": 3
+      },
+      "unmeasured_attempts": 0,
+      "stage_count": 2,
+      "stages_omitted": 0,
+      "stages": [
+        {
+          "stage_id": "3",
+          "attempt_id": "1",
+          "outcome": "succeeded",
+          "duration_ms": "3000",
+          "tasks": {
+            "success": 1,
+            "failed": 0,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": "2000",
+            "jvm_gc_ms": "0",
+            "input_bytes": "0",
+            "shuffle_read_bytes": "0",
+            "shuffle_write_bytes": "0",
+            "disk_spill_bytes": "0",
+            "memory_spill_bytes": "0",
+            "max_task_peak_execution_bytes": "0"
+          },
+          "samples": {
+            "executor_run_ms": 1,
+            "jvm_gc_ms": 1,
+            "input_bytes": 1,
+            "shuffle_read_bytes": 1,
+            "shuffle_write_bytes": 1,
+            "disk_spill_bytes": 1,
+            "memory_spill_bytes": 1,
+            "max_task_peak_execution_bytes": 1
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 1,
+          "median_ms": "2000",
+          "max_ms": "2000",
+          "slowest_tasks": [
+            {
+              "task_id": "2",
+              "index": "1",
+              "attempt": "0",
+              "duration_ms": "2000",
+              "speculative": false
+            }
+          ]
+        },
+        {
+          "stage_id": "3",
+          "attempt_id": "0",
+          "outcome": "failed",
+          "duration_ms": "2000",
+          "tasks": {
+            "success": 1,
+            "failed": 1,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": "2500",
+            "jvm_gc_ms": "0",
+            "input_bytes": "0",
+            "shuffle_read_bytes": "0",
+            "shuffle_write_bytes": "0",
+            "disk_spill_bytes": "0",
+            "memory_spill_bytes": "0",
+            "max_task_peak_execution_bytes": "0"
+          },
+          "samples": {
+            "executor_run_ms": 2,
+            "jvm_gc_ms": 2,
+            "input_bytes": 2,
+            "shuffle_read_bytes": 2,
+            "shuffle_write_bytes": 2,
+            "disk_spill_bytes": 2,
+            "memory_spill_bytes": 2,
+            "max_task_peak_execution_bytes": 2
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 1,
+          "median_ms": "1000",
+          "max_ms": "1000",
+          "slowest_tasks": [
+            {
+              "task_id": "0",
+              "index": "0",
+              "attempt": "0",
+              "duration_ms": "1000",
+              "speculative": false
+            }
+          ]
+        }
+      ],
+      "findings_omitted": 0,
+      "findings": [
+        {
+          "code": "FAILED_ATTEMPTS",
+          "stage_id": "3",
+          "attempt_id": "0",
+          "evidence": {
+            "failed_count": 1,
+            "total_attempts": 2
+          }
+        }
+      ]
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  },
+  "views": [
+    {
+      "args": [
+        "--summary"
+      ],
+      "note": "Standout keeps only non-zero values: attempt 0 has failed 1 and no non-zero byte values; attempt 1 has none.",
+      "expect": {
+        "schema_version": "1.0",
+        "tool_version": "0.1.0",
+        "command": "analyse",
+        "status": "complete",
+        "result": {
+          "coverage": {
+            "records": 14,
+            "ignored": 0,
+            "invalid": 0,
+            "unknown": 0
+          },
+          "runtime_ms": "8000",
+          "jobs": {
+            "succeeded": 1,
+            "failed": 0,
+            "unresolved": 0
+          },
+          "tasks": {
+            "success": 2,
+            "failed": 1,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "unmeasured_attempts": 0,
+          "metrics": {
+            "executor_run_ms": "4500",
+            "jvm_gc_ms": "0",
+            "input_bytes": "0",
+            "shuffle_read_bytes": "0",
+            "shuffle_write_bytes": "0",
+            "disk_spill_bytes": "0",
+            "memory_spill_bytes": "0",
+            "max_task_peak_execution_bytes": "0"
+          },
+          "stage_count": 2,
+          "longest_stages": [
+            {
+              "stage_id": "3",
+              "attempt_id": "1",
+              "outcome": "succeeded",
+              "duration_ms": "3000",
+              "standout": {},
+              "findings": []
+            },
+            {
+              "stage_id": "3",
+              "attempt_id": "0",
+              "outcome": "failed",
+              "duration_ms": "2000",
+              "standout": {
+                "failed": 1
+              },
+              "findings": [
+                "FAILED_ATTEMPTS"
+              ]
+            }
+          ],
+          "finding_counts": {
+            "FAILED_ATTEMPTS": 1
+          },
+          "warning_counts": {}
+        },
+        "warnings": [],
+        "warnings_omitted": 0,
+        "error": null
+      }
+    }
+  ]
+}

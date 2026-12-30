@@ -1,0 +1,17 @@
+{
+  "vector": "job-end-only",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec FR-01.2a.",
+  "brief_states": [
+    "Spec FR-01.2a: a job end without a job start counts by its result and is not a defect (section 10 makes only unmatched starts a defect)."
+  ],
+  "hand_derived": [
+    "B plus a job end for job 1 (JobSucceeded, 111000) at line 22: jobs.succeeded 2, no warning, status complete.",
+    "coverage.records 23."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 23,
+    "result.jobs.succeeded": 2
+  }
+}

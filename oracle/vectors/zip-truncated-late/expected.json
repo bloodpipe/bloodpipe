@@ -1,0 +1,59 @@
+{
+  "vector": "zip-truncated-late",
+  "events": "events.zip",
+  "oracle": "Hand calculation from spec IN-12 and RP-06.",
+  "brief_states": [
+    "Spec IN-12: Deflate data cut short after valid records replays the complete lines before the cut, partial with CORRUPT_ARCHIVE_DATA."
+  ],
+  "hand_derived": [
+    "The Deflate data ends at a full-flush boundary after line 19 (task 7's end): lines 1 to 19 are replayed, coverage.records 19.",
+    "No stage completion, job end or application end: stage 7 is unresolved with a null duration, job 0 is unresolved, runtime_ms is null.",
+    "All eight task ends are present, so totals, durations and both findings are B's.",
+    "Warnings: CORRUPT_ARCHIVE_DATA, MISSING_APPLICATION_END, UNRESOLVED_JOB, UNRESOLVED_STAGE, all unlocated.",
+    "--strict: every defect is unlocated, so the first in registry row order: MISSING_APPLICATION_END."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 19,
+    "result.runtime_ms": null,
+    "result.jobs": {
+      "succeeded": 0,
+      "failed": 0,
+      "unresolved": 1
+    },
+    "result.stages.0.outcome": "unresolved",
+    "result.stages.0.duration_ms": null,
+    "warnings": [
+      {
+        "code": "CORRUPT_ARCHIVE_DATA",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      },
+      {
+        "code": "MISSING_APPLICATION_END",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      },
+      {
+        "code": "UNRESOLVED_JOB",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      },
+      {
+        "code": "UNRESOLVED_STAGE",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "MISSING_APPLICATION_END"
+}

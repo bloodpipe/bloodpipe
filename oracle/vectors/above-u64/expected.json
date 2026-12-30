@@ -1,0 +1,29 @@
+{
+  "vector": "above-u64",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-04 to IN-06 and registry.md.",
+  "brief_states": [
+    "Spec clarification and IN-04: integers above 2^64 - 1 make the record invalid."
+  ],
+  "hand_derived": [
+    "Line 23 is task 99's end with Executor Run Time 18446744073709551616 (2^64).",
+    "The rejected record changes no total: every other value is B's.",
+    "coverage.records 23; --strict gives INVALID_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "INVALID_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "INVALID_RECORD"
+}

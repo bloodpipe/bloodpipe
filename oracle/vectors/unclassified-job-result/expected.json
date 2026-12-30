@@ -1,0 +1,38 @@
+{
+  "vector": "unclassified-job-result",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "data-model.md Enumerations: any other job result is unclassified (UNCLASSIFIED_JOB_RESULT, partial) and the job counts as unresolved (UNRESOLVED_JOB, one per job)."
+  ],
+  "hand_derived": [
+    "Job 0's end (line 21) has result JobMaybe: jobs succeeded 0, unresolved 1.",
+    "--strict gives UNCLASSIFIED_JOB_RESULT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.jobs": {
+      "succeeded": 0,
+      "failed": 0,
+      "unresolved": 1
+    },
+    "warnings": [
+      {
+        "code": "UNCLASSIFIED_JOB_RESULT",
+        "side": "input",
+        "segment": 1,
+        "line": 21,
+        "count": 1
+      },
+      {
+        "code": "UNRESOLVED_JOB",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "UNCLASSIFIED_JOB_RESULT"
+}

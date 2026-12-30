@@ -20,7 +20,20 @@
     "Findings sort by stage, attempt, then code, so DISK_SPILL precedes LONG_TASK_TAIL.",
     "DISK_SPILL measured_attempts 8, the disk spill sample count.",
     "slowest_task_id 7, the slowest winner.",
-    "spark_version null: the vector has no SparkListenerLogStart, as the brief gives no version."
+    "spark_version null: the vector has no SparkListenerLogStart, as the brief gives no version.",
+    "settings all null (no SparkListenerEnvironmentUpdate); tasks.speculative 0 (every Speculative flag is false); unmeasured_attempts 0 (every task end has Task Metrics), at both scopes."
+  ],
+  "views": [
+    {"args": ["--summary"], "expect_file": "../../../specs/001-analyse-plain-log/contracts/examples/summary-baseline-b.json",
+     "note": "Spec US5 scenario 6: exactly the hand-written 879-byte contract example."},
+    {"args": ["--fields", "tasks,runtime_ms"],
+     "note": "Spec US5 scenario 7: only runtime_ms then tasks, in full-report order, with full values and the normal envelope.",
+     "expect": {"schema_version": "1.0", "tool_version": "0.1.0", "command": "analyse", "status": "complete",
+                "result": {"runtime_ms": "12000", "tasks": {"success": 8, "failed": 0, "killed": 0, "other": 0, "speculative": 0}},
+                "warnings": [], "warnings_omitted": 0, "error": null}},
+    {"args": ["--fields", "nope"], "error": "USAGE", "note": "Spec US5 scenario 7: an unknown field name is a usage error."},
+    {"args": ["--summary", "--top", "3"], "error": "USAGE", "note": "Spec CLI-07: --summary cannot be combined with --top."},
+    {"args": ["--top", "1"], "same_as_tolerant": true, "set": {}, "note": "One stage attempt, so --top 1 changes nothing."}
   ],
   "expect": {
     "schema_version": "1.0",
@@ -29,10 +42,11 @@
     "status": "complete",
     "result": {
       "source": {"family": "spark", "spark_version": null, "segments": 1, "compacted": false},
+      "settings": {"spark.memory.fraction": null, "spark.memory.storageFraction": null, "spark.sql.shuffle.partitions": null, "spark.default.parallelism": null, "spark.executor.memory": null, "spark.executor.cores": null, "spark.executor.instances": null, "spark.driver.memory": null, "spark.speculation": null, "spark.sql.adaptive.enabled": null, "spark.dynamicAllocation.enabled": null},
       "coverage": {"records": 22, "ignored": 0, "invalid": 0, "unknown": 0},
       "runtime_ms": "12000",
       "jobs": {"succeeded": 1, "failed": 0, "unresolved": 0},
-      "tasks": {"success": 8, "failed": 0, "killed": 0, "other": 0},
+      "tasks": {"success": 8, "failed": 0, "killed": 0, "other": 0, "speculative": 0},
       "metrics": {
         "executor_run_ms": "15000", "jvm_gc_ms": "0", "input_bytes": "0",
         "shuffle_read_bytes": "800", "shuffle_write_bytes": "0",
@@ -43,12 +57,13 @@
         "shuffle_read_bytes": 8, "shuffle_write_bytes": 8,
         "disk_spill_bytes": 8, "memory_spill_bytes": 8, "max_task_peak_execution_bytes": 8
       },
+      "unmeasured_attempts": 0,
       "stage_count": 1,
       "stages_omitted": 0,
       "stages": [
         {
           "stage_id": "7", "attempt_id": "0", "outcome": "succeeded", "duration_ms": "9000",
-          "tasks": {"success": 8, "failed": 0, "killed": 0, "other": 0},
+          "tasks": {"success": 8, "failed": 0, "killed": 0, "other": 0, "speculative": 0},
           "metrics": {
             "executor_run_ms": "15000", "jvm_gc_ms": "0", "input_bytes": "0",
             "shuffle_read_bytes": "800", "shuffle_write_bytes": "0",
@@ -59,6 +74,7 @@
             "shuffle_read_bytes": 8, "shuffle_write_bytes": 8,
             "disk_spill_bytes": 8, "memory_spill_bytes": 8, "max_task_peak_execution_bytes": 8
           },
+          "unmeasured_attempts": 0,
           "duration_samples": 8,
           "median_ms": "1000",
           "max_ms": "8000",

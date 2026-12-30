@@ -1,0 +1,13 @@
+{
+  "vector": "input-url",
+  "events": null,
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec clarification: a path that starts with a URL scheme is refused with UNSUPPORTED_INPUT."
+  ],
+  "hand_derived": [
+    "The literal path https://example.invalid/x."
+  ],
+  "error": "UNSUPPORTED_INPUT",
+  "input_literal": "https://example.invalid/x"
+}

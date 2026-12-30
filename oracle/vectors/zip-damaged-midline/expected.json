@@ -1,0 +1,14 @@
+{
+  "vector": "zip-damaged-midline",
+  "events": "events.zip",
+  "oracle": "Hand calculation from spec IN-12.",
+  "brief_states": [
+    "Spec IN-12: the incomplete text after the last LF before the damage is dropped, is not counted as a record, and raises no TRUNCATED_RECORD."
+  ],
+  "hand_derived": [
+    "An invalid block at a full-flush boundary 40 bytes into line 20: lines 1 to 19 are replayed and line 20's fragment is dropped, so the result equals zip-truncated-late's."
+  ],
+  "same_as": "zip-truncated-late",
+  "set": {},
+  "strict": "MISSING_APPLICATION_END"
+}

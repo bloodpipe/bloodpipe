@@ -1,0 +1,24 @@
+{
+  "vector": "invalid-version",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-08.",
+  "brief_states": [
+    "Spec RP-08: a Spark Version outside the grammar gives a null spark_version and an informational INVALID_VERSION; the record stays valid and the report is not partial."
+  ],
+  "hand_derived": [
+    "Line 1 is a log start with Spark Version \"v4.1.4\" (a leading letter): spark_version null, no UNTESTED_VERSION (no known version). coverage.records 23."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "INVALID_VERSION",
+        "side": "input",
+        "segment": 1,
+        "line": 1,
+        "count": 1
+      }
+    ]
+  }
+}

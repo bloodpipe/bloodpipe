@@ -1,0 +1,12 @@
+{
+  "vector": "pretty-printed",
+  "events": "events",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Research R4: a pretty-printed multi-line document (first nonblank line { alone) is refused."
+  ],
+  "hand_derived": [
+    "An application start written with indent 2."
+  ],
+  "error": "UNSUPPORTED_FORMAT"
+}

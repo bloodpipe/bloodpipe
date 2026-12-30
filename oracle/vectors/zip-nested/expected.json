@@ -1,0 +1,12 @@
+{
+  "vector": "zip-nested",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "data-model.md ArchiveMember: a candidate named .zip is NESTED_ARCHIVE."
+  ],
+  "hand_derived": [
+    "Member application_1_0001.zip."
+  ],
+  "error": "NESTED_ARCHIVE"
+}

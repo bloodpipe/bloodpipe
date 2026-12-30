@@ -1,0 +1,12 @@
+{
+  "vector": "json-array",
+  "events": "events",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Brief section 10 and research R4: a JSON array is refused as unsupported."
+  ],
+  "hand_derived": [
+    "The file's first byte is ["
+  ],
+  "error": "UNSUPPORTED_FORMAT"
+}

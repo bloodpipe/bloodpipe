@@ -1,0 +1,13 @@
+{
+  "vector": "bom-start",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-01.",
+  "brief_states": [
+    "Spec IN-01: a UTF-8 byte order mark is accepted at byte 0."
+  ],
+  "hand_derived": [
+    "B preceded by a byte order mark: every value is B's."
+  ],
+  "same_as": "baseline-b",
+  "set": {}
+}

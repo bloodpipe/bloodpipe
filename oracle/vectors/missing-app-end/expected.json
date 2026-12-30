@@ -1,0 +1,28 @@
+{
+  "vector": "missing-app-end",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Spec FR-01.1 and RP-06: a missing application end leaves runtime_ms null and marks partial."
+  ],
+  "hand_derived": [
+    "B without line 22: coverage.records 21.",
+    "--strict gives MISSING_APPLICATION_END."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 21,
+    "result.runtime_ms": null,
+    "warnings": [
+      {
+        "code": "MISSING_APPLICATION_END",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "MISSING_APPLICATION_END"
+}

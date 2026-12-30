@@ -1,0 +1,462 @@
+{
+  "vector": "many-stages",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief section 5 (ranking and --top) and spec FR-01.6.",
+  "brief_states": [
+    "Section 5: rank by duration descending, then stage ID and attempt ascending; untimed rows follow timed rows; --top limits returned rows, never totals; emit total and omitted counts."
+  ],
+  "hand_derived": [
+    "Seven stage attempts with no tasks: 0.0 (1000 to 2000, 1000 ms), 1.0 (1000 to 4000, 3000 ms, failed), 2.0 (2000 ms), 3.0 (3000 ms), 4.0 (1000 to 1500, 500 ms), 1.1 (4000 to 4500, 500 ms), and 5.0 (completed at 5000 with no submission time: untimed, succeeded, not a defect).",
+    "Ranking: 1.0 and 3.0 (3000, tie broken by stage ID), 2.0 (2000), 0.0 (1000), 1.1 and 4.0 (500, tie broken by stage ID), then untimed 5.0.",
+    "Default --top 5: stage_count 7, stages_omitted 2 (4.0 and 5.0 omitted).",
+    "Application 500 to 6000: runtime_ms 5500. No task ends: task counts 0, every metric null with 0 samples.",
+    "--top 1 returns 1.0 only, stages_omitted 6; --top 100 returns all seven, stages_omitted 0.",
+    "--summary: the first three ranked rows, each with an empty standout (no non-zero values; a failed stage with no failed tasks has failed 0) and no findings.",
+    "coverage.records 18."
+  ],
+  "expect": {
+    "schema_version": "1.0",
+    "tool_version": "0.1.0",
+    "command": "analyse",
+    "status": "complete",
+    "result": {
+      "source": {
+        "family": "spark",
+        "spark_version": null,
+        "segments": 1,
+        "compacted": false
+      },
+      "settings": {
+        "spark.memory.fraction": null,
+        "spark.memory.storageFraction": null,
+        "spark.sql.shuffle.partitions": null,
+        "spark.default.parallelism": null,
+        "spark.executor.memory": null,
+        "spark.executor.cores": null,
+        "spark.executor.instances": null,
+        "spark.driver.memory": null,
+        "spark.speculation": null,
+        "spark.sql.adaptive.enabled": null,
+        "spark.dynamicAllocation.enabled": null
+      },
+      "coverage": {
+        "records": 18,
+        "ignored": 0,
+        "invalid": 0,
+        "unknown": 0
+      },
+      "runtime_ms": "5500",
+      "jobs": {
+        "succeeded": 1,
+        "failed": 0,
+        "unresolved": 0
+      },
+      "tasks": {
+        "success": 0,
+        "failed": 0,
+        "killed": 0,
+        "other": 0,
+        "speculative": 0
+      },
+      "metrics": {
+        "executor_run_ms": null,
+        "jvm_gc_ms": null,
+        "input_bytes": null,
+        "shuffle_read_bytes": null,
+        "shuffle_write_bytes": null,
+        "disk_spill_bytes": null,
+        "memory_spill_bytes": null,
+        "max_task_peak_execution_bytes": null
+      },
+      "samples": {
+        "executor_run_ms": 0,
+        "jvm_gc_ms": 0,
+        "input_bytes": 0,
+        "shuffle_read_bytes": 0,
+        "shuffle_write_bytes": 0,
+        "disk_spill_bytes": 0,
+        "memory_spill_bytes": 0,
+        "max_task_peak_execution_bytes": 0
+      },
+      "unmeasured_attempts": 0,
+      "stage_count": 7,
+      "stages_omitted": 2,
+      "stages": [
+        {
+          "stage_id": "1",
+          "attempt_id": "0",
+          "outcome": "failed",
+          "duration_ms": "3000",
+          "tasks": {
+            "success": 0,
+            "failed": 0,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": null,
+            "jvm_gc_ms": null,
+            "input_bytes": null,
+            "shuffle_read_bytes": null,
+            "shuffle_write_bytes": null,
+            "disk_spill_bytes": null,
+            "memory_spill_bytes": null,
+            "max_task_peak_execution_bytes": null
+          },
+          "samples": {
+            "executor_run_ms": 0,
+            "jvm_gc_ms": 0,
+            "input_bytes": 0,
+            "shuffle_read_bytes": 0,
+            "shuffle_write_bytes": 0,
+            "disk_spill_bytes": 0,
+            "memory_spill_bytes": 0,
+            "max_task_peak_execution_bytes": 0
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 0,
+          "median_ms": null,
+          "max_ms": null,
+          "slowest_tasks": []
+        },
+        {
+          "stage_id": "3",
+          "attempt_id": "0",
+          "outcome": "succeeded",
+          "duration_ms": "3000",
+          "tasks": {
+            "success": 0,
+            "failed": 0,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": null,
+            "jvm_gc_ms": null,
+            "input_bytes": null,
+            "shuffle_read_bytes": null,
+            "shuffle_write_bytes": null,
+            "disk_spill_bytes": null,
+            "memory_spill_bytes": null,
+            "max_task_peak_execution_bytes": null
+          },
+          "samples": {
+            "executor_run_ms": 0,
+            "jvm_gc_ms": 0,
+            "input_bytes": 0,
+            "shuffle_read_bytes": 0,
+            "shuffle_write_bytes": 0,
+            "disk_spill_bytes": 0,
+            "memory_spill_bytes": 0,
+            "max_task_peak_execution_bytes": 0
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 0,
+          "median_ms": null,
+          "max_ms": null,
+          "slowest_tasks": []
+        },
+        {
+          "stage_id": "2",
+          "attempt_id": "0",
+          "outcome": "succeeded",
+          "duration_ms": "2000",
+          "tasks": {
+            "success": 0,
+            "failed": 0,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": null,
+            "jvm_gc_ms": null,
+            "input_bytes": null,
+            "shuffle_read_bytes": null,
+            "shuffle_write_bytes": null,
+            "disk_spill_bytes": null,
+            "memory_spill_bytes": null,
+            "max_task_peak_execution_bytes": null
+          },
+          "samples": {
+            "executor_run_ms": 0,
+            "jvm_gc_ms": 0,
+            "input_bytes": 0,
+            "shuffle_read_bytes": 0,
+            "shuffle_write_bytes": 0,
+            "disk_spill_bytes": 0,
+            "memory_spill_bytes": 0,
+            "max_task_peak_execution_bytes": 0
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 0,
+          "median_ms": null,
+          "max_ms": null,
+          "slowest_tasks": []
+        },
+        {
+          "stage_id": "0",
+          "attempt_id": "0",
+          "outcome": "succeeded",
+          "duration_ms": "1000",
+          "tasks": {
+            "success": 0,
+            "failed": 0,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": null,
+            "jvm_gc_ms": null,
+            "input_bytes": null,
+            "shuffle_read_bytes": null,
+            "shuffle_write_bytes": null,
+            "disk_spill_bytes": null,
+            "memory_spill_bytes": null,
+            "max_task_peak_execution_bytes": null
+          },
+          "samples": {
+            "executor_run_ms": 0,
+            "jvm_gc_ms": 0,
+            "input_bytes": 0,
+            "shuffle_read_bytes": 0,
+            "shuffle_write_bytes": 0,
+            "disk_spill_bytes": 0,
+            "memory_spill_bytes": 0,
+            "max_task_peak_execution_bytes": 0
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 0,
+          "median_ms": null,
+          "max_ms": null,
+          "slowest_tasks": []
+        },
+        {
+          "stage_id": "1",
+          "attempt_id": "1",
+          "outcome": "succeeded",
+          "duration_ms": "500",
+          "tasks": {
+            "success": 0,
+            "failed": 0,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": null,
+            "jvm_gc_ms": null,
+            "input_bytes": null,
+            "shuffle_read_bytes": null,
+            "shuffle_write_bytes": null,
+            "disk_spill_bytes": null,
+            "memory_spill_bytes": null,
+            "max_task_peak_execution_bytes": null
+          },
+          "samples": {
+            "executor_run_ms": 0,
+            "jvm_gc_ms": 0,
+            "input_bytes": 0,
+            "shuffle_read_bytes": 0,
+            "shuffle_write_bytes": 0,
+            "disk_spill_bytes": 0,
+            "memory_spill_bytes": 0,
+            "max_task_peak_execution_bytes": 0
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 0,
+          "median_ms": null,
+          "max_ms": null,
+          "slowest_tasks": []
+        }
+      ],
+      "findings_omitted": 0,
+      "findings": []
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  },
+  "views": [
+    {
+      "args": [
+        "--top",
+        "1"
+      ],
+      "same_as_tolerant": true,
+      "set": {
+        "result.stages_omitted": 6
+      },
+      "slice": {
+        "result.stages": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "args": [
+        "--top",
+        "100"
+      ],
+      "same_as_tolerant": true,
+      "set": {
+        "result.stages_omitted": 0,
+        "result.stages.5": {
+          "stage_id": "4",
+          "attempt_id": "0",
+          "outcome": "succeeded",
+          "duration_ms": "500",
+          "tasks": {
+            "success": 0,
+            "failed": 0,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": null,
+            "jvm_gc_ms": null,
+            "input_bytes": null,
+            "shuffle_read_bytes": null,
+            "shuffle_write_bytes": null,
+            "disk_spill_bytes": null,
+            "memory_spill_bytes": null,
+            "max_task_peak_execution_bytes": null
+          },
+          "samples": {
+            "executor_run_ms": 0,
+            "jvm_gc_ms": 0,
+            "input_bytes": 0,
+            "shuffle_read_bytes": 0,
+            "shuffle_write_bytes": 0,
+            "disk_spill_bytes": 0,
+            "memory_spill_bytes": 0,
+            "max_task_peak_execution_bytes": 0
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 0,
+          "median_ms": null,
+          "max_ms": null,
+          "slowest_tasks": []
+        },
+        "result.stages.6": {
+          "stage_id": "5",
+          "attempt_id": "0",
+          "outcome": "succeeded",
+          "duration_ms": null,
+          "tasks": {
+            "success": 0,
+            "failed": 0,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": null,
+            "jvm_gc_ms": null,
+            "input_bytes": null,
+            "shuffle_read_bytes": null,
+            "shuffle_write_bytes": null,
+            "disk_spill_bytes": null,
+            "memory_spill_bytes": null,
+            "max_task_peak_execution_bytes": null
+          },
+          "samples": {
+            "executor_run_ms": 0,
+            "jvm_gc_ms": 0,
+            "input_bytes": 0,
+            "shuffle_read_bytes": 0,
+            "shuffle_write_bytes": 0,
+            "disk_spill_bytes": 0,
+            "memory_spill_bytes": 0,
+            "max_task_peak_execution_bytes": 0
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 0,
+          "median_ms": null,
+          "max_ms": null,
+          "slowest_tasks": []
+        }
+      }
+    },
+    {
+      "args": [
+        "--summary"
+      ],
+      "expect": {
+        "schema_version": "1.0",
+        "tool_version": "0.1.0",
+        "command": "analyse",
+        "status": "complete",
+        "result": {
+          "coverage": {
+            "records": 18,
+            "ignored": 0,
+            "invalid": 0,
+            "unknown": 0
+          },
+          "runtime_ms": "5500",
+          "jobs": {
+            "succeeded": 1,
+            "failed": 0,
+            "unresolved": 0
+          },
+          "tasks": {
+            "success": 0,
+            "failed": 0,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "unmeasured_attempts": 0,
+          "metrics": {
+            "executor_run_ms": null,
+            "jvm_gc_ms": null,
+            "input_bytes": null,
+            "shuffle_read_bytes": null,
+            "shuffle_write_bytes": null,
+            "disk_spill_bytes": null,
+            "memory_spill_bytes": null,
+            "max_task_peak_execution_bytes": null
+          },
+          "stage_count": 7,
+          "longest_stages": [
+            {
+              "stage_id": "1",
+              "attempt_id": "0",
+              "outcome": "failed",
+              "duration_ms": "3000",
+              "standout": {},
+              "findings": []
+            },
+            {
+              "stage_id": "3",
+              "attempt_id": "0",
+              "outcome": "succeeded",
+              "duration_ms": "3000",
+              "standout": {},
+              "findings": []
+            },
+            {
+              "stage_id": "2",
+              "attempt_id": "0",
+              "outcome": "succeeded",
+              "duration_ms": "2000",
+              "standout": {},
+              "findings": []
+            }
+          ],
+          "finding_counts": {},
+          "warning_counts": {}
+        },
+        "warnings": [],
+        "warnings_omitted": 0,
+        "error": null
+      }
+    }
+  ]
+}

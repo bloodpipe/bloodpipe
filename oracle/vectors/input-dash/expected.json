@@ -1,0 +1,13 @@
+{
+  "vector": "input-dash",
+  "events": null,
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec clarification: a lone - is a path, refused with UNSUPPORTED_INPUT."
+  ],
+  "hand_derived": [
+    "The literal path -."
+  ],
+  "error": "UNSUPPORTED_INPUT",
+  "input_literal": "-"
+}

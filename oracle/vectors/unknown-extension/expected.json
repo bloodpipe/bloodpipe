@@ -1,0 +1,16 @@
+{
+  "vector": "unknown-extension",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief AC-03 and spec US2 scenario 5.",
+  "brief_states": [
+    "AC-03: an unknown extension event alongside a complete standard run is informational; spec: counted in coverage.unknown, no warning, status complete."
+  ],
+  "hand_derived": [
+    "B with an unknown event inserted at line 23: coverage.records 23, unknown 1."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 23,
+    "result.coverage.unknown": 1
+  }
+}

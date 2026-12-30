@@ -1,0 +1,12 @@
+{
+  "vector": "zip-size-overrun",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-12: decoding more bytes than declared is corruption."
+  ],
+  "hand_derived": [
+    "The declared size is one byte short of B's."
+  ],
+  "error": "CORRUPT_ARCHIVE"
+}

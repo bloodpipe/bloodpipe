@@ -1,0 +1,12 @@
+{
+  "vector": "zip-crc-mismatch",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-12: a CRC mismatch on cleanly decoded data is CORRUPT_ARCHIVE."
+  ],
+  "hand_derived": [
+    "The central directory's CRC has its low bit flipped."
+  ],
+  "error": "CORRUPT_ARCHIVE"
+}

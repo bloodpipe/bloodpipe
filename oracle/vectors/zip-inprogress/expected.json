@@ -1,0 +1,14 @@
+{
+  "vector": "zip-inprogress",
+  "events": "events.zip",
+  "oracle": "Hand calculation from spec IN-13 and edge cases.",
+  "brief_states": [
+    "Spec edge cases: a ZIP's event member named with .inprogress gives IN_PROGRESS_INPUT, as for a plain file."
+  ],
+  "hand_derived": [
+    "B as member application_1_0001.inprogress: as the plain inprogress vector."
+  ],
+  "same_as": "inprogress",
+  "set": {},
+  "strict": "IN_PROGRESS_INPUT"
+}

@@ -1,0 +1,14 @@
+{
+  "vector": "zip-macos",
+  "events": "events.zip",
+  "oracle": "Hand calculation from spec IN-13.",
+  "brief_states": [
+    "Spec IN-13: a ZIP holding one plain event file gives a report byte-identical to the file read directly."
+  ],
+  "hand_derived": [
+    "B in logs/, with logs/.DS_Store, __MACOSX/ AppleDouble members, directory entries and an appstatus_ sidecar, all ignored.",
+    "Every value is B's."
+  ],
+  "same_as": "baseline-b",
+  "set": {}
+}

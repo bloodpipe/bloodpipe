@@ -1,0 +1,27 @@
+{
+  "vector": "app-start-conflict",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Spec RP-05: a second start with the same identity (both App IDs present) and a different Timestamp is CONFLICTING_EVENT, first kept."
+  ],
+  "hand_derived": [
+    "Line 23 repeats the application start at 100500: runtime_ms stays 12000. coverage.records 23.",
+    "--strict gives CONFLICTING_EVENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "CONFLICTING_EVENT",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CONFLICTING_EVENT"
+}

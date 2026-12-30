@@ -1,0 +1,12 @@
+{
+  "vector": "zip-unsafe-drive",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-10: a drive letter is unsafe."
+  ],
+  "hand_derived": [
+    "Second member C:/evil."
+  ],
+  "error": "UNSAFE_ARCHIVE_MEMBER"
+}

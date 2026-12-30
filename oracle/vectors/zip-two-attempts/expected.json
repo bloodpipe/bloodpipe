@@ -1,0 +1,12 @@
+{
+  "vector": "zip-two-attempts",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-09: two candidate event files give AMBIGUOUS_ARCHIVE."
+  ],
+  "hand_derived": [
+    "Two attempts at the root."
+  ],
+  "error": "AMBIGUOUS_ARCHIVE"
+}

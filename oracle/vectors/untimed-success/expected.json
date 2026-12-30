@@ -1,0 +1,77 @@
+{
+  "vector": "untimed-success",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Spec FR-05.4: a successful attempt without a usable duration marks partial with UNTIMED_SUCCESS and withholds LONG_TASK_TAIL.",
+    "Spec clarification: a task is timed only with a nonzero Finish Time no earlier than its launch."
+  ],
+  "hand_derived": [
+    "Task 0's end has Finish Time 0: still a success with measured metrics (totals and samples are B's), but not a winner.",
+    "Winners are tasks 1 to 7: median of 1000 x 6 and 8000 is 1000, max 8000, duration_samples 7; slowest_tasks 7, 1, 2, 3, 4; only DISK_SPILL remains.",
+    "--strict gives UNTIMED_SUCCESS."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.stages.0.duration_samples": 7,
+    "result.stages.0.slowest_tasks": [
+      {
+        "task_id": "7",
+        "index": "7",
+        "attempt": "0",
+        "duration_ms": "8000",
+        "speculative": false
+      },
+      {
+        "task_id": "1",
+        "index": "1",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      },
+      {
+        "task_id": "2",
+        "index": "2",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      },
+      {
+        "task_id": "3",
+        "index": "3",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      },
+      {
+        "task_id": "4",
+        "index": "4",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      }
+    ],
+    "result.findings": [
+      {
+        "code": "DISK_SPILL",
+        "stage_id": "7",
+        "attempt_id": "0",
+        "evidence": {
+          "disk_spill_bytes": "4096",
+          "measured_attempts": 8
+        }
+      }
+    ],
+    "warnings": [
+      {
+        "code": "UNTIMED_SUCCESS",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "UNTIMED_SUCCESS"
+}

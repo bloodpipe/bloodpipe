@@ -1,0 +1,12 @@
+{
+  "vector": "codec-conflict",
+  "events": "events.zst",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Research R4: a codec suffix on content that is none of the codecs is CODEC_CONFLICT."
+  ],
+  "hand_derived": [
+    "B's plain text named events.zst."
+  ],
+  "error": "CODEC_CONFLICT"
+}

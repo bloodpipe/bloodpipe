@@ -1,0 +1,2 @@
+{"Event":"SparkListenerLogStart","Spark Version":"4.1.4"}
+{"Event":"SparkListenerEnvironmentUpdate","JVM Information":{"Java Version":"17.0.0 (synthetic)"},"Spark Properties":{"spark.sql.shuffle.partitions":"16"},"Hadoop Properties":{},"System Properties":{"spark.executor.memory":"99g","user.name":"CANARY-USER"},"Metrics Properties":{},"Classpath Entries":{}}

@@ -1,0 +1,12 @@
+{
+  "vector": "ambiguous-application-first",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec RP-05 and research R12 item 11: a non-identical second start where either start lacks an App ID is AMBIGUOUS_APPLICATION, whichever start lacks it."
+  ],
+  "hand_derived": [
+    "Line 1 is an application start with no App ID; line 23 is one with App ID app-synthetic-0001 and the same timestamp."
+  ],
+  "error": "AMBIGUOUS_APPLICATION"
+}

@@ -1,0 +1,46 @@
+{
+  "vector": "killed-no-metrics",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from the owner decision of 30 December 2026 (unmeasured attempts) and section 12 variant R.",
+  "brief_states": [
+    "Brief accepted change (owner decisions on slice 001): a task end with no Task Metrics counts towards task outcomes but is unmeasured; totals and sample counts cover measured attempts only; the report shows how many terminal attempts had no metrics.",
+    "Spec US1 scenario 12 and FR-01.4a: unmeasured_attempts 1 at application and stage scope, status complete."
+  ],
+  "hand_derived": [
+    "Variant R with task 8's Task Metrics removed: nine terminal attempts (8 success, 1 killed), as in R.",
+    "Metric totals cover the eight measured attempts only, so they equal B's: executor_run_ms 15000 (not R's 19000), shuffle_read_bytes 800 (not 900), disk_spill_bytes 4096.",
+    "Every sample count is 8 (not R's 9) at both scopes; DISK_SPILL measured_attempts 8.",
+    "tasks.speculative 1 (task 8's flag is true), as in R; durations and LONG_TASK_TAIL as in B.",
+    "coverage.records 24, as in R."
+  ],
+  "same_as": "variant-r",
+  "set": {
+    "result.metrics.executor_run_ms": "15000",
+    "result.metrics.shuffle_read_bytes": "800",
+    "result.samples": {
+      "executor_run_ms": 8,
+      "jvm_gc_ms": 8,
+      "input_bytes": 8,
+      "shuffle_read_bytes": 8,
+      "shuffle_write_bytes": 8,
+      "disk_spill_bytes": 8,
+      "memory_spill_bytes": 8,
+      "max_task_peak_execution_bytes": 8
+    },
+    "result.unmeasured_attempts": 1,
+    "result.stages.0.metrics.executor_run_ms": "15000",
+    "result.stages.0.metrics.shuffle_read_bytes": "800",
+    "result.stages.0.samples": {
+      "executor_run_ms": 8,
+      "jvm_gc_ms": 8,
+      "input_bytes": 8,
+      "shuffle_read_bytes": 8,
+      "shuffle_write_bytes": 8,
+      "disk_spill_bytes": 8,
+      "memory_spill_bytes": 8,
+      "max_task_peak_execution_bytes": 8
+    },
+    "result.stages.0.unmeasured_attempts": 1,
+    "result.findings.0.evidence.measured_attempts": 8
+  }
+}

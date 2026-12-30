@@ -1,0 +1,12 @@
+{
+  "vector": "input-missing",
+  "events": "absent.jsonl",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec clarification: a missing path gives INPUT_NOT_FOUND, exit 3."
+  ],
+  "hand_derived": [
+    "The path absent.jsonl does not exist in this folder."
+  ],
+  "error": "INPUT_NOT_FOUND"
+}

@@ -1,0 +1,29 @@
+{
+  "vector": "form-feed-line",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-04 to IN-06 and registry.md.",
+  "brief_states": [
+    "Spec IN-01: a blank line holds only spaces, tabs and CR; anything else is a record."
+  ],
+  "hand_derived": [
+    "Line 23 holds a single form feed: not blank, not JSON, so invalid.",
+    "The rejected record changes no total: every other value is B's.",
+    "coverage.records 23; --strict gives INVALID_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "INVALID_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "INVALID_RECORD"
+}

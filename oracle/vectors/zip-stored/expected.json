@@ -1,0 +1,14 @@
+{
+  "vector": "zip-stored",
+  "events": "events.zip",
+  "oracle": "Hand calculation from spec IN-13.",
+  "brief_states": [
+    "Spec IN-13: a ZIP holding one plain event file gives a report byte-identical to the file read directly."
+  ],
+  "hand_derived": [
+    "B as one Stored member.",
+    "Every value is B's."
+  ],
+  "same_as": "baseline-b",
+  "set": {}
+}

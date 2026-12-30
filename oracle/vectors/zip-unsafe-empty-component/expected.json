@@ -1,0 +1,12 @@
+{
+  "vector": "zip-unsafe-empty-component",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-10: an empty component is unsafe."
+  ],
+  "hand_derived": [
+    "Second member logs//evil."
+  ],
+  "error": "UNSAFE_ARCHIVE_MEMBER"
+}

@@ -1,0 +1,12 @@
+{
+  "vector": "zip-declared-huge",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-11: a declared decoded size above 64 GiB gives RESOURCE_LIMIT before decoding, exit 6."
+  ],
+  "hand_derived": [
+    "A ZIP64 uncompressed size of 64 GiB + 1."
+  ],
+  "error": "RESOURCE_LIMIT"
+}

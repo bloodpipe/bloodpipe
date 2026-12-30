@@ -1,0 +1,14 @@
+{
+  "vector": "zip-folder",
+  "events": "events.zip",
+  "oracle": "Hand calculation from spec IN-13.",
+  "brief_states": [
+    "Spec IN-13: a ZIP holding one plain event file gives a report byte-identical to the file read directly."
+  ],
+  "hand_derived": [
+    "B inside one top-level folder, with its directory entry.",
+    "Every value is B's."
+  ],
+  "same_as": "baseline-b",
+  "set": {}
+}

@@ -1,0 +1,12 @@
+{
+  "vector": "zip-deep",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-09: a candidate deeper than one folder gives UNSUPPORTED_LAYOUT."
+  ],
+  "hand_derived": [
+    "Member a/b/application_1_0001."
+  ],
+  "error": "UNSUPPORTED_LAYOUT"
+}

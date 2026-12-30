@@ -1,0 +1,80 @@
+{
+  "vector": "unknown-task-reason",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Section 11 and FR-01.3: an unknown reason counts as other, raises UNKNOWN_TASK_END_REASON and marks partial."
+  ],
+  "hand_derived": [
+    "Task 3's end (line 15) has reason SomethingNew: success 7, other 1. Its metrics still count: totals and samples are B's, DISK_SPILL measured_attempts 8.",
+    "Seven winners: median 1000, max 8000, duration_samples 7, so no LONG_TASK_TAIL; slowest_tasks 7, 0, 1, 2, 4.",
+    "--strict gives UNKNOWN_TASK_END_REASON."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.tasks.success": 7,
+    "result.tasks.other": 1,
+    "result.stages.0.tasks.success": 7,
+    "result.stages.0.tasks.other": 1,
+    "result.stages.0.duration_samples": 7,
+    "result.stages.0.slowest_tasks": [
+      {
+        "task_id": "7",
+        "index": "7",
+        "attempt": "0",
+        "duration_ms": "8000",
+        "speculative": false
+      },
+      {
+        "task_id": "0",
+        "index": "0",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      },
+      {
+        "task_id": "1",
+        "index": "1",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      },
+      {
+        "task_id": "2",
+        "index": "2",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      },
+      {
+        "task_id": "4",
+        "index": "4",
+        "attempt": "0",
+        "duration_ms": "1000",
+        "speculative": false
+      }
+    ],
+    "result.findings": [
+      {
+        "code": "DISK_SPILL",
+        "stage_id": "7",
+        "attempt_id": "0",
+        "evidence": {
+          "disk_spill_bytes": "4096",
+          "measured_attempts": 8
+        }
+      }
+    ],
+    "warnings": [
+      {
+        "code": "UNKNOWN_TASK_END_REASON",
+        "side": "input",
+        "segment": 1,
+        "line": 15,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "UNKNOWN_TASK_END_REASON"
+}

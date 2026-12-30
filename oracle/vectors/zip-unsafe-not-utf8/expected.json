@@ -1,0 +1,12 @@
+{
+  "vector": "zip-unsafe-not-utf8",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-10: a name that is not valid UTF-8 is unsafe."
+  ],
+  "hand_derived": [
+    "Second member name ends in 0xFF."
+  ],
+  "error": "UNSAFE_ARCHIVE_MEMBER"
+}

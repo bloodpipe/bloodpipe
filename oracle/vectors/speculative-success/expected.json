@@ -1,0 +1,21 @@
+{
+  "vector": "speculative-success",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec FR-05.1 (winner selection) and OQ-7.",
+  "brief_states": [
+    "Spec FR-05.1: one successful timed attempt per task index, the earliest finish, then the lowest task ID; superseded attempts are excluded.",
+    "Spec FR-05.3 and OQ-7: slowest_tasks lists winners only."
+  ],
+  "hand_derived": [
+    "Variant R with task 8's reason Success instead of TaskKilled: tasks 7 and 8 (index 7) both succeed and both finish at 109000.",
+    "The tie goes to the lower task ID, 7 (8000 ms), so task 8 (4000 ms) is not in the duration population or slowest_tasks; median 1000, max 8000 and LONG_TASK_TAIL are B's.",
+    "Outcomes: success 9, killed 0; speculative 1. Resource totals include task 8, as in R: executor_run_ms 19000, shuffle_read_bytes 900, samples 9."
+  ],
+  "same_as": "variant-r",
+  "set": {
+    "result.tasks.success": 9,
+    "result.tasks.killed": 0,
+    "result.stages.0.tasks.success": 9,
+    "result.stages.0.tasks.killed": 0
+  }
+}

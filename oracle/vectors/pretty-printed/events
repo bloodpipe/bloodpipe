@@ -1,0 +1,7 @@
+{
+  "Event": "SparkListenerApplicationStart",
+  "App Name": "synthetic",
+  "App ID": "app-synthetic-0001",
+  "Timestamp": 1000,
+  "User": "synthetic"
+}

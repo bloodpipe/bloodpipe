@@ -1,0 +1,16 @@
+{
+  "vector": "tested-version",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-10.",
+  "brief_states": [
+    "Spec RP-10: 3.5.10 and 4.1.4 are the tested matrix; a tested version raises nothing."
+  ],
+  "hand_derived": [
+    "B preceded by a SparkListenerLogStart for 4.1.4 at line 1: spark_version \"4.1.4\", no warning, coverage.records 23."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 23,
+    "result.source.spark_version": "4.1.4"
+  }
+}

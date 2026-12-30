@@ -1,0 +1,27 @@
+{
+  "vector": "conflicting-task-end",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Spec RP-04: a conflicting repeat keeps the first valid projection, emits CONFLICTING_EVENT and marks partial."
+  ],
+  "hand_derived": [
+    "Line 23 repeats task 7's end with Finish Time 109500: the first (109000) is kept, so every value is B's. coverage.records 23.",
+    "--strict gives CONFLICTING_EVENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "CONFLICTING_EVENT",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CONFLICTING_EVENT"
+}

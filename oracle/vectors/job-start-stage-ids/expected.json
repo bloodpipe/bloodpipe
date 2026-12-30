@@ -1,0 +1,25 @@
+{
+  "vector": "job-start-stage-ids",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from research R6 and spec RP-04.",
+  "brief_states": [
+    "Research R6: Stage IDs are validated and dropped, so job-start duplicate detection compares Job ID and Submission Time only."
+  ],
+  "hand_derived": [
+    "Line 23 repeats job 0's start (submitted 101000) with Stage IDs [7, 6] instead of [7]: an exact repeat of the projection, so DUPLICATE_EVENT (informational) at line 23, status complete.",
+    "coverage.records 23; every other value is B's."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "DUPLICATE_EVENT",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "vector": "zip-stored-flip",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-12 and research R16: one flipped digit in a Stored member stays valid JSON but fails the CRC; nothing is reported."
+  ],
+  "hand_derived": [
+    "The application end's 112000 is stored as 112001 under the original CRC."
+  ],
+  "error": "CORRUPT_ARCHIVE"
+}

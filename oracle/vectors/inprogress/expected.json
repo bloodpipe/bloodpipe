@@ -1,0 +1,26 @@
+{
+  "vector": "inprogress",
+  "events": "events.jsonl.inprogress",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Spec IN-03: a name ending in .inprogress marks the report partial with IN_PROGRESS_INPUT."
+  ],
+  "hand_derived": [
+    "B named events.jsonl.inprogress: every value is B's.",
+    "--strict gives IN_PROGRESS_INPUT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "warnings": [
+      {
+        "code": "IN_PROGRESS_INPUT",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "IN_PROGRESS_INPUT"
+}

@@ -1,0 +1,12 @@
+{
+  "vector": "zstd-content",
+  "events": "events",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Research R4: a Zstandard signature (28 B5 2F FD) is UNSUPPORTED_CODEC in this slice."
+  ],
+  "hand_derived": [
+    "The file named events starts with the Zstandard frame magic."
+  ],
+  "error": "UNSUPPORTED_CODEC"
+}

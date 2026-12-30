@@ -13,6 +13,7 @@
     "shuffle_read_bytes 0: both shuffle read counters are present with value 0, a measured zero.",
     "runtime_ms 5000 (15000 - 10000), not 4000 (two job-linked copies of the 2000 ms stage).",
     "Median of 1000 and 1500 is 1250; max 1500; fewer than eight samples and no spill or failure, so no findings.",
+    "settings all null, tasks.speculative 0 and unmeasured_attempts 0, as in baseline-b.",
     "coverage.records 12."
   ],
   "expect": {
@@ -22,10 +23,11 @@
     "status": "complete",
     "result": {
       "source": {"family": "spark", "spark_version": null, "segments": 1, "compacted": false},
+      "settings": {"spark.memory.fraction": null, "spark.memory.storageFraction": null, "spark.sql.shuffle.partitions": null, "spark.default.parallelism": null, "spark.executor.memory": null, "spark.executor.cores": null, "spark.executor.instances": null, "spark.driver.memory": null, "spark.speculation": null, "spark.sql.adaptive.enabled": null, "spark.dynamicAllocation.enabled": null},
       "coverage": {"records": 12, "ignored": 0, "invalid": 0, "unknown": 0},
       "runtime_ms": "5000",
       "jobs": {"succeeded": 2, "failed": 0, "unresolved": 0},
-      "tasks": {"success": 2, "failed": 0, "killed": 0, "other": 0},
+      "tasks": {"success": 2, "failed": 0, "killed": 0, "other": 0, "speculative": 0},
       "metrics": {
         "executor_run_ms": "2500", "jvm_gc_ms": "0", "input_bytes": "2000",
         "shuffle_read_bytes": "0", "shuffle_write_bytes": "100",
@@ -36,12 +38,13 @@
         "shuffle_read_bytes": 2, "shuffle_write_bytes": 2,
         "disk_spill_bytes": 2, "memory_spill_bytes": 2, "max_task_peak_execution_bytes": 2
       },
+      "unmeasured_attempts": 0,
       "stage_count": 1,
       "stages_omitted": 0,
       "stages": [
         {
           "stage_id": "3", "attempt_id": "0", "outcome": "succeeded", "duration_ms": "2000",
-          "tasks": {"success": 2, "failed": 0, "killed": 0, "other": 0},
+          "tasks": {"success": 2, "failed": 0, "killed": 0, "other": 0, "speculative": 0},
           "metrics": {
             "executor_run_ms": "2500", "jvm_gc_ms": "0", "input_bytes": "2000",
             "shuffle_read_bytes": "0", "shuffle_write_bytes": "100",
@@ -52,6 +55,7 @@
             "shuffle_read_bytes": 2, "shuffle_write_bytes": 2,
             "disk_spill_bytes": 2, "memory_spill_bytes": 2, "max_task_peak_execution_bytes": 2
           },
+          "unmeasured_attempts": 0,
           "duration_samples": 2,
           "median_ms": "1250",
           "max_ms": "1500",

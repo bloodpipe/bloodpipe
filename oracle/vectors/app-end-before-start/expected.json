@@ -1,0 +1,27 @@
+{
+  "vector": "app-end-before-start",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Spec FR-01.1 and data-model.md ApplicationState: an end before the start gives CONTRADICTORY_ENDPOINTS and a null runtime_ms."
+  ],
+  "hand_derived": [
+    "The application end is 99000, before the 100000 start.",
+    "--strict gives CONTRADICTORY_ENDPOINTS."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.runtime_ms": null,
+    "warnings": [
+      {
+        "code": "CONTRADICTORY_ENDPOINTS",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CONTRADICTORY_ENDPOINTS"
+}

@@ -1,0 +1,25 @@
+{
+  "vector": "settings-conflict",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from data-model.md Settings transitions.",
+  "brief_states": [
+    "data-model.md Settings: a later update that differs in any allowlisted value is CONFLICTING_EVENT (partial), first kept."
+  ],
+  "hand_derived": [
+    "As settings, but line 24's spark.sql.shuffle.partitions is \"200\": CONFLICTING_EVENT at line 24; the first update's \"16\" is kept."
+  ],
+  "same_as": "settings",
+  "set": {
+    "status": "partial",
+    "warnings": [
+      {
+        "code": "CONFLICTING_EVENT",
+        "side": "input",
+        "segment": 1,
+        "line": 24,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CONFLICTING_EVENT"
+}

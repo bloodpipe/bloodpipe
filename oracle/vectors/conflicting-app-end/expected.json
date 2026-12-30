@@ -1,0 +1,27 @@
+{
+  "vector": "conflicting-app-end",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "data-model.md ApplicationState: a second end with a different timestamp is CONFLICTING_EVENT (partial), first kept."
+  ],
+  "hand_derived": [
+    "Line 23 is an application end at 113000: runtime_ms stays 12000. coverage.records 23.",
+    "--strict gives CONFLICTING_EVENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "CONFLICTING_EVENT",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CONFLICTING_EVENT"
+}

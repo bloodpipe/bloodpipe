@@ -1,0 +1,12 @@
+{
+  "vector": "zip-local-mismatch",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec edge cases: a local header that disagrees with the central directory is CORRUPT_ARCHIVE."
+  ],
+  "hand_derived": [
+    "The local header names application_9_9999."
+  ],
+  "error": "CORRUPT_ARCHIVE"
+}

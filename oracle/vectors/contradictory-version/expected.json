@@ -1,0 +1,28 @@
+{
+  "vector": "contradictory-version",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Spec RP-08: two different valid versions mark the report partial with CONTRADICTORY_VERSION; the first is kept."
+  ],
+  "hand_derived": [
+    "Line 1 names 4.1.4 and line 24 names 3.5.10: spark_version \"4.1.4\" (tested, so no UNTESTED_VERSION). coverage.records 24.",
+    "--strict gives CONTRADICTORY_VERSION."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 24,
+    "result.source.spark_version": "4.1.4",
+    "warnings": [
+      {
+        "code": "CONTRADICTORY_VERSION",
+        "side": "input",
+        "segment": 1,
+        "line": 24,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CONTRADICTORY_VERSION"
+}

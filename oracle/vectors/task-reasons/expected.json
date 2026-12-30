@@ -1,0 +1,139 @@
+{
+  "vector": "task-reasons",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief section 11 and spec FR-01.3 (OQ-9).",
+  "brief_states": [
+    "Section 11 and FR-01.3: TaskResultLost is failed; TaskCommitDenied, Resubmitted and UnknownReason are other; none of them raises UNKNOWN_TASK_END_REASON.",
+    "Section 11: FAILED_ATTEMPTS when a stage attempt has one or more classified failures."
+  ],
+  "hand_derived": [
+    "Stage 0 attempt 0 (1000 to 2000) has four tasks of 500 ms with run time 100 each, ending TaskResultLost, UnknownReason, TaskCommitDenied and Resubmitted.",
+    "tasks: failed 1, other 3; executor_run_ms 400; every other counter a measured 0; samples 4.",
+    "No successful attempt: duration_samples 0, median and max null, slowest_tasks empty.",
+    "FAILED_ATTEMPTS failed_count 1, total_attempts 4. Application 1000 to 3000: runtime_ms 2000. coverage.records 14."
+  ],
+  "expect": {
+    "schema_version": "1.0",
+    "tool_version": "0.1.0",
+    "command": "analyse",
+    "status": "complete",
+    "result": {
+      "source": {
+        "family": "spark",
+        "spark_version": null,
+        "segments": 1,
+        "compacted": false
+      },
+      "settings": {
+        "spark.memory.fraction": null,
+        "spark.memory.storageFraction": null,
+        "spark.sql.shuffle.partitions": null,
+        "spark.default.parallelism": null,
+        "spark.executor.memory": null,
+        "spark.executor.cores": null,
+        "spark.executor.instances": null,
+        "spark.driver.memory": null,
+        "spark.speculation": null,
+        "spark.sql.adaptive.enabled": null,
+        "spark.dynamicAllocation.enabled": null
+      },
+      "coverage": {
+        "records": 14,
+        "ignored": 0,
+        "invalid": 0,
+        "unknown": 0
+      },
+      "runtime_ms": "2000",
+      "jobs": {
+        "succeeded": 1,
+        "failed": 0,
+        "unresolved": 0
+      },
+      "tasks": {
+        "success": 0,
+        "failed": 1,
+        "killed": 0,
+        "other": 3,
+        "speculative": 0
+      },
+      "metrics": {
+        "executor_run_ms": "400",
+        "jvm_gc_ms": "0",
+        "input_bytes": "0",
+        "shuffle_read_bytes": "0",
+        "shuffle_write_bytes": "0",
+        "disk_spill_bytes": "0",
+        "memory_spill_bytes": "0",
+        "max_task_peak_execution_bytes": "0"
+      },
+      "samples": {
+        "executor_run_ms": 4,
+        "jvm_gc_ms": 4,
+        "input_bytes": 4,
+        "shuffle_read_bytes": 4,
+        "shuffle_write_bytes": 4,
+        "disk_spill_bytes": 4,
+        "memory_spill_bytes": 4,
+        "max_task_peak_execution_bytes": 4
+      },
+      "unmeasured_attempts": 0,
+      "stage_count": 1,
+      "stages_omitted": 0,
+      "stages": [
+        {
+          "stage_id": "0",
+          "attempt_id": "0",
+          "outcome": "succeeded",
+          "duration_ms": "1000",
+          "tasks": {
+            "success": 0,
+            "failed": 1,
+            "killed": 0,
+            "other": 3,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": "400",
+            "jvm_gc_ms": "0",
+            "input_bytes": "0",
+            "shuffle_read_bytes": "0",
+            "shuffle_write_bytes": "0",
+            "disk_spill_bytes": "0",
+            "memory_spill_bytes": "0",
+            "max_task_peak_execution_bytes": "0"
+          },
+          "samples": {
+            "executor_run_ms": 4,
+            "jvm_gc_ms": 4,
+            "input_bytes": 4,
+            "shuffle_read_bytes": 4,
+            "shuffle_write_bytes": 4,
+            "disk_spill_bytes": 4,
+            "memory_spill_bytes": 4,
+            "max_task_peak_execution_bytes": 4
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 0,
+          "median_ms": null,
+          "max_ms": null,
+          "slowest_tasks": []
+        }
+      ],
+      "findings_omitted": 0,
+      "findings": [
+        {
+          "code": "FAILED_ATTEMPTS",
+          "stage_id": "0",
+          "attempt_id": "0",
+          "evidence": {
+            "failed_count": 1,
+            "total_attempts": 4
+          }
+        }
+      ]
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  }
+}

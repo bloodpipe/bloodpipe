@@ -1,158 +1,88 @@
 # Open questions
 
-These are places where the brief (revision 1.0) does not fix a value that the
-oracle needs. For each one the oracle takes the most literal reading for now,
-and the vectors and reducer follow it. Resolve them in `/speckit.clarify` for
-slice 001 (or slice 003 for the diff questions), then update the affected
-`expected.json` by hand.
+This file records where the brief or slice 001's spec (`specs/001-analyse-plain-log/`) leaves a value open that the oracle needs. Closed questions keep their numbers, because `expected.json` files and the spec cite them. For an open question, the oracle takes the most literal reading for now, and the vectors and reducer follow it. To settle one, record the answer in the spec's Clarifications, then update the affected `expected.json` by hand.
 
-## Exercised by the current vectors
+## Closed by slice 001's clarifications
 
-### OQ-1: how a half-millisecond median is written
+Each of these was answered in `spec.md` Clarifications (session 2026-12-30). The oracle follows the answer:
 
-Section 11 allows half milliseconds; section 6 says durations are exact base-10
-strings and that only ratios and percentages take two decimal places. The
-options are:
+| OQ | Question | Answer | Where the oracle shows it |
+| --- | --- | --- | --- |
+| OQ-1 | How a half-millisecond median is written. | `"1000.5"`; a whole median stays `"1000"`. | `half-ms-median`. |
+| OQ-2 | Whether variant D is partial. | No: complete with one informational `DUPLICATE_EVENT`. | `variant-d`. |
+| OQ-3 | The sign of a positive difference. | Unchanged for now: no plus sign. Slice 003 owns `diff`. | `diffs/b-vs-c.json`. |
+| OQ-4 | Variant D's coverage counts. | `records` 25, `ignored` 0. | `variant-d`. |
+| OQ-5 | Whether a missing counter is a defect. | No: null total, fewer samples, no warning. | `variant-m`. |
+| OQ-6 | Which fields are identifiers. | `stage_id`, `attempt_id`, `task_id`, `index`, `attempt`, `slowest_task_id` are strings. | Every stage row. |
+| OQ-7 | Which attempts `slowest_tasks` lists. | Winners only. | `speculative-success`. |
+| OQ-8 | Counters the brief does not mention. | A measured zero (vector design). | Every section 12 vector. |
+| OQ-9 | Reasons outside the brief's list. | `TaskResultLost` failed; `UnknownReason` other with no warning; any other string other, `UNKNOWN_TASK_END_REASON`, partial. | `task-reasons`, `unknown-task-reason`. |
+| OQ-10 | The code registry. | `contracts/registry.md`. `INVALID_UTF8` is dropped: invalid UTF-8 makes one line invalid. | Every vector; `check.py` reads the messages from `registry.md`. |
+| OQ-11 | Validating `spark_version`. | The grammar in `data-model.md` `ApplicationState`; otherwise null and `INVALID_VERSION`. | `invalid-version`, `many-warnings`. |
+| OQ-12 | A terminal attempt with no `Task Metrics`. | Owner decision: unmeasured, counted in `unmeasured_attempts`, no effect on totals or samples. | `killed-no-metrics`. |
+| OQ-13 | Task starts. | Used, not ignored; an unmatched start marks partial. | `unmatched-task-start`, `mixed-attempt-ids`. |
+| OQ-14 | The diff shape. | Still slice 003's; the reducer emits only status, comparability, reasons and deltas. | `diffs/`. |
 
-- `"1000.5"`, the shortest exact decimal.
-- `"1000.50"`, matching the two-place format of ratios.
-- A pair of fields, such as whole milliseconds and a half flag.
+## Open
 
-**Chosen**: `"1000.5"`; a whole median stays `"1000"`. Used by
-`half-ms-median`. Already listed in `docs/plan.md`.
+These arose while implementing the clarified spec. Each states the reading the oracle takes.
 
-### OQ-2: whether variant D is partial
+### OQ-15: the order in which `--strict` detects defects
 
-Section 10 says exact repeats "count once and emit `DUPLICATE_EVENT`", and that
-only conflicting terminal records mark partial. Section 12 says D gives "the
-same results as R plus one duplicate warning". The options are:
+`registry.md` says located defects found while reading are detected in line order. Unlocated defects come after the last line: quarantines first, then registry row order. Three cases are not fixed by that:
 
-- Complete, with one warning.
-- Partial, because a duplicate is an integrity defect under section 10's
-  definition of a complete report.
+- **Task-record conflicts.** Bloodpipe's task store finds repeated and conflicting task records only in the end-of-input merge (data-model.md `TaskRecord`). Literally, those defects are found after the last line, not while reading. The oracle treats every located defect as found at its own line, whatever the internal moment. It also treats the deferred legacy records the same way, so `--strict` never depends on when the store merges.
+- **A fatal condition while reading.** An example is `MULTIPLE_APPLICATIONS` at line 23. The oracle gives `--strict` the first partial-marking defect on an earlier line, and otherwise the fatal code. Tolerant mode always gives the fatal code.
+- **`NO_USABLE_EVENTS`.** It is decided after the last line. The oracle places it after the located defects and before the quarantines and unlocated codes. `invalid-only` therefore gives `INVALID_RECORD` under `--strict`, and `NO_USABLE_EVENTS` without it.
 
-**Chosen**: complete. Both sentences read that way; the second option would
-also block `check` on any log with a repeated line.
+The alternative for the first case is to order task-record conflicts after every reading-time defect. That would change `--strict` on logs holding both kinds.
 
-### OQ-3: the sign of a positive difference
+### OQ-16: which ZIP refusal wins when several apply
 
-Section 6 says signed differences are exact base-10 strings; AC-06 and section
-12 write "+3,000 ms" and "+25.00%". The options are:
+`data-model.md` lists the archive rules but not their precedence across members. The oracle scans the central directory in order. For each member, it checks an unsafe name or symbolic link first (`UNSAFE_ARCHIVE_MEMBER`), then encryption, method or disk (`UNSUPPORTED_ARCHIVE`). The first offending member decides. The feature checks apply to ignored members too: a `.DS_Store` stored with bzip2 refuses the archive. The alternative is to check every member's name before any member's features, or to apply feature checks only to the event member.
 
-- `"3000"` and `"25.00"`, with the sign shown only when negative.
-- `"+3000"` and `"+25.00"`.
+### OQ-17: layout before ambiguity in a ZIP
 
-**Chosen**: no plus sign in JSON. Text mode can add one. Used by `b-vs-c`.
+A rolling log has two or more candidates. Counted first, it would be `AMBIGUOUS_ARCHIVE`, but spec IN-09 and T057 expect `UNSUPPORTED_LAYOUT`. The oracle therefore checks every candidate's layout (rolling name, or deeper than one folder) before counting candidates. `zip-rolling` depends on this.
 
-### OQ-4: variant D's coverage counts
+### OQ-18: case in nested-archive suffixes
 
-"The same results as R" cannot include `coverage.records`, which counts
-physical records, so D has 25 records to R's 24. The repeat could also be
-counted as `ignored`. The options are:
+`data-model.md` names `.zip`, `.jar`, `.tar`, `.tgz`, `.7z` and `.rar` without saying whether case matters. The oracle compares case-insensitively, so `EVENTS.ZIP` is nested. It treats codec suffixes (research R4) case-sensitively, as written. No vector tests either case.
 
-- `records` 25, `ignored` 0: the repeat is a recognised, used event type.
-- `records` 25, `ignored` 1: the repeat's payload goes unused.
+### OQ-19: a repeated log start with the same version
 
-**Chosen**: `records` 25, `ignored` 0. Section 6 defines `ignored` by event
-type ("recognised unused events"), and the section 10 event table lists which
-types those are.
+`SparkListenerLogStart` is metadata, not a lifecycle or terminal record, so spec RP-04's duplicate rule does not obviously apply. The oracle uses a repeat of the same valid version silently, with no `DUPLICATE_EVENT`. A differing valid version is `CONTRADICTORY_VERSION`. No vector repeats an identical version.
 
-### OQ-5: whether a missing counter is a defect
+### OQ-20: whether `finding_counts` includes findings beyond the cap
 
-Variant M drops one `Remote Bytes Read`. Section 11 says missing optional
-metrics do not invalidate wall time, and section 12 expects a null shuffle
-delta in a diff, which only exists if M is complete. Spark's own reader
-(`JsonProtocol.scala` v4.1.0, line 1340) treats `Remote Bytes Read` as
-required, so Spark 4.1.0 itself would not write or read variant M. The options
-are:
+`data-model.md` says each summary stage's `findings` includes codes beyond the 50-finding cap. It does not say whether `finding_counts` does. The oracle counts every finding, capped or not, so the counts agree with the per-stage codes. No vector has more than 50 findings.
 
-- Complete, no warning: the null total and the reduced sample count are the
-  only signals.
-- Complete with an informational warning such as `MISSING_METRIC`.
-- Invalid record, because Spark requires the field.
+### OQ-21: comparing two unknown task end reasons
 
-**Chosen**: complete, no warning. Section 12 rules out the third option.
+`data-model.md` stores `reason` as the `TaskReason` enumeration, so two different unrecognised strings map to the same value. The oracle therefore treats a repeat of a task end that differs only in which unknown reason it names as an exact repeat (`DUPLICATE_EVENT`), not a conflict. The alternative is to compare the raw strings. That would need Bloodpipe to keep reason text, which section 13 discourages.
 
-### OQ-6: identifiers as strings
+### OQ-22: a metric parent object of the wrong type
 
-Section 6 says identifiers are exact base-10 strings and counts are integers.
-It does not list which fields are identifiers. **Chosen**: `stage_id`,
-`attempt_id`, `task_id`, `index`, `attempt`, and `slowest_task_id` are strings;
-`duration_samples`, `measured_attempts`, `failed_count`, and `total_attempts`
-are integers. The alternative is to treat `index` and `attempt` as integers,
-since they are positions rather than identities.
+`data-model.md` lists `Input Metrics`, `Shuffle Read Metrics` and `Shuffle Write Metrics` as parents, not as approved keys. The oracle reads a non-object parent (for example `"Input Metrics": 5`) as "the counters inside are absent". The record stays valid and the affected totals become null. The alternative is to make the record invalid. No vector tests it.
 
-### OQ-7: which attempts `slowest_tasks` lists
+### OQ-23: how nesting depth is counted
 
-Section 6 says "successful timed attempts"; section 11 says maxima come from
-the winner population. They differ only when a task index has two successful
-attempts. **Chosen**: winners only, so `slowest_tasks[0]` agrees with `max_ms`.
-No current vector has two successes for one index; V03 needs one.
+Spec IN-04 refuses nesting deeper than 128 levels, and T010 accepts 128. The oracle counts the record's own object as level 1, so an object holding 127 nested arrays is accepted and one holding 128 is refused (`deep-nesting`). If `std.json.MAX_DEPTH` counts differently, the vector's two lines move by one level.
 
-### OQ-8: counters the brief does not mention
+### OQ-24: what `LEGACY_ATTEMPT_ID` counts
 
-Section 12 gives no value for GC time, input bytes, shuffle write, memory
-spill, or peak execution memory. **Chosen**: the vectors write a measured 0,
-as Spark writes every counter on every task end, so those totals are `"0"`
-with full sample counts. The alternative, leaving them out, would make them
-null with zero samples and test nothing else.
+The registry counts "each stage or task record read as attempt 0". The oracle counts exact repeats among them too, because each is still a record read as attempt 0. No vector has a repeat on the legacy path.
 
-## Not yet exercised
+### OQ-25: bytes after the end of a Deflate stream
 
-These affect the reducer but no current vector. Each needs a vector once the
-answer is settled.
+`data-model.md` covers clean data, damaged data and size or CRC mismatches. It does not cover a member whose Deflate stream ends cleanly before its declared compressed size, leaving extra bytes. The oracle treats that as `CORRUPT_ARCHIVE` (an inconsistent member). No vector tests it.
 
-### OQ-9: task end reasons outside the brief's list
+## Observations
 
-Section 11 names `Success`, `TaskKilled`, `ExceptionFailure`, `FetchFailed`,
-`ExecutorLostFailure`, `TaskCommitDenied`, and `Resubmitted`. Spark also writes
-`TaskResultLost` and `UnknownReason` (`JsonProtocol.scala` lines 1412 to 1422).
-**Chosen**: `TaskResultLost` is failed; `UnknownReason` is other, without a
-warning, because it is a known Spark reason. Any other string is other, warns
-`UNKNOWN_TASK_END_REASON`, and marks partial, per section 11. `docs/plan.md`
-already asks whether that partial status should block `check`.
+These need no decision, but tests and readers should know them:
 
-### OQ-10: the warning and error code registry
-
-Section 10 asks for one finite registry, but the brief names few codes:
-`DUPLICATE_EVENT`, `COMPACTED_SOURCE`, `AMBIGUOUS_ORDER`, `NO_USABLE_EVENTS`,
-and `RESOURCE_LIMIT`. The reducer uses these provisional names for the rest:
-
-- Warnings: `INVALID_RECORD`, `CONFLICTING_EVENT`, `UNKNOWN_TASK_END_REASON`,
-  `UNCLASSIFIED_JOB_RESULT`, `MISSING_APPLICATION_START`,
-  `MISSING_APPLICATION_END`, `CONTRADICTORY_ENDPOINTS`,
-  `CONTRADICTORY_VERSION`, `UNRESOLVED_JOB`, `UNRESOLVED_STAGE`,
-  `UNMATCHED_TASK_START`, and `UNTIMED_SUCCESS`.
-- Errors: `MULTIPLE_APPLICATIONS`, `AMBIGUOUS_APPLICATION`, and
-  `INVALID_UTF8`.
-
-Conditions detected only at end of input carry a null segment and line.
-
-### OQ-11: validating `spark_version`
-
-Section 6 requires "a validated numeric version with optional safe suffix".
-The grammar is not given. The reducer passes the string through unvalidated;
-every current vector has a null version.
-
-### OQ-12: a terminal attempt with no `Task Metrics`
-
-Spark omits `Task Metrics` when it is null (`JsonProtocol.scala` line 211).
-Section 11 says such an attempt still counts, and that a counter absent from
-any terminal attempt makes the full aggregate null. Read literally, one killed
-task without metrics nulls every total for its stage and the application.
-**Chosen**: the literal reading. The alternative is to exclude attempts with
-no metrics object from the aggregate while still counting them. V03 needs a
-vector for this.
-
-### OQ-13: task starts
-
-Section 10 gives `SparkListenerTaskStart` an action, so the reducer counts it
-as used, not ignored. Section 10 also says "unmatched observed starts" mark
-partial; the reducer applies that to a task start with no task end.
-
-### OQ-14: the diff shape
-
-Section 6 says a diff result holds both analysis results with five rows each,
-plus comparability, reasons, and deltas. The reducer emits only status,
-comparability, reasons, and deltas, which is what the brief's numbers test.
-The rest follows slice 003's spec.
+- **A first line of `{` alone is a format refusal.** Research R4 treats it as a pretty-printed document (`UNSUPPORTED_FORMAT`), even when the rest of the file is a normal log. A log whose first record is that truncated fragment is therefore refused, not reported as partial. `invalid-only` was redesigned to avoid it.
+- **`ARITHMETIC_OVERFLOW` cannot be reached from any input within the ceilings.** A total is at most 10 million task ends × (2^64 - 1), which is below 2^128. Medians and subtractions cannot overflow either. The code stays in the registry as a safety net, but no oracle vector can produce it; only Blood unit tests with injected values can.
+- **Codes no static vector produces:** `INPUT_UNREADABLE` (needs a permission change at run time), `INPUT_CHANGED` (needs a file that changes while it is read), `INTERNAL_ERROR`, `OUTPUT_FAILED` and `INTERRUPTED`. `USAGE` is tested through `baseline-b`'s views. Every other registry code has at least one vector.
+- **T057 suggests Python's `zipfile` for the central directory.** The reducer parses the central directory itself, because `zipfile` truncates names at the first NUL and rewrites path separators. Either would hide an unsafe name that spec IN-10 must refuse. It still uses `zlib` for Deflate, fed one byte at a time, as T006 asks.
+- **The summary sizes meet SO-06.** Over the 69 non-error summaries of the vectors, the median is under 1,024 bytes. `baseline-b`'s summary equals the 879-byte contract example byte for byte.

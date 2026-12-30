@@ -1,0 +1,31 @@
+{
+  "vector": "job-without-end",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Spec RP-06 and research R12 item 10: UNRESOLVED_JOB is one occurrence per unresolved job."
+  ],
+  "hand_derived": [
+    "Job 0's end (line 21) is replaced by a start for job 1: both jobs lack an end, so unresolved 2 and UNRESOLVED_JOB count 2.",
+    "--strict gives UNRESOLVED_JOB."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.jobs": {
+      "succeeded": 0,
+      "failed": 0,
+      "unresolved": 2
+    },
+    "warnings": [
+      {
+        "code": "UNRESOLVED_JOB",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 2
+      }
+    ]
+  },
+  "strict": "UNRESOLVED_JOB"
+}

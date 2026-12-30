@@ -1,0 +1,132 @@
+{
+  "vector": "speculative-counts",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from the accepted change after U0 (speculative count) and spec FR-01.3a.",
+  "brief_states": [
+    "Brief accepted change after U0: tasks gains speculative, the number of terminal attempts whose Task Info.Speculative is true, at application and stage scope.",
+    "Spec US1 scenario 14: one killed speculative and one successful speculative attempt give tasks.speculative 2 at both scopes; the outcome partition is separate."
+  ],
+  "hand_derived": [
+    "B plus task 8 (index 7, attempt 1, speculative, killed at 109000, 4000 ms, 100 shuffle bytes) and task 9 (index 6, attempt 1, speculative, Success, 101500 to 102500, 1000 ms, 100 shuffle bytes).",
+    "Outcomes: success 9 (B's 8 plus task 9), killed 1; speculative 2 overlaps them.",
+    "executor_run_ms 15000 + 4000 + 1000 = 20000; shuffle_read_bytes 800 + 100 + 100 = 1000; disk 4096; every sample count 10; DISK_SPILL measured_attempts 10.",
+    "Index 6's winner is task 6 (finish 102000, earlier than task 9's 102500), so the duration population, median, max, slowest_tasks and LONG_TASK_TAIL are B's.",
+    "coverage.records 26: B's 22 plus two task starts and two task ends."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 26,
+    "result.tasks": {
+      "success": 9,
+      "failed": 0,
+      "killed": 1,
+      "other": 0,
+      "speculative": 2
+    },
+    "result.metrics.executor_run_ms": "20000",
+    "result.metrics.shuffle_read_bytes": "1000",
+    "result.samples": {
+      "executor_run_ms": 10,
+      "jvm_gc_ms": 10,
+      "input_bytes": 10,
+      "shuffle_read_bytes": 10,
+      "shuffle_write_bytes": 10,
+      "disk_spill_bytes": 10,
+      "memory_spill_bytes": 10,
+      "max_task_peak_execution_bytes": 10
+    },
+    "result.stages.0.tasks": {
+      "success": 9,
+      "failed": 0,
+      "killed": 1,
+      "other": 0,
+      "speculative": 2
+    },
+    "result.stages.0.metrics.executor_run_ms": "20000",
+    "result.stages.0.metrics.shuffle_read_bytes": "1000",
+    "result.stages.0.samples": {
+      "executor_run_ms": 10,
+      "jvm_gc_ms": 10,
+      "input_bytes": 10,
+      "shuffle_read_bytes": 10,
+      "shuffle_write_bytes": 10,
+      "disk_spill_bytes": 10,
+      "memory_spill_bytes": 10,
+      "max_task_peak_execution_bytes": 10
+    },
+    "result.findings.0.evidence.measured_attempts": 10
+  },
+  "views": [
+    {
+      "args": [
+        "--summary"
+      ],
+      "note": "Standout in data-model.md order: shuffle_read_bytes 1000, disk_spill_bytes 4096, killed 1, speculative 2; input, shuffle write and memory spill are 0 and failed is 0, so they are omitted.",
+      "expect": {
+        "schema_version": "1.0",
+        "tool_version": "0.1.0",
+        "command": "analyse",
+        "status": "complete",
+        "result": {
+          "coverage": {
+            "records": 26,
+            "ignored": 0,
+            "invalid": 0,
+            "unknown": 0
+          },
+          "runtime_ms": "12000",
+          "jobs": {
+            "succeeded": 1,
+            "failed": 0,
+            "unresolved": 0
+          },
+          "tasks": {
+            "success": 9,
+            "failed": 0,
+            "killed": 1,
+            "other": 0,
+            "speculative": 2
+          },
+          "unmeasured_attempts": 0,
+          "metrics": {
+            "executor_run_ms": "20000",
+            "jvm_gc_ms": "0",
+            "input_bytes": "0",
+            "shuffle_read_bytes": "1000",
+            "shuffle_write_bytes": "0",
+            "disk_spill_bytes": "4096",
+            "memory_spill_bytes": "0",
+            "max_task_peak_execution_bytes": "0"
+          },
+          "stage_count": 1,
+          "longest_stages": [
+            {
+              "stage_id": "7",
+              "attempt_id": "0",
+              "outcome": "succeeded",
+              "duration_ms": "9000",
+              "standout": {
+                "shuffle_read_bytes": "1000",
+                "disk_spill_bytes": "4096",
+                "killed": 1,
+                "speculative": 2
+              },
+              "findings": [
+                "DISK_SPILL",
+                "LONG_TASK_TAIL"
+              ]
+            }
+          ],
+          "finding_counts": {
+            "DISK_SPILL": 1,
+            "LONG_TASK_TAIL": 1
+          },
+          "warning_counts": {}
+        },
+        "warnings": [],
+        "warnings_omitted": 0,
+        "error": null
+      }
+    }
+  ]
+}

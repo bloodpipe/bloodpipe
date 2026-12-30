@@ -1,0 +1,12 @@
+{
+  "vector": "zip-empty",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-09: no candidate gives NO_USABLE_EVENTS."
+  ],
+  "hand_derived": [
+    "Only .DS_Store and a __MACOSX/ directory entry."
+  ],
+  "error": "NO_USABLE_EVENTS"
+}

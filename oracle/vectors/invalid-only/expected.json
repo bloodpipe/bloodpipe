@@ -1,0 +1,15 @@
+{
+  "vector": "invalid-only",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec RP-07: invalid lines are not usable events.",
+    "Registry: --strict stops at the first partial-marking defect, found while reading."
+  ],
+  "hand_derived": [
+    "Line 1 is the incomplete object {\"Event\": and line 2 is not JSON: tolerant mode ends with NO_USABLE_EVENTS; --strict stops at line 1 with INVALID_RECORD.",
+    "A first line of { alone would instead be refused as a pretty-printed document (UNSUPPORTED_FORMAT, research R4), so the vector avoids it."
+  ],
+  "error": "NO_USABLE_EVENTS",
+  "strict": "INVALID_RECORD"
+}

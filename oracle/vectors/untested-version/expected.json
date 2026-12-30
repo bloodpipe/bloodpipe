@@ -1,0 +1,26 @@
+{
+  "vector": "untested-version",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from the owner decision on untested versions and spec RP-10.",
+  "brief_states": [
+    "Brief accepted change: a version outside the tested matrix carries an informational UNTESTED_VERSION warning, not partial.",
+    "Spec US1 scenario 13: Spark Version 3.4.1 gives spark_version \"3.4.1\", one UNTESTED_VERSION at its log-start record, status complete."
+  ],
+  "hand_derived": [
+    "B preceded by a SparkListenerLogStart at line 1; B moves to lines 2 to 23, so coverage.records 23."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 23,
+    "result.source.spark_version": "3.4.1",
+    "warnings": [
+      {
+        "code": "UNTESTED_VERSION",
+        "side": "input",
+        "segment": 1,
+        "line": 1,
+        "count": 1
+      }
+    ]
+  }
+}

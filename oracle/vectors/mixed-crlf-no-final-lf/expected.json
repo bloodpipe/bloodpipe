@@ -1,0 +1,13 @@
+{
+  "vector": "mixed-crlf-no-final-lf",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-01.",
+  "brief_states": [
+    "Spec IN-01 and edge cases: LF and CRLF are both accepted, mixed in one file; a complete final object needs no trailing newline."
+  ],
+  "hand_derived": [
+    "B with CRLF on odd-numbered lines, LF on even ones, and no final LF: every value is B's."
+  ],
+  "same_as": "baseline-b",
+  "set": {}
+}

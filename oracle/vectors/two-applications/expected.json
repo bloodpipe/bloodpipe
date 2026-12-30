@@ -1,0 +1,12 @@
+{
+  "vector": "two-applications",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "AC-03 and spec RP-05: two application starts with different identities, both with an App ID, end the run with MULTIPLE_APPLICATIONS, exit 3."
+  ],
+  "hand_derived": [
+    "Line 23 starts app-synthetic-0002. No partial-marking defect precedes it, so --strict gives the same error."
+  ],
+  "error": "MULTIPLE_APPLICATIONS"
+}

@@ -1,0 +1,26 @@
+{
+  "vector": "legacy-attempt-ids",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from the accepted change after U0 (legacy attempt IDs) and spec IN-07.",
+  "brief_states": [
+    "Brief accepted change: when no record carries Stage Attempt ID, every stage and task record defaults to attempt 0 and the report carries LEGACY_ATTEMPT_ID.",
+    "Registry: LEGACY_ATTEMPT_ID is informational, located at the first such record, one occurrence per stage or task record read as attempt 0."
+  ],
+  "hand_derived": [
+    "B with Stage Attempt ID removed from every stage and task record (and from the job start's Stage Infos).",
+    "18 records are read as attempt 0: one stage submitted, eight task starts, eight task ends, one stage completed. The first is line 3.",
+    "Every value is B's; status complete."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "warnings": [
+      {
+        "code": "LEGACY_ATTEMPT_ID",
+        "side": "input",
+        "segment": 1,
+        "line": 3,
+        "count": 18
+      }
+    ]
+  }
+}

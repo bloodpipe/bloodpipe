@@ -1,0 +1,12 @@
+{
+  "vector": "zip-unsafe-symlink",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-10: a symbolic-link mode is unsafe."
+  ],
+  "hand_derived": [
+    "Second member link with Unix mode 0120777."
+  ],
+  "error": "UNSAFE_ARCHIVE_MEMBER"
+}

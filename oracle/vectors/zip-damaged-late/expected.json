@@ -1,0 +1,26 @@
+{
+  "vector": "zip-damaged-late",
+  "events": "events.zip",
+  "oracle": "Hand calculation from spec IN-12.",
+  "brief_states": [
+    "Spec IN-12: structurally damaged Deflate data limits replay to the complete lines before the damage; with a useful event the report is partial with CORRUPT_ARCHIVE_DATA."
+  ],
+  "hand_derived": [
+    "All 22 of B's lines, a full-flush boundary, then a block of the invalid type 3: every line is replayed, so every value is B's plus CORRUPT_ARCHIVE_DATA (unlocated).",
+    "--strict gives CORRUPT_ARCHIVE_DATA."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "warnings": [
+      {
+        "code": "CORRUPT_ARCHIVE_DATA",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CORRUPT_ARCHIVE_DATA"
+}

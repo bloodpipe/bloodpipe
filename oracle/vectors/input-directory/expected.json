@@ -1,0 +1,12 @@
+{
+  "vector": "input-directory",
+  "events": "events.d",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec CLI-05: a directory is refused with UNSUPPORTED_INPUT, exit 3."
+  ],
+  "hand_derived": [
+    "The path names the directory events.d."
+  ],
+  "error": "UNSUPPORTED_INPUT"
+}

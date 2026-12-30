@@ -1,26 +1,57 @@
 #!/usr/bin/env python3
 """Independent reference reducer for Bloodpipe's test oracle.
 
-A small, readable implementation of brief sections 7 (deltas only), 10 and 11
-for one plain Spark listener JSON Lines file. It emits the section 6 envelope
-for `analyse` and the comparability, reasons and deltas of a `diff`.
+A small, readable implementation of brief sections 7 (deltas only), 10 and 11,
+as clarified by slice 001 (specs/001-analyse-plain-log: spec.md,
+data-model.md and contracts/), for one plain Spark listener JSON Lines file
+or a ZIP archive holding one. It emits the `analyse` envelope in the full,
+`--summary` and `--fields` views, with `--strict`, and the comparability,
+reasons and deltas of a `diff`.
 
 Python 3 standard library only. It shares no code with Bloodpipe or with any
-existing Spark log parser. Where the brief is ambiguous, the choice made here
-is listed in oracle/OPEN-QUESTIONS.md and marked "OQ-n" below.
+existing Spark log or ZIP parser: the ZIP reader below parses the central
+directory itself and uses only `zlib` for Deflate. Where the spec leaves a
+reading open, the choice is listed in oracle/OPEN-QUESTIONS.md as "OQ-n".
 
 Usage:
-    python3 -I oracle/reduce.py analyse PATH [--top N]
+    python3 -I oracle/reduce.py analyse [--top N] [--summary | --fields NAMES] [--strict] [--] PATH
     python3 -I oracle/reduce.py diff BASELINE CANDIDATE
 """
 
 import json
+import os
+import re
+import stat
+import struct
 import sys
+import zlib
 from decimal import Decimal
 from fractions import Fraction
 
 SCHEMA_VERSION = "1.0"
 TOOL_VERSION = "0.1.0"
+
+# data-model.md Limits.
+MAX_LINE_BYTES = 16 * 1024 * 1024
+MAX_DEPTH = 128
+MAX_INPUT_BYTES = 64 * 1024 ** 3
+MAX_DECODED_BYTES = 64 * 1024 ** 3
+MAX_ARCHIVE_ENTRIES = 10000
+MAX_CENTRAL_DIRECTORY_BYTES = 16 * 1024 * 1024
+MAX_MEMBER_NAME_BYTES = 1024
+MAX_JOBS = 100000
+MAX_STAGE_ATTEMPTS = 100000
+MAX_TASK_ENDS = 10000000
+MAX_TASK_STARTS = 10000000
+MAX_FINDINGS = 50
+MAX_WARNING_GROUPS = 50
+MAX_SLOW_TASKS = 5
+MAX_VERSION_BYTES = 64
+MAX_IDENTITY_BYTES = 1024
+MAX_SETTING_BYTES = 32
+U64_MAX = 2 ** 64 - 1
+U128_MAX = 2 ** 128 - 1
+SUMMARY_STAGES = 3
 
 METRIC_KEYS = [
     "executor_run_ms", "jvm_gc_ms", "input_bytes", "shuffle_read_bytes",
@@ -28,25 +59,49 @@ METRIC_KEYS = [
     "max_task_peak_execution_bytes",
 ]
 
-USED_EVENTS = {
-    "SparkListenerLogStart", "SparkListenerApplicationStart",
-    "SparkListenerApplicationEnd", "SparkListenerJobStart", "SparkListenerJobEnd",
+SETTING_KEYS = [
+    "spark.memory.fraction", "spark.memory.storageFraction",
+    "spark.sql.shuffle.partitions", "spark.default.parallelism",
+    "spark.executor.memory", "spark.executor.cores", "spark.executor.instances",
+    "spark.driver.memory", "spark.speculation", "spark.sql.adaptive.enabled",
+    "spark.dynamicAllocation.enabled",
+]
+
+RESULT_KEYS = [
+    "source", "settings", "coverage", "runtime_ms", "jobs", "tasks", "metrics",
+    "samples", "unmeasured_attempts", "stage_count", "stages_omitted", "stages",
+    "findings_omitted", "findings",
+]
+
+STANDOUT_METRICS = ["input_bytes", "shuffle_read_bytes", "shuffle_write_bytes",
+                    "disk_spill_bytes", "memory_spill_bytes"]
+STANDOUT_COUNTS = ["failed", "killed", "speculative"]
+
+SETTING_RE = re.compile(
+    r"((0|[1-9][0-9]{0,17})(\.[0-9]{1,9})?|[1-9][0-9]{0,17}([bB]|[kKmMgGtTpP][bB]?)"
+    r"|[tT][rR][uU][eE]|[fF][aA][lL][sS][eE])")
+VERSION_RE = re.compile(
+    r"(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){1,3}(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?")
+TESTED_SPARK_VERSIONS = {"3.5.10", "4.1.4"}
+
+METADATA_EVENTS = {"SparkListenerLogStart", "SparkListenerEnvironmentUpdate"}
+USED_EVENTS = METADATA_EVENTS | {
+    "SparkListenerApplicationStart", "SparkListenerApplicationEnd",
+    "SparkListenerJobStart", "SparkListenerJobEnd",
     "SparkListenerStageSubmitted", "SparkListenerStageCompleted",
     "SparkListenerTaskStart", "SparkListenerTaskEnd",
 }
-
-# Recognised standard events that Bloodpipe does not use (section 10 table).
 IGNORED_EVENTS = {
-    "SparkListenerEnvironmentUpdate", "SparkListenerBlockManagerAdded",
-    "SparkListenerBlockManagerRemoved", "SparkListenerUnpersistRDD",
-    "SparkListenerExecutorAdded", "SparkListenerExecutorRemoved",
-    "SparkListenerExecutorMetricsUpdate", "SparkListenerStageExecutorMetrics",
-    "SparkListenerBlockUpdated", "SparkListenerResourceProfileAdded",
-    "SparkListenerTaskGettingResult", "SparkListenerExecutorBlacklisted",
-    "SparkListenerExecutorExcluded", "SparkListenerExecutorUnexcluded",
-    "SparkListenerNodeExcluded", "SparkListenerNodeUnexcluded",
-    "SparkListenerSpeculativeTaskSubmitted", "SparkListenerUnschedulableTaskSetAdded",
-    "SparkListenerUnschedulableTaskSetRemoved", "SparkListenerMiscellaneousProcessAdded",
+    "SparkListenerBlockManagerAdded", "SparkListenerBlockManagerRemoved",
+    "SparkListenerUnpersistRDD", "SparkListenerExecutorAdded",
+    "SparkListenerExecutorRemoved", "SparkListenerExecutorMetricsUpdate",
+    "SparkListenerStageExecutorMetrics", "SparkListenerBlockUpdated",
+    "SparkListenerResourceProfileAdded", "SparkListenerTaskGettingResult",
+    "SparkListenerExecutorBlacklisted", "SparkListenerExecutorExcluded",
+    "SparkListenerExecutorUnexcluded", "SparkListenerNodeExcluded",
+    "SparkListenerNodeUnexcluded", "SparkListenerSpeculativeTaskSubmitted",
+    "SparkListenerUnschedulableTaskSetAdded", "SparkListenerUnschedulableTaskSetRemoved",
+    "SparkListenerMiscellaneousProcessAdded",
     "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionStart",
     "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionEnd",
     "org.apache.spark.sql.execution.ui.SparkListenerSQLAdaptiveExecutionUpdate",
@@ -54,12 +109,76 @@ IGNORED_EVENTS = {
     "org.apache.spark.sql.execution.ui.SparkListenerDriverAccumUpdates",
 }
 
+SUCCESS_REASONS = {"Success"}
+KILLED_REASONS = {"TaskKilled"}
 FAILED_REASONS = {"ExceptionFailure", "FetchFailed", "ExecutorLostFailure", "TaskResultLost"}
-OTHER_REASONS = {"TaskCommitDenied", "Resubmitted", "UnknownReason"}  # OQ-9
+OTHER_REASONS = {"TaskCommitDenied", "Resubmitted", "UnknownReason"}
 
-MAX_FINDINGS = 50
-MAX_WARNING_GROUPS = 50
-SLOW_TASKS_PER_STAGE = 5
+CODEC_SIGNATURES = [
+    b"\x28\xb5\x2f\xfd", b"\x1f\x8b", b"\x4c\x5a\x34\x42\x6c\x6f\x63\x6b",
+    b"\x82\x53\x4e\x41\x50\x50\x59\x00", b"\x5a\x56",
+]
+ZIP_SIGNATURES = [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"]
+CODEC_SUFFIXES = (".zstd", ".zst", ".lz4", ".lzf", ".snappy", ".gz")
+NESTED_SUFFIXES = (".zip", ".jar", ".tar", ".tgz", ".7z", ".rar")
+
+# contracts/registry.md, typed by hand. Errors: code -> (exit, message).
+ERRORS = {
+    "USAGE": (2, "The command line is not valid. Run 'bloodpipe analyse --help' for usage."),
+    "INPUT_NOT_FOUND": (3, "The input path does not exist."),
+    "INPUT_UNREADABLE": (3, "The input cannot be read."),
+    "UNSUPPORTED_INPUT": (3, "The input must be one regular local file; directories, devices, "
+                             "standard input and URLs are not supported in this version."),
+    "UNSUPPORTED_FORMAT": (3, "The input is not a JSON Lines Spark event log."),
+    "UNSUPPORTED_CODEC": (3, "Compressed event logs are not supported in this version; "
+                             "decompress the log first."),
+    "CODEC_CONFLICT": (3, "The file name and the content disagree about compression."),
+    "UNSUPPORTED_ARCHIVE": (3, "The archive uses a ZIP feature this version does not support."),
+    "UNSAFE_ARCHIVE_MEMBER": (3, "The archive holds a member with an unsafe name or type."),
+    "NESTED_ARCHIVE": (3, "The archive holds another archive; nested archives are not supported."),
+    "AMBIGUOUS_ARCHIVE": (3, "The archive holds more than one event log; download or analyse "
+                             "one application attempt at a time."),
+    "UNSUPPORTED_LAYOUT": (3, "The archive layout is not supported in this version; only one "
+                              "plain event file is."),
+    "CORRUPT_ARCHIVE": (3, "The archive is damaged."),
+    "NO_USABLE_EVENTS": (3, "The input holds no usable Spark listener events."),
+    "MULTIPLE_APPLICATIONS": (3, "The input holds more than one application; analyse one "
+                                 "application attempt at a time."),
+    "AMBIGUOUS_APPLICATION": (3, "The input holds application starts that cannot be told apart."),
+    "RESOURCE_LIMIT": (6, "A resource limit was reached; reduce the input or change the "
+                          "documented build limits."),
+    "ARITHMETIC_OVERFLOW": (6, "An exact counter exceeded its supported range."),
+    "INTERNAL_ERROR": (1, "An unexpected internal error occurred."),
+}
+
+# Warnings in registry row order: code -> (partial, located, meaning).
+WARNINGS = {
+    "INVALID_RECORD": (True, True, "A record is malformed or structurally invalid."),
+    "OVERSIZED_RECORD": (True, True, "A record exceeds the 16 MiB line limit."),
+    "TRUNCATED_RECORD": (True, True, "The last record is truncated."),
+    "DUPLICATE_EVENT": (False, True, "A record exactly repeats an earlier one and was counted once."),
+    "CONFLICTING_EVENT": (True, True, "A record conflicts with an earlier one for the same "
+                                      "identity; the first was kept."),
+    "UNKNOWN_TASK_END_REASON": (True, True, "A task ended for an unrecognised reason."),
+    "UNCLASSIFIED_JOB_RESULT": (True, True, "A job ended with an unrecognised result."),
+    "CONTRADICTORY_VERSION": (True, True, "The input names more than one Spark version."),
+    "INVALID_VERSION": (False, True, "The Spark version is not a recognised version string."),
+    "UNTESTED_VERSION": (False, True, "The Spark version is outside the tested matrix."),
+    "LEGACY_ATTEMPT_ID": (False, True, "No record carries a stage attempt ID; every stage and "
+                                       "task record was read as attempt 0."),
+    "MISSING_APPLICATION_START": (True, False, "The application start is missing."),
+    "MISSING_APPLICATION_END": (True, False, "The application end is missing."),
+    "CONTRADICTORY_ENDPOINTS": (True, False, "An end time precedes its start time."),
+    "UNRESOLVED_JOB": (True, False, "A job has no recognised outcome."),
+    "UNRESOLVED_STAGE": (True, False, "A stage attempt has no completion."),
+    "UNMATCHED_TASK_START": (True, False, "A task start has no matching task end."),
+    "UNTIMED_SUCCESS": (True, False, "A successful task attempt has no usable index or duration."),
+    "CORRUPT_ARCHIVE_DATA": (True, False, "The archive's event data is damaged after valid "
+                                          "records; replay stopped there."),
+    "IN_PROGRESS_INPUT": (True, False, "The input is marked as still being written."),
+    "INPUT_CHANGED": (True, False, "The input changed or disappeared while it was being read."),
+}
+WARNING_ORDER = list(WARNINGS)
 
 
 class Invalid(Exception):
@@ -67,73 +186,147 @@ class Invalid(Exception):
 
 
 class Fatal(Exception):
-    def __init__(self, code, message):
-        super().__init__(message)
+    """A condition that ends the run with status error.
+
+    phase is "source" (before any record), "read" (at a record, with its line)
+    or "eof" (after the last line).
+    """
+
+    def __init__(self, code, phase="source", line=None):
+        super().__init__(code)
         self.code = code
-        self.message = message
+        self.phase = phase
+        self.line = line
 
 
-# ---------------------------------------------------------------- parsing
+# ================================================================ JSON records
 
-def _reject_duplicate_keys(pairs):
-    seen = {}
-    for key, value in pairs:
-        if key in seen:
-            raise Invalid("duplicate key")
-        seen[key] = value
-    return seen
+class Obj(dict):
+    """A JSON object that remembers which keys it saw more than once."""
+
+    def __init__(self, pairs):
+        super().__init__()
+        self.repeated = set()
+        for key, value in pairs:
+            if key in self:
+                self.repeated.add(key)
+            self[key] = value
+
+
+class Int(int):
+    """A JSON integer that remembers whether it was written with a minus sign."""
+
+    negative = False
+
+
+def _int(text):
+    value = Int(int(text))
+    value.negative = text.startswith("-")
+    return value
 
 
 def _reject_constant(name):
     raise Invalid("non-finite number")
 
 
-def parse_line(text):
-    try:
-        return json.loads(
-            text,
-            object_pairs_hook=_reject_duplicate_keys,
-            parse_constant=_reject_constant,
-            parse_float=Decimal,
-        )
-    except (ValueError, Invalid) as exc:
-        raise Invalid(str(exc))
+def _check_structure(value, depth):
+    """Depth (an object or array is one level) and lone surrogates, anywhere."""
+    if isinstance(value, (dict, list)):
+        if depth + 1 > MAX_DEPTH:
+            raise Invalid("too deep")
+        items = value.items() if isinstance(value, dict) else enumerate(value)
+        for key, item in items:
+            if isinstance(key, str):
+                _check_string(key)
+            _check_structure(item, depth + 1)
+    elif isinstance(value, str):
+        _check_string(value)
 
 
-def read_records(path):
-    """Yield (line_number, text) for every nonblank physical record."""
-    with open(path, "rb") as f:
-        data = f.read()
+def _check_string(text):
     try:
-        text = data.decode("utf-8")
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise Invalid("lone surrogate")
+
+
+def parse_record(body):
+    """One line's bytes (no terminator) to a JSON object, or Invalid."""
+    try:
+        text = body.decode("utf-8")
     except UnicodeDecodeError:
-        raise Fatal("INVALID_UTF8", "input is not valid UTF-8")
-    if text.startswith("\ufeff"):
-        text = text[1:]
-    for number, line in enumerate(text.split("\n"), start=1):
-        if line.endswith("\r"):
-            line = line[:-1]
-        if line.strip() == "":
-            continue
-        yield number, line
-
-
-def counter(obj, key):
-    """A required non-negative integer field, or Invalid."""
-    value = obj.get(key) if isinstance(obj, dict) else None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise Invalid("bad counter %s" % key)
+        raise Invalid("not UTF-8")
+    try:
+        value = json.loads(text, object_pairs_hook=Obj, parse_int=_int,
+                           parse_float=Decimal, parse_constant=_reject_constant)
+    except (ValueError, RecursionError):
+        raise Invalid("not JSON")
+    _check_structure(value, 0)
+    if not isinstance(value, dict):
+        raise Invalid("not an object")
     return value
 
 
-def optional_counter(obj, key):
-    """A non-negative integer, None when absent; Invalid when present but bad."""
-    if not isinstance(obj, dict) or key not in obj:
+MISSING = object()
+
+
+def field(obj, key):
+    """An approved key's value, MISSING when absent; a repeated approved key is Invalid."""
+    if not isinstance(obj, Obj):
+        return MISSING
+    if key in obj.repeated:
+        raise Invalid("repeated approved key %s" % key)
+    return obj.get(key, MISSING)
+
+
+def u64(obj, key, required=False):
+    value = field(obj, key)
+    if value is MISSING:
+        if required:
+            raise Invalid("missing %s" % key)
         return None
-    return counter(obj, key)
+    if not isinstance(value, Int) or value.negative or value > U64_MAX:
+        raise Invalid("bad counter %s" % key)
+    return int(value)
 
 
-# ---------------------------------------------------------------- state
+def string(obj, key, required=False, max_bytes=None):
+    value = field(obj, key)
+    if value is MISSING:
+        if required:
+            raise Invalid("missing %s" % key)
+        return None
+    if not isinstance(value, str):
+        raise Invalid("bad string %s" % key)
+    if max_bytes is not None and len(value.encode("utf-8")) > max_bytes:
+        raise Invalid("too long %s" % key)
+    return value
+
+
+def child(obj, key, required=False):
+    value = field(obj, key)
+    if value is MISSING:
+        if required:
+            raise Invalid("missing %s" % key)
+        return None
+    if not isinstance(value, dict):
+        raise Invalid("bad object %s" % key)
+    return value
+
+
+def valid_version(text):
+    return len(text.encode("utf-8")) <= MAX_VERSION_BYTES and VERSION_RE.fullmatch(text) is not None
+
+
+def setting_value(value):
+    if not isinstance(value, str):
+        return None
+    if len(value.encode("utf-8")) > MAX_SETTING_BYTES or SETTING_RE.fullmatch(value) is None:
+        return None
+    return value
+
+
+# ================================================================ replay
 
 class Stage:
     def __init__(self, stage_id, attempt_id):
@@ -142,7 +335,7 @@ class Stage:
         self.submitted = None
         self.completed = None
         self.failure = False
-        self.seen_completion = False
+        self.completion_seen = False
 
 
 class Reducer:
@@ -153,279 +346,383 @@ class Reducer:
         self.unknown = 0
         self.usable = 0
         self.spark_version = None
-        self.app_start = None   # (identity, timestamp)
+        self.version_line = None
+        self.settings = None
+        self.app_identity = None
+        self.app_start = None
         self.app_end = None
-        self.jobs = {}          # job_id -> outcome or None
-        self.stages = {}        # (stage, attempt) -> Stage
-        self.task_starts = {}   # (stage, attempt, task_id) -> projection
-        self.task_ends = {}     # (stage, attempt, task_id) -> projection
-        self.lifecycle = {}     # dedup key -> projection
-        self.partial = False
-        self.warnings = []      # (code, segment, line)
+        self.jobs = {}            # job_id -> {"start": proj or None, "end": proj or None, "outcome"}
+        self.stages = {}          # (stage, attempt) -> Stage
+        self.lifecycle = {}       # dedup key -> projection
+        self.task_starts = {}     # (stage, attempt, task) -> projection
+        self.task_ends = {}       # (stage, attempt, task) -> task dict
+        self.task_end_records = 0
+        self.task_start_records = 0
+        self.carried_attempt_id = False
+        self.legacy = []          # (line, kind, payload) held until end of input
+        self.occurrences = []     # (code, line or None, phase)
 
-    # -- helpers
+    # ---------------------------------------------------------------- helpers
 
-    def warn(self, code, line, partial=False):
-        self.warnings.append((code, 1, line))
-        if partial:
-            self.partial = True
+    def warn(self, code, line, phase="read"):
+        self.occurrences.append((code, line, phase))
 
     def once(self, key, projection, line):
-        """Exact repeats count once (section 10). Return True if new."""
+        """Exact repeats count once (spec RP-04). True when the record is new."""
         if key not in self.lifecycle:
             self.lifecycle[key] = projection
             return True
-        if self.lifecycle[key] == projection:
-            self.warn("DUPLICATE_EVENT", line)
-        else:
-            self.warn("CONFLICTING_EVENT", line, partial=True)  # OQ-10
+        self.warn("DUPLICATE_EVENT" if self.lifecycle[key] == projection else "CONFLICTING_EVENT", line)
         return False
 
-    def stage(self, stage_id, attempt_id):
+    def stage(self, stage_id, attempt_id, line):
         key = (stage_id, attempt_id)
         if key not in self.stages:
+            if len(self.stages) >= MAX_STAGE_ATTEMPTS:
+                raise Fatal("RESOURCE_LIMIT", "read", line)
             self.stages[key] = Stage(stage_id, attempt_id)
         return self.stages[key]
 
-    # -- dispatch
+    # ---------------------------------------------------------------- lines
 
-    def feed(self, line, text):
+    def feed_line(self, line, kind, body):
+        """kind: "record", "oversized"; body: the line's bytes without terminator."""
         self.records += 1
+        if kind == "oversized":
+            self.invalid += 1
+            self.warn("OVERSIZED_RECORD", line)
+            return
         try:
-            event = parse_line(text)
-            if not isinstance(event, dict) or not isinstance(event.get("Event"), str):
-                raise Invalid("no Event string")
-            name = event["Event"]
+            event = parse_record(body)
+            name = string(event, "Event", required=True)
             if name in USED_EVENTS:
-                handler = getattr(self, "on_" + name[len("SparkListener"):])
-                handler(event, line)
-                self.usable += 1
+                getattr(self, "on_" + name[len("SparkListener"):])(event, line)
             elif name in IGNORED_EVENTS:
                 self.ignored += 1
             else:
                 self.unknown += 1
         except Invalid:
             self.invalid += 1
-            self.warn("INVALID_RECORD", line, partial=True)
+            self.warn("TRUNCATED_RECORD" if kind == "unterminated" else "INVALID_RECORD", line)
+
+    def used(self, name):
+        if name not in METADATA_EVENTS:
+            self.usable += 1
+
+    # ---------------------------------------------------------------- metadata
 
     def on_LogStart(self, event, line):
-        version = event.get("Spark Version")
-        if not isinstance(version, str):
-            raise Invalid("Spark Version")
-        if self.spark_version is not None and self.spark_version != version:
-            self.warn("CONTRADICTORY_VERSION", line, partial=True)
+        version = string(event, "Spark Version", required=True)
+        self.used("SparkListenerLogStart")
+        if not valid_version(version):
+            self.warn("INVALID_VERSION", line)
             return
-        self.spark_version = version
+        if self.spark_version is None:
+            self.spark_version = version
+            self.version_line = line
+        elif version != self.spark_version:
+            self.warn("CONTRADICTORY_VERSION", line)
+
+    def on_EnvironmentUpdate(self, event, line):
+        props = field(event, "Spark Properties")
+        values = {key: None for key in SETTING_KEYS}
+        if isinstance(props, Obj):
+            for key in SETTING_KEYS:
+                value = field(props, key)
+                values[key] = None if value is MISSING else setting_value(value)
+        self.used("SparkListenerEnvironmentUpdate")
+        if self.settings is None:
+            self.settings = values
+        elif values != self.settings:
+            self.warn("CONFLICTING_EVENT", line)
+
+    # ---------------------------------------------------------------- application
 
     def on_ApplicationStart(self, event, line):
-        ts = counter(event, "Timestamp")
-        identity = (event.get("App ID"), event.get("App Attempt ID"))
+        ts = u64(event, "Timestamp", required=True)
+        identity = (string(event, "App ID", max_bytes=MAX_IDENTITY_BYTES),
+                    string(event, "App Attempt ID", max_bytes=MAX_IDENTITY_BYTES))
+        self.used("SparkListenerApplicationStart")
         if self.app_start is None:
-            self.app_start = (identity, ts)
-        elif self.app_start == (identity, ts):
+            self.app_identity, self.app_start = identity, ts
+            return
+        if identity == self.app_identity and ts == self.app_start:
             self.warn("DUPLICATE_EVENT", line)
-        elif identity[0] is not None and identity != self.app_start[0]:
-            raise Fatal("MULTIPLE_APPLICATIONS", "two application identities")
+        elif identity[0] is None or self.app_identity[0] is None:
+            raise Fatal("AMBIGUOUS_APPLICATION", "read", line)
+        elif identity != self.app_identity:
+            raise Fatal("MULTIPLE_APPLICATIONS", "read", line)
         else:
-            raise Fatal("AMBIGUOUS_APPLICATION", "second application start")
+            self.warn("CONFLICTING_EVENT", line)
 
     def on_ApplicationEnd(self, event, line):
-        ts = counter(event, "Timestamp")
+        ts = u64(event, "Timestamp", required=True)
+        self.used("SparkListenerApplicationEnd")
         if self.once(("app_end",), ts, line):
             self.app_end = ts
 
+    # ---------------------------------------------------------------- jobs
+
+    def job(self, job_id, line):
+        if job_id not in self.jobs:
+            if len(self.jobs) >= MAX_JOBS:
+                raise Fatal("RESOURCE_LIMIT", "read", line)
+            self.jobs[job_id] = None
+        return job_id
+
     def on_JobStart(self, event, line):
-        job_id = counter(event, "Job ID")
-        stage_ids = event.get("Stage IDs")
+        job_id = u64(event, "Job ID", required=True)
+        submitted = u64(event, "Submission Time")
+        stage_ids = field(event, "Stage IDs")
         if not isinstance(stage_ids, list):
             raise Invalid("Stage IDs")
-        projection = (event.get("Submission Time"), tuple(stage_ids))
-        if self.once(("job_start", job_id), projection, line):
-            self.jobs.setdefault(job_id, None)
+        for value in stage_ids:
+            if not isinstance(value, Int) or value.negative or value > U64_MAX:
+                raise Invalid("Stage IDs element")
+        self.used("SparkListenerJobStart")
+        if self.once(("job_start", job_id), submitted, line):
+            self.job(job_id, line)
 
     def on_JobEnd(self, event, line):
-        job_id = counter(event, "Job ID")
-        result = event.get("Job Result")
-        result = result.get("Result") if isinstance(result, dict) else None
-        if not isinstance(result, str):
-            raise Invalid("Job Result")
-        if not self.once(("job_end", job_id), (event.get("Completion Time"), result), line):
+        job_id = u64(event, "Job ID", required=True)
+        completed = u64(event, "Completion Time")
+        result = string(child(event, "Job Result", required=True), "Result", required=True)
+        outcome = {"JobSucceeded": "succeeded", "JobFailed": "failed"}.get(result)
+        self.used("SparkListenerJobEnd")
+        if not self.once(("job_end", job_id), (completed, outcome or "unclassified"), line):
             return
-        if result == "JobSucceeded":
-            self.jobs[job_id] = "succeeded"
-        elif result == "JobFailed":
-            self.jobs[job_id] = "failed"
-        else:
-            self.jobs[job_id] = None
-            self.warn("UNCLASSIFIED_JOB_RESULT", line, partial=True)
+        self.job(job_id, line)
+        self.jobs[job_id] = outcome
+        if outcome is None:
+            self.warn("UNCLASSIFIED_JOB_RESULT", line)
 
-    def _stage_info(self, event):
-        info = event.get("Stage Info")
-        if not isinstance(info, dict):
-            raise Invalid("Stage Info")
-        stage_id = counter(info, "Stage ID")
-        attempt_id = counter(info, "Stage Attempt ID")  # no legacy default here
-        return info, stage_id, attempt_id
+    # ---------------------------------------------------------------- stages and tasks
+
+    def attempt_id(self, obj):
+        """(attempt, legacy): a record without Stage Attempt ID is held provisionally."""
+        attempt = u64(obj, "Stage Attempt ID")
+        return (0, True) if attempt is None else (attempt, False)
+
+    def stage_record(self, event, completed):
+        info = child(event, "Stage Info", required=True)
+        stage_id = u64(info, "Stage ID", required=True)
+        attempt, legacy = self.attempt_id(info)
+        submitted = u64(info, "Submission Time")
+        payload = {"stage_id": stage_id, "attempt": attempt, "submitted": submitted}
+        if completed:
+            payload["completed"] = u64(info, "Completion Time")
+            failure = field(info, "Failure Reason")
+            if failure is not MISSING and not isinstance(failure, str):
+                raise Invalid("Failure Reason")
+            payload["failure"] = failure is not MISSING
+        return payload, legacy
 
     def on_StageSubmitted(self, event, line):
-        info, stage_id, attempt_id = self._stage_info(event)
-        submitted = optional_counter(info, "Submission Time")
-        if self.once(("stage_submitted", stage_id, attempt_id), submitted, line):
-            row = self.stage(stage_id, attempt_id)
-            if row.submitted is None:
-                row.submitted = submitted
+        payload, legacy = self.stage_record(event, completed=False)
+        self.route(line, "stage_submitted", payload, legacy)
 
     def on_StageCompleted(self, event, line):
-        info, stage_id, attempt_id = self._stage_info(event)
-        submitted = optional_counter(info, "Submission Time")
-        completed = optional_counter(info, "Completion Time")
-        failure = "Failure Reason" in info
-        projection = (submitted, completed, failure)
-        if self.once(("stage_completed", stage_id, attempt_id), projection, line):
-            row = self.stage(stage_id, attempt_id)
-            if row.submitted is None:
-                row.submitted = submitted
-            row.completed = completed
-            row.failure = failure
-            row.seen_completion = True
+        payload, legacy = self.stage_record(event, completed=True)
+        self.route(line, "stage_completed", payload, legacy)
 
-    def _task_key(self, event):
-        stage_id = counter(event, "Stage ID")
-        attempt_id = counter(event, "Stage Attempt ID")
-        info = event.get("Task Info")
-        if not isinstance(info, dict):
-            raise Invalid("Task Info")
-        task_id = counter(info, "Task ID")
-        return (stage_id, attempt_id, task_id), info
+    def task_record(self, event):
+        stage_id = u64(event, "Stage ID", required=True)
+        attempt, legacy = self.attempt_id(event)
+        info = child(event, "Task Info", required=True)
+        payload = {
+            "stage_id": stage_id, "attempt_id": attempt,
+            "task_id": u64(info, "Task ID", required=True),
+            "index": u64(info, "Index"),
+            "attempt": u64(info, "Attempt"),
+            "launch": u64(info, "Launch Time"),
+        }
+        return payload, legacy, info
 
     def on_TaskStart(self, event, line):
-        key, info = self._task_key(event)
-        projection = (info.get("Index"), info.get("Attempt"), info.get("Launch Time"))
-        if key in self.task_starts:
-            if self.task_starts[key] == projection:
-                self.warn("DUPLICATE_EVENT", line)
-            else:
-                self.warn("CONFLICTING_EVENT", line, partial=True)
-            return
-        self.task_starts[key] = projection
-        self.stage(key[0], key[1])
+        payload, legacy, _ = self.task_record(event)
+        self.route(line, "task_start", payload, legacy)
 
     def on_TaskEnd(self, event, line):
-        key, info = self._task_key(event)
-        reason = event.get("Task End Reason")
-        reason = reason.get("Reason") if isinstance(reason, dict) else None
-        if not isinstance(reason, str):
-            raise Invalid("Task End Reason")
-        task = {
-            "task_id": key[2],
-            "index": optional_counter(info, "Index"),
-            "attempt": optional_counter(info, "Attempt"),
-            "launch": optional_counter(info, "Launch Time"),
-            "finish": optional_counter(info, "Finish Time"),
-            "speculative": info.get("Speculative") if isinstance(info.get("Speculative"), bool) else None,
-            "reason": reason,
-            "metrics": project_metrics(event.get("Task Metrics")),
-        }
-        projection = json.dumps(task, sort_keys=True, default=str)
-        if key in self.task_ends:
-            if self.task_ends[key]["projection"] == projection:
-                self.warn("DUPLICATE_EVENT", line)
-            else:
-                self.warn("CONFLICTING_EVENT", line, partial=True)
-            return
-        task["projection"] = projection
-        task["line"] = line
-        if reason == "Success":
-            task["outcome"] = "success"
-        elif reason == "TaskKilled":
-            task["outcome"] = "killed"
-        elif reason in FAILED_REASONS:
-            task["outcome"] = "failed"
-        elif reason in OTHER_REASONS:
-            task["outcome"] = "other"
+        payload, legacy, info = self.task_record(event)
+        payload["finish"] = u64(info, "Finish Time")
+        speculative = field(info, "Speculative")
+        if speculative is not MISSING and not isinstance(speculative, bool):
+            raise Invalid("Speculative")
+        payload["speculative"] = None if speculative is MISSING else speculative
+        payload["reason"] = string(child(event, "Task End Reason", required=True), "Reason", required=True)
+        metrics = field(event, "Task Metrics")
+        if metrics is MISSING or metrics is None:
+            payload["metrics"] = None
+        elif isinstance(metrics, dict):
+            payload["metrics"] = project_metrics(metrics)
         else:
-            task["outcome"] = "other"
-            self.warn("UNKNOWN_TASK_END_REASON", line, partial=True)  # OQ-9
-        self.task_ends[key] = task
-        self.stage(key[0], key[1])
+            raise Invalid("Task Metrics")
+        self.route(line, "task_end", payload, legacy)
+
+    def route(self, line, kind, payload, legacy):
+        """Apply a stage or task record now, or hold it until end of input (IN-07)."""
+        self.usable += 1
+        if kind == "task_end":
+            self.count_store("end", line)
+        elif kind == "task_start":
+            self.count_store("start", line)
+        if legacy:
+            self.legacy.append((line, kind, payload))
+        else:
+            self.carried_attempt_id = True
+            self.apply(line, kind, payload)
+
+    def count_store(self, kind, line):
+        if kind == "end":
+            if self.task_end_records >= MAX_TASK_ENDS:
+                raise Fatal("RESOURCE_LIMIT", "read", line)
+            self.task_end_records += 1
+        else:
+            if self.task_start_records >= MAX_TASK_STARTS:
+                raise Fatal("RESOURCE_LIMIT", "read", line)
+            self.task_start_records += 1
+
+    def apply(self, line, kind, p):
+        if kind == "stage_submitted":
+            if self.once(("stage_submitted", p["stage_id"], p["attempt"]), p["submitted"], line):
+                row = self.stage(p["stage_id"], p["attempt"], line)
+                if row.submitted is None:
+                    row.submitted = p["submitted"]
+        elif kind == "stage_completed":
+            projection = (p["submitted"], p["completed"], p["failure"])
+            if self.once(("stage_completed", p["stage_id"], p["attempt"]), projection, line):
+                row = self.stage(p["stage_id"], p["attempt"], line)
+                if row.submitted is None:
+                    row.submitted = p["submitted"]
+                row.completed = p["completed"]
+                row.failure = p["failure"]
+                row.completion_seen = True
+        elif kind == "task_start":
+            key = (p["stage_id"], p["attempt_id"], p["task_id"])
+            projection = (p["index"], p["attempt"], p["launch"])
+            if key in self.task_starts:
+                same = self.task_starts[key] == projection
+                self.warn("DUPLICATE_EVENT" if same else "CONFLICTING_EVENT", line)
+                return
+            self.task_starts[key] = projection
+            self.stage(p["stage_id"], p["attempt_id"], line)
+        elif kind == "task_end":
+            key = (p["stage_id"], p["attempt_id"], p["task_id"])
+            reason = p["reason"]
+            known = reason in SUCCESS_REASONS | KILLED_REASONS | FAILED_REASONS | OTHER_REASONS
+            projection = dict(p, reason=reason if known else "<unknown>")  # OQ-21
+            if key in self.task_ends:
+                same = self.task_ends[key]["projection"] == projection
+                self.warn("DUPLICATE_EVENT" if same else "CONFLICTING_EVENT", line)
+                return
+            task = dict(p, projection=projection)
+            if reason in SUCCESS_REASONS:
+                task["outcome"] = "success"
+            elif reason in KILLED_REASONS:
+                task["outcome"] = "killed"
+            elif reason in FAILED_REASONS:
+                task["outcome"] = "failed"
+            else:
+                task["outcome"] = "other"
+                if not known:
+                    self.warn("UNKNOWN_TASK_END_REASON", line)
+            self.task_ends[key] = task
+            self.stage(p["stage_id"], p["attempt_id"], line)
+
+    # ---------------------------------------------------------------- end of input
+
+    def resolve_legacy(self):
+        """IN-07: accept every held record as attempt 0, or quarantine them all."""
+        if not self.legacy:
+            return
+        if not self.carried_attempt_id:
+            for line, kind, payload in self.legacy:
+                self.apply(line, kind, payload)
+            first = self.legacy[0][0]
+            for _ in self.legacy:
+                self.warn("LEGACY_ATTEMPT_ID", first)
+        else:
+            for line, _, _ in self.legacy:
+                self.usable -= 1
+                self.invalid += 1
+                self.warn("INVALID_RECORD", line, "quarantine")
+        self.legacy = []
 
 
 def project_metrics(metrics):
-    """Map one Task Metrics object to the section 11 dictionary.
+    """Map one Task Metrics object to the section 11 dictionary (None: counter absent)."""
+    def sub(name):
+        value = field(metrics, name)
+        return value if isinstance(value, dict) else None  # OQ-22
 
-    A value of None means the counter is absent from this attempt.
-    """
-    out = {key: None for key in METRIC_KEYS}
-    if metrics is None:
-        return out
-    if not isinstance(metrics, dict):
-        raise Invalid("Task Metrics")
-    out["executor_run_ms"] = optional_counter(metrics, "Executor Run Time")
-    out["jvm_gc_ms"] = optional_counter(metrics, "JVM GC Time")
-    out["input_bytes"] = optional_counter(metrics.get("Input Metrics"), "Bytes Read")
-    read = metrics.get("Shuffle Read Metrics")
-    local = optional_counter(read, "Local Bytes Read")
-    remote = optional_counter(read, "Remote Bytes Read")
-    out["shuffle_read_bytes"] = None if local is None or remote is None else local + remote
-    out["shuffle_write_bytes"] = optional_counter(
-        metrics.get("Shuffle Write Metrics"), "Shuffle Bytes Written")
-    out["disk_spill_bytes"] = optional_counter(metrics, "Disk Bytes Spilled")
-    out["memory_spill_bytes"] = optional_counter(metrics, "Memory Bytes Spilled")
-    out["max_task_peak_execution_bytes"] = optional_counter(metrics, "Peak Execution Memory")
-    return out
+    read = sub("Shuffle Read Metrics")
+    local = u64(read, "Local Bytes Read") if read is not None else None
+    remote = u64(read, "Remote Bytes Read") if read is not None else None
+    write = sub("Shuffle Write Metrics")
+    inputs = sub("Input Metrics")
+    return {
+        "executor_run_ms": u64(metrics, "Executor Run Time"),
+        "jvm_gc_ms": u64(metrics, "JVM GC Time"),
+        "input_bytes": u64(inputs, "Bytes Read") if inputs is not None else None,
+        "shuffle_read_bytes": None if local is None or remote is None else local + remote,
+        "shuffle_write_bytes": u64(write, "Shuffle Bytes Written") if write is not None else None,
+        "disk_spill_bytes": u64(metrics, "Disk Bytes Spilled"),
+        "memory_spill_bytes": u64(metrics, "Memory Bytes Spilled"),
+        "max_task_peak_execution_bytes": u64(metrics, "Peak Execution Memory"),
+    }
 
 
-# ---------------------------------------------------------------- aggregation
+# ================================================================ aggregation
+
+def checked(value):
+    if value > U128_MAX:
+        raise Fatal("ARITHMETIC_OVERFLOW", "eof")
+    return value
+
 
 def task_counts(tasks):
-    counts = {"success": 0, "failed": 0, "killed": 0, "other": 0}
+    counts = {"success": 0, "failed": 0, "killed": 0, "other": 0, "speculative": 0}
     for task in tasks:
         counts[task["outcome"]] += 1
+        if task["speculative"] is True:
+            counts["speculative"] += 1
     return counts
 
 
 def aggregate(tasks):
-    """Return (metrics, samples) for a population of terminal attempts."""
+    """(metrics, samples, unmeasured) over the measured attempts in scope (FR-01.4)."""
+    measured = [t for t in tasks if t["metrics"] is not None]
     totals, samples = {}, {}
     for key in METRIC_KEYS:
-        values = [t["metrics"][key] for t in tasks]
-        measured = [v for v in values if v is not None]
-        samples[key] = len(measured)
-        if not measured or len(measured) != len(values):
+        values = [t["metrics"][key] for t in measured if t["metrics"][key] is not None]
+        samples[key] = len(values)
+        if not values or len(values) != len(measured):
             totals[key] = None
         elif key == "max_task_peak_execution_bytes":
-            totals[key] = max(measured)
+            totals[key] = max(values)
         else:
-            totals[key] = sum(measured)
-    return totals, samples
+            totals[key] = checked(sum(values))
+    return totals, samples, len(tasks) - len(measured)
 
 
 def duration(task):
-    if task["launch"] is None or task["finish"] is None or task["finish"] < task["launch"]:
+    launch, finish = task["launch"], task["finish"]
+    if launch is None or finish is None or finish == 0 or finish < launch:
         return None
-    if task["finish"] == 0:
-        return None
-    return task["finish"] - task["launch"]
+    return finish - launch
 
 
 def winners(tasks):
-    """One successful timed attempt per task index (section 11).
-
-    Returns (winner list, usable flag). usable is False when a successful
-    attempt lacks an index or a duration.
-    """
-    best = {}
-    usable = True
+    """One successful timed attempt per index (FR-05.1); usable False on an untimed success."""
+    best, usable = {}, True
     for task in tasks:
         if task["outcome"] != "success":
             continue
-        d = duration(task)
-        if task["index"] is None or d is None:
+        if task["index"] is None or duration(task) is None:
             usable = False
             continue
         current = best.get(task["index"])
-        candidate = (task["finish"], task["task_id"])
-        if current is None or candidate < (current["finish"], current["task_id"]):
+        if current is None or (task["finish"], task["task_id"]) < (current["finish"], current["task_id"]):
             best[task["index"]] = task
     return list(best.values()), usable
 
@@ -451,7 +748,7 @@ def two_places(fraction):
 
 
 def ms_text(fraction):
-    """Exact millisecond string; a half becomes ".5" (OQ-1)."""
+    """Exact millisecond string; a half becomes ".5" (OQ-1, closed)."""
     if fraction is None:
         return None
     if fraction.denominator == 1:
@@ -465,27 +762,35 @@ def text_or_null(value):
     return None if value is None else str(value)
 
 
-def stage_row(row, tasks):
-    metrics, samples = aggregate(tasks)
+def stage_row(reducer, row, tasks):
+    metrics, samples, unmeasured = aggregate(tasks)
     won, usable = winners(tasks)
     durations = [duration(t) for t in won]
     med = median(durations)
-    top = sorted(won, key=lambda t: (-duration(t), t["task_id"]))[:SLOW_TASKS_PER_STAGE]
+    top = sorted(won, key=lambda t: (-duration(t), t["task_id"]))[:MAX_SLOW_TASKS]
     stage_duration = None
-    if row.submitted is not None and row.completed is not None and row.completed >= row.submitted:
-        stage_duration = row.completed - row.submitted
-    if row.seen_completion:
+    if row.submitted is not None and row.completed is not None:
+        if row.completed >= row.submitted:
+            stage_duration = row.completed - row.submitted
+        else:
+            reducer.warn("CONTRADICTORY_ENDPOINTS", None, "eof")
+    if row.completion_seen:
         outcome = "failed" if row.failure else "succeeded"
     else:
         outcome = "unresolved"
+        reducer.warn("UNRESOLVED_STAGE", None, "eof")
+    if not usable:
+        reducer.warn("UNTIMED_SUCCESS", None, "eof")
+    counts = task_counts(tasks)
     report = {
         "stage_id": str(row.stage_id),
         "attempt_id": str(row.attempt_id),
         "outcome": outcome,
         "duration_ms": text_or_null(stage_duration),
-        "tasks": task_counts(tasks),
+        "tasks": counts,
         "metrics": {k: text_or_null(v) for k, v in metrics.items()},
         "samples": samples,
+        "unmeasured_attempts": unmeasured,
         "duration_samples": len(durations),
         "median_ms": ms_text(med),
         "max_ms": text_or_null(max(durations) if durations else None),
@@ -500,6 +805,7 @@ def stage_row(row, tasks):
             for t in top
         ],
     }
+
     def finding(code, evidence):
         return {"code": code, "stage_id": str(row.stage_id),
                 "attempt_id": str(row.attempt_id), "evidence": evidence}
@@ -520,67 +826,62 @@ def stage_row(row, tasks):
             "disk_spill_bytes": str(metrics["disk_spill_bytes"]),
             "measured_attempts": samples["disk_spill_bytes"],
         }))
-    failed = report["tasks"]["failed"]
-    if failed > 0:
+    if counts["failed"] > 0:
         findings.append(finding("FAILED_ATTEMPTS", {
-            "failed_count": failed, "total_attempts": len(tasks)}))
-    return report, stage_duration, findings, usable
+            "failed_count": counts["failed"], "total_attempts": len(tasks)}))
+    return report, stage_duration, findings
 
 
-def finish(reducer, top_n):
-    r = reducer
+def finish(r, top_n):
+    """Everything decided at end of input; returns the full result and all findings."""
+    r.resolve_legacy()
     if r.usable == 0:
-        raise Fatal("NO_USABLE_EVENTS", "no usable events")
+        raise Fatal("NO_USABLE_EVENTS", "eof")
+
+    if r.spark_version is not None and r.spark_version not in TESTED_SPARK_VERSIONS:
+        r.warn("UNTESTED_VERSION", r.version_line)
 
     runtime = None
     if r.app_start is None:
-        r.warn("MISSING_APPLICATION_START", None, partial=True)
+        r.warn("MISSING_APPLICATION_START", None, "eof")
     if r.app_end is None:
-        r.warn("MISSING_APPLICATION_END", None, partial=True)
+        r.warn("MISSING_APPLICATION_END", None, "eof")
     if r.app_start is not None and r.app_end is not None:
-        if r.app_end >= r.app_start[1]:
-            runtime = r.app_end - r.app_start[1]
+        if r.app_end >= r.app_start:
+            runtime = r.app_end - r.app_start
         else:
-            r.warn("CONTRADICTORY_ENDPOINTS", None, partial=True)
+            r.warn("CONTRADICTORY_ENDPOINTS", None, "eof")
 
     jobs = {"succeeded": 0, "failed": 0, "unresolved": 0}
-    for outcome in r.jobs.values():
+    for job_id in sorted(r.jobs):
+        outcome = r.jobs[job_id]
         jobs[outcome or "unresolved"] += 1
-    if jobs["unresolved"]:
-        r.warn("UNRESOLVED_JOB", None, partial=True)
+        if outcome is None:
+            r.warn("UNRESOLVED_JOB", None, "eof")
 
-    for key in r.task_starts:
+    for key in sorted(r.task_starts):
         if key not in r.task_ends:
-            r.warn("UNMATCHED_TASK_START", None, partial=True)
+            r.warn("UNMATCHED_TASK_START", None, "eof")
 
     all_tasks = list(r.task_ends.values())
-    metrics, samples = aggregate(all_tasks)
+    metrics, samples, unmeasured = aggregate(all_tasks)
 
     rows, findings = [], []
     for key in sorted(r.stages):
-        row = r.stages[key]
         tasks = [t for k, t in r.task_ends.items() if (k[0], k[1]) == key]
-        report, stage_duration, stage_findings, usable = stage_row(row, tasks)
-        if report["outcome"] == "unresolved":
-            r.warn("UNRESOLVED_STAGE", None, partial=True)
-        if not usable:
-            r.warn("UNTIMED_SUCCESS", None, partial=True)
-        rows.append((stage_duration, row.stage_id, row.attempt_id, report))
+        report, stage_duration, stage_findings = stage_row(r, r.stages[key], tasks)
+        rows.append((stage_duration, key[0], key[1], report))
         findings.extend(stage_findings)
 
     timed = sorted((x for x in rows if x[0] is not None), key=lambda x: (-x[0], x[1], x[2]))
     untimed = sorted((x for x in rows if x[0] is None), key=lambda x: (x[1], x[2]))
     ranked = [x[3] for x in timed + untimed]
-
     findings.sort(key=lambda f: (int(f["stage_id"]), int(f["attempt_id"]), f["code"]))
 
     result = {
-        "source": {
-            "family": "spark",
-            "spark_version": r.spark_version,  # OQ-11: version text not validated here
-            "segments": 1,
-            "compacted": False,
-        },
+        "source": {"family": "spark", "spark_version": r.spark_version,
+                   "segments": 1, "compacted": False},
+        "settings": dict(r.settings) if r.settings is not None else {k: None for k in SETTING_KEYS},
         "coverage": {"records": r.records, "ignored": r.ignored,
                      "invalid": r.invalid, "unknown": r.unknown},
         "runtime_ms": text_or_null(runtime),
@@ -588,54 +889,394 @@ def finish(reducer, top_n):
         "tasks": task_counts(all_tasks),
         "metrics": {k: text_or_null(v) for k, v in metrics.items()},
         "samples": samples,
+        "unmeasured_attempts": unmeasured,
         "stage_count": len(ranked),
         "stages_omitted": max(0, len(ranked) - top_n),
         "stages": ranked[:top_n],
         "findings_omitted": max(0, len(findings) - MAX_FINDINGS),
         "findings": findings[:MAX_FINDINGS],
     }
-    return result
+    return result, ranked, findings
 
 
-def group_warnings(raw, side="input"):
+# ================================================================ warnings and strict
+
+def warning_groups(occurrences):
     groups = {}
-    for code, segment, line in raw:
-        if code not in groups:
-            groups[code] = {"code": code, "side": side,
-                            "segment": segment if line is not None else None,
-                            "line": line, "count": 0}
-        groups[code]["count"] += 1
-    ordered = [groups[c] for c in sorted(groups)]
-    return ordered[:MAX_WARNING_GROUPS], max(0, len(ordered) - MAX_WARNING_GROUPS)
+    for code, line, _ in occurrences:
+        g = groups.setdefault(code, {"code": code, "side": "input", "segment": None,
+                                     "line": None, "count": 0})
+        g["count"] += 1
+        if line is not None and (g["line"] is None or line < g["line"]):
+            g["segment"], g["line"] = 1, line
+    return [groups[c] for c in sorted(groups)]
 
 
-def analyse(path, top_n=5):
-    reducer = Reducer()
+def first_strict_defect(occurrences, fatal):
+    """The defect --strict reports, or None (registry.md; OQ-15).
+
+    Order: a source-phase fatal; then partial-marking defects located while
+    reading, by line, and a reading fatal at its line; then an end-of-input
+    fatal; then quarantined records by line; then unlocated defects in
+    registry row order.
+    """
+    partial = [o for o in occurrences if WARNINGS[o[0]][0]]
+    if fatal is not None and fatal.phase == "source":
+        return fatal.code
+    read = sorted((o for o in partial if o[2] == "read"),
+                  key=lambda o: (o[1], WARNING_ORDER.index(o[0])))
+    if fatal is not None and fatal.phase == "read":
+        earlier = [o for o in read if o[1] < fatal.line]
+        return earlier[0][0] if earlier else fatal.code
+    if read:
+        return read[0][0]
+    if fatal is not None:
+        return fatal.code
+    quarantine = sorted((o for o in partial if o[2] == "quarantine"), key=lambda o: o[1])
+    if quarantine:
+        return quarantine[0][0]
+    eof = sorted((o for o in partial if o[2] == "eof"), key=lambda o: WARNING_ORDER.index(o[0]))
+    return eof[0][0] if eof else None
+
+
+# ================================================================ input
+
+def open_input(path):
+    """The input's final name component and bytes, or a source-phase Fatal."""
+    if path == "-" or re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", path):
+        raise Fatal("UNSUPPORTED_INPUT")
     try:
-        for line, text in read_records(path):
-            reducer.feed(line, text)
-        result = finish(reducer, top_n)
-    except Fatal as exc:
-        return {
-            "schema_version": SCHEMA_VERSION, "tool_version": TOOL_VERSION,
-            "command": "analyse", "status": "error", "result": None,
-            "warnings": [], "warnings_omitted": 0,
-            "error": {"code": exc.code, "message": exc.message},
-        }
-    warnings, omitted = group_warnings(reducer.warnings)
+        info = os.stat(path)
+    except FileNotFoundError:
+        raise Fatal("INPUT_NOT_FOUND")
+    except OSError:
+        raise Fatal("INPUT_UNREADABLE")
+    if not stat.S_ISREG(info.st_mode):
+        raise Fatal("UNSUPPORTED_INPUT")
+    if info.st_size > MAX_INPUT_BYTES:
+        raise Fatal("RESOURCE_LIMIT")
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        raise Fatal("INPUT_UNREADABLE")
+    return os.path.basename(path), data
+
+
+def sniff(name, data):
+    """Research R4 for a plain file or a ZIP's event member."""
+    head = data[3:19] if data.startswith(b"\xef\xbb\xbf") else data[:16]
+    if any(head.startswith(sig) for sig in CODEC_SIGNATURES):
+        raise Fatal("UNSUPPORTED_CODEC")
+    if name.endswith(CODEC_SUFFIXES):
+        raise Fatal("CODEC_CONFLICT")
+    body = data[3:] if data.startswith(b"\xef\xbb\xbf") else data
+    stripped = body.lstrip(b" \t\r\n")
+    if stripped.startswith(b"["):
+        raise Fatal("UNSUPPORTED_FORMAT")
+    for raw in body.split(b"\n"):
+        text = raw.strip(b" \t\r")
+        if text:
+            if text == b"{":
+                raise Fatal("UNSUPPORTED_FORMAT")
+            break
+
+
+def split_lines(data):
+    """Yield (line number, kind, body): kind is record, unterminated or oversized.
+
+    Blank lines (spaces, tabs and CR only) are skipped but still numbered.
+    """
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    parts = data.split(b"\n")
+    terminated_count = len(parts) - 1
+    for i, raw in enumerate(parts):
+        if i == terminated_count and raw == b"":
+            break
+        body = raw[:-1] if raw.endswith(b"\r") else raw
+        if len(body) > MAX_LINE_BYTES:
+            yield i + 1, "oversized", None
+        elif body.strip(b" \t\r") == b"":
+            continue
+        else:
+            yield i + 1, ("record" if i < terminated_count else "unterminated"), body
+
+
+# ---------------------------------------------------------------- ZIP (IN-08 to IN-13)
+
+def zip_member(data):
+    """The event member's (final name component, bytes, damaged) per data-model ArchiveMember.
+
+    damaged is True when structural Deflate damage limited the bytes to the
+    complete lines before it (CORRUPT_ARCHIVE_DATA).
+    """
+    def corrupt():
+        return Fatal("CORRUPT_ARCHIVE")
+
+    tail_start = max(0, len(data) - 65557)
+    eocd = data.rfind(b"PK\x05\x06", tail_start)
+    if eocd < 0 or eocd + 22 > len(data):
+        raise corrupt()
+    (_, disk, cd_disk, on_disk, total, cd_size, cd_offset,
+     comment_len) = struct.unpack_from("<IHHHHIIH", data, eocd)
+    if eocd + 22 + comment_len != len(data):
+        raise corrupt()
+    end_of_cd_area = eocd
+    locator = eocd - 20
+    if locator >= 0 and data[locator:locator + 4] == b"PK\x06\x07":
+        _, z64_disk, z64_offset, disks = struct.unpack_from("<IIQI", data, locator)
+        if z64_disk != 0 or disks != 1:
+            raise Fatal("UNSUPPORTED_ARCHIVE")
+        if z64_offset + 56 > locator or data[z64_offset:z64_offset + 4] != b"PK\x06\x06":
+            raise corrupt()
+        (_, _, _, _, disk, cd_disk, on_disk, total, cd_size,
+         cd_offset) = struct.unpack_from("<IQHHIIQQQQ", data, z64_offset)
+        end_of_cd_area = z64_offset
+    if disk != 0 or cd_disk != 0 or on_disk != total:
+        raise Fatal("UNSUPPORTED_ARCHIVE")
+    if total > MAX_ARCHIVE_ENTRIES or cd_size > MAX_CENTRAL_DIRECTORY_BYTES:
+        raise Fatal("RESOURCE_LIMIT")
+    if cd_offset + cd_size > end_of_cd_area:
+        raise corrupt()
+
+    members, pos, end = [], cd_offset, cd_offset + cd_size
+    for _ in range(total):
+        if pos + 46 > end or data[pos:pos + 4] != b"PK\x01\x02":
+            raise corrupt()
+        (_, made_by, _, flags, method, _, _, crc, csize, usize, name_len, extra_len,
+         comment_len, disk_start, _, ext_attr, offset) = struct.unpack_from(
+            "<IHHHHHHIIIHHHHHII", data, pos)
+        name = data[pos + 46:pos + 46 + name_len]
+        extra = data[pos + 46 + name_len:pos + 46 + name_len + extra_len]
+        pos += 46 + name_len + extra_len + comment_len
+        if pos > end:
+            raise corrupt()
+        usize, csize, offset = zip64_extra(extra, usize, csize, offset)
+        members.append({"name": name, "made_by": made_by, "flags": flags, "method": method,
+                        "crc": crc, "csize": csize, "usize": usize, "ext_attr": ext_attr,
+                        "offset": offset, "disk": disk_start})
+    if pos != end:
+        raise corrupt()
+
+    for m in members:  # OQ-16: per member, in central-directory order
+        if unsafe_name(m["name"]) or is_symlink(m):
+            raise Fatal("UNSAFE_ARCHIVE_MEMBER")
+        if m["flags"] & 0x41 or m["method"] not in (0, 8) or m["disk"] != 0:
+            raise Fatal("UNSUPPORTED_ARCHIVE")
+
+    candidates = [m for m in members if not ignored_member(m["name"].decode("utf-8"))]
+    for m in candidates:  # OQ-17: layout before ambiguity
+        parts = m["name"].decode("utf-8").split("/")
+        if len(parts) > 2 or parts[0].startswith("eventlog_v2_") or re.match(r"events_[0-9]+_", parts[-1]):
+            raise Fatal("UNSUPPORTED_LAYOUT")
+    if not candidates:
+        raise Fatal("NO_USABLE_EVENTS")
+    if len(candidates) > 1:
+        raise Fatal("AMBIGUOUS_ARCHIVE")
+    m = candidates[0]
+    name = m["name"].decode("utf-8").split("/")[-1]
+    if name.lower().endswith(NESTED_SUFFIXES):
+        raise Fatal("NESTED_ARCHIVE")
+    if m["usize"] > MAX_DECODED_BYTES:
+        raise Fatal("RESOURCE_LIMIT")
+
+    lh = m["offset"]
+    if lh + 30 > cd_offset or data[lh:lh + 4] != b"PK\x03\x04":
+        raise corrupt()
+    (_, _, l_flags, l_method, _, _, _, _, _, l_name_len, l_extra_len) = struct.unpack_from(
+        "<IHHHHHIIIHH", data, lh)
+    l_name = data[lh + 30:lh + 30 + l_name_len]
+    start = lh + 30 + l_name_len + l_extra_len
+    if (l_name != m["name"] or l_method != m["method"] or (l_flags & 0x41) != (m["flags"] & 0x41)
+            or start + m["csize"] > cd_offset):
+        raise corrupt()
+    raw = data[start:start + m["csize"]]
+
+    decoded, damaged = verify_member(m, raw)
+    if damaged:
+        cut = decoded.rfind(b"\n")
+        decoded = decoded[:cut + 1] if cut >= 0 else b""
+    if decoded.startswith(tuple(ZIP_SIGNATURES)):
+        raise Fatal("NESTED_ARCHIVE")
+    return name, decoded, damaged
+
+
+def zip64_extra(extra, usize, csize, offset):
+    pos = 0
+    while pos + 4 <= len(extra):
+        tag, size = struct.unpack_from("<HH", extra, pos)
+        body = extra[pos + 4:pos + 4 + size]
+        if tag == 1:
+            fields, at = [], 0
+            for value in (usize, csize, offset):
+                if value == 0xFFFFFFFF:
+                    if at + 8 > len(body):
+                        raise Fatal("CORRUPT_ARCHIVE")
+                    fields.append(struct.unpack_from("<Q", body, at)[0])
+                    at += 8
+                else:
+                    fields.append(value)
+            return tuple(fields)
+        pos += 4 + size
+    if 0xFFFFFFFF in (usize, csize, offset):
+        raise Fatal("CORRUPT_ARCHIVE")
+    return usize, csize, offset
+
+
+def unsafe_name(raw):
+    if len(raw) > MAX_MEMBER_NAME_BYTES:
+        return True
+    try:
+        name = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in name) or "\\" in name:
+        return True
+    if name.startswith("/") or re.match(r"[A-Za-z]:", name):
+        return True
+    parts = name.split("/")
+    if name.endswith("/"):
+        parts = parts[:-1]
+    return any(p in ("", "..") for p in parts)
+
+
+def is_symlink(m):
+    return (m["made_by"] >> 8) == 3 and ((m["ext_attr"] >> 16) & 0o170000) == 0o120000
+
+
+def ignored_member(name):
+    final = name.rstrip("/").split("/")[-1]
+    return (name.endswith("/") or name.startswith("__MACOSX/") or final.startswith(".")
+            or final.startswith("appstatus_"))
+
+
+def verify_member(m, raw):
+    """The verification pass (IN-12): (bytes, damaged), or Fatal CORRUPT_ARCHIVE."""
+    limit = m["usize"] + 1
+    if m["method"] == 0:
+        decoded = raw
+        if len(decoded) != m["usize"] or zlib.crc32(decoded) != m["crc"]:
+            raise Fatal("CORRUPT_ARCHIVE")
+        return decoded, False
+    d = zlib.decompressobj(-15)
+    out = bytearray()
+    damaged = False
+    consumed = 0
+    # One compressed byte at a time, so the bytes emitted before a structural
+    # error are kept (a single call discards its output when it raises).
+    for i in range(len(raw)):
+        try:
+            out += d.decompress(raw[i:i + 1], limit - len(out))
+        except zlib.error:
+            damaged = True
+            break
+        consumed = i + 1
+        if len(out) >= limit:
+            raise Fatal("CORRUPT_ARCHIVE")
+        if d.eof:
+            break
+    if not damaged and not d.eof:
+        damaged = True  # the data ends before the Deflate stream does
+    if not damaged:
+        trailing = consumed < len(raw) or d.unused_data
+        if trailing or len(out) != m["usize"] or zlib.crc32(bytes(out)) != m["crc"]:
+            raise Fatal("CORRUPT_ARCHIVE")
+    return bytes(out), damaged
+
+
+# ================================================================ analyse
+
+def envelope(status, result, warnings=(), omitted=0, error=None):
+    return {"schema_version": SCHEMA_VERSION, "tool_version": TOOL_VERSION,
+            "command": "analyse", "status": status, "result": result,
+            "warnings": list(warnings), "warnings_omitted": omitted, "error": error}
+
+
+def error_envelope(code):
+    message = ERRORS[code][1] if code in ERRORS else WARNINGS[code][2]
+    return envelope("error", None, error={"code": code, "message": message})
+
+
+def summary_view(result, ranked, findings, groups, occurrences):
+    by_stage = {}
+    for f in findings:
+        by_stage.setdefault((f["stage_id"], f["attempt_id"]), set()).add(f["code"])
+    longest = []
+    for row in ranked[:SUMMARY_STAGES]:
+        standout = {}
+        for key in STANDOUT_METRICS:
+            value = row["metrics"][key]
+            if value is not None and value != "0":
+                standout[key] = value
+        for key in STANDOUT_COUNTS:
+            if row["tasks"][key]:
+                standout[key] = row["tasks"][key]
+        longest.append({
+            "stage_id": row["stage_id"], "attempt_id": row["attempt_id"],
+            "outcome": row["outcome"], "duration_ms": row["duration_ms"],
+            "standout": standout,
+            "findings": sorted(by_stage.get((row["stage_id"], row["attempt_id"]), ())),
+        })
+    finding_counts = {}
+    for f in findings:
+        finding_counts[f["code"]] = finding_counts.get(f["code"], 0) + 1
+    warning_counts = {g["code"]: g["count"] for g in groups}
     return {
-        "schema_version": SCHEMA_VERSION,
-        "tool_version": TOOL_VERSION,
-        "command": "analyse",
-        "status": "partial" if reducer.partial else "complete",
-        "result": result,
-        "warnings": warnings,
-        "warnings_omitted": omitted,
-        "error": None,
+        "coverage": result["coverage"], "runtime_ms": result["runtime_ms"],
+        "jobs": result["jobs"], "tasks": result["tasks"],
+        "unmeasured_attempts": result["unmeasured_attempts"], "metrics": result["metrics"],
+        "stage_count": result["stage_count"], "longest_stages": longest,
+        "finding_counts": {k: finding_counts[k] for k in sorted(finding_counts)},
+        "warning_counts": warning_counts,
     }
 
 
-# ---------------------------------------------------------------- diff
+def analyse(path, top_n=5, view="full", fields=None, strict=False):
+    reducer = Reducer()
+    fatal = None
+    result = ranked = findings = None
+    try:
+        name, data = open_input(path)
+        damaged = False
+        if data.startswith(tuple(ZIP_SIGNATURES)):
+            name, data, damaged = zip_member(data)
+        sniff(name, data)
+        if name.endswith(".inprogress"):
+            reducer.warn("IN_PROGRESS_INPUT", None, "eof")
+        if damaged:
+            reducer.warn("CORRUPT_ARCHIVE_DATA", None, "eof")
+        for line, kind, body in split_lines(data):
+            reducer.feed_line(line, kind, body)
+        try:
+            result, ranked, findings = finish(reducer, top_n)
+        except Fatal as exc:
+            if damaged and exc.code == "NO_USABLE_EVENTS":
+                raise Fatal("CORRUPT_ARCHIVE")  # decided by the verification pass (IN-12)
+            raise
+    except Fatal as exc:
+        fatal = exc
+
+    if strict:
+        code = first_strict_defect(reducer.occurrences, fatal)
+        if code is not None:
+            return error_envelope(code)
+    if fatal is not None:
+        return error_envelope(fatal.code)
+
+    groups = warning_groups(reducer.occurrences)
+    partial = any(WARNINGS[code][0] for code, _, _ in reducer.occurrences)
+    status = "partial" if partial else "complete"
+    if view == "summary":
+        return envelope(status, summary_view(result, ranked, findings, groups, reducer.occurrences),
+                        [], len(groups))
+    if view == "fields":
+        result = {k: result[k] for k in RESULT_KEYS if k in fields}
+    return envelope(status, result, groups[:MAX_WARNING_GROUPS],
+                    max(0, len(groups) - MAX_WARNING_GROUPS))
+
+
+# ================================================================ diff (slice 003; section 7 deltas)
 
 def delta(before, after):
     out = {"before": before, "after": after, "absolute": None, "percent": None, "reason": None}
@@ -689,18 +1330,70 @@ def diff(baseline, candidate):
     }
 
 
-# ---------------------------------------------------------------- CLI
+# ================================================================ command line
+
+class Usage(Exception):
+    pass
+
+
+def parse_analyse_args(args):
+    """contracts/cli.md parsing for analyse, with --json implied. Returns kwargs or Usage."""
+    path, top, view, fields, strict = None, None, "full", None, False
+    seen, i, options_done = set(), 0, False
+    while i < len(args):
+        arg = args[i]
+        if not options_done and arg == "--":
+            options_done = True
+        elif not options_done and arg.startswith("-") and arg != "-":
+            if arg in seen:
+                raise Usage()
+            seen.add(arg)
+            if arg == "--json":
+                pass
+            elif arg == "--strict":
+                strict = True
+            elif arg == "--summary":
+                view = "summary"
+            elif arg == "--top":
+                i += 1
+                if i >= len(args) or not re.fullmatch(r"[1-9][0-9]*", args[i]) or int(args[i]) > 100:
+                    raise Usage()
+                top = int(args[i])
+            elif arg == "--fields":
+                i += 1
+                if i >= len(args):
+                    raise Usage()
+                names = args[i].split(",")
+                if any(n not in RESULT_KEYS for n in names) or len(set(names)) != len(names):
+                    raise Usage()
+                view, fields = "fields", names
+            else:
+                raise Usage()
+        elif path is None:
+            path = arg
+        else:
+            raise Usage()
+        i += 1
+    if path is None or ("--summary" in seen and ("--top" in seen or "--fields" in seen)):
+        raise Usage()
+    return {"path": path, "top_n": top or 5, "view": view, "fields": fields, "strict": strict}
+
+
+def run_analyse(args):
+    try:
+        kwargs = parse_analyse_args(args)
+    except Usage:
+        return error_envelope("USAGE")
+    return analyse(**kwargs)
+
 
 def dumps(document):
     return json.dumps(document, separators=(",", ":"), ensure_ascii=False)
 
 
 def main(argv):
-    if len(argv) >= 2 and argv[0] == "analyse":
-        top_n = 5
-        if len(argv) == 4 and argv[2] == "--top":
-            top_n = int(argv[3])
-        print(dumps(analyse(argv[1], top_n)))
+    if argv and argv[0] == "analyse":
+        print(dumps(run_analyse(argv[1:])))
         return 0
     if len(argv) == 3 and argv[0] == "diff":
         print(dumps(diff(analyse(argv[1]), analyse(argv[2]))))

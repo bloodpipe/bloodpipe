@@ -1,0 +1,29 @@
+{
+  "vector": "oversized-line",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-05 (generated input, gitignored).",
+  "brief_states": [
+    "Spec IN-05: a line longer than 16 MiB is discarded, counted as invalid, and reported as OVERSIZED_RECORD; T009: a body of exactly the limit is accepted."
+  ],
+  "hand_derived": [
+    "B, then line 23: an unknown event of exactly 16,777,216 bytes (accepted, coverage.unknown 1), then line 24: the same with one byte more (OVERSIZED_RECORD).",
+    "coverage.records 24, invalid 1; --strict gives OVERSIZED_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 24,
+    "result.coverage.unknown": 1,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "OVERSIZED_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 24,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "OVERSIZED_RECORD"
+}

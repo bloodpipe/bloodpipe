@@ -1,0 +1,31 @@
+{
+  "vector": "duplicate-key",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec IN-04 to IN-06 and registry.md.",
+  "brief_states": [
+    "Spec IN-04 and data-model.md Approved keys: a repeated approved key makes the record invalid; only approved keys are checked."
+  ],
+  "hand_derived": [
+    "Line 23 repeats Job ID, the second spelled Job\\u0020ID: invalid.",
+    "Line 24 is a log start for 4.1.4 that repeats the unapproved key Extra: valid, so spark_version is \"4.1.4\" (tested, no UNTESTED_VERSION).",
+    "The rejected record changes no total: every other value is B's.",
+    "coverage.records 24; --strict gives INVALID_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 24,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "INVALID_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ],
+    "result.source.spark_version": "4.1.4"
+  },
+  "strict": "INVALID_RECORD"
+}

@@ -12,12 +12,14 @@
     "Every counter is present on all nine attempts, so every sample count is 9.",
     "DISK_SPILL measured_attempts 9; disk_spill_bytes stays 4096 because the killed attempt spills 0.",
     "The killed attempt is not successful, so slowest_tasks, max and LONG_TASK_TAIL are as in B.",
-    "coverage.records 24: B's 22 plus one task start and one task end."
+    "coverage.records 24: B's 22 plus one task start and one task end.",
+    "tasks.speculative 1 at both scopes: task 8's Speculative flag is true (FR-01.3a); it is also counted in killed."
   ],
   "same_as": "baseline-b",
   "set": {
     "result.coverage.records": 24,
     "result.tasks.killed": 1,
+    "result.tasks.speculative": 1,
     "result.metrics.executor_run_ms": "19000",
     "result.metrics.shuffle_read_bytes": "900",
     "result.samples": {
@@ -26,6 +28,7 @@
       "disk_spill_bytes": 9, "memory_spill_bytes": 9, "max_task_peak_execution_bytes": 9
     },
     "result.stages.0.tasks.killed": 1,
+    "result.stages.0.tasks.speculative": 1,
     "result.stages.0.metrics.executor_run_ms": "19000",
     "result.stages.0.metrics.shuffle_read_bytes": "900",
     "result.stages.0.samples": {

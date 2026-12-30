@@ -1,0 +1,12 @@
+{
+  "vector": "too-many-jobs",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Brief section 13 and spec LIM-01: 100,000 job IDs; reaching the ceiling ends the run with RESOURCE_LIMIT, exit 6."
+  ],
+  "hand_derived": [
+    "An application start then 100,001 job starts (generated input, gitignored): the 100,001st job (line 100,002) exceeds the ceiling."
+  ],
+  "error": "RESOURCE_LIMIT"
+}

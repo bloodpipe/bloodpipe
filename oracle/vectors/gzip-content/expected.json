@@ -1,0 +1,12 @@
+{
+  "vector": "gzip-content",
+  "events": "events.gz",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Research R4: a gzip signature (1F 8B) with a matching suffix is UNSUPPORTED_CODEC, not a conflict."
+  ],
+  "hand_derived": [
+    "events.gz starts with the gzip magic."
+  ],
+  "error": "UNSUPPORTED_CODEC"
+}

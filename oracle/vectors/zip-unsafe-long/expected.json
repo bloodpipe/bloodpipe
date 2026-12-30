@@ -1,0 +1,12 @@
+{
+  "vector": "zip-unsafe-long",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-10: a name over 1,024 bytes is unsafe."
+  ],
+  "hand_derived": [
+    "Second member name of 1,025 bytes."
+  ],
+  "error": "UNSAFE_ARCHIVE_MEMBER"
+}

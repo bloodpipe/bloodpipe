@@ -1,0 +1,27 @@
+{
+  "vector": "stage-end-before-start",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from spec RP-04 to RP-09 and registry.md.",
+  "brief_states": [
+    "Spec RP-09: a stage completion earlier than its submission leaves duration_ms null and marks partial with CONTRADICTORY_ENDPOINTS."
+  ],
+  "hand_derived": [
+    "Stage 7's completion is 100500, before its 101000 submission: duration_ms null, outcome still succeeded. Task durations, totals and findings are B's.",
+    "--strict gives CONTRADICTORY_ENDPOINTS."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.stages.0.duration_ms": null,
+    "warnings": [
+      {
+        "code": "CONTRADICTORY_ENDPOINTS",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CONTRADICTORY_ENDPOINTS"
+}

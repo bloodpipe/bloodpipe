@@ -1,0 +1,12 @@
+{
+  "vector": "zip-damaged-early",
+  "events": "events.zip",
+  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec IN-12: structural damage before any useful event is CORRUPT_ARCHIVE."
+  ],
+  "hand_derived": [
+    "An invalid Deflate block 30 bytes into line 1: no complete line precedes it."
+  ],
+  "error": "CORRUPT_ARCHIVE"
+}

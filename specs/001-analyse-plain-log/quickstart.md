@@ -126,6 +126,8 @@ Expected outcomes:
 
 Run the whole guide on both targets before the slice ships (constitution principle VII). CI runs `blood check`, `lint`, `test` and `build` and `tests/run.py` on `macos-15` and `ubuntu-24.04`.
 
+The finish gate passed on both targets in GitHub Actions run 52861179595, on 30 December 2026, for commit `4f50a05`, with all 15 suites of `tests/run.py`.
+
 ## Known limits of this slice
 
 - Only one plain event file is read, given directly or inside a ZIP. Spark 4.1.4 writes Zstandard rolling logs by default, so a 4.1.4 log is readable here only if `spark.eventLog.compress=false` and `spark.eventLog.rolling.enabled=false` were set, or after it has been decompressed. Compressed files, directories, and ZIPs of rolling or compressed logs are refused with exit 3 (slice 002). To download a single attempt from a History Server, use `/api/v1/applications/<app-id>/<attempt-id>/logs`; without the attempt ID, an application with several attempts gives `AMBIGUOUS_ARCHIVE`.

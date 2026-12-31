@@ -116,17 +116,21 @@ versions are not tested.
 
 ## Performance
 
-Bloodpipe's own speed and memory have not been measured yet; they will be
-measured under brief section 14's protocol once `api` is merged, and published
-here with the method and raw data. The target, set before any measurement, is
-against the pinned Spark History Server 4.1.4 on the same logs
-([baseline](bench/results/shs-baseline.md)):
+The method is in [`bench/README.md`](bench/README.md) and the full results
+will be in [`bench/results/native.md`](bench/results/native.md).
 
-| Log | History Server, first answer | History Server, peak memory | Bloodpipe target |
-| --- | --- | --- | --- |
-| 100,000 tasks | 6.94 s | 672 MiB | At most 0.69 s and 168 MiB. |
-| 1 million tasks | 45.1 s | 1,527 MiB | At most 4.51 s and 382 MiB. |
-| 5 million tasks | Out of heap on a 2 GiB heap | Not applicable | Completes, or a documented limit. |
+<!-- performance:begin -->
+Measurements are pending: they come only from the final idle-machine session
+of slice 004, with the History Server run natively on the same machine.
+<!-- performance:end -->
+
+## Compatibility, limitations and evaluation
+
+What Bloodpipe reads, and with which tests, is in
+[`docs/compatibility.md`](docs/compatibility.md); what it does not read or
+answer differently is in [`docs/limitations.md`](docs/limitations.md); how
+to build it is in [`docs/build.md`](docs/build.md); and the utility
+evaluation of the real binary is in [`eval/results/T22.md`](eval/results/T22.md).
 
 How Bloodpipe got here, including the earlier design that failed its utility
 test, is in [`docs/history.md`](docs/history.md).

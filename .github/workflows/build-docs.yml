@@ -1,0 +1,41 @@
+# Walks docs/build.md on both target platforms (slice 004 T052; PUB-05): every
+# command block the guide marks for walkthrough runs exactly as written, through
+# tools/docs/walk.py, on a fresh runner. Read-only: it writes nothing back.
+name: Build docs
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - docs/build.md
+      - tools/docs/walk.py
+      - .github/workflows/build-docs.yml
+
+permissions: {}
+
+jobs:
+  walk:
+    name: docs/build.md (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15 is Apple silicon (arm64); ubuntu-24.04 is x86-64.
+        os: [macos-15, ubuntu-24.04]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The guide's prerequisite for the tests: Python 3.14 or later.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Walk the guide
+        run: python3 -I tools/docs/walk.py

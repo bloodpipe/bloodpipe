@@ -9,7 +9,8 @@ namespace bloodpipe
 // catalogue on every path. Stderr carries only fixed lines.
 
 /// The message of a code for `api` in a phase: its row in COMMAND_ROWS
-/// (specs/001b-api/contracts/registry.md), else the registry's own.
+/// (specs/001b-api/contracts/registry.md), else the registry's own. USAGE's
+/// is in USAGE_MESSAGES, with every command's.
 priv fn api_message(code: Code, answer_phase: bool) -> str {
     if command_row(code, "api", if answer_phase { "answer" } else { "load" }) is .Some(r) { return r.message.clone() }
     code.message()
@@ -68,7 +69,7 @@ priv fn api_open_watcher() -> Option<std.sys.SignalWatcher> needs { std.sys.Sign
 pub fn api_outcome(a: ApiArgs) -> Outcome {
     match a {
         .Help => Outcome { code: 0, out: api_help(), err: "" },
-        .Usage => Outcome { code: 2, out: "", err: "bloodpipe: ${Code.Usage.name()}: ${api_message(.Usage, false)}\n" },
+        .Usage => Outcome { code: 2, out: "", err: "bloodpipe: ${Code.Usage.name()}: ${usage_message("api")}\n" },
         .Run { endpoint, .. } => match decode_target(endpoint) {
             .Bad(b) => api_bad_target(b.reason),
             // A runnable command line is api_main's: nothing ends before I/O.

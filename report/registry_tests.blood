@@ -122,9 +122,12 @@ test "the comparison and delta reasons and SHUFFLE_READ_TAIL are registered with
 }
 
 test "the USAGE message names the command whose line was invalid" {
-    assert usage_message(false) == "The command line is not valid. Run 'bloodpipe analyse --help' for usage."
-    assert usage_message(true) == "The command line is not valid. Run 'bloodpipe diff --help' for usage."
-    assert usage_message(false) == Code.Usage.message()
+    assert usage_message("analyse") == "The command line is not valid. Run 'bloodpipe analyse --help' for usage."
+    assert usage_message("diff") == "The command line is not valid. Run 'bloodpipe diff --help' for usage."
+    assert usage_message("api") == "The command line is not valid. Run 'bloodpipe api --help' for usage."
+    assert usage_message("analyse") == Code.Usage.message()
+    // One home: no command row repeats a USAGE message.
+    assert command_row(.Usage, "api", "load").is_none()
     for (_, m) in USAGE_MESSAGES {
         let b = std.bytes.of_str(m)
         assert b.len() <= 200

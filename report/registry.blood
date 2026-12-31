@@ -188,8 +188,7 @@ pub struct CommandRow {
     pub message: str
 }
 
-pub const COMMAND_ROWS: [CommandRow; 9] = [
-    CommandRow { code: .Usage, command: "api", phase: "load", kind: "Error", exit: 2, message: "The command line is not valid. Run 'bloodpipe api --help' for usage." },
+pub const COMMAND_ROWS: [CommandRow; 8] = [
     CommandRow { code: .InputChanged, command: "api", phase: "load", kind: "Error", exit: 3, message: "The input changed or disappeared while it was being read; no answer was given." },
     CommandRow { code: .InputChanged, command: "api", phase: "answer", kind: "Answer failure", exit: 3, message: "The input changed after it was loaded; the archive is incomplete." },
     CommandRow { code: .InputUnreadable, command: "api", phase: "answer", kind: "Answer failure", exit: 3, message: "The input could not be read again; the archive is incomplete." },
@@ -208,15 +207,22 @@ pub fn command_row(code: Code, command: str, phase: str) -> Option<CommandRow> {
     .None
 }
 
-/// The `USAGE` message for each command (slice 003 contracts/registry.md):
-/// it names the command whose line was invalid. Keep each row on one line.
-pub const USAGE_MESSAGES: [(str, str); 2] = [
+/// The `USAGE` message for each command (slice 003 contracts/registry.md,
+/// the one home of these messages; 001b's `api` row is there too): it names
+/// the command whose line was invalid. Keep each row on one line.
+pub const USAGE_MESSAGES: [(str, str); 3] = [
     ("analyse", "The command line is not valid. Run 'bloodpipe analyse --help' for usage."),
     ("diff", "The command line is not valid. Run 'bloodpipe diff --help' for usage."),
+    ("api", "The command line is not valid. Run 'bloodpipe api --help' for usage."),
 ]
 
-/// The `USAGE` message for `diff` (true) or `analyse` (false).
-pub fn usage_message(diff: bool) -> str { USAGE_MESSAGES[if diff { 1 } else { 0 }].1.clone() }
+/// The `USAGE` message for `command`; `analyse`'s for a command not listed.
+pub fn usage_message(command: str) -> str {
+    for (c, m) in USAGE_MESSAGES {
+        if c == command { return m.clone() }
+    }
+    USAGE_MESSAGES[0].1.clone()
+}
 
 /// The code's position in REGISTRY: registry.md row order.
 pub fn Code.order(c: Code) -> u64 {

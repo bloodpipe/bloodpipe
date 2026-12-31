@@ -20,13 +20,19 @@ priv fn read_all(path: str) -> ReadAll needs { std.sys.Fs, std.sys.Signals } fai
     }
     let lines: Vec<(LineKind, u64, str)> = []
     let l = try i.lines({ item, body => lines.push((item.kind, item.line, std.text.from_utf8_lossy(body))) })
-    let raw: Vec<u8> = []
-    let b = try i.bytes({ chunk => raw.append_copy(chunk.to_vec()) })
     let name = input_name(i)
     let mtime_ms = input_mtime_ms(i)
     let end = i.finish()
     if l is .Err(e) { fail e }
-    if b is .Err(e) { fail e }
+    // The stored bytes through N4's cursor on a second, separate open, so
+    // the cursor tests below compare two independent reads.
+    let again = reading_open(path, Limits.brief(), .None)?
+    let s2 = try again.select()
+    if s2 is .Err(e) {
+        again.close()
+        fail e
+    }
+    let (raw, _) = cursor_bytes(move again, 65_536)?
     ReadAll { name, lines, raw, end, mtime_ms }
 }
 

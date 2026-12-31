@@ -90,12 +90,11 @@ test "structural damage stops the lines at the last LF before it, reporting a bo
         for name in ["zip-damaged-late", "zip-truncated-late", "zip-damaged-midline", "zip-damaged-early"] {
             let i = reading_open(vector_zip(name), Limits.brief(), .None) catch { _ => fail NotFound {} }
             let s = try i.select()
-            let tail: u8 = '\n'
-            let r = try i.bytes({ chunk => if chunk.len() > 0 { tail = chunk[chunk.len() - 1] } })
-            let end = i.finish()
-            assert s.is_ok() && r.is_ok()
+            assert s.is_ok()
+            let (raw, end) = cursor_bytes(move i, 4096) catch { _ => fail NotFound {} }
             assert end.boundary
-            assert tail == '\n'
+            // Damage before the first LF leaves nothing to replay.
+            assert raw.is_empty() || raw[raw.len() - 1] == '\n'
             assert !end.changed
         }
     }

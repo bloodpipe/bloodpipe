@@ -576,38 +576,6 @@ priv fn Input.read_segment(mut i: Input, k: u64, budget: u64, on: (ReadEvent, [u
     .Some(left)
 }
 
-/// `bytes`: the selected log's decoded bytes, in bounded chunks: every
-/// segment in order through its codec; for a damaged ZIP member, up to the
-/// boundary.
-pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
-    let budget = i.limits.max_decoded_bytes
-    let n = i.segs.len()
-    for k in 0..n {
-        let next = i.bytes_segment(k, budget, on)?
-        let .Some(left) = next else { return }
-        budget = left
-    }
-}
-
-priv fn Input.bytes_segment(mut i: Input, k: u64, budget: u64, on: ([u8]) -> () fails E) -> Option<u64> needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
-    let seg = i.segs[k].clone()
-    let d = Decoder.new(seg.codec, budget, i.limits.max_codec_window_bytes)
-    let fault: Option<CodecFault> = .None
-    let stored = i.stored(k, { chunk =>
-        if fault.is_none() { fault = d.push(chunk, on)? }
-    })?
-    let .Some((sent, crc)) = stored else { fail OpenError { code: .InputChanged } }
-    if i.segs.len() == 1 {
-        i.sent = sent
-        i.crc = crc
-    }
-    if fault.is_none() { fault = d.finish(on)? }
-    let decoded = d.decoded()
-    if fault_disposition(fault) is .Refuse(code) { fail OpenError { code } }
-    if !(fault_disposition(fault) is .Boundary(.Clean)) { return .None }
-    .Some(if decoded < budget { budget - decoded } else { 0 })
-}
-
 /// `lines`: one call per physical line with its location and kind, every
 /// segment continued after its boundary (as `api` answers N13), except where
 /// the layer always stops.
@@ -721,7 +689,8 @@ priv fn input_member_crc32(i: Input) -> Option<u32> {
     if i.zip is .Some(v) { .Some(v.member.crc32) } else { .None }
 }
 
-/// N4: the pull form of `bytes`. Linear: it owns the input until `cursor_finish`.
+/// N4: the selected log's bytes as stored, pulled in bounded reads (001b's
+/// `/logs` path). Linear: it owns the input until `cursor_finish`.
 pub linear struct ByteCursor {
     priv i: Input
     priv pos: u64

@@ -188,6 +188,11 @@ pub struct ZipSet {
     pub members: Vec<ZipMember>
     /// The members' inventory records, aligned with `members`.
     pub entries: Vec<InventoryEntry> = []
+    /// The one folder the candidates sit in, or empty at the root.
+    pub folder: str = ""
+    /// Every candidate, located, in name order: what `/logs` writes for a set
+    /// (N11; slice 002 spec SHS-04, SHS-10).
+    pub stored: Vec<ZipMember> = []
 }
 
 /// N5 for 001b: the one event member of a single-file archive.
@@ -376,7 +381,9 @@ pub fn zip_scan(inp: OpenInput, limits: Limits) -> ZipSet needs { std.sys.Fs } f
         members.push(read_member(inp, chosen[k].clone(), cd_offset, limits)?)
         picked_entries.push(entries[k].clone())
     }
-    ZipSet { report, members, entries: picked_entries }
+    let stored: Vec<ZipMember> = []
+    for k in order { stored.push(read_member(inp, chosen[k].clone(), cd_offset, limits)?) }
+    ZipSet { report, members, entries: picked_entries, folder: folder0, stored }
 }
 
 priv fn compare_member_names(a: str, b: str) -> Ordering {

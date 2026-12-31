@@ -68,10 +68,12 @@ pub fn api_help() -> str {
     s.push("Answers one Spark History Server REST request (Spark 4.1.4, /api/v1) from\n")
     s.push("one event log, with the bytes the History Server would send.\n")
     s.push("\n")
-    s.push("PATH      A local event log: a plain file, or a ZIP holding one.\n")
+    s.push("PATH      A local event log, as the next paragraph describes.\n")
     s.push("ENDPOINT  The request target after /api/v1 (a leading /api/v1 is also\n")
     s.push("          accepted), with an optional query string after ?.\n")
     s.push("\n")
+    // Slice 002 (contracts/cli.md "Help"; spec SHS-01): the PATH paragraph.
+    s.push(path_help())
     s.push("Endpoints: /version; /applications; /applications/APP[/ATTEMPT] and, under\n")
     s.push("it, /jobs, /jobs/ID, /stages, /stages/ID, /stages/ID/ATTEMPT,\n")
     s.push("/stages/ID/ATTEMPT/taskSummary, /stages/ID/ATTEMPT/taskList, /executors,\n")

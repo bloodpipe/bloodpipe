@@ -6,25 +6,39 @@ namespace bloodpipe
 // research R10). It holds the one record log every attempt's store points
 // into, and the scratch directory that holds it.
 
-/// One input the catalogue loaded (data-model.md LoadedLog).
+/// One file `/logs` writes for an input (slice 002 data-model.md
+/// LoadedFile): its final name, stored size and snapshot, the CRC-32 a ZIP
+/// load verified, and, for a member of a ZIP set, its located record.
+@derive(Eq, std.Show)
+pub struct LoadedFile {
+    pub name: str
+    pub size: u64
+    pub snapshot: InputSnapshot
+    pub member_crc32: Option<u32>
+    pub member: Option<ZipMember>
+}
+
+/// One input the catalogue loaded (data-model.md LoadedLog; slice 002
+/// data-model.md LoadedLog).
 @derive(Eq, std.Show)
 pub struct LoadedLog {
-    /// The file's or ZIP member's final name component (API-10).
+    /// The file's or ZIP member's final name component (API-10); for a set,
+    /// its folder name, which AMBIGUOUS_LOG_NAME compares.
     pub name: str
-    /// The file's, or the ZIP archive's, modification time in ms (N1, N2).
+    /// The file's, or the ZIP archive's, modification time in ms (N1, N2);
+    /// for a directory set, the last event file's (SHS-03).
     pub mtime_ms: i64
-    /// The name ends in `.inprogress`.
+    /// The name ends in `.inprogress`; for a set, the status file's does.
     pub in_progress: bool
     /// The PATH as given, to reopen it for `/logs`; never printed.
     pub path: str
-    /// The snapshot a `/logs` reopen must match.
-    pub snapshot: InputSnapshot
-    /// The decoded size.
-    pub size: u64
-    /// For a ZIP member, the CRC-32 the load verified.
-    pub member_crc32: Option<u32>
     /// The PATH's position in `load`'s arguments.
     pub input_index: u64
+    /// Slice 002: the input's form, the files `/logs` writes (at most
+    /// `Limits.max_directory_entries`), and a set's folder name.
+    pub form: InputForm = .SingleFile
+    pub files: Vec<LoadedFile> = []
+    pub folder_name: Option<str> = .None
 }
 
 /// Whether the History Server could build an attempt's data.
@@ -117,7 +131,7 @@ pub struct LoadError {
 /// One PATH's outcome (data-model.md PathOutcome).
 pub enum PathOutcome {
     Loaded { input_index: u64 }
-    Unlisted { input_index: u64, field: MissingField }
+    Unlisted { input_index: u64, cause: UnlistedCause }
 }
 
 pub linear struct LoadResult {
@@ -249,7 +263,7 @@ priv fn ct_merge(move loads: Vec<PathLoad>) -> (Vec<ApplicationEntry>, Vec<PathO
         let index = p.log.input_index
         let PathLoad { log, listing, build } = p
         match move listing {
-            .Err(field) => outcomes.push(.Unlisted { input_index: index, field }),
+            .Err(cause) => outcomes.push(.Unlisted { input_index: index, cause }),
             .Ok(info) => {
                 outcomes.push(.Loaded { input_index: index })
                 let at: Option<u64> = .None

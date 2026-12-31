@@ -2,7 +2,9 @@
 """Compare `bloodpipe api` with the committed History Server goldens (task T050).
 
 Runs every golden request of the slice-001 inputs (`eval-*`, `fx1-*-plain`,
-`fx1-*-abrupt-plain`) through goldens/check.py's staging, exit map
+`fx1-*-abrupt-plain`) and, from slice 002 (task T060), every FX1 capture
+(rolling, compressed, gated codecs, abrupt, FX2) and every set golden of
+task T006, through goldens/check.py's staging, exit map
 (`spec001`) and eval/parity/diff.py's compare(), and applies the strict
 rules: any difference fails; a `whitespace` note fails (equal only after
 re-serialising, which would hide layout, double and escape defects); a
@@ -28,11 +30,18 @@ MIN_EXACT = 0.95
 
 def main(argv):
     lib.binary()
-    ids = lib.golden_ids(argv or None)
+    ids = lib.golden_ids(argv or (lib.SLICE_001 + lib.SLICE_002))
     if not ids:
-        print("FAIL no golden input matches %s" % (argv or lib.SLICE_001))
+        print("FAIL no golden input matches %s" % (argv or lib.SLICE_001 + lib.SLICE_002))
         return 1
     outcomes, skipped = lib.compare_goldens(CMD, ids)
+    # Inputs the History Server does not list: api must refuse them with a
+    # named cause, or (SHS-09) list nothing as it does; never load more.
+    unlisted = lib.unlisted_verdicts(CMD, ids)
+    loads_more = [(i, v, c) for i, v, c in unlisted if v not in ("refuses", "lists nothing")]
+    print("%d inputs the History Server does not list: %d refused, %d listing nothing" % (
+        len(unlisted), sum(v == "refuses" for _, v, _ in unlisted), sum(v == "lists nothing" for _, v, _ in unlisted)))
+    skipped = [(i, w) for i, w in skipped if w != "not listed by the History Server"]
     s = lib.summarise(outcomes)
     print("%d responses over %d inputs: exact %d (%.2f%%), normalised %s"
           % (s["responses"], len(ids) - len(skipped), s["exact"], 100 * s["exact_share"], s["normalised"] or "none"))
@@ -50,8 +59,11 @@ def main(argv):
     if s["responses"] and s["exact_share"] < MIN_EXACT:
         print("FAIL exact share %.2f%% is below %.0f%%" % (100 * s["exact_share"], 100 * MIN_EXACT))
         bad += 1
+    for input_id, verdict, code in loads_more:
+        print("FAIL %s: not listed by the History Server, but api %s (exit %s)" % (input_id, verdict, code))
+        bad += 1
     if skipped:
-        print("FAIL %d slice-001 inputs were skipped" % len(skipped))
+        print("FAIL %d inputs were skipped" % len(skipped))
         bad += 1
     if bad:
         return 1

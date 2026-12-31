@@ -82,7 +82,31 @@ pub linear struct Input {
     priv moved: bool = false
     priv damaged: bool = false
     priv started: u64 = 0
+    /// N11: what `/logs` writes, and the set's folder name.
+    priv stored_files: Vec<StoredFile> = []
+    priv folder: Option<str> = .None
 }
+
+/// One file `/logs` writes for an input (N11): its final name, stored size
+/// and snapshot, and, for a member of a ZIP, its located record.
+@derive(Eq, std.Show)
+pub struct StoredFile {
+    pub name: str
+    pub size: u64
+    pub snapshot: InputSnapshot
+    pub member: Option<ZipMember>
+}
+
+/// N11: every file `/logs` writes, in name order: for a directory, every
+/// regular entry except Hadoop's `.<name>.crc` sidecars; for a ZIP set, every
+/// candidate member; for a single file, the file (or its ZIP member).
+priv fn input_stored_files(i: Input) -> Vec<StoredFile> { i.stored_files.clone() }
+
+/// The set's folder name: the directory's, the ZIP folder's, or, for a set
+/// at a ZIP's root, the archive's name without `.zip`; none for a single file.
+priv fn input_folder_name(i: Input) -> Option<str> { i.folder.clone() }
+
+priv fn is_crc_sidecar(name: str) -> bool { name.starts_with(".") && name.ends_with(".crc") }
 
 /// Whether a watched signal (SIGINT or SIGTERM) has arrived. Never blocks.
 pub fn signalled(w: Option<std.sys.SignalWatcher>) -> bool needs { std.sys.Signals } {
@@ -368,6 +392,13 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
             i.segs.push(seg)
         }
         i.inventory = inv.report
+        for e in inv.entries {
+            if e.kind is .Regular && !is_crc_sidecar(e.name) {
+                let snap = InputSnapshot { size: e.size, mtime: e.mtime, device: e.device, inode: e.inode, in_progress: false }
+                i.stored_files.push(StoredFile { name: e.name.clone(), size: e.size, snapshot: snap, member: .None })
+            }
+        }
+        i.folder = .Some(final_name(i.path_s))
         i.listing = inv.entries
         return
     }
@@ -397,7 +428,7 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
                 members.push(set.members[k].clone())
                 i.members.push(verified[k].clone())
             }
-            set = ZipSet { report, members, entries: [] }
+            set = ZipSet { report, members, entries: [], folder: set.folder.clone(), stored: set.stored.clone() }
         } else {
             for v in verified { i.members.push(v.clone()) }
         }
@@ -423,6 +454,16 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
             })
         }
         i.inventory = set.report
+        for m in set.stored {
+            if !is_crc_sidecar(m.final_name) {
+                i.stored_files.push(StoredFile { name: m.final_name.clone(), size: m.uncompressed_size, snapshot: i.inp.snapshot, member: .Some(m.clone()) })
+            }
+        }
+        if !(i.inventory.form is .SingleFile) {
+            let base = final_name(i.path_s)
+            let at_root = std.text.strip_suffix(base, ".zip") ?? (std.text.strip_suffix(base, ".ZIP") ?? base.clone())
+            i.folder = .Some(if set.folder.is_empty() { at_root } else { set.folder.clone() })
+        }
         if i.inventory.form is .SingleFile && n == 1 {
             i.zip = .Some(i.members[0].clone())
             let first = try zip_first_record(i.inp, set.members[0], i.segs[0].codec, i.limits)
@@ -434,6 +475,7 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
     let chosen = file_codec(i.inp, name, .TopLevel, true, i.limits)?
     let s = i.inp.snapshot
     i.segs.push(Segment { ordinal: 1, name: name.clone(), codec: chosen, size: s.size, mtime: s.mtime, device: s.device, inode: s.inode, last: true })
+    i.stored_files.push(StoredFile { name: name.clone(), size: s.size, snapshot: s, member: .None })
     i.inventory = InventoryReport {
         form: .SingleFile,
         isolated_segment: event_index(name).is_some(),
@@ -576,15 +618,6 @@ priv fn Input.read_segment(mut i: Input, k: u64, budget: u64, on: (ReadEvent, [u
     .Some(left)
 }
 
-/// `lines`: one call per physical line with its location and kind, every
-/// segment continued after its boundary (as `api` answers N13), except where
-/// the layer always stops.
-pub fn Input.lines(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
-    i.read({ ev, body =>
-        if ev is .Line(item) { on(item, body)? }
-        SegmentAnswer.Continue
-    })?
-}
 
 /// Whether a directory's entries differ from the listing at open, or a read
 /// segment's record changed (INV-09).

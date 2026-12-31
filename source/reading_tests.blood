@@ -1,5 +1,15 @@
 namespace bloodpipe
 
+/// Every line through `read`, each segment continued after its boundary:
+/// what 001a's `lines` gave, before slice 002 moved `analyse` and `api` to
+/// `read`'s segment events (reading-layer.md, N10 and N13).
+priv fn lines_of(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
+    i.read({ ev, body =>
+        if ev is .Line(item) { on(item, body)? }
+        SegmentAnswer.Continue
+    })?
+}
+
 // The shared reading layer's facade (tasks.md T069; RL-01 to RL-03),
 // independent of analyse's replay.
 
@@ -19,7 +29,7 @@ priv fn read_all(path: str) -> ReadAll needs { std.sys.Fs, std.sys.Signals } fai
         fail e
     }
     let lines: Vec<(LineKind, u64, str)> = []
-    let l = try i.lines({ item, body => lines.push((item.kind, item.line, std.text.from_utf8_lossy(body))) })
+    let l = try lines_of(mut i, { item, body => lines.push((item.kind, item.line, std.text.from_utf8_lossy(body))) })
     let name = input_name(i)
     let mtime_ms = input_mtime_ms(i)
     let end = i.finish()
@@ -103,7 +113,7 @@ priv fn offsets_of(path: str) -> Vec<u64> needs { std.sys.Fs, std.sys.Signals } 
         fail e
     }
     let out: Vec<u64> = []
-    let r = try i.lines({ item, _ => out.push(item.start_offset) })
+    let r = try lines_of(mut i, { item, _ => out.push(item.start_offset) })
     let _ = i.finish()
     if r is .Err(e) { fail e }
     out

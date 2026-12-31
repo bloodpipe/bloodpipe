@@ -4,7 +4,7 @@ This file lists the changes slice 002 makes to 001b's engine contract ([`specs/0
 
 ## `load`
 
-- Each PATH is read through the extended reading layer ([reading-layer.md](./reading-layer.md)): `open`, `select`, `lines` per segment in order, `finish`.
+- Each PATH is read through the extended reading layer ([reading-layer.md](./reading-layer.md)): `open`, `select`, `read` (each segment in order, with its start and end events), `finish`.
 - The `InventoryReport` is mapped before any line is read, as `data-model.md` `InventoryReport` states for `api`: a repeated index among the read files, a break after the first read index, a status-file count other than one, no event file, and a Databricks rollover set give `PathOutcome.Unlisted` with the cause of [registry.md](./registry.md); a leading gap, repeats before the last compacted file, unrelated entries and sub-directories are read or ignored as Spark reads or ignores them; compaction is read normally.
 - gzip content in any segment gives `Unlisted` (cause `gzip`).
 - The listing pass and the replay pass each walk the segments in order, one file at a time, with `maybeTruncated` set for every file of an incomplete log and no later file once one file's replay stops (`FsHistoryProvider.parseAppEventLogs`). The listing pass's end-event search re-reads the tail of the last file only.

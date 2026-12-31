@@ -56,8 +56,13 @@ def main():
         zst = os.path.join(d, "events.zst")
         with open(zst, "wb") as f:
             f.write(b"\x28\xb5\x2f\xfd" + b"\x00" * 16)
+        # Slice 002 (spec SHS-09): Zstandard content under a name without a
+        # Spark codec suffix is answered as the History Server answers that
+        # name: /version as always, and an application list with nothing in it.
         r = lib.api([zst, "/version"])
-        expect(r.code == 3 and r.out == b"" and b"bloodpipe: " in r.err, "zstandard: %r" % r)
+        expect(r.code == 0 and r.out == b'{\n  "spark" : "4.1.4"\n}\n', "zstandard /version: %r" % r)
+        r = lib.api([zst, "/applications"])
+        expect((r.code, r.out.strip(), r.err) == (0, b"[ ]", b""), "zstandard /applications: %r" % r)
         z = os.path.join(d, "events.zip")
         with zipfile.ZipFile(z, "w") as zf:
             zf.write(SMALL, "events.jsonl")

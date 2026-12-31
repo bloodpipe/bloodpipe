@@ -405,3 +405,47 @@ test "a ZIP input whose member CRC no longer matches fails at the member's end" 
         assert f2.is_none()
     }
 }
+
+// Slice 002 (task T062; spec SHS-04, SHS-10, SHS-12).
+
+test "/logs of a set in a ZIP folder writes the folder entry and every member, stored" {
+    provide { std.sys.Host } {
+        let r = lz_load("oracle/vectors/zip-set-zstd/events.zip") catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let (z, f, _) = lz_drain(catalogue, lz_logs(catalogue, "/applications/app-synthetic-0001/logs"), 65_536)
+        catalogue.close()
+        assert f.is_none()
+        let text = std.text.from_utf8_lossy(z.view_of())
+        assert text.contains("eventlog_v2_app-synthetic-0001/events_1_app-synthetic-0001.zstd")
+        assert text.contains("eventlog_v2_app-synthetic-0001/events_2_app-synthetic-0001.zstd")
+        assert text.contains("eventlog_v2_app-synthetic-0001/appstatus_app-synthetic-0001")
+        // The local header of the first member names the folder entry.
+        assert lz_u32(z.view_of(), 0) == 0x0403_4B50
+        let n = lz_u16(z.view_of(), 26)
+        assert std.text.from_utf8_lossy(z.view_of()[30..30 + n]) == "eventlog_v2_app-synthetic-0001/"
+    }
+}
+
+test "a middle segment replaced after load fails /logs with INPUT_CHANGED before the central directory" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("logsset")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = std.path.join(t.path(), "eventlog_v2_app-synthetic-0001")
+        std.sys.Fs.make_dir_all(d)?
+        for n in ["appstatus_app-synthetic-0001", "events_1_app-synthetic-0001", "events_2_app-synthetic-0001", "events_3_app-synthetic-0001"] {
+            std.sys.Fs.write(std.path.join(d, n), std.sys.Fs.read(std.path.join("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", n))?)?
+        }
+        let mid = std.path.join(d, "events_2_app-synthetic-0001")
+        let b = std.sys.Fs.read(mid)?
+        b.push('\n')
+        let r = lz_load(d) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let w = try std.sys.Fs.write(mid, b)
+        let (z, f, _) = lz_drain(catalogue, lz_logs(catalogue, "/applications/app-synthetic-0001/logs"), 65_536)
+        catalogue.close()
+        assert w.is_ok()
+        assert f == .Some(Failure { code: .InputChanged })
+        // Earlier members were written; no central directory follows.
+        assert lz_find(z.view_of(), 0x0201_4B50).is_none()
+    }
+}

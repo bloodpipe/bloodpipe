@@ -50,17 +50,40 @@ bloodpipe tui ./run
 Server `/logs` download. Rolling directories, Zstandard and Databricks rollover
 are being added in slice 002.
 
-To build from source, install [Blood](https://blood-lang.org/) at the version
-in [`BLOOD_VERSION`](BLOOD_VERSION), then run:
+The exact contracts (flags, JSON v1, exit codes) are in brief sections 5 to 7,
+and the API endpoint list is in
+[`docs/shs-compatibility.md`](docs/shs-compatibility.md).
+
+## Install
+
+There are no release binaries yet, so for now you build Bloodpipe from source.
+It runs on macOS on Apple silicon (macOS 15 or later) and Linux on x86-64
+(glibc 2.34 or later), and needs a C toolchain (`clang`), which Blood uses to
+link.
+
+To install the pinned Blood toolchain, run:
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.26/tools/install/install.sh \
+  | sh -s -- --version "$(curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/BLOOD_VERSION)"
+export PATH="$HOME/.blood/bin:$PATH"
+```
+
+To build and run Bloodpipe, run:
+
+```sh
+git clone https://github.com/haemodynamics/bloodpipe.git
+cd bloodpipe
 blood pkg fetch
 blood build
+./bloodpipe --version
 ./bloodpipe analyse path/to/eventlog
 ```
- The exact contracts (flags, JSON v1, exit codes) are in
-brief sections 5 to 7, and the API endpoint list is in
-[`docs/shs-compatibility.md`](docs/shs-compatibility.md).
+
+The result is one binary, `bloodpipe`, linked only against the system C
+library. Copy it anywhere on your `PATH`; to uninstall, delete it. Blood is
+pre-alpha, so use the exact version in [`BLOOD_VERSION`](BLOOD_VERSION): other
+versions are not tested.
 
 ## Performance
 

@@ -35,7 +35,9 @@ jobs:
   blood:
     name: Blood (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # The api suites of slice 001b take about 30 minutes on an Apple M2:
+    # the synthetic cases' 36,000 answers and the determinism run's 12,500.
+    timeout-minutes: 120
     permissions:
       contents: read
     strategy:
@@ -48,6 +50,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # goldens/check.py reads the committed goldens with compression.zstd,
+      # which Python has from 3.14; the runners' own python3 is older.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
 
       - name: Read the pinned Blood version
         run: |
@@ -151,6 +160,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # goldens/check.py reads the committed goldens with compression.zstd,
+      # which Python has from 3.14; the runners' own python3 is older.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
 
       - name: Read the pinned Blood version
         run: |

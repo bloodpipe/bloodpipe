@@ -69,6 +69,11 @@ def command(path, how):
 
 
 def main(argv):
+    # goldens/check.py, which the api suites use, needs compression.zstd.
+    if sys.version_info < (3, 14):
+        print("tests/run.py needs Python 3.14 or later (compression.zstd); this is %d.%d"
+              % sys.version_info[:2])
+        return 1
     if argv == ["--list"]:
         for path, _ in SUITES:
             print(path)

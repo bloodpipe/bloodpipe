@@ -10,6 +10,12 @@ memory (API-09, API-15; research R9). The shapes:
   task-starts N      N task starts without ends, in one stage
   task-ends N        N task starts and ends, in one stage
   executors N        N executors added and never removed
+  misc N             N miscellaneous processes, each a store entity that
+                     stays live (the max_entities ceiling of ADR 0009)
+  text N             N miscellaneous processes with 1,000-byte IDs: the
+                     resident key text of max_resident_text_bytes
+  rdd-partitions N   one cached RDD with N partitions, all in one stored
+                     record (max_record_bytes)
   over-4gib          a plain log above 4 GiB: a valid log whose middle is a
                      repeated block of unknown events (Spark skips them), for
                      ZIP64 (`/logs`)
@@ -135,6 +141,53 @@ def shape_executors(n):
     yield from end(T0 + 100 + n + 1)
 
 
+MISC = "org.apache.spark.scheduler.SparkListenerMiscellaneousProcessAdded"
+
+
+def misc_line(pid, t):
+    return line({"Event": MISC, "time": t, "processId": pid,
+                 "info": {"hostPort": "large-host:1", "cores": 1, "logUrlInfo": {}}})
+
+
+def shape_misc(n):
+    yield from head("local-large-misc")
+    for i in range(n):
+        yield misc_line("p%d" % i, T0 + 100)
+    yield from end(T0 + 1000)
+
+
+TEXT_ID_BYTES = 1000
+
+
+def shape_text(n):
+    yield from head("local-large-text")
+    for i in range(n):
+        tag = "%d-" % i
+        yield misc_line(tag + "t" * (TEXT_ID_BYTES - len(tag)), T0 + 100)
+    yield from end(T0 + 1000)
+
+
+def shape_rdd_partitions(n):
+    level = {"Use Disk": False, "Use Memory": True, "Use Off Heap": False, "Deserialized": True, "Replication": 1}
+    rdd = {"RDD ID": 0, "Name": "cached", "Storage Level": level, "Number of Partitions": n,
+           "Number of Cached Partitions": 0, "Memory Size": 0, "Disk Size": 0, "Parent IDs": []}
+    yield from head("local-large-rdd-partitions")
+    yield line({"Event": "SparkListenerBlockManagerAdded", "Block Manager ID": {"Executor ID": "driver",
+                "Host": "large-host", "Port": 1}, "Maximum Memory": 1 << 40, "Timestamp": T0 + 20})
+    t = T0 + 100
+    info = dict(stage_info(0, 1), **{"RDD Info": [rdd]})
+    yield line({"Event": "SparkListenerJobStart", "Job ID": 0, "Submission Time": t, "Stage Infos": [info],
+                "Stage IDs": [0], "Properties": {}})
+    yield line({"Event": "SparkListenerStageSubmitted", "Stage Info": dict(info, **{"Submission Time": t}),
+                "Properties": {}})
+    bm = {"Executor ID": "driver", "Host": "large-host", "Port": 1}
+    for i in range(n):
+        yield line({"Event": "SparkListenerBlockUpdated", "Block Updated Info": {
+            "Block Manager ID": bm, "Block ID": "rdd_0_%d" % i, "Storage Level": level,
+            "Memory Size": 100, "Disk Size": 0}})
+    yield from end(t + 1000)
+
+
 def shape_over_4gib(_n):
     yield from head("local-large-over-4gib")
     yield from one_stage(0, 4, T0 + 100)
@@ -156,6 +209,9 @@ SHAPES = {
     "task-starts": (shape_task_starts, 10_000_000),
     "task-ends": (shape_tasks, 10_000_000),
     "executors": (shape_executors, 100_000),
+    "misc": (shape_misc, 10_000_000),
+    "text": (shape_text, 1_000_000),
+    "rdd-partitions": (shape_rdd_partitions, 300_000),
     "over-4gib": (shape_over_4gib, None),
 }
 

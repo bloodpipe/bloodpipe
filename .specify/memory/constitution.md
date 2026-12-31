@@ -215,8 +215,10 @@ reducer or History Server reconciliation).
   measurement (brief preamble, §14).
 - Benchmarks follow the §14 protocol: pinned reference hosts and a captured environment, fixed
   seeds and workload shapes, plain and Zstandard measured separately, one cold run and 5 to 10
-  warm repetitions whose count a stopping rule fixed before measurement decides and each result
-  reports, median, range, peak resident memory and scratch high-water mark. Output is validated
+  warm repetitions whose count a rule committed before the final session decides and each result
+  reports (a stated 95% rule, not a proof that more repetitions could not change a verdict; a
+  cell whose median is published without a verdict runs all 10; compared tools alternate their
+  repetitions), median, range, peak resident memory and scratch high-water mark. Output is validated
   before any timing is accepted. Published timings cover only the cases the brief's accepted
   changes name; ceilings beyond them are tested, never quoted as performance (accepted changes of
   31 December 2026, later).
@@ -287,4 +289,4 @@ measurement and host record.
 - Runtime guidance for agents is in `AGENTS.md`. When it disagrees with the brief, the brief
   wins.
 
-**Version**: 1.4.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-31
+**Version**: 1.4.1 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-31

@@ -9,12 +9,12 @@ This guide proves slice 001 end to end once it is implemented. Expected values c
 You need the following on Apple Silicon macOS 15 or later, or Linux x86-64 with glibc 2.34 or later:
 
 - Blood 0.0.26 under `~/.blood` (ADR 0001), with `~/.blood/bin` on `PATH` and `BLOOD_TOOLCHAIN_AUTO=0`.
-- Python 3.8 or later, for the oracle and the end-to-end harness.
+- Python 3.9 or later, for the oracle and the end-to-end harness. The oracle alone runs on 3.8, but the pinned `jsonschema` dependencies of `tests/setup.sh` need 3.9.
 - For schema validation only: `jsonschema` installed by the opt-in setup script, which is the only step that uses the network.
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH" BLOOD_TOOLCHAIN_AUTO=0
-blood --frozen pkg fetch          # uint 0.1.0, as locked
+blood pkg fetch                   # uint 0.1.0, verified against package.lock
 tests/setup.sh                    # opt-in: creates .venv with the pinned jsonschema
 ```
 
@@ -93,6 +93,7 @@ Expected outcomes:
 .venv/bin/python -I tests/contract/test_schema.py   # needs the .venv from tests/setup.sh
 python3 -I tests/contract/test_registry.py
 python3 -I tests/contract/test_fields.py
+python3 -I tests/golden/test_views.py
 python3 -I tests/cli/test_exit_codes.py
 tests/determinism/run.sh
 ```
@@ -125,6 +126,8 @@ Expected outcomes:
 ## Platform checks
 
 Run the whole guide on both targets before the slice ships (constitution principle VII). CI runs `blood check`, `lint`, `test` and `build` and `tests/run.py` on `macos-15` and `ubuntu-24.04`.
+
+The finish gate passed on both targets in GitHub Actions run 52861179595, on 30 December 2026, for commit `4f50a05`, with all 15 suites of `tests/run.py`.
 
 ## Known limits of this slice
 

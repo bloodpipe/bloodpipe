@@ -1,0 +1,368 @@
+# Walks through specs/001-analyse-plain-log/quickstart.md on both target
+# platforms from brief section 9 (task T097; SO-04). Each workflow step runs
+# one quickstart step with exactly the commands the guide shows, then asserts
+# the outcome the guide states, so a step that does not behave as written
+# fails. It runs on demand only, under the oldest Python the guide supports,
+# and with a fresh Blood install rather than the CI cache. Nothing here writes
+# to the repository, publishes or comments, so the job only reads.
+name: Quickstart walkthrough
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  # The official installer at the commit tagged v0.0.26, verified before it
+  # runs, exactly as in ci.yml.
+  BLOOD_INSTALLER_URL: https://raw.githubusercontent.com/anomalyco/blood/5e39bf1df33b6f948a10ad29dc8060682bf0233d/tools/install/install.sh
+  BLOOD_INSTALLER_SHA256: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
+  BLOOD_TOOLCHAIN_AUTO: "0"
+  QUICKSTART: specs/001-analyse-plain-log/quickstart.md
+  CONTRACTS: specs/001-analyse-plain-log/contracts
+  ABRUPT: fixtures/spark/3.5.10/abrupt-plain/events/local-1798568655026.inprogress
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  walkthrough:
+    name: Quickstart (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15 is Apple silicon (arm64); ubuntu-24.04 is x86-64.
+        os: [macos-15, ubuntu-24.04]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The guide's floor, so the walkthrough proves the stated minimum.
+      - name: Use the oldest supported Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.9"
+
+      - name: Write the assertion helpers
+        run: |
+          cat > "$RUNNER_TEMP/assert.sh" <<'SH'
+          fail() { echo "::error::$*"; exit 1; }
+          # expect_exit CODE COMMAND...: runs COMMAND, shows and keeps its
+          # stdout in $OUT and stderr in $ERR, and fails unless it exits CODE.
+          OUT="$RUNNER_TEMP/stdout"
+          ERR="$RUNNER_TEMP/stderr"
+          expect_exit() {
+            want=$1; shift
+            echo "+ $*"
+            rc=0
+            "$@" > "$OUT" 2> "$ERR" || rc=$?
+            cat "$OUT"
+            cat "$ERR" >&2
+            [ "$rc" -eq "$want" ] || fail "$*: exit $rc, expected $want"
+            echo "ok: $* exited $rc"
+          }
+          # stdout_has TEXT: fails unless the last stdout holds TEXT.
+          stdout_has() {
+            grep -qF -- "$1" "$OUT" || fail "stdout lacks: $1"
+            echo "ok: stdout has: $1"
+          }
+          SH
+
+      - name: Read the pinned Blood version
+        run: |
+          ver=$(tr -d '[:space:]' < BLOOD_VERSION)
+          case "$ver" in
+            *[!0-9.]* | "") echo "::error::BLOOD_VERSION is not X.Y.Z: $ver"; exit 1 ;;
+          esac
+          echo "BLOOD_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: "Prerequisites: platform and Python"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          uname -sm
+          python3 --version
+          case "$RUNNER_OS" in
+            macOS)
+              [ "$(uname -m)" = arm64 ] || fail "not arm64: $(uname -m)"
+              major=$(sw_vers -productVersion | cut -d. -f1)
+              [ "$major" -ge 15 ] || fail "macOS $(sw_vers -productVersion) is older than 15"
+              ;;
+            Linux)
+              [ "$(uname -m)" = x86_64 ] || fail "not x86-64: $(uname -m)"
+              glibc=$(getconf GNU_LIBC_VERSION | awk '{print $2}')
+              [ "$(printf '%s\n' 2.34 "$glibc" | sort -V | head -n 1)" = 2.34 ] || fail "glibc $glibc is older than 2.34"
+              echo "glibc $glibc"
+              ;;
+            *) fail "unexpected runner OS $RUNNER_OS" ;;
+          esac
+
+      - name: "Prerequisites: install Blood under ~/.blood (as ci.yml)"
+        run: |
+          installer="$RUNNER_TEMP/blood-install.sh"
+          curl -fsSL --proto '=https' --tlsv1.2 "$BLOOD_INSTALLER_URL" -o "$installer"
+          if command -v sha256sum > /dev/null; then
+            echo "$BLOOD_INSTALLER_SHA256  $installer" | sha256sum -c -
+          else
+            echo "$BLOOD_INSTALLER_SHA256  $installer" | shasum -a 256 -c -
+          fi
+          sh "$installer" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: "Prerequisites: blood pkg fetch"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          export PATH="$HOME/.blood/bin:$PATH" BLOOD_TOOLCHAIN_AUTO=0
+          expect_exit 0 blood --version
+          stdout_has "blood $BLOOD_VERSION "
+          expect_exit 0 blood pkg fetch                   # uint 0.1.0, verified against package.lock
+          stdout_has "1 verified dependencies"
+          git diff --exit-code -- package.lock || fail "blood pkg fetch changed package.lock"
+          grep -A 2 'name: "uint"' package.lock | grep -F 'version: "0.1.0"' > /dev/null || fail "package.lock does not lock uint 0.1.0"
+
+      - name: "Prerequisites: tests/setup.sh"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 tests/setup.sh                    # opt-in: creates .venv with the pinned jsonschema
+          pinned=$(sed -n 's/^jsonschema==\([0-9.]*\).*/\1/p' tests/requirements.txt)
+          stdout_has "jsonschema $pinned"
+          [ -x .venv/bin/python ] || fail ".venv/bin/python is missing"
+
+      - name: "Gates: blood --frozen check"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 blood --frozen check
+
+      - name: "Gates: blood --frozen lint"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 blood --frozen lint
+
+      - name: "Gates: blood --frozen test"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 blood --frozen test               # unit tests beside each module
+
+      - name: "Gates: blood --frozen build"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          rm -f bloodpipe
+          expect_exit 0 blood --frozen build              # writes ./bloodpipe
+          [ -x ./bloodpipe ] || fail "./bloodpipe was not written"
+          expect_exit 0 ./bloodpipe --version
+
+      - name: "Gates: oracle/check.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I oracle/check.py        # the oracle agrees with its own expectations
+
+      - name: "Gates: tests/run.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/run.py           # every end-to-end suite below, offline
+          n=$(python3 -I tests/run.py --list | wc -l | tr -d ' ')
+          stdout_has "$n suites, 0 failing"
+          # "Every end-to-end suite below": each suite has its own command.
+          for suite in $(python3 -I tests/run.py --list); do
+            grep -qF "tests/$suite" "$QUICKSTART" || fail "tests/$suite is not shown in the quickstart"
+          done
+
+      - name: "US1: analyse --json on the idle vector"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 ./bloodpipe analyse --json oracle/vectors/idle/events.jsonl
+          python3 -I - "$OUT" <<'PY'
+          import json, re, sys
+          brief = open("docs/brief.md", encoding="utf-8").read()
+          block = re.search(r"```json\n(.*?)\n```", brief[brief.index("## 6. JSON v1"):], re.S).group(1)
+          want = json.dumps(json.loads(block), separators=(",", ":"), ensure_ascii=False) + "\n"
+          got = open(sys.argv[1], encoding="utf-8").read()
+          assert got == want, "idle report differs from brief section 6:\n%s\n%s" % (got, want)
+          print("ok: equals brief section 6 in compact form")
+          PY
+
+      - name: "US1: analyse text on baseline B"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 ./bloodpipe analyse oracle/vectors/baseline-b/events.jsonl
+          stdout_has "Wall time: 12.00 s"
+          stdout_has "8 success"
+          stdout_has "shuffle read: 800 B"
+          python3 -I - "$OUT" "$CONTRACTS/text-output.md" <<'PY'
+          import re, sys
+          doc = open(sys.argv[2], encoding="utf-8").read()
+          want = re.search(r"```text\n(.*?\n)```", doc[doc.index("## Worked example: baseline B"):], re.S).group(1)
+          got = open(sys.argv[1], encoding="utf-8").read()
+          assert got == want, "baseline B text differs from the worked example"
+          print("ok: equals the worked example in text-output.md")
+          PY
+
+      - name: "US1: tests/golden/test_vectors.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/golden/test_vectors.py
+
+      - name: "US1: tests/golden/test_captures.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/golden/test_captures.py
+          for version in 3.5.10 4.1.4; do
+            for f in fixtures/spark/"$version"/plain/events/*; do
+              ./bloodpipe analyse --json "$f" | python3 -I -c '
+          import json, sys
+          r = json.load(sys.stdin)
+          assert r["status"] == "complete", r["status"]
+          assert r["result"]["source"]["spark_version"] == sys.argv[1], r["result"]["source"]
+          print("ok: %s is complete, Spark %s" % (sys.argv[2], sys.argv[1]))' "$version" "$f"
+            done
+          done
+
+      - name: "US2: tests/inputs/test_damaged.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/inputs/test_damaged.py
+
+      - name: "US2: analyse the abrupt capture"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          set +e
+          ./bloodpipe analyse fixtures/spark/3.5.10/abrupt-plain/events/local-1798568655026.inprogress > "$OUT"; echo "exit $?" >> "$OUT"
+          set -e
+          cat "$OUT"
+          [ "$(tail -n 1 "$OUT")" = "exit 4" ] || fail "expected exit 4"
+          lines=$(grep -c '[^[:space:]]' "$ABRUPT")
+          last=$(wc -l < "$ABRUPT" | tr -d ' ')
+          if [ -n "$(tail -c 1 "$ABRUPT")" ]; then last=$((last + 1)); fi
+          stdout_has "Coverage: partial, $lines records,"
+          stdout_has "TRUNCATED_RECORD: 1 occurrence (first at line $last)"
+          stdout_has "IN_PROGRESS_INPUT:"
+          # The full expectation is the reference reducer's report.
+          python3 -I oracle/reduce.py analyse -- "$ABRUPT" > "$RUNNER_TEMP/want.json"
+          expect_exit 4 ./bloodpipe analyse --json "$ABRUPT"
+          cmp "$OUT" "$RUNNER_TEMP/want.json" || fail "JSON differs from the reference reducer"
+          python3 -I -c '
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          assert r["result"]["coverage"]["records"] == int(sys.argv[2]), r["result"]["coverage"]
+          print("ok: coverage.records equals the %s nonblank lines" % sys.argv[2])' "$OUT" "$lines"
+          # With --strict: error, the first defect's code, exit 3.
+          python3 -I oracle/reduce.py analyse --strict -- "$ABRUPT" > "$RUNNER_TEMP/want.json"
+          expect_exit 3 ./bloodpipe analyse --json --strict "$ABRUPT"
+          cmp "$OUT" "$RUNNER_TEMP/want.json" || fail "--strict JSON differs from the reference reducer"
+          stdout_has '"status":"error"'
+          stdout_has '"code":"TRUNCATED_RECORD"'
+
+      - name: "ZIP: tests/inputs/test_zip.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/inputs/test_zip.py
+          # A fresh checkout has not fetched the opt-in corpus; the suite says so.
+          if [ -e fixtures/fetched ]; then fail "fixtures/fetched exists in a fresh checkout"; fi
+          stdout_has "emr.zip not fetched (opt-in corpus)"
+          stdout_has "databricks.zip not fetched (opt-in corpus)"
+
+      - name: "ZIP: tests/limits/test_zip_memory.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/limits/test_zip_memory.py
+          python3 -I - "$OUT" <<'PY'
+          import re, sys
+          out = open(sys.argv[1], encoding="utf-8").read()
+          decoded, ratio = re.search(r"member (\d+) bytes decoded, archive \d+ bytes, ratio ([\d.]+)", out).groups()
+          rss = int(re.search(r"peak resident set (\d+) bytes", out).group(1))
+          assert int(decoded) >= 4 << 30, decoded
+          assert float(ratio) > 100, ratio
+          assert rss < 32 << 20, rss
+          print("ok: %s bytes at %s to 1, peak RSS %d bytes" % (decoded, ratio, rss))
+          PY
+
+      - name: "US5: tests/contract/test_schema.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 .venv/bin/python -I tests/contract/test_schema.py
+          cmp schema/report-1.0.schema.json "$CONTRACTS/report.schema.json" || fail "the published schema is not a copy of the contract"
+
+      - name: "US5: tests/contract/test_registry.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/contract/test_registry.py
+
+      - name: "US5: tests/contract/test_fields.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/contract/test_fields.py
+
+      - name: "US5: tests/golden/test_views.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/golden/test_views.py
+          expect_exit 0 ./bloodpipe analyse --summary --json oracle/vectors/baseline-b/events.jsonl
+          cmp "$OUT" "$CONTRACTS/examples/summary-baseline-b.json" || fail "summary differs from contracts/examples/summary-baseline-b.json"
+
+      - name: "US5: tests/cli/test_exit_codes.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/cli/test_exit_codes.py
+
+      - name: "US5: tests/determinism/run.sh"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 tests/determinism/run.sh
+          stdout_has "redirected and under a pty"
+
+      - name: "Privacy: tests/privacy/test_canaries.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/privacy/test_canaries.py
+
+      - name: "Limits: tests/limits/test_ceilings.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          tmp=${TMPDIR:-/tmp}
+          before=$(find "$tmp" -maxdepth 1 -name 'bloodpipe-*' | wc -l)
+          expect_exit 0 python3 -I tests/limits/test_ceilings.py
+          after=$(find "$tmp" -maxdepth 1 -name 'bloodpipe-*' | wc -l)
+          [ "$after" -le "$before" ] || fail "a bloodpipe-* directory was left under $tmp"
+
+      - name: "Offline: tests/offline/run.sh"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 tests/offline/run.sh
+
+      - name: "Policy: tests/policy/test_source_policy.py"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 python3 -I tests/policy/test_source_policy.py

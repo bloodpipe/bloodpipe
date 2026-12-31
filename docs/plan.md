@@ -18,7 +18,7 @@ verified it and committed it.
 | SP1 | Blood feasibility of `serve`: loopback-only HTTP, exact headers and bodies against the History Server, streaming, capabilities, signals (ADR 0005). | M0. | done |
 | SP2 | Blood feasibility of byte-exact History Server JSON: Java double formatting checked against a real JVM, escaping, dates, ordering, streaming (ADR 0006). | M0. | done |
 | GOLD1 | Golden corpus of pinned History Server 4.1.4 answers for every FX1, eval and loadable public input, with a checker reusing the parity harness. | U3. | done |
-| S001 | Slice 001 (M1) through Spec Kit (001a specified and implementing; 001b and 001c specified, planning waits for ADRs 0006 and 0005), split into 001a (`analyse` and shared reading), 001b (`api`, every endpoint) and 001c (`serve`): specify, clarify, plan, tasks, analyse, implement (T05 to T10). | M0, K2; U3 passing, then re-specify for `api`, `serve` and the revised report. | running |
+| S001 | Slice 001 (M1) through Spec Kit (001a implemented, 103 of 104 tasks, T097 Linux walkthrough running in CI; 001b implementing on branch `001b-api`; 001b and 001c specified, planning waits for ADRs 0006 and 0005), split into 001a (`analyse` and shared reading), 001b (`api`, every endpoint) and 001c (`serve`): specify, clarify, plan, tasks, analyse, implement (T05 to T10). | M0, K2; U3 passing, then re-specify for `api`, `serve` and the revised report. | running |
 | OR1 | Independent reference reducer for the test oracle, not written in Blood (brief section 15). First part (done): 9 vectors, 2 diffs, 12 rounding cases, all passing. First part now: hand-written section 6 and 12 vectors and a Python reducer that matches them. The rest follows slice 001's spec. | K1; S001 spec for the rest. | done |
 | BR1 | Cover art: a striking banner for the top of the README, in light and dark variants, plus a GitHub social preview image (1280 × 640). Kept in `docs/brand/` with its source (an SVG or the generation prompt), so it can be rebuilt. No Spark logo or other trademarks. | K1. | done |
 | R1 | A good README (first draft done 30 December 2026: pitch, status, gate results, History Server baseline, platforms, principles; the M1 version adds install steps, real output and checksums): cover art, a short pitch, a real `analyse` and `diff` example on the section 12 vectors with actual output, install steps for both platforms, the JSON and exit-code contract, the agent workflow (section 7), honest limits, and benchmark results measured under section 14 with the method linked. A first version ships with M1; the benchmark section waits for S004. | BR1, S001; S004 for benchmarks. | todo |
@@ -28,8 +28,8 @@ verified it and committed it.
 | BENCH1 | Benchmark tooling ahead of the Blood build: a deterministic scale generator (100k, 1M, 5M attempts; plain, Zstandard, rolling), the section 14 measurement harness, and a Spark History Server baseline for gate 2's resource criteria. | FX1. | done |
 | U1 | Utility evaluation on public data (first part done: 15 tasks, 42 instances, jq and History Server baselines) (accepted change, replacing interviews): a task set with ground truth fixed in advance, run with Bloodpipe and with `jq`/`grep` and the History Server REST API as baselines, by a person-style script and by a coding agent; measure correctness, steps, wall time and agent input tokens. Inputs: public corpora (SparkDoctor, Sync Computing, Apache spark-events) and FX1 captures with injected causes (skew, spill, extra shuffle, a slowdown outside any stage). Task set and baselines start now; Bloodpipe runs join after S001. | FX1; S001 for the Bloodpipe runs. | done |
 | U2 | Log availability survey from public vendor docs: how to obtain a Spark event log on Databricks (classic, serverless, SQL), EMR, Dataproc, Glue, Synapse, Fabric and Kubernetes. | K1. | done |
-| S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). | S001. | todo |
-| S003 | Slice 003 (M2): findings and comparison (T15 to T18). | S001. | todo |
+| S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). (specified; implementing on branch `002-rolling`) | S001. | running |
+| S003 | Slice 003 (M2): findings and comparison (T15 to T18). (specified; aligning to the 31 December decisions) | S001. | running |
 | S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | todo |
 | S007 | Slice 007: capacity (core-time, idle share, peak concurrent cores, tasks per core, tiny tasks). | S004. | todo |
 | S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |
@@ -58,3 +58,8 @@ before slice 001's plan:
 * Exit code for a known command that is not yet implemented: T01 uses 1 as a placeholder (section 5 has no case for it).
 * Speculative attempts: the report shows the speculative flag only on the five slowest successful tasks, so no task can count speculative attempts; consider a `speculative` count in `tasks` (U1, task T06).
 * Input bytes as a comparability signal: doubling rows read fewer bytes, and Spark 3.5 reports Parquet input about 340 times larger than 4.1 (U1).
+
+## Coordination notes
+
+* Schema version: slices 002 and 003 both add to the analyse schema. Whichever lands first takes 1.1, the other 1.2 (slice 002 research R16).
+* Slice 002 implement waits for: 001a reading-layer additions N6 to N13 (accepted 31 December 2026, to be implemented first), 001b and 001c accepting `specs/002-rolling-and-compressed/contracts/engine-additions.md`, and 001b merging for its phase 5.

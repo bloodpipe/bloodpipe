@@ -39,7 +39,7 @@ The root Blood package `bloodpipe` with module folders at the repository root, u
 - [X] T004 [P] Add `/tests/.out/` and `/oracle/vectors/oversized-line/events.jsonl` to `.gitignore`, so generated large inputs are never committed (constitution II).
 - [X] T005 [P] Extend `.github/workflows/ci.yml` so that each matrix job runs `tests/setup.sh` and `python3 -I tests/run.py` after building the root package, keeping the existing pinned installer and `--frozen` commands (constitution VII; SO-04).
 
-**Checkpoint**: `blood --frozen pkg fetch && blood --frozen check && python3 -I tests/run.py --list`
+**Checkpoint**: `blood pkg fetch && blood --frozen check && python3 -I tests/run.py --list`
 
 ---
 

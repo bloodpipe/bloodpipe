@@ -1,0 +1,82 @@
+namespace bloodpipe
+
+// The completed task indices of a live stage or job (LiveStage.completedIndices
+// and LiveJob.completedIndices at Spark 4.1.4; ADR 0009, Measurements).
+// numCompletedIndices counts distinct indices, so the set is inherent, but a
+// std Set held about 40 bytes per index, twice per task. Indices are partition
+// numbers, dense from 0, so each bucket (a key's high 32 bits: the stage, for
+// a job's keys) is a bitset over the low 32 bits, grown to a new index only
+// while it stays within two words per member plus sixteen; an index beyond
+// that is kept in the bucket's spill set until the bitset reaches it.
+
+priv struct IsBucket {
+    hi: i64
+    bits: Vec<u64>
+    spill: Set<u32>
+    n: u64
+}
+
+pub struct IndexSet {
+    priv buckets: Vec<IsBucket>
+    priv where: Map<i64, u64>
+    priv n: u64
+}
+
+pub fn IndexSet.new() -> IndexSet { IndexSet { buckets: [], where: Map.new(), n: 0 } }
+
+/// The number of distinct members.
+pub fn IndexSet.len(s: IndexSet) -> u64 { s.n }
+
+priv fn is_bucket(mut s: IndexSet, hi: i64) -> u64 {
+    if s.where.get_view(hi) is .Some(k) { return k }
+    s.buckets.push(IsBucket { hi, bits: [], spill: Set.new(), n: 0 })
+    s.where.insert(hi, s.buckets.len() - 1)
+    s.buckets.len() - 1
+}
+
+/// Adds `key`; true when it was not a member.
+pub fn IndexSet.insert(mut s: IndexSet, key: i64) -> bool {
+    let hi = key >> 32
+    let lo = (key.to_u64() & 0xFFFF_FFFF).to_u32()
+    let k = is_bucket(mut s, hi)
+    let word = (lo >> 6).to_u64()
+    let bit = 1u64 << (lo & 63).to_u64()
+    let limit = 2 * (s.buckets[k].n + 1) + 16
+    if word >= s.buckets[k].bits.len() && word + 1 <= limit {
+        // Grow the bitset to reach `lo`, doubling within the limit so growth
+        // (and its pass over the spill set) happens O(log n) times, and take
+        // in the spilled members it now covers.
+        let target = std.num.min(limit, std.num.max(word + 1, s.buckets[k].bits.len() * 2))
+        while s.buckets[k].bits.len() < target { s.buckets[k].bits.push(0) }
+        let covered: Vec<u32> = []
+        for m in s.buckets[k].spill.items_view() {
+            if (m >> 6).to_u64() < s.buckets[k].bits.len() { covered.push(m) }
+        }
+        for m in covered {
+            let _ = s.buckets[k].spill.remove(m)
+            s.buckets[k].bits[(m >> 6).to_u64()] = s.buckets[k].bits[(m >> 6).to_u64()] | (1u64 << (m & 63).to_u64())
+        }
+    }
+    let added = if word < s.buckets[k].bits.len() {
+        let w = s.buckets[k].bits[word]
+        if w & bit != 0 { false } else {
+            s.buckets[k].bits[word] = w | bit
+            true
+        }
+    } else {
+        s.buckets[k].spill.insert(lo)
+    }
+    if added {
+        s.buckets[k].n += 1
+        s.n += 1
+    }
+    added
+}
+
+/// Bytes the set holds, spill members at 40 each. For
+/// shs/status/index_set_tests.blood.
+priv fn index_set_bytes(s: IndexSet) -> u64 {
+    let b: u64 = 0
+    for k in s.buckets { b += k.bits.len() * 8 + k.spill.len() * 40 + 96 }
+    b
+}

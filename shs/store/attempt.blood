@@ -46,8 +46,8 @@ pub struct AttemptStore {
     pub executors: Vec<Ordered>
     /// Cached RDDs by RDD ID.
     pub rdds: Vec<Ordered>
-    /// Miscellaneous processes by ID in Java string order.
-    pub processes: Vec<Ordered>
+    /// Miscellaneous processes' records by ID in Java string order.
+    pub processes: Vec<RecordRef>
     /// Resource profiles by ID.
     pub profiles: Vec<Ordered>
     /// SQL executions by execution ID.

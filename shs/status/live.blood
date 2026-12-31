@@ -316,7 +316,7 @@ pub struct LiveJob {
     pub completed_tasks: i64
     pub failed_tasks: i64
     pub killed_tasks: i64
-    pub completed_indices: Set<i64>
+    pub completed_indices: IndexSet
     pub killed_summary: Vec<(JText, i64)>
     pub skipped_tasks: i64
     pub skipped_stages: Set<i64>
@@ -533,6 +533,11 @@ pub fn TextDict.id(mut d: TextDict, t: Option<JText>) -> u64 {
     d.texts.push(x.clone())
     d.ids.insert(x.clone(), i)
     i + 1
+}
+
+/// The number of `t` if it is in the dictionary, without adding it.
+pub fn TextDict.find(d: TextDict, t: JText) -> Option<u64> {
+    if d.ids.get_view(t) is .Some(i) { .Some(i + 1) } else { .None }
 }
 
 pub fn TextDict.get(d: TextDict, id: u64) -> Option<JText> {
@@ -856,7 +861,7 @@ pub struct LiveStage {
     pub completed_tasks: i64
     pub failed_tasks: i64
     pub killed_tasks: i64
-    pub completed_indices: Set<i64>
+    pub completed_indices: IndexSet
     pub killed_summary: Vec<(JText, i64)>
     pub first_launch: Option<i64>
     pub metrics: Vec<i64>
@@ -873,7 +878,7 @@ pub struct LiveStage {
 pub fn LiveStage.new(move info: StageInfo) -> LiveStage {
     LiveStage {
         info, jobs: [], job_ids: [], status: SS_PENDING, description: .None, pool: JText.from_str("default"),
-        active_tasks: 0, completed_tasks: 0, failed_tasks: 0, killed_tasks: 0, completed_indices: Set.new(),
+        active_tasks: 0, completed_tasks: 0, failed_tasks: 0, killed_tasks: 0, completed_indices: IndexSet.new(),
         killed_summary: [], first_launch: .None, metrics: metrics_of(0), summaries: [], active_per_exec: Map.new(),
         excluded_execs: [], peak: peak_new(), spec: .None, saved_tasks: 0, cleaning: false, written: false,
     }
@@ -970,13 +975,19 @@ pub fn LiveStage.toks(s: LiveStage) -> TokBuf fails { ShsOverflow } {
 
 // ---------------------------------------------------------------- RDDs
 
+/// One cached partition, packed (ADR 0009, Measurements): its split index
+/// (the block is `rdd_<rddId>_<split>`, RDDBlockId's name), sizes, and its
+/// executors as TextDict numbers, the first inline and any more in the RDD's
+/// `more_execs`. Removed partitions stay, marked `gone`, so the
+/// RDDPartitionSeq order and positions hold.
+@derive(Copy)
 pub struct LiveRddPartition {
-    /// Removed: the RDDPartitionSeq's order stays, and positions stay valid.
-    pub gone: bool
-    pub block: JText
-    pub executors: Vec<JText>
+    pub split: i64
     pub memory_used: i64
     pub disk_used: i64
+    pub exec0: u32
+    pub n_exec: u32
+    pub gone: bool
 }
 
 pub struct LiveRddDistribution {
@@ -995,49 +1006,120 @@ pub struct LiveRdd {
     pub memory_used: i64
     pub disk_used: i64
     /// Partitions in their RDDPartitionSeq order (insertion, with removals
-    /// marked `gone`), and each live block's position: LiveRDD's
-    /// `partitions` HashMap, so a block update costs O(1), not O(partitions).
-    pub partitions: Vec<LiveRddPartition>
-    pub part_at: Map<JText, u64> = Map.new()
+    /// marked `gone`), and each live split's position: LiveRDD's `partitions`
+    /// HashMap, so a block update costs O(1). Positions of splits below
+    /// `dense.len()` are in `dense` (u32 max for none); the dense range grows
+    /// to a split only while it stays within two slots per partition plus
+    /// 1,024, and other splits' positions are in `sparse`.
+    pub partitions: ChunkVec<LiveRddPartition>
+    pub dense: Vec<u32> = []
+    pub sparse: Map<i64, u64> = Map.new()
+    /// Executors after a partition's first, by split.
+    pub more_execs: Map<i64, Vec<u32>> = Map.new()
     pub live_parts: u64 = 0
     /// Distributions in insertion order (their HashMap order is computed on write).
     pub distributions: Vec<LiveRddDistribution>
     pub written: bool
 }
 
-pub fn LiveRdd.partition_index(r: LiveRdd, block: JText) -> Option<u64> {
-    if r.part_at.get_view(block) is .Some(k) { .Some(k) } else { .None }
+priv const RDD_NO_POS: u32 = 0xFFFF_FFFF
+
+/// The position of split `split`'s live partition.
+pub fn LiveRdd.partition_index(r: LiveRdd, split: i64) -> Option<u64> {
+    if split >= 0 && split.to_u64() < r.dense.len() {
+        let p = r.dense[split.to_u64()]
+        return if p == RDD_NO_POS { .None } else { .Some(p.to_u64()) }
+    }
+    if r.sparse.get_view(split) is .Some(k) { .Some(k) } else { .None }
 }
 
-/// Appends a live partition for `block` and gives its position.
-pub fn LiveRdd.add_partition(mut r: LiveRdd, block: JText) -> u64 {
+priv fn LiveRdd.set_position(mut r: LiveRdd, split: i64, pos: Option<u64>) {
+    let limit = 2 * (r.live_parts + 1) + 1_024
+    if split >= 0 && split.to_u64() >= r.dense.len() && split.to_u64() < limit {
+        // Grow the dense range (doubling within the limit) and take in the
+        // sparse positions it now covers.
+        let target = std.num.min(limit, std.num.max(split.to_u64() + 1, r.dense.len() * 2))
+        while r.dense.len() < target { r.dense.push(RDD_NO_POS) }
+        let moved: Vec<(i64, u64)> = []
+        r.sparse.for_each { k, v => if k >= 0 && k.to_u64() < r.dense.len() { moved.push((k, v)) } }
+        for m in moved {
+            let _ = r.sparse.remove(m.0)
+            r.dense[m.0.to_u64()] = m.1.to_u32()
+        }
+    }
+    if split >= 0 && split.to_u64() < r.dense.len() {
+        r.dense[split.to_u64()] = if pos is .Some(p) { p.to_u32() } else { RDD_NO_POS }
+    } else if pos is .Some(p) {
+        r.sparse.insert(split, p)
+    } else {
+        let _ = r.sparse.remove(split)
+    }
+}
+
+/// Appends a live partition for `split` and gives its position.
+pub fn LiveRdd.add_partition(mut r: LiveRdd, split: i64) -> u64 {
     let k = r.partitions.len()
-    r.partitions.push(LiveRddPartition { gone: false, block: block.clone(), executors: [], memory_used: 0, disk_used: 0 })
-    r.part_at.insert(block.clone(), k)
+    r.partitions.push(LiveRddPartition { split, memory_used: 0, disk_used: 0, exec0: 0, n_exec: 0, gone: false })
     r.live_parts += 1
+    r.set_position(split, .Some(k))
     k
 }
 
-/// Removes the partition at `k` (RDDPartitionSeq.removePartition); when more
-/// than half the list is removed ones, the list is rebuilt without them.
+/// The executors of the partition at `k`, as TextDict numbers, in order.
+pub fn LiveRdd.partition_execs(r: LiveRdd, k: u64) -> Vec<u32> {
+    let p = r.partitions.at(k)
+    let out: Vec<u32> = []
+    if p.n_exec == 0 { return out }
+    out.push(p.exec0)
+    if p.n_exec > 1 {
+        if r.more_execs.get_view(p.split) is .Some(v) { for e in v { out.push(e) } }
+    }
+    out
+}
+
+/// Sets the executors of the partition at `k`.
+pub fn LiveRdd.set_partition_execs(mut r: LiveRdd, k: u64, execs: [u32]) {
+    let p = r.partitions.at(k)
+    p.n_exec = execs.len().to_u32()
+    p.exec0 = if execs.is_empty() { 0 } else { execs[0] }
+    r.partitions.set(k, p)
+    if execs.len() > 1 {
+        let more: Vec<u32> = []
+        for i in 1..execs.len() { more.push(execs[i]) }
+        r.more_execs.insert(p.split, more)
+    } else {
+        let _ = r.more_execs.remove(p.split)
+    }
+}
+
+/// Removes the partition at `k` (RDDPartitionSeq.removePartition).
 pub fn LiveRdd.remove_partition(mut r: LiveRdd, k: u64) {
-    if r.partitions[k].gone { return }
-    r.partitions[k].gone = true
-    r.partitions[k].executors = []
-    let _ = r.part_at.remove(r.partitions[k].block.clone())
+    let p = r.partitions.at(k)
+    if p.gone { return }
+    p.gone = true
+    p.n_exec = 0
+    r.partitions.set(k, p)
+    let _ = r.more_execs.remove(p.split)
+    r.set_position(p.split, .None)
     r.live_parts -= 1
 }
 
-/// Drops removed partitions, keeping order, and repoints the map. Positions
-/// change, so callers run it only between passes.
+/// Drops removed partitions when they are more than half the list, keeping
+/// order, and repoints the positions. Positions change, so callers run it
+/// only between passes.
 pub fn LiveRdd.compact_partitions(mut r: LiveRdd) {
     if r.live_parts * 2 >= r.partitions.len() { return }
-    let old = std.mem.replace(mut r.partitions, Vec.with_capacity(r.live_parts))
-    r.part_at = Map.new()
-    for p in move old {
+    let old = std.mem.replace(mut r.partitions, ChunkVec.new())
+    r.dense = []
+    r.sparse = Map.new()
+    r.live_parts = 0
+    for k in 0..old.len() {
+        let p = old.at(k)
         if p.gone { continue }
-        r.part_at.insert(p.block.clone(), r.partitions.len())
+        let at = r.partitions.len()
         r.partitions.push(p)
+        r.live_parts += 1
+        r.set_position(p.split, .Some(at))
     }
 }
 
@@ -1050,22 +1132,25 @@ pub fn LiveRdd.distribution_index(r: LiveRdd, eid: JText) -> Option<u64> {
 
 /// The partitions' record (RDDPartitionInfo values, by reference: written at
 /// the end of input).
-pub fn LiveRdd.partitions_toks(r: LiveRdd) -> TokBuf {
+pub fn LiveRdd.partitions_toks(r: LiveRdd, dict: TextDict) -> TokBuf {
     let t = TokBuf.new()
     t.begin_array()
-    for p in r.partitions {
+    for k in 0..r.partitions.len() {
+        let p = r.partitions.at(k)
         if p.gone { continue }
         let lv = StorageLevel { use_disk: p.disk_used > 0, use_memory: p.memory_used > 0, off_heap: r.level.off_heap,
             deserialized: if p.memory_used > 0 { r.level.deserialized } else { false },
-            replication: p.executors.len().to_i64() }
+            replication: p.n_exec.to_i64() }
         t.begin_object()
-        t.field_text("blockName", p.block.view())
+        t.field_str("blockName", "rdd_${r.info.id}_${p.split}")
         t.field_str("storageLevel", storage_level_description(lv))
         t.field_long("memoryUsed", p.memory_used)
         t.field_long("diskUsed", p.disk_used)
         t.key("executors")
         t.begin_array()
-        for e in p.executors { t.text(e.view()) }
+        for e in r.partition_execs(k) {
+            if dict.get(e.to_u64()) is .Some(x) { t.text(x.view()) }
+        }
         t.end_array()
         t.end_object()
     }

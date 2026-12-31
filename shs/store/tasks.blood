@@ -188,8 +188,10 @@ pub fn TaskIndex.finish(mut ti: TaskIndex) {
             i -= 1
             hashes.push(sc_long_hash(ti.lists[k].at(i).task_id))
         }
-        let mo: Vec<u32> = Vec.with_capacity(kept)
-        for h in sc_immutable_map_order(hashes) { mo.push((kept - 1 - h).to_u32()) }
+        // Positions into the entries, ascending by task ID: insertion index h
+        // is entry kept - 1 - h. Converted in place, without a second array.
+        let mo = sc_immutable_map_order_u32(hashes.view_of())
+        for j in 0..mo.len() { mo[j] = (kept - 1 - mo[j].to_u64()).to_u32() }
         ti.map_orders.insert(stage, mo)
     }
     ti.sorted = true

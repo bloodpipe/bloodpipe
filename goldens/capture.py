@@ -95,10 +95,13 @@ def configure(version):
 
 
 def for_image(it):
-    """Whether this History Server version serves the input: every input for 4.1.4, Spark 3.5.10 ones for 3.5.10."""
+    """Whether this History Server version serves the input: every input for 4.1.4, Spark 3.5.10 ones for 3.5.10;
+    a recapture only on its own version (V09 is on matching versions)."""
+    tag = SHS_VERSION + "/"
+    if it["family"] == "recapture":
+        return any(r.startswith("rx:" + tag) for r in it["refs"])
     if SHS_VERSION == "4.1.4":
         return True
-    tag = SHS_VERSION + "/"
     return any(r.startswith(("fx1:" + tag, "case:" + tag)) for r in it["refs"])
 
 
@@ -118,9 +121,12 @@ def v09_plan(fetch):
     return paths
 
 
+V09_ONLY = False
+
+
 def request_plan():
     """(plan function, description) for the selected version."""
-    if SHS_VERSION == "4.1.4":
+    if SHS_VERSION == "4.1.4" and not V09_ONLY:
         return endpoints.plan, "eval/parity/endpoints.py"
     return v09_plan, ("goldens/capture.py v09_plan: /applications, /applications/{id}, "
                       "and per attempt /jobs and /stages (the V09 subset)")
@@ -528,8 +534,8 @@ def write_index():
             continue
         for d in sorted(os.listdir(root)):
             mf = os.path.join(root, d, "manifest.json")
-            if not os.path.exists(mf):
-                continue
+            if not os.path.exists(mf) or d.startswith("rx-"):
+                continue  # recaptures (REF-01) are kept out of the committed index
             rec = json.load(open(mf, encoding="utf-8"))
             L = rec["load"]
             local = rec["location"] == "local"
@@ -565,7 +571,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--image", choices=sorted(IMAGES), default="4.1.4",
                     help="History Server version; 3.5.10 serves the 3.5.10 inputs with the V09 request subset")
-    ap.add_argument("--family")
+    ap.add_argument("--family", help="fx1, eval, fetched, synthetic, set, or recapture (the REF-01 recaptures in "
+                                     "fixtures/.work/reproduce/, local only, with the V09 request subset)")
     ap.add_argument("--skip-done", action="store_true")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--index-only", action="store_true")
@@ -578,7 +585,11 @@ def main():
     if a.index_only:
         write_index()
         return
-    if SHS_VERSION == "4.1.4":
+    if a.family == "recapture":
+        global V09_ONLY
+        V09_ONLY = True
+        items, skipped = GI.all_inputs(recaptures=True)
+    elif SHS_VERSION == "4.1.4":
         items, skipped = GI.all_inputs()
     else:
         tag = SHS_VERSION + "/"

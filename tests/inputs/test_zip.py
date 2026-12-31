@@ -91,6 +91,8 @@ def main():
         path = os.path.join(harness.ROOT, rel)
         if not os.path.exists(path):
             print("test_zip: %s not fetched (opt-in corpus); not compared" % rel)
+            # Under tests/run.py --local (slice 004 T050) the fetched samples are required.
+            suite.check("%s is fetched for the local report" % rel, os.environ.get("BLOODPIPE_LOCAL_SUITES") != "1", rel)
             continue
         suite.equal("fetched %s equals the reference reducer" % os.path.basename(rel),
                     harness.run(["analyse", "--json", path], env=env).out, oracle(path))

@@ -101,9 +101,15 @@ HARNESS_SUITES = [
 
 SUITES = SUITES + HARNESS_SUITES
 
-# Suites that need local-only fixtures (the fetched corpus, fixtures/generated/).
-# They run only under --local, on the macOS reference host (slice 004 T050).
+# Suites that need local-only fixtures (the fetched corpus, fixtures/generated/,
+# goldens/.local/). They run under --local, on the macOS reference host, with
+# BLOODPIPE_LOCAL_SUITES=1 so a suite that also runs in CI uses its local
+# fixtures too; tools/compat/rows.json's local rows rest on this report
+# (slice 004 T050).
 LOCAL_SUITES = [
+    ("inputs/test_vendor.py", "python"),
+    ("inputs/test_zip.py", "python"),
+    ("golden/test_v09.py", "python"),
     ("eval/run_tests.py", "python"),
 ]
 
@@ -214,8 +220,9 @@ def main(argv):
     failed = 0
     results = []
     for path, how in suites:
+        env = dict(os.environ, BLOODPIPE_LOCAL_SUITES="1") if opts["local"] else None
         proc = subprocess.run(command(path, how), cwd=ROOT, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT)
+                              stderr=subprocess.STDOUT, env=env)
         ok = proc.returncode == 0
         results.append((path, ok))
         print("%s %s" % ("ok  " if ok else "FAIL", suite_id(path)))

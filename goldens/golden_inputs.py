@@ -170,6 +170,27 @@ def _fx1(tracked):
     return out
 
 
+def _recaptures(tracked):
+    """The REF-01 recaptures in fixtures/.work/reproduce/ (slice 004 T023): local, never committed, for V09 only."""
+    out = []
+    base = os.path.join(REPO, "fixtures", ".work", "reproduce")
+    for ver in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        for case in sorted(os.listdir(os.path.join(base, ver))):
+            d = os.path.join(base, ver, case)
+            mf = os.path.join(d, "MANIFEST.json")
+            if not os.path.exists(mf):
+                continue
+            lay = json.load(open(mf, encoding="utf-8")).get("layout")
+            if not lay:
+                continue
+            src = os.path.join(d, lay.get("file") or lay["directory"])
+            origin = {"source": "REF-01 recapture", "synthetic": True, "local_only": True,
+                      "regenerate": "fixtures/capture/reproduce.py %s %s" % (ver, case)}
+            out.append(_input("rx-%s-%s" % (ver, case), "recapture", ["rx:%s/%s" % (ver, case)],
+                              [_entry(src, shs_name(os.path.basename(src)))], origin, tracked))
+    return out
+
+
 def _eval(tracked, skipped, want=None):
     sys.path.insert(0, os.path.join(REPO, "eval", "lib"))
     import inputs as I  # noqa: E402
@@ -335,15 +356,17 @@ def _short(src_key, rel):
     return rel
 
 
-def all_inputs(want=None):
+def all_inputs(want=None, recaptures=False):
     """Return (inputs, skipped). Inputs are deduplicated by staged content.
 
     With want(ref) -> bool, keeps only the FX1 and eval inputs with a wanted reference, and resolves no
     other eval input, fetched log or synthetic case (the History Server 3.5.10 goldens need only the
-    3.5.10 inputs)."""
+    3.5.10 inputs). With recaptures, returns only the REF-01 recaptures (wanted ones, if want is given)."""
     tracked = _tracked()
     skipped = []
-    if want is None:
+    if recaptures:
+        raw = [i for i in _recaptures(tracked) if want is None or any(want(r) for r in i["refs"])]
+    elif want is None:
         raw = (_fx1(tracked) + _fetched(tracked, skipped) + _eval(tracked, skipped) + _synthetic(tracked)
                + _set_cases(tracked))
     else:

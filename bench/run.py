@@ -1364,7 +1364,8 @@ def check_release(binary, record_path):
         sys.exit("refused: no provenance record at %s; build with `blood build --release` and record it with "
                  "`run.py provenance` (SCL-10)" % os.path.relpath(record_path, REPO))
     cmd = rec.get("build_command") or ""
-    if "blood build" not in cmd or "--release" not in cmd or any(f in cmd for f in NON_RELEASE_FLAGS):
+    if not re.search(r"(^|\s)blood(\s+--\S+)*\s+build(\s|$)", cmd) or "--release" not in cmd.split() or \
+            any(f in cmd for f in NON_RELEASE_FLAGS):
         sys.exit("refused: %s is not a release build (%r); measurements use `blood build --release` only" % (
             os.path.basename(binary), cmd))
     if file_sha256(binary) != rec.get("sha256"):

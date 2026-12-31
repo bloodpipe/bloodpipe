@@ -77,6 +77,9 @@ def analyse_both(suite, label, path, want_status=None, want_code=None):
 def corpus(suite):
     if not os.path.isdir(SYNC):
         print("test_vendor: the Sync Computing corpus is not fetched (opt-in); its samples are skipped")
+        # Under tests/run.py --local (slice 004 T050) the samples are the point: a missing corpus fails.
+        suite.check("the Sync Computing corpus is fetched for the local report",
+                    os.environ.get("BLOODPIPE_LOCAL_SUITES") != "1", SYNC)
         return
     logs = os.path.join(SYNC, "files", "tests", "logs")
     # Story 9 scenario 3: the original archive with its pricing file, and the

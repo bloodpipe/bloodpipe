@@ -153,6 +153,10 @@ def bloodpipe_arms(e):
     p = e.bp("tiny", "analyse", b, rec, "--reps", "0")
     check(p.returncode != 0 and "release" in (p.stderr + p.stdout).lower() and not e.results(),
           "a non-release build must be refused: %d %s" % (p.returncode, p.stderr[-300:]))
+    b, rec, p = e.stub("ok", build="blood --frozen build --release -o bench/.out/bin/bloodpipe")
+    p = e.bp("tiny", "analyse", b, rec, "--reps", "0")
+    check(p.returncode == 0, "blood --frozen build --release is a release build: %s" % p.stderr[-300:])
+    shutil.rmtree(os.path.join(e.out, "runs"), ignore_errors=True)
     b, rec, p = e.stub("ok")
     other, _, _ = e.stub("wrong")
     p = e.bp("tiny", "analyse", other, rec, "--reps", "0")

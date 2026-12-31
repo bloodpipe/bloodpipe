@@ -16,6 +16,14 @@ Every difference must be listed, with its semantic reason, in
 eval/results/002-v09.md's table of accepted differences (keyed by capture,
 field and reason). The table is written by reading the differences this test
 prints, never by editing a golden or the expectation.
+
+With `--goldens DIR` (repeatable; slice 004 T023, contracts/v09-reconciliation.md),
+every input with a golden in DIR is reconciled against the History Server of
+DIR's version, and only when that is the log's own Spark version: FX1
+captures, the local captures, the REF-01 recaptures (`rx-*`) and the eval
+cases, each found through its golden manifest's staged source. Accepted
+differences are then read from eval/results/004-v09.md (or `--results`), and
+`--summary FILE` writes every input's outcome as JSON.
 """
 
 import json
@@ -39,9 +47,9 @@ METRICS = [("executor_run_ms", ["executorRunTime"]), ("jvm_gc_ms", ["jvmGcTime"]
 OUTCOME = {"COMPLETE": "succeeded", "FAILED": "failed", "ACTIVE": "unresolved"}
 
 
-def golden_bodies(case):
+def golden_bodies(case, goldens=None):
     import check as gcheck
-    d = os.path.join(GOLDENS, case)
+    d = os.path.join(goldens or GOLDENS, case)
     _, resp, blob = gcheck.load_golden(d)
     out = {}
     for ent in resp:
@@ -51,25 +59,26 @@ def golden_bodies(case):
     return out
 
 
-def accepted():
+def accepted(results=None):
     """(case, field) pairs the results file lists with a reason."""
-    if not os.path.exists(RESULTS):
+    RESULTS_ = results or RESULTS
+    if not os.path.exists(RESULTS_):
         return set()
     pairs = set()
-    for line in open(RESULTS, encoding="utf-8"):
+    for line in open(RESULTS_, encoding="utf-8"):
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) >= 3 and cells[0].startswith("`fx1-") and cells[2]:
+        if len(cells) >= 3 and re.match(r"`(fx1|rx|eval)-", cells[0]) and cells[2]:
             pairs.add((cells[0].strip("`"), cells[1].strip("`")))
     return pairs
 
 
-def compare(case, path):
+def compare(case, path, goldens=None):
     """Every difference as (field, detail)."""
     run = harness.run(["analyse", "--json", "--top", "100", "--", path])
     doc = json.loads(run.out)
     if doc["status"] == "error":
         return [("status", "analyse refused it with %s" % doc["error"]["code"])]
-    g = golden_bodies(case)
+    g = golden_bodies(case, goldens)
     diffs = []
     jobs = [j["status"] for j in g["jobs"]]
     shs_jobs = {"succeeded": jobs.count("SUCCEEDED"), "failed": jobs.count("FAILED"),
@@ -104,7 +113,86 @@ def compare(case, path):
     return diffs
 
 
+def log_version(ref):
+    m = re.match(r"(?:fx1|rx|case):(\d+\.\d+\.\d+)/", ref)
+    return m.group(1) if m else None
+
+
+def main_goldens(dirs, results, summary_path):
+    """Reconcile every input with a golden in each DIR against that History Server's version."""
+    suite = harness.Suite("test_v09")
+    ok = accepted(results)
+    summary, compared = [], 0
+    for gdir in dirs:
+        gdir = os.path.abspath(gdir)
+        for case in sorted(os.listdir(gdir)):
+            mf = os.path.join(gdir, case, "manifest.json")
+            if not os.path.exists(mf):
+                continue
+            man = json.load(open(mf, encoding="utf-8"))
+            shs_version = man["server"]["spark_version"]
+            versions = {log_version(r) for r in man["refs"]} - {None}
+            rec = {"input": case, "history_server": shs_version, "refs": man["refs"],
+                   "golden_dir": os.path.relpath(gdir, harness.ROOT)}
+            if versions != {shs_version}:
+                rec["outcome"] = "not on matching version"
+                summary.append(rec)
+                continue
+            if not man["load"]["listed"]:
+                rec["outcome"] = "not listed by the History Server"
+                summary.append(rec)
+                continue
+            entries = man["staged_log_directory"]
+            if len(entries) != 1:
+                rec["outcome"] = "several logs; not a single-log reconciliation"
+                summary.append(rec)
+                continue
+            path = os.path.join(harness.ROOT, entries[0]["source"])
+            if not os.path.exists(path):
+                rec["outcome"] = "input missing here: %s" % entries[0]["source"]
+                summary.append(rec)
+                suite.check("%s input present" % case, False, rec["outcome"])
+                continue
+            compared += 1
+            diffs = compare(case, path, gdir)
+            rec["outcome"] = "equal" if not diffs else "differs"
+            rec["differences"] = [{"field": f, "detail": d, "accepted": (case, f) in ok} for f, d in diffs]
+            summary.append(rec)
+            for field, detail in diffs:
+                listed = (case, field) in ok
+                if not listed or "-v" in sys.argv:
+                    print("%s %s %s: %s" % ("accepted" if listed else "DIFFERENCE", case, field, detail))
+                suite.check("%s %s difference has a written reason" % (case, field), listed, detail)
+    if summary_path:
+        with open(summary_path, "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=1)
+            f.write("\n")
+    print("test_v09: %d inputs compared on matching versions" % compared)
+    suite.check("inputs compared", compared > 0, compared)
+    return suite.finish()
+
+
 def main():
+    dirs, results, summary_path = [], None, None
+    argv = sys.argv[1:]
+    i = 0
+    while i < len(argv):
+        if argv[i] in ("--goldens", "--results", "--summary") and i + 1 < len(argv):
+            if argv[i] == "--goldens":
+                dirs.append(argv[i + 1])
+            elif argv[i] == "--results":
+                results = argv[i + 1]
+            else:
+                summary_path = argv[i + 1]
+            i += 2
+        else:
+            i += 1
+    if not dirs and os.environ.get("BLOODPIPE_LOCAL_SUITES") == "1":
+        # tests/run.py --local: every golden set here, committed and local, on matching versions.
+        dirs = [d for d in (os.path.join(harness.ROOT, "goldens", x) for x in
+                            ("shs-4.1.4", "shs-3.5.10", ".local/shs-4.1.4", ".local/shs-3.5.10")) if os.path.isdir(d)]
+    if dirs:
+        return main_goldens(dirs, results or os.path.join(harness.ROOT, "eval", "results", "004-v09.md"), summary_path)
     suite = harness.Suite("test_v09")
     ok = accepted()
     compared = 0

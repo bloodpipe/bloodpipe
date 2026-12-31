@@ -73,10 +73,13 @@ def main():
         if p.returncode != 0:
             fail("--local --list exits %d: %s" % (p.returncode, p.stderr[-400:]))
         local = [l for l in p.stdout.splitlines() if l.strip()]
-        p = run(["--list"])
-        default = [l for l in p.stdout.splitlines() if l.strip()]
-        if set(local) & set(default):
-            fail("a suite is listed both as local-only and in the default run: %s" % sorted(set(local) & set(default)))
+        # The local run covers the suites whose compatibility rows rest on local fixtures
+        # (tools/compat/rows.json); a suite may run in both, with local fixtures only under --local.
+        rows = json.load(open(os.path.join(ROOT, "tools", "compat", "rows.json")))
+        rows = rows["rows"] if isinstance(rows, dict) else rows
+        wanted = {t for r in rows if r.get("local") or r.get("reproduce") for t in r.get("tests", [])}
+        if not wanted <= set(local):
+            fail("--local does not run every suite a local compatibility row rests on: %s" % sorted(wanted - set(local)))
         out2 = os.path.join(tmp, "report-local.json")
         p = run(["--local", "--suite", good, "--report", out2])
         if p.returncode != 0:
@@ -84,6 +87,12 @@ def main():
         rep2 = json.load(open(out2))
         if rep2.get("local") is not True:
             fail("a --local report must be marked local: true")
+        env_probe = os.path.join(tmp, "env_suite.py")
+        with open(env_probe, "w") as f:
+            f.write("import os, sys\nsys.exit(0 if os.environ.get('BLOODPIPE_LOCAL_SUITES') == '1' else 1)\n")
+        p = run(["--local", "--suite", env_probe])
+        if p.returncode != 0:
+            fail("--local must tell its suites to use local fixtures (BLOODPIPE_LOCAL_SUITES=1)")
     print("ok: tests/run.py --report")
     return 0
 

@@ -179,8 +179,10 @@ class Session:
         self.p["notes"].append(msg)
         self.save()
 
-    def common(self):
+    def common(self, bloodpipe=False):
         c = ["--resume", self.cells_path, "--session", self.p["session"]]
+        if bloodpipe and self.a.bin:
+            c += ["--bin", self.a.bin, "--binary-record", self.a.binary_record]
         if self.a.rehearsal:
             c.append("--rehearsal")
         if self.a.reps is not None:
@@ -188,7 +190,9 @@ class Session:
         return c
 
     def run(self, argv):
-        say("$ %s" % " ".join(os.path.basename(x) if os.path.isabs(x) else x for x in argv[-12:]))
+        # Print from the script onwards, with paths reduced to base names (no host path in the log).
+        start = next((i for i, x in enumerate(argv) if x.endswith(".py")), 0)
+        say("$ %s" % " ".join(os.path.basename(x) if os.path.isabs(x) else x for x in argv[start:]))
         return subprocess.run(argv).returncode
 
     def free_bytes(self):
@@ -215,7 +219,7 @@ class Session:
             return 0
         if kind == "pair":
             case, v = args
-            rc = self.run(RUN + ["pair", case, "--variant", v] + common)
+            rc = self.run(RUN + ["pair", case, "--variant", v] + self.common(bloodpipe=True))
             if rc != EXIT_MEMORY_FAILED:
                 return rc
             need, free = self.store_estimate(case), self.free_bytes()
@@ -226,10 +230,10 @@ class Session:
             if rc == EXIT_HOST_MISMATCH:
                 return rc
             # The disk store's validated answers become api's reference; api then runs alone, with no ratio verdict.
-            return self.run(RUN + ["bloodpipe", case, "--variant", v, "--mode", "api"] + common)
+            return self.run(RUN + ["bloodpipe", case, "--variant", v, "--mode", "api"] + self.common(bloodpipe=True))
         if kind == "bloodpipe":
             case, v, mode = args
-            return self.run(RUN + ["bloodpipe", case, "--variant", v, "--mode", mode] + common)
+            return self.run(RUN + ["bloodpipe", case, "--variant", v, "--mode", mode] + self.common(bloodpipe=True))
         if kind == "probe":
             case, v = args
             return self.run(RUN + ["ref-parser", case, "--variant", v, "--probe"] + common)
@@ -245,14 +249,17 @@ class Session:
             return self.run(RUN + ["ref-parser", case, "--variant", v] + common)
         if kind == "diff":
             base, cand = args
-            return self.run(RUN + ["bloodpipe", base, "--variant", "zstd", "--mode", "diff", "--candidate", cand] + common)
+            return self.run(RUN + ["bloodpipe", base, "--variant", "zstd", "--mode", "diff", "--candidate", cand]
+                            + self.common(bloodpipe=True))
         if kind == "capture":
             name, path, mode = args
-            return self.run(RUN + ["capture", path, "--name", name, "--mode", mode] + common)
+            return self.run(RUN + ["capture", path, "--name", name, "--mode", mode] + self.common(bloodpipe=True))
         if kind == "eval":
             argv = EVAL + ["--tools", "jq,shs,bloodpipe", "--shs", "native", "--session", self.p["session"]]
             if self.a.rehearsal:
                 argv.append("--rehearsal")
+            if self.a.bin:
+                os.environ["BLOODPIPE"] = os.path.abspath(self.a.bin)
             return self.run(argv)
         raise ValueError(kind)
 
@@ -300,10 +307,14 @@ def main(argv):
     ap.add_argument("--only", default=None, help="comma-separated cases (rehearsals only)")
     ap.add_argument("--reps", type=int, default=None,
                     help="the most warm repetitions (rehearsals only; default 10, with the stopping rule from the 5th)")
+    ap.add_argument("--bin", default=None, help="rehearsals only: a release build other than ./bloodpipe")
+    ap.add_argument("--binary-record", default=None, help="rehearsals only: that build's provenance record")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--dry-run-seconds", type=int, default=600)
     ap.add_argument("--list", action="store_true", help="print the plan and exit")
     a = ap.parse_args(argv)
+    if (a.bin or a.binary_record) and not (a.rehearsal and a.bin and a.binary_record):
+        sys.exit("--bin and --binary-record go together, in rehearsals only: the final session measures the frozen binary")
     if (a.only or a.reps is not None) and not a.rehearsal and not a.list:
         sys.exit("--only and --reps are for rehearsals: the final session runs every cell with up to 10 warm "
                  "repetitions under the stopping rule")

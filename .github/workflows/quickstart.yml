@@ -36,8 +36,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15 is Apple silicon (arm64); ubuntu-24.04 is x86-64.
-        os: [macos-15, ubuntu-24.04]
+        # macos-15 is Apple silicon (arm64); ubuntu-24.04 is x86-64. Each
+        # runs under the oldest Python the quickstart supports there.
+        include:
+          - os: macos-15
+            python: "3.10"
+          - os: ubuntu-24.04
+            python: "3.9"
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,7 +53,7 @@ jobs:
       - name: Use the oldest supported Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.9"
+          python-version: ${{ matrix.python }}
 
       - name: Write the assertion helpers
         run: |
@@ -94,12 +99,14 @@ jobs:
               [ "$(uname -m)" = arm64 ] || fail "not arm64: $(uname -m)"
               major=$(sw_vers -productVersion | cut -d. -f1)
               [ "$major" -ge 15 ] || fail "macOS $(sw_vers -productVersion) is older than 15"
+              python3 -c 'import sys; assert sys.version_info >= (3, 10), sys.version' || fail "Python is older than 3.10"
               ;;
             Linux)
               [ "$(uname -m)" = x86_64 ] || fail "not x86-64: $(uname -m)"
               glibc=$(getconf GNU_LIBC_VERSION | awk '{print $2}')
               [ "$(printf '%s\n' 2.34 "$glibc" | sort -V | head -n 1)" = 2.34 ] || fail "glibc $glibc is older than 2.34"
               echo "glibc $glibc"
+              python3 -c 'import sys; assert sys.version_info >= (3, 9), sys.version' || fail "Python is older than 3.9"
               ;;
             *) fail "unexpected runner OS $RUNNER_OS" ;;
           esac

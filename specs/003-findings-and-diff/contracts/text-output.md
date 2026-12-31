@@ -82,6 +82,7 @@ Sections are separated by one blank line and appear in this order. `<…>` marks
 ```text
 Comparison: <status>, comparability <comparability>
 Reasons: <code>, <code>, ...
+Settings changed: <setting> <before> -> <after>; ... or none
 Baseline: <coverage status>, <records> records, <ignored> ignored, <invalid> invalid, <unknown> unknown, Spark version <version or n/a>
 Candidate: <coverage status>, <records> records, <ignored> ignored, <invalid> invalid, <unknown> unknown, Spark version <version or n/a>
 
@@ -125,6 +126,7 @@ Rules for the variable parts:
 - The change lines follow the key order of data-model.md `Delta`, with the labels above. Each prints the two operands in their unit (`n/a` for null), the signed `absolute`, and in parentheses the signed `percent` (`n/a` when null) followed by `, <reason>` when the reason is not null.
 - `<outcome>` is `succeeded`, `FAILED` or `unresolved`, as in 001a.
 - With no stage rows, a side's section is `Baseline stage attempts: none`; with no findings, `Baseline findings: none`; with no warnings, `Baseline warnings: none`; the same for the candidate. Omitted rows, findings and groups end their section with 001a's `and <n> more ...` line.
+- `Settings changed:` joins each `settings_changes` entry as `<setting> <before> -> <after>` with `; `, values exactly as written (they passed 001a's grammar, so they are plain ASCII).
 - The stage-ID note is always printed, after both rankings (spec CMP-09).
 
 ## Worked example: B against C
@@ -134,6 +136,7 @@ Hand-derived from brief section 12 and the rules above; it is the text golden fo
 ```text
 Comparison: complete, comparability unverified
 Reasons: VERSION_UNKNOWN, WORKLOAD_UNVERIFIED
+Settings changed: none
 Baseline: complete, 22 records, 0 ignored, 0 invalid, 0 unknown, Spark version n/a
 Candidate: complete, 22 records, 0 ignored, 0 invalid, 0 unknown, Spark version n/a
 

@@ -60,9 +60,9 @@ Each entry records a decision, why it was taken, and what else was considered. S
 
 ## R24. Comparison rules
 
-- **Decision**: `compare/delta.blood` builds each delta from two optional exact values, the two sides' partial flags and, for the wall-time keys, the two sides' untimed counts, applying spec CMP-03 and CMP-04 in order. `compare/comparability.blood` builds `reasons` and `comparability` from the two `FrozenSide` inputs (CMP-05 to CMP-07). Settings are compared byte for byte, only where both values are non-null (escalation E1's default).
+- **Decision**: `compare/delta.blood` builds each delta from two optional exact values, the two sides' partial flags and, for the wall-time keys, the two sides' untimed counts, applying spec CMP-03 and CMP-04 in order. `compare/comparability.blood` builds `reasons` and `comparability` from the two `FrozenSide` inputs (CMP-05 to CMP-07). Settings are compared by meaning, only where both values are non-null (brief accepted change of 31 December 2026, E1): `compare/settings.blood` parses each value into `data-model.md` `SettingValue` (sizes to exact bytes in Spark's binary units, booleans ignoring case, numbers by exact decimal value) and lists each differing setting as a `SettingChange` with both written values. Parsing cannot fail, because 001a's grammar admitted only these forms.
 - **Rationale**: Brief section 7 and the spec's Clarifications; the oracle's `reduce.py` `diff()` already implements most of it, which gives an independent cross-check once OR1 extends it.
-- **Alternatives considered**: Normalising sizes and booleans before comparing settings (left to the owner, E1).
+- **Alternatives considered**: Byte-for-byte comparison (the proposed default, rejected by the owner: `4g` against `4096m` would set comparability to changed for the same memory); applying each property's default unit to bare numbers (rejected: it needs per-property knowledge of Spark's defaults, so a number against a size counts as different).
 
 ## R25. Schema 1.1
 
@@ -90,7 +90,7 @@ Each entry records a decision, why it was taken, and what else was considered. S
 
 - **Decision**: Expected values come only from `oracle/`. Before the goldens that use them are trusted, OR1 changes the oracle by hand in these places (the tasks name each):
   1. `reduce.py` analyse: `schema_version` `"1.1"`; `wall_time`, `task_time` (application and stage), `counters` and `counter_samples`; the evidence additions of FND-01 to FND-03; `SHUFFLE_READ_TAIL`; `Getting Result Time` validated; duplicate detection over every projected field, including the further counters and `Getting Result Time`.
-  2. `reduce.py` diff: the full section 6 shape (both results with five rows, comparability, reasons, deltas including the six wall-time keys); `UNTIMED_INTERVALS`; `SETTINGS_CHANGED` under escalation E1's default; the error envelope with `side`; `--strict`; baseline-before-candidate and fatal-over-partial precedence; `--summary`; `--fields`; usage errors.
+  2. `reduce.py` diff: the full section 6 shape (both results with five rows, comparability, reasons, deltas including the six wall-time keys); `UNTIMED_INTERVALS`; `SETTINGS_CHANGED` by meaning and `settings_changes` (brief accepted change of 31 December 2026); the error envelope with `side`; `--strict`; baseline-before-candidate and fatal-over-partial precedence; `--summary`; `--fields`; usage errors.
   3. Every committed `expected.json`: `schema_version`, and the new fields, written by hand with the arithmetic in `hand_derived`; for vectors expressed as changes to `baseline-b`, only the fields they move.
   4. `oracle/diffs/`: the two existing pairs rewritten as full envelopes, plus the new pairs listed in tasks.md.
   5. `check.py`: runs every diff pair in tolerant and strict mode and in each view it lists, and compares whole envelopes, key order included.
@@ -110,6 +110,7 @@ Each entry records a decision, why it was taken, and what else was considered. S
 | Stage-attempt aggregates (`StageAgg`) | One per stage attempt, at most `Limits.max_stage_attempts`; this slice adds about 200 bytes each. | Bounded by the existing ceiling. | 001a's `tests/limits/test_ceilings.py`, rerun. |
 | Job and stage interval lists | At most `Limits.max_jobs` and `Limits.max_stage_attempts` pairs. | Bounded by the existing ceilings. | As above. |
 | Frozen side | Five stage rows, 50 findings, 50 warning groups, three summary rows, fixed fields. | Structural. | `compare/diff_tests.blood` builds one at the maxima. |
+| `settings_changes` | At most 11 entries, one per allowlisted setting. | Structural. | `compare/settings_tests.blood` (T041). |
 | Warning groups in `diff` | 50 shown across both sides. | `warnings_omitted`. | `compare/diff_tests.blood` (T042). |
 
 ## R31. Determinism

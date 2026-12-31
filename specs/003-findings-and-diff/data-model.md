@@ -15,7 +15,7 @@ Types follow 001a: `u64`, `U128` (`uint.U128`), `Opt<T>`, and "exact string". Ne
 | `json`, `strict` | bool | At most once each; `json` recognised for errors when `command` is `Analyse` or `Diff` and it precedes `--`. |
 | `top` | u64 | `Analyse` only; any `--top` with `Diff` is a usage error, because each side's rows are fixed at `Limits.diff_rows`. |
 | `view` | enum `Full`, `Summary`, `Fields` | As 001a for both commands: `--summary` excludes `--fields`; `--fields` requires `--json`. |
-| `fields` | list of result keys | For `Analyse`, keys of 001a `Result` plus `AnalyseAdditions`; for `Diff`, keys of `DiffResult`; no repeats, no unknown name, emitted in result order. |
+| `fields` | list of result keys | For `Analyse`, keys of 001a `Result` plus `AnalyseAdditions`; for `Diff`, the six keys of `DiffResult`; no repeats, no unknown name, emitted in result order. |
 
 **Validation**: the whole line is validated before any file is opened (spec CLI-11); any failure gives `USAGE`, exit 2.
 
@@ -231,6 +231,21 @@ One compared figure (spec CMP-02 to CMP-04).
 
 **Inputs**: from each `FrozenSide`: `metrics.input_bytes`, `source.spark_version`, `source.family`, the eleven `settings` values, and the status.
 
+## SettingValue and SettingChange
+
+How two allowlisted settings are compared (spec CMP-07; brief accepted change of 31 December 2026, E1). Every non-null value has passed 001a's plain-value grammar (001a `data-model.md` Settings), so it parses as exactly one kind:
+
+| Field | Type | Constraint |
+| --- | --- | --- |
+| `SettingValue.kind` | enum `Number`, `Size`, `Boolean` | `Boolean` for `true` or `false` in any case; `Size` for digits followed by a unit; `Number` otherwise. |
+| `SettingValue.number` | exact decimal (integer part u64, up to 9 fraction digits) | `Number` only; trailing fraction zeros do not change the value (`0.5` equals `0.50`, `16` equals `16.0`). |
+| `SettingValue.bytes` | U128 | `Size` only: the integer part times the unit, `b` 1, `k` or `kb` 2^10, `m` or `mb` 2^20, `g` or `gb` 2^30, `t` or `tb` 2^40, `p` or `pb` 2^50, case ignored (Spark's `JavaUtils.byteStringAs` table at tag `v4.1.0`). At most 10^18 × 2^50, below 2^110. |
+| `SettingValue.boolean` | bool | `Boolean` only, case ignored. |
+| `SettingChange.setting` | string | The allowlisted key. |
+| `SettingChange.before`, `SettingChange.after` | string | The baseline's and candidate's values exactly as written. |
+
+**Equality**: two non-null values are equal when they have the same kind and the same `number`, `bytes` or `boolean`. A null on either side is never compared. A setting whose non-null values are not equal is a `SettingChange`, and any `SettingChange` raises `SETTINGS_CHANGED`.
+
 ## Enumerations (additions)
 
 - **ComparisonReason**: `INPUT_BYTES_CHANGED`, `INPUT_UNKNOWN`, `SETTINGS_CHANGED`, `SOURCE_CHANGED`, `VERSION_CHANGED`, `VERSION_UNKNOWN`, `WORKLOAD_UNVERIFIED`.
@@ -262,6 +277,7 @@ The full `diff` result, in this order:
 | `DiffResult.candidate` | analyse result | `FrozenSide.result` of the candidate, likewise. |
 | `DiffResult.comparability` | enum | `Comparability.comparability`. |
 | `DiffResult.reasons` | array of codes | `Comparability.reasons`; never holds `PARTIAL_INPUT`. |
+| `DiffResult.settings_changes` | array of `SettingChange` | One entry per setting that differs in meaning, in the allowlist order of 001a `data-model.md` Settings; empty when none does. |
 | `DiffResult.deltas` | object of `Delta` | Exactly the 15 keys of `Delta`, in that order. |
 
 ## SideSummary and DiffSummaryResult

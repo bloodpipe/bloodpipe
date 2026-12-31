@@ -143,12 +143,21 @@ Each branch keeps `additionalProperties: false`.
 },
 "diff": {
   "type": "object", "additionalProperties": false,
-  "required": ["baseline", "candidate", "comparability", "reasons", "deltas"],
+  "required": ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas"],
   "properties": {
     "baseline": {"$ref": "#/$defs/diff_analysis"},
     "candidate": {"$ref": "#/$defs/diff_analysis"},
     "comparability": {"enum": ["unverified", "changed"]},
     "reasons": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/code"}, "minItems": 1},
+    "settings_changes": {"type": "array", "maxItems": 11, "uniqueItems": true, "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["setting", "before", "after"],
+      "properties": {
+        "setting": {"enum": ["spark.memory.fraction", "spark.memory.storageFraction", "spark.sql.shuffle.partitions", "spark.default.parallelism", "spark.executor.memory", "spark.executor.cores", "spark.executor.instances", "spark.driver.memory", "spark.speculation", "spark.sql.adaptive.enabled", "spark.dynamicAllocation.enabled"]},
+        "before": {"type": "string", "maxLength": 32, "pattern": "^((0|[1-9][0-9]{0,17})(\\.[0-9]{1,9})?|[1-9][0-9]{0,17}([bB]|[kKmMgGtTpP][bB]?)|[tT][rR][uU][eE]|[fF][aA][lL][sS][eE])$"},
+        "after": {"type": "string", "maxLength": 32, "pattern": "^((0|[1-9][0-9]{0,17})(\\.[0-9]{1,9})?|[1-9][0-9]{0,17}([bB]|[kKmMgGtTpP][bB]?)|[tT][rR][uU][eE]|[fF][aA][lL][sS][eE])$"}
+      }
+    }},
     "deltas": {
       "type": "object", "additionalProperties": false,
       "required": ["runtime_ms", "executor_run_ms", "jvm_gc_ms", "input_bytes", "shuffle_read_bytes", "shuffle_write_bytes", "disk_spill_bytes", "memory_spill_bytes", "max_task_peak_execution_bytes", "stage_covered_ms", "outside_stages_ms", "busy_ms", "idle_ms", "job_without_task_ms", "no_job_ms"],

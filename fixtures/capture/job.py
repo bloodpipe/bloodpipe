@@ -24,6 +24,7 @@ def parse_args():
     p.add_argument("--max-file-size", required=True)
     p.add_argument("--scale", type=int, default=1)
     p.add_argument("--abrupt", action="store_true")
+    p.add_argument("--zstd-level", help="spark.io.compression.zstd.level, when set")
     return p.parse_args()
 
 
@@ -77,6 +78,8 @@ OTHER_CONF = {
     "spark.sql.session.timeZone": "UTC",
     "spark.scheduler.mode": "FIFO",
 }
+if ARGS.zstd_level:
+    OTHER_CONF["spark.io.compression.zstd.level"] = ARGS.zstd_level
 
 builder = SparkSession.builder
 for k, v in {**EVENT_LOG_CONF, **OTHER_CONF}.items():

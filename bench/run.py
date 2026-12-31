@@ -1169,6 +1169,240 @@ def run_cli_arm(a, arm):
     return results
 
 
+# ------------------------------------------------------------------ Bloodpipe arms, format 2 (SCL-03 to SCL-10)
+
+BINARY_RECORD = os.path.join(REPO, "eval", "agent", "binary.json")
+NON_RELEASE_FLAGS = ("--dev", "--asan", "--tsan", "--ubsan", "--pgo=generate", "--opt=0", "--opt 0")
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def libraries(path):
+    """Linked library names and versions (otool -L or ldd), with paths reduced to base names."""
+    cmd = ["otool", "-L", path] if sys.platform == "darwin" else ["ldd", path]
+    out = sh(*cmd) or ""
+    libs = []
+    for line in out.splitlines()[1 if sys.platform == "darwin" else 0:]:
+        line = line.strip()
+        m = re.match(r"(\S+)(?:\s+=>\s+\S+)?\s*\((.*)\)", line)
+        if m:
+            libs.append("%s (%s)" % (os.path.basename(m.group(1)), m.group(2)))
+    return libs
+
+
+def write_provenance(binary, build_command, out):
+    """A provenance record for a binary: its SHA-256, build command, toolchain and commit (SCL-10)."""
+    rec = {"path": os.path.relpath(os.path.abspath(binary), REPO) if os.path.abspath(binary).startswith(REPO + os.sep)
+           else os.path.basename(binary),
+           "sha256": file_sha256(binary), "build_command": build_command,
+           "blood_version": sh(os.path.expanduser("~/.blood/bin/blood"), "--version") or sh("blood", "--version"),
+           "commit": sh("git", "-C", REPO, "rev-parse", "HEAD"),
+           "dirty": bool(sh("git", "-C", REPO, "status", "--porcelain", "--untracked-files=no")),
+           "libraries": libraries(binary)}
+    atomic_json(out, rec)
+    return rec
+
+
+def check_release(binary, record_path):
+    """The provenance block for results.json, or exit: only the recorded release build is measured."""
+    try:
+        rec = json.load(open(record_path))
+    except (OSError, ValueError):
+        sys.exit("refused: no provenance record at %s; build with `blood build --release` and record it with "
+                 "`run.py provenance` (SCL-10)" % os.path.relpath(record_path, REPO))
+    cmd = rec.get("build_command") or ""
+    if "blood build" not in cmd or "--release" not in cmd or any(f in cmd for f in NON_RELEASE_FLAGS):
+        sys.exit("refused: %s is not a release build (%r); measurements use `blood build --release` only" % (
+            os.path.basename(binary), cmd))
+    if file_sha256(binary) != rec.get("sha256"):
+        sys.exit("refused: the binary's SHA-256 differs from its provenance record")
+    return {k: rec.get(k) for k in ("path", "sha256", "build_command", "blood_version", "commit", "dirty", "libraries")}
+
+
+def over_case(case):
+    return case.endswith("-over")
+
+
+def run_one(argv, a):
+    r, out = run_cli(argv, a.nice, a.timeout)
+    r.pop("load_before", None)
+    return r, out
+
+
+def bp_repetition(a, prefix, mode, exp, path, ref, qs, cand=None):
+    """One repetition of a Bloodpipe arm; (record, validated output digest or None)."""
+    rec, errs = {}, []
+    if mode == "analyse":
+        r, out = run_one(prefix + ["analyse", path, "--json"], a)
+        rec.update(r)
+        rec["output_sha256"] = digest(out)
+        if over_case(a.case):
+            if r["exit"] != 6:
+                errs.append("exit %s, expected 6 (RESOURCE_LIMIT)" % r["exit"])
+            if b"RESOURCE_LIMIT" not in out and "RESOURCE_LIMIT" not in (r.get("stderr_tail") or ""):
+                errs.append("no RESOURCE_LIMIT code")
+            if r["scratch_left_bytes"]:
+                errs.append("%d bytes of scratch left behind" % r["scratch_left_bytes"])
+        else:
+            if r["exit"] != 0:
+                errs.append("exit %s" % r["exit"])
+            errs += validate_analyse(exp, out)
+    elif mode == "api":
+        order = [FIRST] + [q for q, _, _ in qs if q != FIRST]
+        paths = dict((q, p) for q, _, p in qs)
+        rec["query_order"], rec["queries"] = order, {}
+        outs = []
+        for qid in order:
+            r, out = run_one(prefix + ["api", path, paths[qid]], a)
+            r["output_sha256"] = digest(out)
+            outs.append(out)
+            if r["exit"] != 0:
+                errs.append("%s exit %s" % (qid, r["exit"]))
+            else:
+                try:
+                    if canonical(out) != ref["answers"][qid]["canonical"]:
+                        errs.append("%s differs from the History Server" % qid)
+                except (ValueError, KeyError):
+                    errs.append("%s is not JSON or has no reference" % qid)
+            rec["queries"][qid] = r
+        q = rec["queries"]
+        rec.update(wall_ms=q[FIRST]["wall_ms"], exit=q[FIRST]["exit"],
+                   peak_rss_bytes=max((x.get("peak_rss_bytes") or 0) for x in q.values()),
+                   scratch_peak_bytes=max(x["scratch_peak_bytes"] for x in q.values()),
+                   scratch_left_bytes=sum(x["scratch_left_bytes"] for x in q.values()),
+                   all_queries_wall_ms=round(sum(x["wall_ms"] or 0 for x in q.values()), 1),
+                   output_sha256=digest(b"\0".join(outs)))
+    else:  # diff: one process per case pair, peak RSS only (SO-23); no timing verdict.
+        r, out = run_one(prefix + ["diff", path, cand["path"], "--json"], a)
+        rec.update(r)
+        rec["output_sha256"] = digest(out)
+        if r["exit"] != 0:
+            errs.append("exit %s" % r["exit"])
+        sides = {}
+        for side, p in (("baseline", path), ("candidate", cand["path"])):
+            sr, _ = run_one(prefix + ["analyse", p, "--json"], a)
+            sides[side] = {k: sr.get(k) for k in ("peak_rss_bytes", "exit", "wall_ms")}
+        rec["sides"] = sides
+    rec["validation_errors"] = errs[:20]
+    rec["state"] = "failed_validation" if errs else "validated"
+    if rec.get("exit") == "timeout" or (isinstance(rec.get("exit"), int) and rec["exit"] < 0):
+        rec["state"] = "failed"
+    return rec
+
+
+def run_bloodpipe(a):
+    """The Bloodpipe arms in format 2: api, analyse or diff, with provenance, gate, host match and resume."""
+    root, man, exp = load_case(a.case)
+    os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
+    binary = os.path.abspath(a.bin)
+    prov = check_release(binary, a.binary_record)
+    mode, arm = a.mode, "bloodpipe-" + a.mode
+    qs = queries(exp)
+    ref, cand = None, None
+    if mode == "api":
+        ref = load_reference_exact(a.case, a.variant)
+        if ref is None:
+            sys.exit("no History Server reference answers for %s/%s: run `run.py shs %s --variant %s --native` first; "
+                     "no timing is accepted without them" % (a.case, a.variant, a.case, a.variant))
+    if mode == "diff":
+        if not a.candidate:
+            sys.exit("--mode diff needs --candidate CASE")
+        croot, cman, _ = load_case(a.candidate)
+    variant_key = a.variant + ("-vs-" + a.candidate if mode == "diff" else "")
+    key = "%s/%s/%s" % (arm, a.case, variant_key)
+    prog = Progress(a.resume)
+    prev = prog.cell(key)
+    reps = 1 + a.reps
+    if prev:
+        run_dir = os.path.join(OUT, prev["run_dir"])
+        results = json.load(open(os.path.join(run_dir, "results.json")))
+        done = set(prev["done"])
+    else:
+        run_dir = make_run_dir(arm, a.case, variant_key)
+        hrec, name, ok, _ = host_record()
+        results = {"format": 2, "arm": arm, "mode": mode, "case": a.case, "variant": a.variant,
+                   "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok, "binary": prov,
+                   "nice": a.nice, "log": log_summary(man, a.variant), "repetitions": []}
+        if mode == "api":
+            results["queries"] = qs
+            results["reference"] = {"variant": ref["variant"],
+                                    "digests": {q: v["canonical_sha256"] for q, v in ref["answers"].items()}}
+        if mode == "diff":
+            results["candidate"] = {"case": a.candidate, "variant": a.variant, "log": log_summary(cman, a.variant)}
+        done = set()
+    if len(done) >= reps:
+        print("%s: complete, nothing to resume" % key, flush=True)
+        return results
+    stage = stage_case(root, man, a.variant)
+    cstage = stage_case(croot, cman, a.variant) if mode == "diff" else None
+    staged = lambda d, m: os.path.join(d, case_files(m, a.variant)[0][1].split(os.sep)[0])  # noqa: E731
+    path = staged(stage, man)
+    if mode == "diff":
+        cand = {"path": staged(cstage, cman)}
+    decoded = man["counts"]["decoded_bytes"]
+    first_digest = next((r.get("output_sha256") for r in results["repetitions"] if r["state"] == "validated"), None)
+    ran = 0
+    print("%s, %s/%s: %d run(s), %s session" % (arm, a.case, variant_key, reps - len(done), session_name(a)), flush=True)
+    try:
+        for i in range(reps):
+            if i in done:
+                continue
+            kind = "first" if i == 0 else "warm"
+            idle_rec, host_ok, diffs = gate_repetition(a)
+            if not host_ok:
+                results["host_match"] = False
+            if not idle_rec["accepted"]:
+                rec = {"state": "incomplete"}
+            elif not host_ok:
+                rec = {"state": "failed", "reason": "host_mismatch", "host_differs": diffs}
+            else:
+                rec = bp_repetition(a, [binary], mode, exp, path, ref, qs, cand)
+                if rec["state"] == "validated":
+                    if first_digest is None:
+                        first_digest = rec["output_sha256"]
+                    elif rec["output_sha256"] != first_digest:
+                        rec["state"], rec["reason"] = "failed_validation", "output_differs"
+                        rec["validation_errors"] = ["output differs from the cell's first validated output (SC-03)"]
+                if rec.get("wall_ms") and mode != "diff":
+                    rec["throughput_decoded_mib_s"] = round(decoded / 2**20 / (rec["wall_ms"] / 1000), 1)
+            rec.update(rep=i, kind=kind, idle=idle_rec)
+            results["repetitions"].append(rec)
+            results["repetitions"].sort(key=lambda r: r["rep"])
+            results["summary"] = summarise_bp(results["repetitions"])
+            write_results(run_dir, results, quiet=True)
+            prog.update(key, run_dir, i)
+            ran += 1
+            print("  run %d (%s): %s ms, peak RSS %s, scratch %s, exit %s, %s" % (
+                i, kind, rec.get("wall_ms"), mib(rec.get("peak_rss_bytes")), mib(rec.get("scratch_peak_bytes")),
+                rec.get("exit"), rec["state"] + ("" if rec["state"] == "validated" else ": %s" % (
+                    rec.get("reason") or rec.get("validation_errors")))), flush=True)
+            if rec["state"] != "validated" and i == 0:
+                break
+            stop_after_hook(ran)
+    finally:
+        for d in (stage, cstage):
+            if d:
+                shutil.rmtree(d, ignore_errors=True)
+    write_results(run_dir, results)
+    return results
+
+
+def summarise_bp(reps):
+    ok = [r for r in reps if r.get("state") == "validated"]
+    s = {state: sum(1 for r in reps if r.get("state") == state) for state in TERMINAL}
+    for label, rs in (("first", [r for r in ok if r["kind"] == "first"]), ("warm", [r for r in ok if r["kind"] == "warm"])):
+        s[label] = {k: summarise([r.get(k) for r in rs]) for k in (
+            "wall_ms", "peak_rss_bytes", "scratch_peak_bytes", "all_queries_wall_ms")}
+    s["exit_statuses"] = sorted({str(r.get("exit")) for r in reps if "exit" in r})
+    return s
+
+
 # ------------------------------------------------------------------ results
 
 def mib(b):
@@ -1207,7 +1441,7 @@ def main():
 
     def common(p, variant="plain"):
         p.add_argument("case")
-        p.add_argument("--variant", default=variant, choices=["plain", "zstd", "rolling"])
+        p.add_argument("--variant", default=variant, choices=["plain", "zstd", "rolling", "zstd21"])
         p.add_argument("--reps", type=int, default=10, help="warm repetitions after the first run (default 10)")
         p.add_argument("--nice", type=int, default=10)
         p.add_argument("--timeout", type=int, default=3600)
@@ -1233,7 +1467,17 @@ def main():
     p = sub.add_parser("bloodpipe")
     common(p)
     p.add_argument("--bin", default=os.path.join(REPO, "bloodpipe"))
-    p.add_argument("--mode", default="api", choices=["api", "analyse"])
+    p.add_argument("--mode", default="api", choices=["api", "analyse", "diff"])
+    p.add_argument("--binary-record", default=BINARY_RECORD,
+                   help="the binary's provenance record (default eval/agent/binary.json, written by task T039)")
+    p.add_argument("--candidate", default=None, help="--mode diff: the candidate case")
+    p.add_argument("--rehearsal", action="store_true", help="record the idle gate without refusing; never published")
+    p.add_argument("--session", default=None, help="the final session's ID")
+    p.add_argument("--resume", metavar="PROGRESS", default=None, help="skip repetitions the progress file records")
+    p = sub.add_parser("provenance", help="record a binary's SHA-256, build command and toolchain (SCL-10)")
+    p.add_argument("--bin", required=True)
+    p.add_argument("--build-command", required=True)
+    p.add_argument("--out", required=True)
     p = sub.add_parser("proto")
     common(p)
     a = ap.parse_args()
@@ -1277,6 +1521,15 @@ def main():
     elif a.cmd == "shs":
         r = run_shs(a)
         sys.exit(0 if r["summary"]["invalid_runs"] == 0 and r["summary"]["valid_runs"] else 1)
+    elif a.cmd == "provenance":
+        rec = write_provenance(a.bin, a.build_command, a.out)
+        print("recorded %s (%s)" % (rec["path"], rec["sha256"][:12]))
+    elif a.cmd == "bloodpipe":
+        if a.nice == 10 and "--nice" not in sys.argv:
+            a.nice = 0
+        r = run_bloodpipe(a)
+        reps = r["repetitions"]
+        sys.exit(0 if reps and all(x["state"] == "validated" for x in reps) else 1)
     else:
         r = run_cli_arm(a, a.cmd)
         sys.exit(0 if r.get("skipped") or (r["summary"]["invalid_runs"] == 0) else 1)

@@ -1,0 +1,111 @@
+{
+ "golden_version": 1,
+ "input_id": "fx1-3.5.10-abrupt-zstd",
+ "family": "fx1",
+ "refs": [
+  "fx1:3.5.10/abrupt-zstd"
+ ],
+ "aliases": [],
+ "origin": {
+  "source": "FX1 synthetic capture",
+  "path": "fixtures/spark/3.5.10/abrupt-zstd",
+  "image": "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+  "synthetic": true,
+  "licence": "MIT (this repository)"
+ },
+ "input_sha256": "f1e22aacd721fb8210d5baebf8b46658984e9450d8baf316bf7c563bbef2805d",
+ "input_sha256_scheme": "file SHA-256",
+ "input_bytes": 287066,
+ "committed_input": true,
+ "staged_log_directory": [
+  {
+   "name": "local-1798568720839.zstd.inprogress",
+   "kind": "file",
+   "source": "fixtures/spark/3.5.10/abrupt-zstd/events/local-1798568720839.zstd.inprogress",
+   "renamed": false,
+   "files": [
+    {
+     "staged": "local-1798568720839.zstd.inprogress",
+     "source": "fixtures/spark/3.5.10/abrupt-zstd/events/local-1798568720839.zstd.inprogress",
+     "bytes": 287066,
+     "sha256": "f1e22aacd721fb8210d5baebf8b46658984e9450d8baf316bf7c563bbef2805d"
+    }
+   ]
+  }
+ ],
+ "server": {
+  "spark_version": "3.5.10",
+  "image": "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+  "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+  "settings": "-Dspark.history.fs.logDirectory=file:/logs -Dspark.history.fs.update.interval=1s -Dspark.history.ui.port=18080 -Dspark.history.retainedApplications=50 (all other settings default)",
+  "container": {
+   "memory": "3g",
+   "daemon_memory": "2g",
+   "network": "none",
+   "cpus": 2,
+   "tz": "UTC",
+   "mount": "the staged log directory only, read-only"
+  },
+  "request_headers": "Python urllib inside the container: Host, User-Agent Python-urllib/3.x, Accept-Encoding identity, Connection close.",
+  "volatile_headers": [
+   "Date"
+  ]
+ },
+ "captured_utc": "2026-12-31T10:22:01Z",
+ "load": {
+  "loaded": true,
+  "listed": true,
+  "listed_app_ids": [
+   "local-1798568720839"
+  ],
+  "listing_scan_finished": true,
+  "attempts_found_by_scan": null,
+  "ms_to_listing": 27744,
+  "entries": {
+   "local-1798568720839.zstd.inprogress": {
+    "listing": "finished",
+    "errors": []
+   }
+  },
+  "ui": {
+   "/applications/local-1798568720839": {
+    "status": 200
+   }
+  },
+  "server_warnings": [
+   {
+    "level": "WARN",
+    "logger": "ReplayListenerBus",
+    "message": "Got JsonParseException from log file file:/logs/local-1798568720839.zstd.inprogress at line 817, the file might not have finished writing cleanly.",
+    "exception": ""
+   }
+  ]
+ },
+ "incomplete": true,
+ "wall_s": 31.7,
+ "location": "committed",
+ "files": {
+  "responses": "responses.jsonl",
+  "bodies": "bodies.bin.zstd"
+ },
+ "responses": 4,
+ "distinct_bodies_stored": 4,
+ "bodies_bytes_decoded": 213404,
+ "bodies_sha256_decoded": "ffbff5e1cd9ad376d34722e0ec36ca0defc85da69a1446ace0a3eaacbc9f3d33",
+ "normalisations": {
+  "applies": {
+   "N1": 2,
+   "N6": 2
+  },
+  "documented_in": "docs/shs-compatibility.md#normalisations"
+ },
+ "endpoints": {
+  "count": 4,
+  "plan": "goldens/capture.py v09_plan: /applications, /applications/{id}, and per attempt /jobs and /stages (the V09 subset)",
+  "list": "every request, in order, with its status and normalisations, is in responses.jsonl"
+ },
+ "scan": {
+  "passed": true,
+  "tool": "fixtures/capture/scan.py"
+ }
+}

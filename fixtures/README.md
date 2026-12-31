@@ -18,11 +18,12 @@ The directory is organised as follows:
 
 | Path | Contents | Committed |
 | --- | --- | --- |
-| `capture/` | `capture.sh`, the container script, the PySpark job, the manifest writer, and `scan.py`. | Yes. |
+| `capture/` | `capture.sh`, the container script, the PySpark job, the manifest writer, `scan.py`, and `reproduce.py` with its self-test. | Yes. |
 | `spark/<version>/<case>/` | One captured application: `MANIFEST.json`, `events/` as Spark wrote it, and `expected/`. | Yes. |
 | `spark/3.5.10/shs-zip/` | History Server `/logs` ZIP downloads (slice 001a T060): `single.zip` for the 3.5.10 `plain` capture, and `attempt-1.zip` and `two-attempts.zip` for a two-attempt copy of it, with a `MANIFEST.json` of their SHA-256 and member layout. Synthetic, derived only from the FX1 capture; rebuild with `capture/shs-zip.sh`, which runs the pinned image's History Server with no network but loopback. | Yes. |
 | `generated/<version>/<case>/` | Captures larger than 6 MiB, with the same layout. | No; regenerate with `capture.sh`. |
-| `.work/` | Staging area for `capture.sh`, including driver logs. | No. |
+| `.work/` | Staging area for `capture.sh`, including driver logs, and `reproduce.py`'s recaptures under `.work/reproduce/<version>/<case>/`. | No. |
+| `reproduction.json` | The outcome of the last recapture of each case (`reproduce.py`): digests and outcomes only. | Yes. |
 | `MANIFEST.md`, `corpus.lock.json` | Pinned public sources with paths, sizes, SHA-256, licence, and review status. | Yes. |
 | `fetch.py` | Opt-in network fetcher for the public corpus. | Yes. |
 | `fetched/` | Downloaded public files and extracted archives. | No. |
@@ -61,6 +62,7 @@ The cases are:
 | `zstd-rolling` | Zstandard. | Yes. | Spark 4.1 defaults; several segments. |
 | `plain-rolling` | None. | Yes. | At least three segments. |
 | `abrupt-plain`, `abrupt-zstd`, `abrupt-zstd-rolling` | As named. | As named. | Driver JVM killed with `SIGKILL` mid-job. |
+| `zstd-l21` | Zstandard at `spark.io.compression.zstd.level=21`. | No. | 4.1.4 only, workload scale 24, always written to `generated/` and never committed; not part of `all` (slice 004 REF-05). |
 
 Rolling uses the smallest size each version accepts:
 `spark.eventLog.rolling.maxFileSize=2m` on 4.1 and `10m` on 3.5. Spark counts
@@ -93,6 +95,35 @@ the decoded byte count and SHA-256 produced by Spark's own
 `EventLogFileReader` inside the same container. Timestamps, application IDs,
 and task timings change on every capture, so a recapture never reproduces the
 same bytes; assert on structure, counts, and expected rows.
+
+`capture.sh` waits until no other Spark container is running before it starts
+each case. With `CAPTURE_DEST=DIR` and a single case, it publishes the case to
+`DIR` instead and leaves `spark/` and `generated/` untouched.
+
+## Reproduce the captures
+
+A recapture never reproduces bytes, so `capture/reproduce.py` checks
+structure instead (slice 004 REF-01). It recaptures each case with the
+committed recipe into `.work/reproduce/<version>/<case>/` and compares it
+with the reference capture, the committed one under `spark/`, or for a case
+too large to commit, the local one under `generated/`:
+
+```bash
+python3 -I fixtures/capture/reproduce.py 4.1.4 all
+python3 -I fixtures/capture/reproduce.py 3.5.10 zstd plain-rolling
+python3 -I fixtures/capture/reproduce.py --compare-only 4.1.4 all   # no container
+python3 -I fixtures/capture/reproduce_tests.py                     # offline self-test
+```
+
+The checks are the expected rows (for abrupt cases, the outcomes the driver
+synced), the job outcomes per job group (ignoring the overlap window's
+timestamps and which overlapping job got the lower job ID), the multiset of
+event types (without the timing-dependent types the script lists with their
+reasons, and in abrupt cases without the events of the job the kill
+interrupted), the segments and in-progress marker, Spark's decoded digest
+against `scan.py`'s decoders, and `scan.py` itself. Each record in
+`reproduction.json` gives every check's result, the excluded types and the
+outcome, `reproduced` or `not_reproduced`.
 
 ## Scan for host leaks
 

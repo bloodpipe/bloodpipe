@@ -64,6 +64,7 @@ HARNESS_SUITES = [
     ("tools/compat/matrix_tests.py", "python"),
     ("eval/agent/setup_t22_tests.py", "python"),
     ("eval/agent/score_t22_tests.py", "python"),
+    ("fixtures/capture/reproduce_tests.py", "python"),
 ]
 SUITES = SUITES + HARNESS_SUITES
 

@@ -4,9 +4,15 @@ Each input is one History Server log directory: the files it holds, the name
 each file gets there, and where it came from. Families:
 
 - `fx1`: every FX1 capture under fixtures/spark/ (committed) and
-  fixtures/generated/ (not committed), for Spark 3.5.10 and 4.1.4.
+  fixtures/generated/ (not committed), for Spark 3.5.10 and 4.1.4. The
+  local-only cases of LOCAL_CASES, captured with the same recipe but never
+  committed, are FX1 inputs too: `fx1-4.1.4-zstd-l21`, the level-21
+  Zstandard capture (slice 004 REF-05), whose goldens stay in
+  goldens/.local/.
 - `eval`: every U1 eval input (eval/ground-truth.frozen.json) that is not
-  already an FX1 or fetched input; the eval references become aliases.
+  already an FX1 or fetched input; the eval references become aliases. A
+  public eval input that has not been fetched is skipped and listed in
+  skipped.json, as its fetched counterpart is.
 - `fetched`: every event log in fixtures/fetched/ (fixtures/fetch.py), one
   input per distinct file, plus the multi-attempt sets the History Server
   merges (Spark's own `local-1430917381535` and the two broken-attempt
@@ -40,6 +46,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 FETCHED = os.path.join(REPO, "fixtures", "fetched")
+# Local-only FX1 cases (fixtures/capture/capture.sh "local cases"): regenerated with capture.sh, never committed.
+LOCAL_CASES = {"4.1.4/zstd-l21": "level-21 Zstandard capture for ADR 0003's window question (slice 004 REF-05)"}
 LICENCES_OK = {"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "CC-BY-4.0", "CC0-1.0"}
 
 # Spark's codec names (EventLogFileWriter.codecName reads the last dot suffix).
@@ -148,18 +156,30 @@ def _fx1(tracked):
                 name = os.path.basename(src)
                 origin = {"source": "FX1 synthetic capture", "path": os.path.relpath(d, REPO),
                           "image": m["image"]["reference"], "synthetic": True, "licence": "MIT (this repository)"}
+                key = "%s/%s" % (ver, case)
+                if key in LOCAL_CASES:
+                    origin.update(local_only=True, purpose=LOCAL_CASES[key],
+                                  regenerate="fixtures/capture/capture.sh %s %s" % (ver, case))
                 out.append(_input("fx1-%s-%s" % (ver, case), "fx1", ["fx1:%s/%s" % (ver, case)],
                                   [_entry(src, shs_name(name))], origin, tracked))
     return out
 
 
-def _eval(tracked):
+def _eval(tracked, skipped, want=None):
     sys.path.insert(0, os.path.join(REPO, "eval", "lib"))
     import inputs as I  # noqa: E402
     frozen = json.load(open(os.path.join(REPO, "eval", "ground-truth.frozen.json"), encoding="utf-8"))
     out = []
     for ref in sorted(frozen["inputs"]):
-        r = I.resolve(ref)
+        if want is not None and not want(ref):
+            continue
+        try:
+            r = I.resolve(ref)
+        except SystemExit:
+            if not ref.startswith("public:"):
+                raise
+            skipped.append({"path": ref, "reason": "public eval input not fetched (an alias of a fetched input)"})
+            continue
         if r["sha256"] != frozen["inputs"][ref]["sha256"]:
             sys.exit("eval input %s changed after the ground truth was frozen" % ref)
         fam, _, name = ref.partition(":")
@@ -281,11 +301,18 @@ def _short(src_key, rel):
     return rel
 
 
-def all_inputs():
-    """Return (inputs, aliases, skipped). Inputs are deduplicated by staged content."""
+def all_inputs(want=None):
+    """Return (inputs, skipped). Inputs are deduplicated by staged content.
+
+    With want(ref) -> bool, keeps only the FX1 and eval inputs with a wanted reference, and resolves no
+    other eval input, fetched log or synthetic case (the History Server 3.5.10 goldens need only the
+    3.5.10 inputs)."""
     tracked = _tracked()
     skipped = []
-    raw = _fx1(tracked) + _fetched(tracked, skipped) + _eval(tracked) + _synthetic(tracked)
+    if want is None:
+        raw = _fx1(tracked) + _fetched(tracked, skipped) + _eval(tracked, skipped) + _synthetic(tracked)
+    else:
+        raw = [i for i in _fx1(tracked) + _eval(tracked, skipped, want) if any(want(r) for r in i["refs"])]
     by_sha, out = {}, []
     for it in raw:
         key = (it["input_sha256"], tuple(sorted(f["staged"] for e in it["entries"] for f in e["files"])))
@@ -310,7 +337,7 @@ def committable(it, lock=None):
     o = it["origin"]
     if it["family"] == "synthetic":
         return bool(o.get("regenerable"))  # checked against cases.json by _synthetic()
-    if o.get("synthetic") or it["family"] != "fetched":
+    if o.get("local_only") or o.get("synthetic") or it["family"] != "fetched":
         return False  # synthetic but not committed (fixtures/generated): no input to test against.
     lock = lock or _lock()
     L = lock.get(o["source"], {})

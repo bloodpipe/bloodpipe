@@ -1201,6 +1201,28 @@
    "not_loaded_because": []
   },
   {
+   "input_id": "fx1-4.1.4-zstd-l21",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/zstd-l21"
+   ],
+   "input_sha256": "62531aeb7deec96fe933b6f278df3fb7c14d6a8044cc985a28a3098b7e1d20bd",
+   "input_bytes": 1041421,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 5731,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
    "input_id": "fx1-4.1.4-zstd-rolling",
    "family": "fx1",
    "refs": [

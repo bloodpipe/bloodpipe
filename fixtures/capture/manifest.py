@@ -41,6 +41,7 @@ def parse():
     p.add_argument("--scale", type=int, required=True)
     p.add_argument("--abrupt", type=int, required=True)
     p.add_argument("--min-segments", type=int, required=True)
+    p.add_argument("--zstd-level", default="")
     return p.parse_args()
 
 
@@ -80,6 +81,8 @@ def main():
     if runtime["event_log_conf_effective"] != requested:
         fail("effective event log configuration differs from the request: %r"
              % runtime["event_log_conf_effective"])
+    if a.zstd_level and runtime["other_conf_effective"].get("spark.io.compression.zstd.level") != a.zstd_level:
+        fail("spark.io.compression.zstd.level is not the requested %s" % a.zstd_level)
     if runtime["spark_version"] != a.version:
         fail("container reports Spark %s, expected %s" % (runtime["spark_version"], a.version))
 

@@ -1,0 +1,104 @@
+{
+ "golden_version": 1,
+ "input_id": "fx1-3.5.10-zstd",
+ "family": "fx1",
+ "refs": [
+  "fx1:3.5.10/zstd"
+ ],
+ "aliases": [],
+ "origin": {
+  "source": "FX1 synthetic capture",
+  "path": "fixtures/spark/3.5.10/zstd",
+  "image": "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+  "synthetic": true,
+  "licence": "MIT (this repository)"
+ },
+ "input_sha256": "6bacd7c2922ad38886df17f08f3bd44028a9b9fbdcc27c43666f7e1330a465ce",
+ "input_sha256_scheme": "file SHA-256",
+ "input_bytes": 277687,
+ "committed_input": true,
+ "staged_log_directory": [
+  {
+   "name": "local-1798568290317.zstd",
+   "kind": "file",
+   "source": "fixtures/spark/3.5.10/zstd/events/local-1798568290317.zstd",
+   "renamed": false,
+   "files": [
+    {
+     "staged": "local-1798568290317.zstd",
+     "source": "fixtures/spark/3.5.10/zstd/events/local-1798568290317.zstd",
+     "bytes": 277687,
+     "sha256": "6bacd7c2922ad38886df17f08f3bd44028a9b9fbdcc27c43666f7e1330a465ce"
+    }
+   ]
+  }
+ ],
+ "server": {
+  "spark_version": "3.5.10",
+  "image": "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+  "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+  "settings": "-Dspark.history.fs.logDirectory=file:/logs -Dspark.history.fs.update.interval=1s -Dspark.history.ui.port=18080 -Dspark.history.retainedApplications=50 (all other settings default)",
+  "container": {
+   "memory": "3g",
+   "daemon_memory": "2g",
+   "network": "none",
+   "cpus": 2,
+   "tz": "UTC",
+   "mount": "the staged log directory only, read-only"
+  },
+  "request_headers": "Python urllib inside the container: Host, User-Agent Python-urllib/3.x, Accept-Encoding identity, Connection close.",
+  "volatile_headers": [
+   "Date"
+  ]
+ },
+ "captured_utc": "2026-12-31T10:25:29Z",
+ "load": {
+  "loaded": true,
+  "listed": true,
+  "listed_app_ids": [
+   "local-1798568290317"
+  ],
+  "listing_scan_finished": true,
+  "attempts_found_by_scan": null,
+  "ms_to_listing": 28582,
+  "entries": {
+   "local-1798568290317.zstd": {
+    "listing": "finished",
+    "errors": []
+   }
+  },
+  "ui": {
+   "/applications/local-1798568290317": {
+    "status": 200
+   }
+  },
+  "server_warnings": []
+ },
+ "incomplete": false,
+ "wall_s": 32.1,
+ "location": "committed",
+ "files": {
+  "responses": "responses.jsonl",
+  "bodies": "bodies.bin.zstd"
+ },
+ "responses": 4,
+ "distinct_bodies_stored": 4,
+ "bodies_bytes_decoded": 209324,
+ "bodies_sha256_decoded": "ccaafad50e8b2cf2aa7802b1bbb5f84e6e0bda0b1677ad1dc7ed13cc9636f46e",
+ "normalisations": {
+  "applies": {
+   "N1": 2,
+   "N6": 2
+  },
+  "documented_in": "docs/shs-compatibility.md#normalisations"
+ },
+ "endpoints": {
+  "count": 4,
+  "plan": "goldens/capture.py v09_plan: /applications, /applications/{id}, and per attempt /jobs and /stages (the V09 subset)",
+  "list": "every request, in order, with its status and normalisations, is in responses.jsonl"
+ },
+ "scan": {
+  "passed": true,
+  "tool": "fixtures/capture/scan.py"
+ }
+}

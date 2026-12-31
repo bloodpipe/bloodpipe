@@ -1,0 +1,249 @@
+{
+ "server": {
+  "spark_version": "3.5.10",
+  "image": "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c"
+ },
+ "note": "Every input's load outcome. Local inputs' goldens are under goldens/.local/ and are never committed; their errors are reduced to exception classes so no log content appears here.",
+ "inputs": [
+  {
+   "input_id": "eval-3.5.10-base-35",
+   "family": "eval",
+   "refs": [
+    "case:3.5.10/base-35"
+   ],
+   "input_sha256": "f63d49804238fc673027881041a27734a30591f81f05e17aa61bcad6e82e31d7",
+   "input_bytes": 424520,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798613363570"
+   ],
+   "incomplete": false,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-abrupt-plain",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/abrupt-plain"
+   ],
+   "input_sha256": "a0d4f9ef1127bb7662577f6603b24f24e5d87e818e89ad54174272d5b37ea8e2",
+   "input_bytes": 2762622,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568655026"
+   ],
+   "incomplete": true,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-abrupt-zstd",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/abrupt-zstd"
+   ],
+   "input_sha256": "f1e22aacd721fb8210d5baebf8b46658984e9450d8baf316bf7c563bbef2805d",
+   "input_bytes": 287066,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568720839"
+   ],
+   "incomplete": true,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-abrupt-zstd-rolling",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/abrupt-zstd-rolling"
+   ],
+   "input_sha256": "84ebe4a165708e4939a8958cc0e7a77b84e4d3df0956c53e984f1dc6e3adb320",
+   "input_bytes": 2175095,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568791302"
+   ],
+   "incomplete": true,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-lz4",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/lz4"
+   ],
+   "input_sha256": "cac1454b012691af9293d885c47b513e1148e76bf77d4de34d397654adb158a5",
+   "input_bytes": 396300,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568523603"
+   ],
+   "incomplete": false,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-lzf",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/lzf"
+   ],
+   "input_sha256": "f2ecdf8b73cee99b15b9cbaa5b09cf09efa9c511c0f01187076d9e0829e4c2b0",
+   "input_bytes": 497988,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568608507"
+   ],
+   "incomplete": false,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-plain",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/plain"
+   ],
+   "input_sha256": "d3c17d39c3a6366b9270fab30cf05a588f6e9fc94412fb3e99c8a250fcdb1a51",
+   "input_bytes": 2232826,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568476174"
+   ],
+   "incomplete": false,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-plain-rolling",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/plain-rolling"
+   ],
+   "input_sha256": "7f5dc5eaa2531ad803409d17e567155dfb4003d54e3bead09ce5d113bffd90bd",
+   "input_bytes": 23932352,
+   "location": "local",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": 1,
+   "incomplete": false,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-snappy",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/snappy"
+   ],
+   "input_sha256": "7e2aea0c6d3e73881bb80f6d8fa756501bb09a9076d051314f72d90c20afa04f",
+   "input_bytes": 477283,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568563777"
+   ],
+   "incomplete": false,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-zstd",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/zstd"
+   ],
+   "input_sha256": "6bacd7c2922ad38886df17f08f3bd44028a9b9fbdcc27c43666f7e1330a465ce",
+   "input_bytes": 277687,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568290317"
+   ],
+   "incomplete": false,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "fx1-3.5.10-zstd-rolling",
+   "family": "fx1",
+   "refs": [
+    "fx1:3.5.10/zstd-rolling"
+   ],
+   "input_sha256": "303d82efe3525258dd41c97219bc288b6e777b919d45ce1487844d950e96dec8",
+   "input_bytes": 2175070,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798568102141"
+   ],
+   "incomplete": false,
+   "responses": 4,
+   "normalisations": {
+    "N1": 2,
+    "N6": 2
+   },
+   "not_loaded_because": []
+  }
+ ]
+}

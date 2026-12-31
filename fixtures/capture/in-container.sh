@@ -2,14 +2,14 @@
 # Runs inside the pinned Spark container, started by capture.sh. Do not run
 # on the host.
 #
-# Arguments: compress codec rolling max-file-size scale abrupt(0|1)
+# Arguments: compress codec rolling max-file-size scale abrupt(0|1) [zstd-level]
 #
 # The container starts as root only to create the placeholder user and map
 # the placeholder host name; Spark itself runs as the unprivileged user
 # "fixture" with HOME=/work.
 set -euo pipefail
 
-compress="$1" codec="$2" rolling="$3" max_file_size="$4" scale="$5" abrupt="$6"
+compress="$1" codec="$2" rolling="$3" max_file_size="$4" scale="$5" abrupt="$6" zstd_level="${7:-}"
 
 out=/work/out
 events="$out/events"
@@ -52,6 +52,9 @@ submit=(/opt/spark/bin/spark-submit
   --event-dir "$events" --expected-dir "$expected"
   --compress "$compress" --codec "$codec" --rolling "$rolling"
   --max-file-size "$max_file_size" --scale "$scale")
+if [ -n "$zstd_level" ]; then
+  submit+=(--zstd-level "$zstd_level")
+fi
 
 if [ "$abrupt" = "1" ]; then
   as_fixture "${submit[@]}" --abrupt > "$out/driver.out" 2>&1 &

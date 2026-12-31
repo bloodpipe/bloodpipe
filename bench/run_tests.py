@@ -50,7 +50,8 @@ EXP = {
         {"stage_id": 1, "attempt_id": 0, "status": "FAILED", "num_tasks": 2, "complete": 1, "failed": 1, "killed": 0,
          "terminal_attempts": 2, "executor_run_ms": 50, "shuffle_write_bytes": 0, "shuffle_read_bytes": 10,
          "memory_spill_bytes": 0, "disk_spill_bytes": 0}],
-    "sql_executions": 1, "totals": {"terminal_attempts": 7}, "largest_stage_attempt": {"stage_id": 0, "attempt_id": 0},
+    "sql_executions": 1, "totals": {"terminal_attempts": 7, "complete": 5, "failed": 2, "killed": 0, "speculative": 0,
+                                     "jobs": 2, "failed_jobs": 1}, "largest_stage_attempt": {"stage_id": 0, "attempt_id": 0},
 }
 
 
@@ -58,20 +59,9 @@ class Env:
     def __init__(self, tmp):
         self.tmp = tmp
         self.out = os.path.join(tmp, "out")
-        case = os.path.join(self.out, "gen", "tiny")
-        os.makedirs(os.path.join(case, "plain"))
-        log = os.path.join(case, "plain", EXP["app_id"])
-        with open(log, "w") as f:
-            f.write('{"Event":"SparkListenerLogStart","Spark Version":"4.1.4"}\n')
-        data = open(log, "rb").read()
-        self.exp_path = os.path.join(case, "expected.json")
-        json.dump(EXP, open(self.exp_path, "w"))
-        json.dump({"case": "tiny", "app_id": EXP["app_id"], "generator_version": 1, "seed": 1,
-                   "counts": {"terminal_attempts": 7, "stage_attempts": 2, "decoded_bytes": len(data),
-                              "decoded_sha256": hashlib.sha256(data).hexdigest()},
-                   "outputs": [{"variant": "plain", "files": [{"path": log, "bytes": len(data),
-                                                               "sha256": hashlib.sha256(data).hexdigest()}]}]},
-                  open(os.path.join(case, "manifest.json"), "w"))
+        for c in ("tiny-over", "tiny2"):
+            self.make_case(c)
+        self.make_case("tiny")
         self.host_pin = os.path.join(tmp, "host.json")
         import host
         host.write_pin(self.host_pin, host.collect())
@@ -79,6 +69,22 @@ class Env:
         self.java = os.path.join(tmp, "jdk")
         os.makedirs(self.spark)
         os.makedirs(os.path.join(self.java, "bin"))
+
+    def make_case(self, name):
+        case = os.path.join(self.out, "gen", name)
+        os.makedirs(os.path.join(case, "plain"))
+        log = os.path.join(case, "plain", EXP["app_id"])
+        with open(log, "w") as f:
+            f.write('{"Event":"SparkListenerLogStart","Spark Version":"4.1.4"}\n')
+        data = open(log, "rb").read()
+        self.exp_path = os.path.join(case, "expected.json")
+        json.dump(EXP, open(self.exp_path, "w"))
+        json.dump({"case": name, "app_id": EXP["app_id"], "generator_version": 1, "seed": 1,
+                   "counts": {"terminal_attempts": 7, "stage_attempts": 2, "decoded_bytes": len(data),
+                              "decoded_sha256": hashlib.sha256(data).hexdigest()},
+                   "outputs": [{"variant": "plain", "files": [{"path": log, "bytes": len(data),
+                                                               "sha256": hashlib.sha256(data).hexdigest()}]}]},
+                  open(os.path.join(case, "manifest.json"), "w"))
 
     def lock(self, mode):
         path = os.path.join(self.tmp, "lock-%s.json" % mode)
@@ -99,6 +105,25 @@ class Env:
                 "--timeout", "30", "--warm-passes", "2"] + list(args)
         return subprocess.run(argv, capture_output=True, text=True, env=env, timeout=600)
 
+    def stub(self, mode, build="blood build --release -o bloodpipe"):
+        """A stub binary for MODE and its provenance record."""
+        d = os.path.join(self.tmp, "bin-%s-%d" % (mode, abs(hash(build)) % 1000))
+        os.makedirs(d, exist_ok=True)
+        b = os.path.join(d, "bloodpipe")
+        with open(b, "w") as f:
+            f.write("#!/bin/sh\nexec %s -I %s %s \"$@\"\n" % (sys.executable, os.path.join(HERE, "stub_bloodpipe.py"), mode))
+        os.chmod(b, 0o755)
+        rec = os.path.join(d, "binary.json")
+        p = subprocess.run([sys.executable, "-I", RUN, "provenance", "--bin", b, "--build-command", build, "--out", rec],
+                           capture_output=True, text=True)
+        return b, rec, p
+
+    def bp(self, case, mode, binary, record, *args):
+        env = dict(os.environ, BLOODPIPE_BENCH_OUT=self.out, BLOODPIPE_HOST_PIN=self.host_pin)
+        argv = [sys.executable, "-I", RUN, "bloodpipe", case, "--mode", mode, "--bin", binary, "--binary-record", record,
+                "--rehearsal", "--timeout", "60"] + list(args)
+        return subprocess.run(argv, capture_output=True, text=True, env=env, timeout=600)
+
     def results(self):
         runs = os.path.join(self.out, "runs")
         out = []
@@ -107,6 +132,102 @@ class Env:
             if os.path.exists(p):
                 out.append((d, json.load(open(p))))
         return out
+
+
+def bloodpipe_arms(e):
+    """T031: provenance, api order and validation, analyse, the over-ceiling case, SC-03 and diff."""
+    shutil.rmtree(os.path.join(e.out, "runs"), ignore_errors=True)
+    os.makedirs(os.path.join(e.out, "answers"), exist_ok=True)
+    import run as harness
+    canon = {}
+    stub_bodies = __import__("stub_shs").bodies(EXP, "ok")
+    for qid, _, path in harness.queries(EXP):
+        canon[qid] = harness.canonical(json.dumps(stub_bodies["/api/v1" + path.split("?")[0]]))
+    for case in ("tiny", "tiny2", "tiny-over"):
+        harness.OUT = e.out
+        harness.save_reference(case, "plain", EXP, canon)
+
+    b, rec, p = e.stub("ok", build="blood build --dev -o bloodpipe")
+    check(p.returncode == 0, "provenance writes a record for any build: %s" % p.stderr[-300:])
+    p = e.bp("tiny", "analyse", b, rec, "--reps", "0")
+    check(p.returncode != 0 and "release" in (p.stderr + p.stdout).lower() and not e.results(),
+          "a non-release build must be refused: %d %s" % (p.returncode, p.stderr[-300:]))
+    b, rec, p = e.stub("ok")
+    other, _, _ = e.stub("wrong")
+    p = e.bp("tiny", "analyse", other, rec, "--reps", "0")
+    check(p.returncode != 0 and "sha-256" in (p.stderr + p.stdout).lower() and not e.results(),
+          "a binary that is not the recorded one must be refused: %s" % p.stderr[-300:])
+
+    def last():
+        r = e.results()
+        return r[-1][1] if r else {}
+
+    p = e.bp("tiny", "analyse", b, rec, "--reps", "2")
+    r = last()
+    check(p.returncode == 0 and r.get("format") == 2 and r.get("arm") == "bloodpipe-analyse",
+          "analyse cell: %d %r %s" % (p.returncode, r.get("arm"), p.stdout[-400:]))
+    reps = r.get("repetitions") or []
+    check([x.get("state") for x in reps] == ["validated"] * 3, "analyse states: %r" % [(x.get("state"), x.get(
+        "validation_errors")) for x in reps])
+    check(all(x.get("idle", {}).get("session") == "rehearsal" for x in reps), "analyse idle records")
+    check(all((x.get("peak_rss_bytes") or 0) > 4 * 2**20 and isinstance(x.get("wall_ms"), float) for x in reps),
+          "analyse wall time and peak RSS")
+    bi = r.get("binary") or {}
+    check(len(bi.get("sha256", "")) == 64 and "--release" in bi.get("build_command", "") and "commit" in bi and
+          not os.path.isabs(bi.get("path", "/")), "binary provenance: %r" % bi)
+    check(len({x.get("output_sha256") for x in reps}) == 1, "identical outputs")
+
+    p = e.bp("tiny", "analyse", other, e.stub("wrong")[1], "--reps", "0")
+    check((last().get("repetitions") or [{}])[0].get("state") == "failed_validation", "a wrong analyse fails validation")
+
+    fb, frec, _ = e.stub("flaky")
+    p = e.bp("tiny", "analyse", fb, frec, "--reps", "2")
+    states = [x.get("state") for x in last().get("repetitions") or []]
+    check(p.returncode != 0 and states[0] == "validated" and states[1:] == ["failed_validation"] * 2 and
+          all(x.get("reason") == "output_differs" for x in last()["repetitions"][1:]),
+          "SC-03: an output differing across repetitions fails the cell: %r" % states)
+
+    p = e.bp("tiny", "api", b, rec, "--reps", "1")
+    r = last()
+    reps = r.get("repetitions") or []
+    check(p.returncode == 0 and r.get("arm") == "bloodpipe-api" and [x.get("state") for x in reps] == ["validated"] * 2,
+          "api cell: %d %r" % (p.returncode, [(x.get("state"), x.get("validation_errors")) for x in reps]))
+    for x in reps:
+        order = x.get("query_order") or []
+        check(order[:1] == ["Q04"] and sorted(order) == ["Q%02d" % i for i in range(1, 11)], "api order: %r" % order)
+        qs = x.get("queries") or {}
+        check(x.get("peak_rss_bytes") == max((q.get("peak_rss_bytes") or 0) for q in qs.values()),
+              "api peak is the largest of its ten processes")
+        check(x.get("wall_ms") == qs.get("Q04", {}).get("wall_ms"), "api wall_ms is Q04's")
+
+    lb, lrec, _ = e.stub("limit")
+    p = e.bp("tiny-over", "analyse", lb, lrec, "--reps", "0")
+    x = (last().get("repetitions") or [{}])[0]
+    check(x.get("state") == "validated" and x.get("exit") == 6 and x.get("scratch_left_bytes") == 0,
+          "the over-ceiling case validates on exit 6 with RESOURCE_LIMIT: %r" % {k: x.get(k) for k in (
+              "state", "exit", "validation_errors")})
+    db, drec, _ = e.stub("limit-dirty")
+    p = e.bp("tiny-over", "analyse", db, drec, "--reps", "0")
+    x = (last().get("repetitions") or [{}])[0]
+    check(x.get("state") == "failed_validation", "scratch left behind fails the over-ceiling case: %r" % x.get("state"))
+    p = e.bp("tiny-over", "analyse", b, rec, "--reps", "0")
+    check((last().get("repetitions") or [{}])[0].get("state") == "failed_validation",
+          "completing the over-ceiling case is a failure")
+    lb2, lrec2, _ = e.stub("limit")
+    p = e.bp("tiny", "analyse", lb2, lrec2, "--reps", "0")
+    check((last().get("repetitions") or [{}])[0].get("state") == "failed_validation", "exit 6 on a normal case fails")
+    cb, crec, _ = e.stub("crash")
+    p = e.bp("tiny", "analyse", cb, crec, "--reps", "0")
+    check((last().get("repetitions") or [{}])[0].get("state") in ("failed", "failed_validation"), "a crash fails")
+
+    p = e.bp("tiny", "diff", b, rec, "--candidate", "tiny2", "--reps", "0")
+    r = last()
+    x = (r.get("repetitions") or [{}])[0]
+    check(p.returncode == 0 and r.get("arm") == "bloodpipe-diff" and r.get("candidate", {}).get("case") == "tiny2",
+          "diff cell: %d %s" % (p.returncode, p.stderr[-300:]))
+    check((x.get("peak_rss_bytes") or 0) > 0 and (x.get("sides") or {}).get("baseline", {}).get("peak_rss_bytes") and
+          (x.get("sides") or {}).get("candidate", {}).get("peak_rss_bytes") and x.get("exit") == 0,
+          "diff records its peak and both sides' analyse peaks: %r" % x)
 
 
 def main():
@@ -291,6 +412,8 @@ def main():
         p = e.run("--reps", "1", "--resume", prog)
         res = e.results()
         check(len(res) == 1 and len(res[0][1]["repetitions"]) == 2, "a complete cell is not rerun")
+
+        bloodpipe_arms(e)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

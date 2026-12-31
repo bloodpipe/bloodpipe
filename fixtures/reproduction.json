@@ -1,0 +1,922 @@
+{
+ "format": 1,
+ "description": "Recaptures of the FX1 cases with the committed recipe, compared structurally with the reference capture (fixtures/spark/, or fixtures/generated/ for a case too large to commit). Written by fixtures/capture/reproduce.py; digests and outcomes only.",
+ "records": [
+  {
+   "version": "3.5.10",
+   "case": "abrupt-plain",
+   "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+   "captured_utc": "2026-12-31T10:17:20Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    },
+    {
+     "type": "SparkListenerJobStart",
+     "reason": "abrupt cases only: starts of jobs with no SparkListenerJobEnd, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerStageSubmitted",
+     "reason": "abrupt cases only: submissions of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskStart",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskEnd",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "3.5.10",
+   "case": "abrupt-zstd",
+   "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+   "captured_utc": "2026-12-31T10:18:13Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    },
+    {
+     "type": "SparkListenerJobStart",
+     "reason": "abrupt cases only: starts of jobs with no SparkListenerJobEnd, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerStageSubmitted",
+     "reason": "abrupt cases only: submissions of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskStart",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskEnd",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "3.5.10",
+   "case": "abrupt-zstd-rolling",
+   "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+   "captured_utc": "2026-12-31T10:19:48Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    },
+    {
+     "type": "SparkListenerJobStart",
+     "reason": "abrupt cases only: starts of jobs with no SparkListenerJobEnd, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerStageSubmitted",
+     "reason": "abrupt cases only: submissions of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskStart",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskEnd",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "3.5.10",
+   "case": "lz4",
+   "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+   "captured_utc": "2026-12-31T10:14:48Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "3.5.10",
+   "case": "lzf",
+   "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+   "captured_utc": "2026-12-31T10:16:21Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "3.5.10",
+   "case": "plain",
+   "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+   "captured_utc": "2026-12-31T10:14:00Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "3.5.10",
+   "case": "plain-rolling",
+   "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+   "captured_utc": "2026-12-31T10:12:59Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "3.5.10",
+   "case": "snappy",
+   "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+   "captured_utc": "2026-12-31T10:15:30Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "3.5.10",
+   "case": "zstd",
+   "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+   "captured_utc": "2026-12-31T10:11:35Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "3.5.10",
+   "case": "zstd-rolling",
+   "image_digest": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
+   "captured_utc": "2026-12-31T10:10:53Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "4.1.4",
+   "case": "abrupt-plain",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+   "captured_utc": "2026-12-31T10:07:37Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    },
+    {
+     "type": "SparkListenerJobStart",
+     "reason": "abrupt cases only: starts of jobs with no SparkListenerJobEnd, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerStageSubmitted",
+     "reason": "abrupt cases only: submissions of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskStart",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskEnd",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "4.1.4",
+   "case": "abrupt-zstd",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+   "captured_utc": "2026-12-31T10:08:33Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    },
+    {
+     "type": "SparkListenerJobStart",
+     "reason": "abrupt cases only: starts of jobs with no SparkListenerJobEnd, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerStageSubmitted",
+     "reason": "abrupt cases only: submissions of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskStart",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskEnd",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "4.1.4",
+   "case": "abrupt-zstd-rolling",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+   "captured_utc": "2026-12-31T10:09:28Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    },
+    {
+     "type": "SparkListenerJobStart",
+     "reason": "abrupt cases only: starts of jobs with no SparkListenerJobEnd, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerStageSubmitted",
+     "reason": "abrupt cases only: submissions of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskStart",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    },
+    {
+     "type": "SparkListenerTaskEnd",
+     "reason": "abrupt cases only: task events of stage attempts with no SparkListenerStageCompleted, because the kill time, and a compressing writer's unflushed buffer, set how many reached the disk"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "4.1.4",
+   "case": "lz4",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+   "captured_utc": "2026-12-31T10:00:26Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "4.1.4",
+   "case": "lzf",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+   "captured_utc": "2026-12-31T10:06:45Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "4.1.4",
+   "case": "plain",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+   "captured_utc": "2026-12-31T09:59:48Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "4.1.4",
+   "case": "plain-rolling",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+   "captured_utc": "2026-12-31T09:59:13Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "4.1.4",
+   "case": "snappy",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+   "captured_utc": "2026-12-31T10:01:12Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "4.1.4",
+   "case": "zstd",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+   "captured_utc": "2026-12-31T09:58:27Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  },
+  {
+   "version": "4.1.4",
+   "case": "zstd-rolling",
+   "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+   "captured_utc": "2026-12-31T09:57:44Z",
+   "checks": {
+    "rows": {
+     "result": "pass"
+    },
+    "job_status": {
+     "result": "pass"
+    },
+    "event_types": {
+     "result": "pass"
+    },
+    "segments": {
+     "result": "pass"
+    },
+    "decoded_digest": {
+     "result": "pass"
+    },
+    "scan": {
+     "result": "pass"
+    }
+   },
+   "timing_dependent_types": [
+    {
+     "type": "SparkListenerExecutorMetricsUpdate",
+     "reason": "sent with each executor heartbeat, so its count follows wall-clock time"
+    },
+    {
+     "type": "SparkListenerBlockUpdated",
+     "reason": "follows block caching and eviction timing (and is logged only with spark.eventLog.logBlockUpdates.enabled)"
+    },
+    {
+     "type": "SparkListenerStageExecutorMetrics",
+     "reason": "per-stage executor peaks, written only for executors that sent a heartbeat during the stage"
+    }
+   ],
+   "outcome": "reproduced"
+  }
+ ]
+}

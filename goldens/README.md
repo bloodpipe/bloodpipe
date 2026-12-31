@@ -2,6 +2,8 @@
 
 This directory holds the expected answers for `bloodpipe api` and `bloodpipe serve`: what the pinned Spark History Server 4.1.4 returns for each input log, request by request. Slices 001 and 002 take their `api` test expectations from here.
 
+It also holds a smaller set from the pinned History Server 3.5.10, `shs-3.5.10/`, used only for the V09 reconciliation of the Spark 3.5.10 captures against the History Server of their own version (see [History Server 3.5.10 goldens](#history-server-3510-goldens)). `api` keeps 4.1.4 as its only reference.
+
 ## The rule
 
 Goldens come only from the pinned History Server. They are never produced, edited, or "fixed" from Bloodpipe, the U3 prototype (`proto/`), or the reference reducer (`oracle/`). If an implementation disagrees with a golden, either the implementation is wrong or the difference is one of the documented normalisations; a golden changes only by recapturing it from the pinned server.
@@ -20,6 +22,7 @@ Every golden was captured as follows:
 `golden_inputs.py` lists the inputs; `python3 -I goldens/golden_inputs.py` prints them. They are:
 
 - **FX1:** every capture under `fixtures/spark/` for Spark 3.5.10 and 4.1.4 (plain, Zstandard, LZ4, Snappy, LZF, plain and Zstandard rolling, and the three abrupt cases), and `fixtures/generated/3.5.10/plain-rolling`.
+- **Local FX1 cases:** `fx1-4.1.4-zstd-l21`, the 4.1.4 Zstandard capture at `spark.io.compression.zstd.level=21` (slice 004 REF-05), from `fixtures/generated/4.1.4/zstd-l21/`. `golden_inputs.LOCAL_CASES` lists it; regenerate it with `fixtures/capture/capture.sh 4.1.4 zstd-l21`. Its goldens are never committed.
 - **Eval:** the 20 U1 eval inputs; those that are FX1 or fetched inputs appear as aliases of them.
 - **Fetched:** every event log under `fixtures/fetched/` (run `python3 -I fixtures/fetch.py fetch` first), one input per distinct file, plus the attempt sets the History Server merges: `apache-local-1430917381535-attempts` and the two `apache-broken-*` directories. Files that are not event logs (expected REST answers, parsed outputs, macOS metadata, archives whose members are listed separately) are skipped, and `.local/skipped.json` lists them with the reason.
 - **Synthetic:** the corner cases of `specs/001b-api/research.md` R17 that no capture holds, as `synthetic-*` inputs: lone surrogates and supplementary characters, terminal controls in an application name, a task end without metrics, values at 2^53 + 1 and above 2^63 - 1, a stage total above 2^63 - 1, number forms (`1.0`, `1e3`, `-0`, `1.5`) where Spark reads integers, an application start without `User` or `App ID`, a truncated `.inprogress` log and the same bytes without the suffix, a SQL plan nested beyond depth 128, and the retention cases (1,001 jobs and stages, 1,001 SQL executions, 100,001 tasks in one stage, 101 dead executors). `synthetic/make_cases.py` writes them deterministically under `.local/synthetic/`, from the committed FX1 4.1.4 plain capture, and `synthetic/cases.json` lists each case's purpose, files and SHA-256. `python3 -I goldens/synthetic/make_cases.py --check` regenerates every case and fails if a byte differs.
@@ -32,7 +35,7 @@ Goldens for an input are committed only when every input file is tracked by git 
 
 Fetched logs stay local even though every fetched source is Apache-2.0: their answers carry host names, user names, application names and SQL from real logs, and `AGENTS.md` forbids committing those while the source's redaction review in `fixtures/corpus.lock.json` is still `not reviewed`. Once a reviewer records an outcome for a source, `golden_inputs.committable()` lets its goldens be committed, provided its licence is in `LICENCES_OK` and the scan passes. `fixtures/generated/` inputs stay local because the input itself is not committed.
 
-`shs-4.1.4/index.json` is committed and lists every input, local or not: its SHA-256, whether the History Server lists it, whether its application data loads, the response count, the normalisations that apply, and, for inputs that do not load, the reason reduced to exception classes so that no log content appears.
+`shs-4.1.4/index.json` is committed and lists every input, local or not: its SHA-256, whether the History Server lists it, whether its application data loads, the response count, the normalisations that apply, and, for inputs that do not load, the reason reduced to exception classes so that no log content appears. The index is rebuilt from the golden directories present on the machine; an input it already lists whose golden is absent there (a local golden captured on another machine) keeps its entry.
 
 ## Layout
 
@@ -97,6 +100,12 @@ nice python3 -I goldens/capture.py --family fetched --skip-done
 python3 -I goldens/capture.py --index-only              # rebuild index.json only
 ```
 
+To capture the History Server 3.5.10 goldens, run this command:
+
+```sh
+nice python3 -I goldens/capture.py --image 3.5.10       # every 3.5.10 input
+```
+
 `capture.py` waits for any other Spark container to finish before it starts one. A recapture changes `captured_utc`, the `Date` headers and the N1 values, and nothing else unless the server's answers changed. Each committed recapture adds the compressed files to git history again, so recapture only when the pinned server or the request list changes.
 
 ## Current corpus
@@ -111,6 +120,18 @@ The captures of 30 December 2026 cover 107 inputs and 143,956 responses:
 | Synthetic | 19 | 16 | 1 (`synthetic-truncated-no-suffix`, HTTP 500) | 2 (`synthetic-no-user`, `synthetic-no-app-id`) | Committed. |
 
 The 28 fetched inputs the History Server does not list are the 16 SparkDoctor logs (no `User` in the application start event), 7 Databricks rollover parts whose segment holds no application start, and 5 gzip files (`CODEC_NOT_AVAILABLE`). The committed goldens are 50 inputs, 99,442 responses and 12 MiB on disk; the synthetic ones are 42,565 responses, most of them `synthetic-retain-jobs-stages`'s per-stage requests.
+
+## History Server 3.5.10 goldens
+
+`capture.py --image 3.5.10` writes `shs-3.5.10/<id>/`, `.local/shs-3.5.10/<id>/` and `shs-3.5.10/index.json` (slice 004 REF-02; research R45), with the same layout, provenance record, normalisation marks, scan and committability rules as the 4.1.4 set. It differs in three ways:
+
+- **Server:** `apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c`, FX1's 3.5.10 image, with the same settings and container rules as above.
+- **Inputs:** only the Spark 3.5.10 inputs: every 3.5.10 FX1 capture under `fixtures/spark/3.5.10/`, `fixtures/generated/3.5.10/plain-rolling` (local), and the eval case `eval-3.5.10-base-35`. The fetched corpus and the synthetic cases are not needed.
+- **Requests:** the V09 subset that `tests/golden/test_v09.py` reads, not `eval/parity/endpoints.py`: `/applications`, `/applications/{id}`, and per attempt `/jobs` and bare `/stages` (Spark's default `details=false`). An application whose attempts carry an ID is asked `/applications/{id}/{attempt}/jobs` and `/stages`; one without, `/applications/{id}/jobs` and `/stages`. `manifest.json` records the plan under `endpoints.plan`.
+
+These goldens are V09's reference for the 3.5.10 captures only. They are not an `api` reference: `check.py` reads `shs-4.1.4/` unless told otherwise.
+
+The History Server 3.5.10 captures of 31 December 2026 cover 11 inputs and 44 responses, every one listed and loaded: 10 committed (the nine 3.5.10 FX1 captures under `fixtures/spark/3.5.10/` and `eval-3.5.10-base-35`, 232 KiB) and `fx1-3.5.10-plain-rolling` local. The 4.1.4 set gained the local `fx1-4.1.4-zstd-l21` (5,731 responses, loaded).
 
 ## Known limits
 

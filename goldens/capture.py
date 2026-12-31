@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
 """Capture the pinned History Server's answers for every golden input.
 
-Usage: capture.py [--family fx1|eval|fetched] [--skip-done] [--list] [ID-or-glob ...]
+Usage: capture.py [--image 4.1.4|3.5.10] [--family fx1|eval|fetched] [--skip-done] [--list] [ID-or-glob ...]
 
-For each input (goldens/inputs.py), one fresh History Server 4.1.4 container
-serves only that input's log directory: FX1's image digest, --memory 3g, no
-network, nice, one container at a time, only the staging directory mounted,
-read-only. The request list is eval/parity/endpoints.py, unchanged. Every
-response is stored with its status, the headers the server sent, and its body.
+For each input (goldens/golden_inputs.py), one fresh History Server container
+serves only that input's log directory: FX1's image digest for the version,
+--memory 3g, no network, nice, one container at a time, only the staging
+directory mounted, read-only. Every response is stored with its status, the
+headers the server sent, and its body.
 
-Committable inputs go to goldens/shs-4.1.4/<id>/, scanned with
+--image 4.1.4 (the default) asks every input the request list of
+eval/parity/endpoints.py, unchanged; these goldens are `api`'s reference.
+--image 3.5.10 serves only the Spark 3.5.10 inputs (the 3.5.10 FX1 captures
+and the 3.5.10 eval case) and asks only the V09 subset that
+tests/golden/test_v09.py reads (slice 004 REF-02, research R45):
+`/applications`, `/applications/{id}`, and per attempt `/jobs` and bare
+`/stages`.
+
+Committable inputs go to goldens/shs-VERSION/<id>/, scanned with
 fixtures/capture/scan.py; the rest, and any that fail the scan, go to the
-gitignored goldens/.local/shs-4.1.4/<id>/. goldens/shs-4.1.4/index.json lists
-every input's load outcome either way.
+gitignored goldens/.local/shs-VERSION/<id>/. goldens/shs-VERSION/index.json
+lists every input's load outcome either way.
 """
 
 import argparse
@@ -41,7 +49,14 @@ import run  # noqa: E402  (pinned image reference, docker binary, wait_for_quiet
 import endpoints  # noqa: E402
 import golden_inputs as GI  # noqa: E402
 
+# The pinned images: FX1's, by multi-architecture index digest (fixtures/capture/capture.sh).
+IMAGES = {
+    "4.1.4": run.SHS_IMAGE,
+    "3.5.10": ("apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@"
+               "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c"),
+}
 SHS_VERSION = "4.1.4"
+IMAGE = IMAGES[SHS_VERSION]
 COMMITTED = os.path.join(HERE, "shs-" + SHS_VERSION)
 LOCAL = os.path.join(HERE, ".local", "shs-" + SHS_VERSION)
 STAGE = os.path.join(HERE, ".local", "stage")
@@ -70,12 +85,53 @@ for line in sys.stdin:
 REQUEST_HEADERS = "Python urllib inside the container: Host, User-Agent Python-urllib/3.x, Accept-Encoding identity, Connection close."
 
 
+def configure(version):
+    """Select the History Server version: its image, golden directories and request plan."""
+    global SHS_VERSION, IMAGE, COMMITTED, LOCAL
+    SHS_VERSION = version
+    IMAGE = IMAGES[version]
+    COMMITTED = os.path.join(HERE, "shs-" + version)
+    LOCAL = os.path.join(HERE, ".local", "shs-" + version)
+
+
+def for_image(it):
+    """Whether this History Server version serves the input: every input for 4.1.4, Spark 3.5.10 ones for 3.5.10."""
+    if SHS_VERSION == "4.1.4":
+        return True
+    tag = SHS_VERSION + "/"
+    return any(r.startswith(("fx1:" + tag, "case:" + tag)) for r in it["refs"])
+
+
+def v09_plan(fetch):
+    """The V09 subset: the application list, each application, and per attempt /jobs and bare /stages."""
+    import endpoints as E
+    got = fetch(["/applications"])
+    apps = E._json(got["/applications"]) or []
+    paths = ["/applications"]
+    for app in apps:
+        aid = app["id"]
+        paths.append("/applications/%s" % aid)
+        attempts = [a.get("attemptId") for a in app.get("attempts", []) if a.get("attemptId")]
+        bases = ["/applications/%s/%s" % (aid, a) for a in attempts] or ["/applications/%s" % aid]
+        for base in bases:
+            paths += [base + "/jobs", base + "/stages"]
+    return paths
+
+
+def request_plan():
+    """(plan function, description) for the selected version."""
+    if SHS_VERSION == "4.1.4":
+        return endpoints.plan, "eval/parity/endpoints.py"
+    return v09_plan, ("goldens/capture.py v09_plan: /applications, /applications/{id}, "
+                      "and per attempt /jobs and /stages (the V09 subset)")
+
+
 def docker(*a, **kw):
     return subprocess.run([run.DOCKER, *a], capture_output=True, text=True, **kw)
 
 
 def image_digest():
-    return run.SHS_IMAGE.split("@", 1)[1]
+    return IMAGE.split("@", 1)[1]
 
 
 # ---------------------------------------------------------------------------
@@ -91,7 +147,7 @@ def start(logdir):
            "-e", "SPARK_HISTORY_OPTS=" + SHS_OPTS, "-e", "SPARK_DAEMON_MEMORY=" + DAEMON_MEMORY,
            "-e", "SPARK_NO_DAEMONIZE=1", "-e", "TZ=UTC",
            "-v", "%s:/logs:ro" % logdir, "--entrypoint", "/opt/spark/bin/spark-class",
-           run.SHS_IMAGE, "org.apache.spark.deploy.history.HistoryServer"]
+           IMAGE, "org.apache.spark.deploy.history.HistoryServer"]
     subprocess.run(["nice", "-n", "10", run.DOCKER, *cmd], check=True, capture_output=True)
 
 
@@ -296,7 +352,7 @@ def write_golden(dest, rec, responses, paths):
     rec["bodies_bytes_decoded"] = len(blob)
     rec["bodies_sha256_decoded"] = hashlib.sha256(blob).hexdigest()
     rec["normalisations"] = {"applies": norm_count, "documented_in": "docs/shs-compatibility.md#normalisations"}
-    rec["endpoints"] = {"count": len(paths), "plan": "eval/parity/endpoints.py",
+    rec["endpoints"] = {"count": len(paths), "plan": request_plan()[1],
                         "list": "every request, in order, with its status and normalisations, is in "
                                 + rec["files"]["responses"]}
     write_manifest(dest, rec)
@@ -362,7 +418,7 @@ def capture(it):
     start(logdir)
     try:
         ok, listed_ms = wait_listed(len(it["entries"]), timeout=1800)
-        paths = endpoints.plan(fetch)
+        paths = request_plan()[0](fetch)
         got = fetch(paths)
         lines = server_log()
     finally:
@@ -393,7 +449,7 @@ def capture(it):
         "staged_log_directory": [{"name": e["name"], "kind": e["kind"], "source": e["source"],
                                   "renamed": e["name"] != os.path.basename(e["source"]),
                                   "files": e["files"]} for e in it["entries"]],
-        "server": {"spark_version": SHS_VERSION, "image": run.SHS_IMAGE, "image_digest": image_digest(),
+        "server": {"spark_version": SHS_VERSION, "image": IMAGE, "image_digest": image_digest(),
                    "settings": SHS_OPTS + " (all other settings default)", "container": {
                        "memory": MEMORY, "daemon_memory": DAEMON_MEMORY, "network": "none", "cpus": 2, "tz": "UTC",
                        "mount": "the staged log directory only, read-only"},
@@ -463,7 +519,11 @@ def error_kind(rec):
 
 
 def write_index():
+    """Rebuild index.json from the golden directories present here. An input listed in the existing index
+    whose golden directory is absent on this machine (for example a local golden captured elsewhere) keeps its
+    entry, so a partial checkout never drops inputs from the committed index."""
     out = []
+    present = set()
     for root in (COMMITTED, LOCAL):
         if not os.path.isdir(root):
             continue
@@ -483,8 +543,12 @@ def write_index():
                 "normalisations": rec["normalisations"]["applies"],
                 "not_loaded_because": error_kind(rec) if not L["loaded"] else [],
             })
+            present.add(rec["input_id"])
+    old = os.path.join(COMMITTED, "index.json")
+    if os.path.exists(old):
+        out += [r for r in json.load(open(old, encoding="utf-8"))["inputs"] if r["input_id"] not in present]
     out.sort(key=lambda r: r["input_id"])
-    idx = {"server": {"spark_version": SHS_VERSION, "image": run.SHS_IMAGE},
+    idx = {"server": {"spark_version": SHS_VERSION, "image": IMAGE},
            "note": "Every input's load outcome. Local inputs' goldens are under goldens/.local/ and are never committed; "
                    "their errors are reduced to exception classes so no log content appears here.",
            "inputs": out}
@@ -496,6 +560,8 @@ def write_index():
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--image", choices=sorted(IMAGES), default="4.1.4",
+                    help="History Server version; 3.5.10 serves the 3.5.10 inputs with the V09 request subset")
     ap.add_argument("--family")
     ap.add_argument("--skip-done", action="store_true")
     ap.add_argument("--list", action="store_true")
@@ -505,10 +571,16 @@ def main():
                     help="recompute each response's normalisations after docs/shs-compatibility.md changes")
     ap.add_argument("ids", nargs="*")
     a = ap.parse_args()
+    configure(a.image)
     if a.index_only:
         write_index()
         return
-    items, skipped = GI.all_inputs()
+    if SHS_VERSION == "4.1.4":
+        items, skipped = GI.all_inputs()
+    else:
+        tag = SHS_VERSION + "/"
+        items, skipped = GI.all_inputs(want=lambda r: r.startswith(("fx1:" + tag, "case:" + tag)))
+    items = [i for i in items if for_image(i)]
     if a.reclassify:
         for root in (COMMITTED, LOCAL):
             for iid in sorted(os.listdir(root)) if os.path.isdir(root) else []:

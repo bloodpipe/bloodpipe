@@ -34,4 +34,16 @@ Pending: phase 5 (`api` and `serve`) waits for slice 001b to merge to main.
 
 ## Acceptance (T082)
 
-Pending: depends on T060 to T067 and T080.
+Recorded as each part completes; T082 is ticked when every part, CI's included, has passed.
+
+### Sync Computing inputs, `goldens/check.py --local` (31 December 2026)
+
+The History Server goldens of the fetched Sync Computing inputs were captured on this machine (`goldens/capture.py 'sync-*'`, one container at a time; they stay in the gitignored `goldens/.local/`, so this part runs locally, not in CI), then checked with `goldens/check.py --local --cmd 'bloodpipe api {log} {endpoint}'`:
+
+| Inputs | History Server | `api` |
+| --- | --- | --- |
+| `sync-databricks-eventlog-2`, `sync-databricks.json` | Loaded. | 4,578 responses: 4,550 exact, 28 normalised, 0 differing. |
+| 12 inputs: the Databricks rollover parts, the messy variant's parts (`.zip.gz` included), `sync-databricks.json.gz`, the `missing-dbc-event` and `missing-first-part` parts, `mixed_parsed-similarity.gz` and `non-unique-context-id` | Not listed. | Every one refused (exit 3), never answered. |
+| `sync-emr-application_1640227485896_0002`, `sync-emr_missing_sql_events-emr_missing_sql_events` | Loaded (21,684 and 4,088 responses). | Not compared here: at 1.1 to 1.4 s per `api` request they take about four hours, and 001b moved their full comparison to 001c's History Server comparison, where `serve` answers from one load (`docs/plan.md`, coordination notes). |
+
+`tests/inputs/test_vendor.py` with the corpus fetched and the approved order manifest: 99 of 99 checks.

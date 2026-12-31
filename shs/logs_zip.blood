@@ -59,16 +59,6 @@ pub linear struct ZipState {
 
 pub fn ZipState.none() -> ZipState { ZipState.new([], Limits {}) }
 
-/// Bytes of buffers the archive holds now: decoded bytes not yet written,
-/// and for a Deflate member its staged input and the 32 KiB window.
-pub fn ZipState.held_bytes(z: ZipState) -> u64 {
-    let n = z.pending.len()
-    if z.decoder is .Some(d) { n + d.staged_input() + 32_768 } else { n }
-}
-
-/// Descriptors the archive holds now: its member's input while streaming.
-pub fn ZipState.open_descriptors(z: ZipState) -> u64 { if z.inp.is_some() { 1 } else { 0 } }
-
 pub fn ZipState.new(move members: Vec<ZipPlan>, limits: Limits) -> ZipState {
     ZipState {
         members, limits, phase: ZP_LOCAL, idx: 0, written: 0, pos: 0, inp: .None, data_offset: 0, compressed_size: 0,

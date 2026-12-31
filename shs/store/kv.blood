@@ -180,9 +180,6 @@ pub struct RecordCursor {
     priv buf_at: u64
 }
 
-/// Bytes of its read block the cursor holds.
-pub fn RecordCursor.held_bytes(c: RecordCursor) -> u64 { c.buf.len() }
-
 pub fn RecordCursor.new(rec: RecordRef) -> RecordCursor {
     RecordCursor { pos: rec.offset, end: rec.offset + rec.length.to_u64(), buf: std.bytes.Bytes.new(), buf_at: 0 }
 }

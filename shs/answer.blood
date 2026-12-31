@@ -180,14 +180,6 @@ pub fn Gen.map_order(stage: ShsStageKey, n: u64) -> Gen {
     Gen { kind: GEN_TASK_MAP, refs: [], keys: [], list: 0, stage, pos: [], i: 0, end: n, start: 0, reverse: false, filter: GF_MAP_ORDER }
 }
 
-/// Bytes this generator holds of its own.
-pub fn Gen.held_bytes(g: Gen) -> u64 {
-    let n = g.refs.len() * 16 + g.pos.len() * 4 + g.statuses.len()
-    let k: u64 = 0
-    for key in g.keys { k += key.len() + 24 }
-    n + k
-}
-
 pub fn Gen.of_tasks(kind: u8, stage: ShsStageKey, move pos: Vec<u32>) -> Gen {
     let n = pos.len()
     Gen { kind, refs: [], keys: [], list: 0, stage, pos, i: 0, end: n, start: 0, reverse: false }
@@ -335,18 +327,29 @@ pub linear struct Producer {
     priv failed: Option<Failure>
 }
 
-/// Bytes of buffers the producer holds now, by length (contracts/engine.md
+/// Bytes of buffers a producer holds now, by length (contracts/engine.md
 /// Working set): its fixed text, each pending frame's tokens, read block and
-/// generator, the renderer's scratch and escaper, and the archive's buffers.
-/// Lengths, not capacities: std exposes no Vec capacity.
-pub fn Producer.held_bytes(p: Producer) -> u64 {
-    let n = p.text.len() + p.r.scratch.len() + p.r.esc.held_bytes() + p.zip.held_bytes()
-    for f in p.r.frames { n += f.toks.len() + f.cur.held_bytes() + f.gen.held_bytes() }
+/// generator lists, the renderer's scratch and escaper carry, and the
+/// archive's decoded bytes, staged input and Deflate window. Lengths, not
+/// capacities: std exposes no Vec capacity. For shs/engine_tests.blood, which
+/// checks the contract's bounds; no command needs it yet.
+priv fn producer_held_bytes(p: Producer) -> u64 {
+    let n = p.text.len() + p.r.scratch.len() + p.r.esc.carry.len()
+    let z = p.zip
+    n += z.pending.len()
+    if z.decoder is .Some(d) { n += d.staged_input() + 32_768 }
+    for f in p.r.frames {
+        n += f.toks.len() + f.cur.buf.len()
+        let g = f.gen
+        n += g.refs.len() * 16 + g.pos.len() * 4 + g.statuses.len()
+        for key in g.keys { n += key.len() + 24 }
+    }
     n
 }
 
-/// Descriptors the producer holds now: only a `/logs` producer, while streaming.
-pub fn Producer.open_descriptors(p: Producer) -> u64 { p.zip.open_descriptors() }
+/// Descriptors a producer holds now: only a `/logs` producer, while it
+/// streams a member. For shs/engine_tests.blood.
+priv fn producer_open_descriptors(p: Producer) -> u64 { if p.zip.inp.is_some() { 1 } else { 0 } }
 
 priv fn an_renderer(move frames: Vec<Frame>, move flags: RenderFlags, attempt: AttemptRef) -> Renderer {
     // The stack's top is its last frame: the first frame to render goes last.

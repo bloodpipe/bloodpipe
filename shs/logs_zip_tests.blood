@@ -357,9 +357,12 @@ test "a member cut short or grown mid-stream fails with INPUT_CHANGED and writes
         let short = std.path.join(t.path(), "short")
         std.sys.Fs.write(short, data.view_of().to_vec())?
         let (h1, t1, _, f1) = lz_stream(ZipState.new([lz_file_plan("a", short, .None)], Limits.brief()), { =>
-            let fd = std.sys.Fs.open_os(std.path.OsPath.from_str(short), .ReadWrite) catch { _ => return }
-            let _ = try std.sys.Fs.truncate(fd, 1_000)
+            let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(short), .ReadWrite)
+            assert opened.is_ok()
+            let .Ok(fd) = opened else { return }
+            let cut = try std.sys.Fs.truncate(fd, 1_000)
             std.sys.Fs.close_quiet(move fd)
+            assert cut.is_ok()
         })
         assert f1 == .Some(Failure { code: .InputChanged })
         for part in [h1, t1] {
@@ -368,9 +371,12 @@ test "a member cut short or grown mid-stream fails with INPUT_CHANGED and writes
         let grown = std.path.join(t.path(), "grown")
         std.sys.Fs.write(grown, data.view_of().to_vec())?
         let (_, t2, n2, f2) = lz_stream(ZipState.new([lz_file_plan("a", grown, .None)], Limits.brief()), { =>
-            let fd = std.sys.Fs.open_os(std.path.OsPath.from_str(grown), .Append) catch { _ => return }
-            let _ = try std.sys.Fs.write_all(fd, std.bytes.of_str("more\n"))
+            let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(grown), .Append)
+            assert opened.is_ok()
+            let .Ok(fd) = opened else { return }
+            let wrote = try std.sys.Fs.write_all(fd, std.bytes.of_str("more\n"))
             std.sys.Fs.close_quiet(move fd)
+            assert wrote.is_ok()
         })
         // Every byte of the snapshot is written; the end check fails before the descriptor.
         assert f2 == .Some(Failure { code: .InputChanged })

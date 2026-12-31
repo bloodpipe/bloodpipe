@@ -102,9 +102,6 @@ pub struct JEscaper {
 
 pub fn JEscaper.new() -> JEscaper { JEscaper { carry: [] } }
 
-/// Bytes of an incomplete sequence held for the next chunk (at most 3).
-pub fn JEscaper.held_bytes(e: JEscaper) -> u64 { e.carry.len() }
-
 /// Escapes the whole sequences of `carry` + `chunk` and keeps the rest.
 pub fn JEscaper.feed(mut e: JEscaper, mut out: std.bytes.Bytes, chunk: [u8]) {
     let start: u64 = 0

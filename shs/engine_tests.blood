@@ -182,14 +182,14 @@ priv const ET_LOGS: u64 = 368_640
 priv fn et_measure(cat: Catalogue, target: str, budget: u64) -> (bool, u64, u64, u64) needs { std.sys.Fs } {
     let a = shs_answer(cat, et_request(target))
     let limit = if a.working_set == .Small { ET_SMALL } else if a.kind is .Logs { .. } { ET_LOGS } else { ET_LARGE }
-    let peak = a.body.held_bytes()
-    let fds = a.body.open_descriptors()
+    let peak = producer_held_bytes(a.body)
+    let fds = producer_open_descriptors(a.body)
     let steps: u64 = 0
     loop {
         let out = std.bytes.Bytes.new()
         let done = a.body.fill(cat, mut out, budget)
-        peak = std.num.max(peak, a.body.held_bytes())
-        fds = std.num.max(fds, a.body.open_descriptors())
+        peak = std.num.max(peak, producer_held_bytes(a.body))
+        fds = std.num.max(fds, producer_open_descriptors(a.body))
         steps += 1
         if done { break }
     }

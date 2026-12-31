@@ -35,6 +35,7 @@ verified it and committed it.
 | S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |
 | S009 | Slice 009: stage matching in `diff` with keyed plan hashes, evidence and confidence. | S003, S008. | todo |
 | S010 | Slice 010: critical-path and ideal-parallelism model, behind its own validation gate. | S007. | todo |
+| REL1 | Release pipeline: a tag-triggered workflow building macOS arm64 and Linux x86-64 binaries with SHA-256 checksums and provenance attestations on GitHub Releases; `install.sh` that picks the binary, verifies the checksum and installs to a chosen prefix; the `haemodynamics/homebrew-tap` formula updated by CI; README install section updated to lead with these. First release after S004's benchmarks and compatibility matrix. | S001, S004. | todo |
 | S005 | Slice 005 (M3): `check` policy with runtime and opt-in metric limits, agent and CI recipes (T23 to T25). | S004. | todo |
 | S006 | Slice 006 (M4): terminal explorer (T26 to T28). | S004. | todo |
 

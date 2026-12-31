@@ -16,10 +16,12 @@ These codes are defined in 001a's registry; for `serve` they take the kind, exit
 
 | Code | Command | Phase | Kind | Exit | Message on stderr |
 | --- | --- | --- | --- | --- | --- |
-| `USAGE` | `serve` | load | Error | 2 | `The command line is not valid. Run 'bloodpipe serve --help' for usage.` |
+| `CORRUPT_STREAM` | `serve` | load | Error | 3 | `The compressed event data is damaged; no answer was given.` (The same text as `api`'s row, slice 002 `contracts/registry.md`.) |
 | `INPUT_CHANGED` | `serve` | load | Error (a warning for `analyse`) | 3 | `The input changed or disappeared while it was being read; no answer was given.` |
 | `ARITHMETIC_OVERFLOW` | `serve` | load | Error | 6 | `A value in the input is outside the exact range Bloodpipe supports, or would be converted with loss; no answer was given.` (The same text as `api`'s row, research R20 of 001b.) |
 | `INTERRUPTED` | `serve` | load | Error | 130 | `Interrupted; the server stopped.` (SIGINT during startup, or while listening once the drain ends; SIGTERM gives `TERMINATED`.) |
+
+`serve`'s `USAGE` message, `The command line is not valid. Run 'bloodpipe serve --help' for usage.`, is not a command row: usage messages have one home, slice 003's `USAGE` table (`specs/003-findings-and-diff/contracts/registry.md`) and `USAGE_MESSAGES` in `report/registry.blood`, which gain a `serve` row.
 
 001a's `INTERRUPTED` row says "SIGINT or SIGTERM arrived"; for `serve`, SIGTERM gives `TERMINATED` instead. That "When" text is amended by the registry implementation task in [tasks.md](../tasks.md).
 
@@ -31,7 +33,7 @@ This table is a list of references, not registry rows: each code keeps the kind,
 
 | Code | Exit | Defined by | Use in `serve` |
 | --- | --- | --- | --- |
-| `USAGE` | 2 | 001a; `serve` row above. | Any invalid `serve` command line. |
+| `USAGE` | 2 | 001a; slice 003's `USAGE` table for the message. | Any invalid `serve` command line. |
 | `INTERRUPTED` | 130 | 001a; `serve` row above. | SIGINT stopped `serve`, during startup or after the drain. |
 | Every reading-layer refusal (`INPUT_NOT_FOUND` to `NO_USABLE_EVENTS`) | 3 | 001a. | A refused PATH stops startup, prefixed `input N:`. |
 | `RESOURCE_LIMIT` | 6 | 001a. | A load-time ceiling, including the engine's PATH ceiling. |

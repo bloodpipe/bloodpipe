@@ -31,11 +31,11 @@ Without `--bind`, `serve` listens on `127.0.0.1` and `::1` (IPv6 only) at the po
 | --- | --- | --- |
 | Usage error. | `bloodpipe: USAGE: The command line is not valid. Run 'bloodpipe serve --help' for usage.` | 2 |
 | Non-loopback `--bind`. | `bloodpipe: NON_LOOPBACK_BIND: serve listens on loopback addresses only (127.0.0.0/8 and ::1).` | 2 |
-| A PATH refused by the reading layer or the engine. | `bloodpipe: input N: CODE: message`, with the registry's fixed message. | 3 |
+| A PATH refused by the reading layer or the engine. | `bloodpipe: input N: CODE: message`, with the registry's fixed message (`serve`'s row of `contracts/registry.md` where it has one). N counts PATHs from 1 in command-line order; the engine's `input_index` counts from 0. | 3 |
 | The same application attempt in two PATHs, or two attempts with equal log names. | `bloodpipe: DUPLICATE_ATTEMPT: ...` or `bloodpipe: AMBIGUOUS_LOG_NAME: ...` (001b's registry). | 3 |
 | A ceiling reached or a counter overflowing while loading. | `bloodpipe: RESOURCE_LIMIT: ...` or `bloodpipe: ARITHMETIC_OVERFLOW: ...` | 6 |
 | A port that cannot be bound. | `bloodpipe: PORT_UNAVAILABLE: The port cannot be used on a loopback address.` | 3 |
-| A PATH the History Server would not list. | `bloodpipe: note: input N is not listed by the History Server (HISTORY_SERVER_CANNOT_LOAD).` | Startup continues. |
+| A PATH the History Server would not list (every `UnlistedCause`, slice 002's included, and `WrittenName`, for which the History Server lists nothing). | `bloodpipe: note: input N is not listed by the History Server (HISTORY_SERVER_CANNOT_LOAD).`, N from 1. | Startup continues. |
 | No IPv6 loopback on the default pair. | `bloodpipe: note: no IPv6 loopback; serving on 127.0.0.1 only.` | Startup continues. |
 | Listening. | One line per listener: `bloodpipe: serving http://127.0.0.1:18080/api/v1` or `bloodpipe: serving http://[::1]:18080/api/v1`. | Runs. |
 | SIGINT, during startup or after. | `bloodpipe: INTERRUPTED: Interrupted; the server stopped.` | 130 |
@@ -53,9 +53,9 @@ If every PATH is unlisted, `serve` still listens and `/applications` answers the
 Usage: bloodpipe serve [--port N] [--bind ADDR]... [--] PATH...
 
 Answer the Spark History Server REST API (/api/v1) over HTTP on loopback,
-for the logs at PATH (plain event files or single-file ZIPs), until
-stopped. The answers are those of 'bloodpipe api'; see
-docs/shs-compatibility.md for the endpoints and documented differences.
+for the logs at each PATH, until stopped. The answers are those of
+'bloodpipe api'; see docs/shs-compatibility.md for the endpoints and
+documented differences.
 
 Options:
   --port N       Port, 1 to 65535 (default 18080).
@@ -63,9 +63,14 @@ Options:
                  repeatable. Default: 127.0.0.1 and ::1.
   --help         Show this help.
 
+PATH is one event log: a file (plain, Zstandard, gzip, LZ4, Snappy or LZF),
+a Spark rolling directory, a Databricks rollover directory, or a ZIP holding
+one of these. Give the directory of one application attempt, not a directory
+of many.
+
 Stop with Ctrl-C (exit 130) or SIGTERM (exit 143); open answers get 5 seconds.
 Exit codes: 2 invalid command line or non-loopback address, 3 an input or port
 that cannot be used, 6 a resource limit, 1 an internal error.
 ```
 
-The root help lists `serve` as available once this feature lands (it replaces 001a's "not available in this build" mark for `serve`).
+The PATH paragraph is slice 002's `path_help()` (`cli/help.blood`), shared with `analyse --help` and `api --help`: a codec whose gate failed is left out of its list by the build that ships without it (slice 002 COD-06). The root help lists `serve` as available once this feature lands (it replaces 001a's "not available in this build" mark for `serve`).

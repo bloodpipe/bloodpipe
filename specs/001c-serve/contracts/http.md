@@ -40,7 +40,8 @@ Every head is `HTTP/1.1 <status> <reason>`, for HTTP/1.0 requests too, as Jetty 
 | HTTP/1.1, body that passes 8,192 bytes, client did not send `Connection: close`. | `Transfer-Encoding: chunked`, one chunk per producer step, a last chunk `0\r\n\r\n` when the producer ends. |
 | HTTP/1.1 with `Connection: close`, or HTTP/1.0, body that passes 8,192 bytes. | Close-delimited: no framing header; the connection closes after the body. |
 | `HEAD`. | The head `GET` would get, without `Vary`: a small body's `Content-Length`, or `Content-Length: 0` where `GET` would be chunked (captured) or close-delimited (**provisional**). No body. |
-| A producer that fails. | No further bytes and no last chunk; the connection closes (for a close-delimited body the client sees a short body, which only the absent last chunk can signal on HTTP/1.1, so clients that need certainty use keep-alive). |
+| A producer that fails before its first byte (an engine `Answer.internal_error()`, or a `/logs` whose first file fails its reopen check), found by the probe before any head is sent. | No head at all: the connection closes. The History Server has no such case; `api` gives no stdout and exit 3 or 1 for the same answer, and a client sees no answer rather than a wrong one. |
+| A producer that fails after the head. | No further bytes and no last chunk; the connection closes (for a close-delimited body the client sees a short body, which only the absent last chunk can signal on HTTP/1.1, so clients that need certainty use keep-alive). |
 
 The exact boundary (8,192 bytes with `Content-Length`, 8,193 framed otherwise) is confirmed by T004's capture of bodies of exactly those sizes.
 

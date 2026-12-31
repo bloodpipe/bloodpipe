@@ -1,0 +1,69 @@
+namespace bloodpipe
+
+// Loopback addresses for `serve` (data-model.md LoopbackAddr; spec SRV-02;
+// research R1; ADR 0005 decisions 2 and 3). Ported from spikes/serve/bind.blood.
+// Pure: no socket, no lookup.
+
+/// The default `serve` port, the History Server's own.
+pub const SERVE_DEFAULT_PORT: u16 = 18080
+
+/// A bind address that is an IP literal but not loopback: NON_LOOPBACK_BIND.
+@derive(Eq, std.Show)
+pub struct NonLoopbackBind {
+    pub addr: str
+}
+
+/// A bind address that is not an IP literal: USAGE. Host names are refused
+/// too, because resolving one would be a lookup, and `serve` makes none.
+@derive(Eq, std.Show)
+pub struct BadBindAddress {
+    pub text: str
+}
+
+/// An address `serve` may listen on. Built only by `loopback_addr` and
+/// `default_addrs`, so holding one proves the check ran.
+@derive(Copy, Eq, std.Show)
+pub struct LoopbackAddr {
+    priv addr: std.sys.SocketAddr
+    /// Named by `--bind`: it must bind, while the default `::1` may be absent.
+    pub explicit: bool
+}
+
+pub fn LoopbackAddr.socket_addr(a: LoopbackAddr) -> std.sys.SocketAddr { a.addr }
+
+pub fn LoopbackAddr.is_v6(a: LoopbackAddr) -> bool { a.addr.is_v6() }
+
+/// Whether `ip` is loopback: `127.0.0.0/8` or `::1`. An IPv4-mapped IPv6
+/// address (`::ffff:127.0.0.1`) is refused: on a dual-stack socket its reach
+/// depends on the kernel, and `serve` never needs it.
+pub fn is_loopback(ip: std.sys.IpAddr) -> bool {
+    match ip {
+        .V4(v4) => (v4.bits() >> 24) == 127,
+        .V6(v6) => v6 == std.sys.Ipv6Addr.LOCALHOST,
+    }
+}
+
+/// `text` (an IP literal, IPv6 optionally in brackets) on `port`, if it is
+/// loopback.
+pub fn loopback_addr(text: str, port: u16, explicit: bool) -> LoopbackAddr fails { NonLoopbackBind, BadBindAddress } {
+    let bare: str = if text.starts_with("[") && text.ends_with("]") && text.len() >= 2 {
+        text[1..text.len() - 1].clone()
+    } else {
+        text.clone()
+    }
+    let ip = try {
+        std.sys.IpAddr.parse(bare)?
+    } catch {
+        std.Malformed { .. } => fail BadBindAddress { text: text.clone() },
+    }
+    if !is_loopback(ip) { fail NonLoopbackBind { addr: ip.text() } }
+    LoopbackAddr { addr: std.sys.SocketAddr.from_ip(ip, port), explicit }
+}
+
+/// The default listeners: `127.0.0.1` then `::1` on `port`.
+pub fn default_addrs(port: u16) -> Vec<LoopbackAddr> {
+    [
+        LoopbackAddr { addr: std.sys.SocketAddr.localhost(port), explicit: false },
+        LoopbackAddr { addr: std.sys.SocketAddr.localhost_v6(port), explicit: false },
+    ]
+}

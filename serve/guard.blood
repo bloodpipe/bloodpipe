@@ -1,0 +1,76 @@
+namespace bloodpipe
+
+// The guards `main` provides around every command (spec SRV-02, SRV-12;
+// research R2; ADR 0005 decision 4). Ported from spikes/serve/guard.blood.
+// The capabilities `.Net` and `.Process` admit outbound connections and
+// process starts; these layers take both back before any system call, and
+// tests/policy/test_serve_policy.py keeps them the only way in.
+
+/// The text every refused outbound operation fails with.
+pub const OUTBOUND_REFUSED: str = "outbound network operations are refused"
+
+/// `std.sys.Net` for Bloodpipe: listening and answering on loopback only.
+/// Every operation that could reach another host fails `NotPermitted` before
+/// any system call, and `listen` refuses a non-loopback address. Everything
+/// else delegates to the `std.sys.Net` beneath.
+pub layer bloodpipe.InboundOnly: std.sys.Net needs { std.sys.Net } {
+    fn socket(family: std.sys.IpFamily, kind: std.sys.SockKind) -> std.os.Fd fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotPermitted, OUTBOUND_REFUSED)
+    }
+
+    fn listen(addr: std.sys.SocketAddr, options: std.sys.ListenOptions) -> std.os.Fd fails { std.sys.IoError } {
+        if !is_loopback(addr.ip()) { fail std.sys.io(std.sys.IoKind.NotPermitted, "listening is refused off loopback") }
+        std.sys.Net.listen(addr, options)?
+    }
+
+    fn connect(addr: std.sys.SocketAddr, timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotPermitted, OUTBOUND_REFUSED)
+    }
+
+    fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotPermitted, OUTBOUND_REFUSED)
+    }
+
+    fn connect_finish(fd: std.os.Fd) fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotPermitted, OUTBOUND_REFUSED)
+    }
+
+    fn connect_fd(fd: std.os.Fd, addr: std.sys.SocketAddr) fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotPermitted, OUTBOUND_REFUSED)
+    }
+
+    fn bind(fd: std.os.Fd, addr: std.sys.SocketAddr) fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotPermitted, OUTBOUND_REFUSED)
+    }
+
+    fn send_to(fd: std.os.Fd, addr: std.sys.SocketAddr, bytes: [u8]) -> u64 fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotPermitted, OUTBOUND_REFUSED)
+    }
+
+    fn join_multicast_v4(fd: std.os.Fd, multiaddr: std.sys.Ipv4Addr, interface: std.sys.Ipv4Addr) fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotPermitted, OUTBOUND_REFUSED)
+    }
+
+    fn set_broadcast(fd: std.os.Fd, on: bool) fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotPermitted, OUTBOUND_REFUSED)
+    }
+
+    ..
+}
+
+/// `std.sys.Process` for Bloodpipe: `.Process` is in the package's `caps`
+/// only because `std.sys.Signals.Live` carries it, so this layer takes back
+/// everything else. Running a program and signalling another process fail;
+/// the private spawn token is not forwarded, so every `std.sys.spawn*` fails
+/// `Denied`.
+pub layer bloodpipe.NoSpawn: std.sys.Process needs { std.sys.Process } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.NotPermitted, "running programs is refused")
+    }
+
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } {
+        fail std.os.Errno { code: std.os.EPERM }
+    }
+
+    ..
+}

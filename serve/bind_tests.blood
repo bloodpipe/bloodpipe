@@ -1,0 +1,69 @@
+namespace bloodpipe
+
+priv fn bt_refused_as_non_loopback(text: str) -> bool {
+    try {
+        let _ = loopback_addr(text, SERVE_DEFAULT_PORT, true)?
+        false
+    } catch {
+        NonLoopbackBind { .. } => true,
+        BadBindAddress { .. } => false,
+    }
+}
+
+priv fn bt_refused_as_bad(text: str) -> bool {
+    try {
+        let _ = loopback_addr(text, SERVE_DEFAULT_PORT, true)?
+        false
+    } catch {
+        NonLoopbackBind { .. } => false,
+        BadBindAddress { .. } => true,
+    }
+}
+
+test "loopback literals are accepted" {
+    let a = loopback_addr("127.0.0.1", 18080, true)?
+    assert a.socket_addr() == std.sys.SocketAddr.localhost(18080)
+    assert a.explicit
+    let b = loopback_addr("::1", 18080, true)?
+    assert b.socket_addr() == std.sys.SocketAddr.localhost_v6(18080)
+    let c = loopback_addr("[::1]", 9, true)?
+    assert c.is_v6()
+    let d = loopback_addr("127.1.2.3", 1, true)?
+    assert !d.is_v6()
+}
+
+test "non-loopback addresses are refused with a typed error" {
+    assert bt_refused_as_non_loopback("0.0.0.0")
+    assert bt_refused_as_non_loopback("::")
+    assert bt_refused_as_non_loopback("192.168.1.10")
+    assert bt_refused_as_non_loopback("169.254.0.1")
+    assert bt_refused_as_non_loopback("10.0.0.1")
+    assert bt_refused_as_non_loopback("128.0.0.1")
+    assert bt_refused_as_non_loopback("::ffff:127.0.0.1")
+    assert bt_refused_as_non_loopback("fe80::1")
+    assert bt_refused_as_non_loopback("::2")
+}
+
+test "host names and junk are refused without a lookup" {
+    assert bt_refused_as_bad("localhost")
+    assert bt_refused_as_bad("example.com")
+    assert bt_refused_as_bad("")
+    assert bt_refused_as_bad("127.0.0.1:80")
+    assert bt_refused_as_bad("[127.0.0.1")
+}
+
+test "the defaults are 127.0.0.1 then ::1, neither explicit" {
+    let d = default_addrs(SERVE_DEFAULT_PORT)
+    assert d.len() == 2
+    assert d[0].socket_addr() == std.sys.SocketAddr.localhost(18080)
+    assert d[1].socket_addr() == std.sys.SocketAddr.localhost_v6(18080)
+    assert !d[0].explicit
+    assert !d[1].explicit
+}
+
+test "is_loopback covers 127.0.0.0/8 and ::1 only" {
+    assert is_loopback(std.sys.SocketAddr.localhost(1).ip())
+    assert is_loopback(std.sys.SocketAddr.localhost_v6(1).ip())
+    assert !is_loopback(std.sys.SocketAddr.unspecified(1).ip())
+    assert !is_loopback(std.sys.SocketAddr.unspecified_v6(1).ip())
+}

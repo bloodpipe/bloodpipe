@@ -90,17 +90,25 @@ def peak_rss(stderr):
     return int(m.group(1)) * 1024 if m else None
 
 
+def peak_footprint(stderr):
+    """macOS only: the kernel's peak physical footprint, which leaves out pages
+    the allocator has freed and marked reusable; printed beside RSS."""
+    m = re.search(r"(\d+)\s+peak memory footprint", stderr.decode("utf-8", "replace"))
+    return int(m.group(1)) if m else None
+
+
 def measured(args, env):
     """The last run and the median peak of REPEATS runs, printing every sample."""
     flag = "-l" if platform.system() == "Darwin" else "-v"
-    peaks, proc = [], None
+    peaks, prints, proc = [], [], None
     for _ in range(REPEATS):
         proc = subprocess.run(["/usr/bin/time", flag, harness.binary()] + args, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=1800)
         if proc.returncode != 0:
             return proc, None
         peaks.append(peak_rss(proc.stderr))
-    print("test_diff_memory: %s samples %s" % (args[0], peaks))
+        prints.append(peak_footprint(proc.stderr))
+    print("test_diff_memory: %s samples %s; peak footprint %s" % (args[0], peaks, prints))
     if None in peaks:
         return proc, None
     return proc, sorted(peaks)[REPEATS // 2]

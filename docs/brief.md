@@ -186,6 +186,39 @@
 > close, accept back-off and large-answer wait, and the wall clock for the
 > HTTP `Date` header; no report or answer body depends on a clock.
 
+> **Accepted changes, 31 December 2026 (slice 003, owner decisions on its
+> escalations, `specs/003-findings-and-diff/`):**
+>
+> * **`SETTINGS_CHANGED`:** raised only when both runs carry a value for a
+>   setting and the values differ in meaning: sizes compare in bytes (`4g`
+>   equals `4096m`), booleans ignore case, numbers compare exactly. A setting
+>   null on either side never raises it. The delta shows both values as
+>   written.
+> * **`UNTIMED_INTERVALS`:** a new delta reason marking a wall-time delta that
+>   is inexact because some stage or task intervals lacked times. It joins
+>   section 7's reasons.
+> * **`PARTIAL_INPUT`:** a delta reason only, never in `reasons`.
+> * **`diff --summary`:** each side holds status, the longest stage attempts
+>   with their finding codes, finding counts and warning counts, plus the
+>   stage-covered and outside-stage times, the non-zero deltas and the
+>   comparability reasons. Hard limit 6,144 bytes; median target 1,152.
+> * **Section 5 and 6 updates:** `diff` takes `--summary` and `--fields`; a
+>   `diff` error names the failing `side`; the analyse and diff schemas move to
+>   a new minor version shared with slice 002 (whichever lands second takes
+>   the next minor).
+> * **Section 11 updates:** `SHUFFLE_READ_TAIL` (at least 10 winning attempts,
+>   largest read strictly over 5 times the median and over 268,435,456 bytes,
+>   Spark's adaptive execution defaults), p95 by nearest rank, and the evidence
+>   keys in `specs/003-findings-and-diff/contracts/registry.md`.
+> * **Out of scope for slice 003:** a speculative-winner count and average
+>   active tasks.
+>
+> **Clarification, 31 December 2026 (slice 002):** a rolling set without
+> segment 1 is partial (`MISSING_SEGMENT`), not refused, reading section 10's
+> "require index 1" with AC-03. `api` and `serve` refuse gzip and Databricks
+> rollover inputs, which the pinned History Server cannot list. The `emr`
+> family needs the `-amzn-` version tag.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

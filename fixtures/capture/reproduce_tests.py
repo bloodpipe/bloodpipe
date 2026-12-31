@@ -95,6 +95,46 @@ def main():
         print("FAIL fixtures/capture/reproduce.py is importable: %s" % e)
         return 1
 
+    # scan.py's needles come from this host. On a host whose user name or an
+    # environment value also occurs in the committed captures (a CI runner's
+    # user `runner` matches Spark's `TaskRunner`), the scan of an untouched copy
+    # would fail for that reason alone. Such needles are found by scanning the
+    # committed captures, named by kind (never by value), and left out of the
+    # in-test scan; every other needle, the host name included, still applies.
+    import contextlib
+    import io
+    import scan as S
+    every = S.needles()
+    colliding = set()
+    for f in S.iter_files([SPARK]):
+        data = open(f, "rb").read()
+        blobs = [data]
+        suffix = S.codec_suffix(os.path.basename(f))
+        if suffix is not None:
+            try:
+                blobs.append(S.DECODERS[suffix](data)[0])
+            except (S.DecodeError, IndexError):
+                pass
+        for b in blobs:
+            colliding |= {n for n in every if n not in colliding and S.scan_bytes("committed", b, [n])}
+    if colliding:
+        print("note: scan needles that occur in the committed captures here, left out: %s" %
+              ", ".join(sorted({k for k, _, _ in colliding})))
+        real_needles = S.needles
+
+        def check_scan(rec):
+            S.needles = lambda: [n for n in real_needles() if n not in colliding]
+            try:
+                with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                    rc = S.main([rec])
+            finally:
+                S.needles = real_needles
+            if rc == 0:
+                return "pass", None
+            lines = [l for l in out.getvalue().splitlines() if l.startswith("scan: ")]
+            return "fail", lines[-1] if lines else "scan exited %d" % rc
+        R.check_scan = check_scan
+
     tmp = tempfile.mkdtemp(prefix="reproduce-tests-")
     try:
         # 1. An untouched copy of a committed case passes every check.

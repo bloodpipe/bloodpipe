@@ -151,6 +151,10 @@ SAMPLER = (r'while :; do set -- $(grep -E "^(anon|file) " /sys/fs/cgroup/memory.
 
 # ------------------------------------------------------------------ helpers
 
+def started_utc():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="microseconds")
+
+
 def now_stamp():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
@@ -870,7 +874,7 @@ def run_shs_native(a, configuration):
     else:
         run_dir = make_run_dir("shs-native", a.case, a.variant + "-" + configuration)
         rec, name, ok, _ = host_record()
-        results = {"format": 2, "arm": "shs-native", "case": a.case, "variant": a.variant,
+        results = {"format": 2, "started_utc": started_utc(), "arm": "shs-native", "case": a.case, "variant": a.variant,
                    "configuration": configuration, "session": session_name(a), "host": rec, "host_record": name,
                    "host_match": ok, "native_lock": {"sha256": native.lock_digest(a.lock), "configuration": configuration},
                    "config": {k: cfg[k] for k in ("daemon_memory", "nice", "timeout", "warm_passes", "platform")},
@@ -1341,7 +1345,7 @@ def run_bloodpipe(a):
     else:
         run_dir = make_run_dir(arm, a.case, variant_key)
         hrec, name, ok, _ = host_record()
-        results = {"format": 2, "arm": arm, "mode": mode, "case": a.case, "variant": a.variant,
+        results = {"format": 2, "started_utc": started_utc(), "arm": arm, "mode": mode, "case": a.case, "variant": a.variant,
                    "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok, "binary": prov,
                    "nice": a.nice, "log": log_summary(man, a.variant), "repetitions": []}
         if mode == "api":
@@ -1477,7 +1481,7 @@ def run_ref_parser(a):
                 # An excluded arm is published with its reason (SHC-08): a format-2 file with no repetitions.
                 hrec, name, ok, _ = host_record()
                 write_results(make_run_dir("ref-parser", a.case, a.variant), {
-                    "format": 2, "arm": "ref-parser", "claim": False, "case": a.case, "variant": a.variant,
+                    "format": 2, "started_utc": started_utc(), "arm": "ref-parser", "claim": False, "case": a.case, "variant": a.variant,
                     "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok,
                     "probe": pr, "validated_on": [], "log": log_summary(man, a.variant), "repetitions": []}, quiet=True)
             print("ref-parser probe on %s: %s" % (a.case, "measured on %s" % ", ".join(matching) if matching
@@ -1499,7 +1503,7 @@ def run_ref_parser(a):
             done = set(prev["done"])
         else:
             hrec, name, ok, _ = host_record()
-            results = {"format": 2, "arm": "ref-parser", "claim": False, "case": a.case, "variant": a.variant,
+            results = {"format": 2, "started_utc": started_utc(), "arm": "ref-parser", "claim": False, "case": a.case, "variant": a.variant,
                        "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok,
                        "note": "Non-claim reference arm: Sync Computing's spark_log_parser at the lock's commit.",
                        "validated_on": pr["matching"], "probe": pr, "log": log_summary(man, a.variant),
@@ -1607,7 +1611,7 @@ def run_capture(a):
         done = set(prev["done"])
     else:
         hrec, name, ok, _ = host_record()
-        results = {"format": 2, "arm": arm, "mode": a.mode, "case": a.name, "variant": "capture", "capture": True,
+        results = {"format": 2, "started_utc": started_utc(), "arm": arm, "mode": a.mode, "case": a.name, "variant": "capture", "capture": True,
                    "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok, "binary": prov,
                    "nice": a.nice, "log": {"case": a.name, "decoded_bytes": capture_decoded(a.path),
                                            "path": os.path.relpath(log, REPO)}, "repetitions": []}

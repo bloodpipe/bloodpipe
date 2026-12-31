@@ -131,7 +131,8 @@ class Env:
             p = os.path.join(runs, d, "results.json")
             if os.path.exists(p):
                 out.append((d, json.load(open(p))))
-        return out
+        # Run directories are stamped to the second; order by each file's own start time.
+        return sorted(out, key=lambda x: x[1].get("started_utc", ""))
 
 
 def bloodpipe_arms(e):

@@ -248,6 +248,9 @@ class Server:
     def stop(self):
         """SIGTERM to the server (not to /usr/bin/time, so it reports); kill the group after 30 s."""
         killed = False
+        r = group_rss(self.pgid) if self.alive() else None
+        if r is not None:
+            self.samples.append(r)   # one last sample before the stop, so a short run has its peak
         if self.alive():
             targets = [c for p in children(self.proc.pid) for c in ([p] + children(p))] or []
             # The server is the deepest descendant (nice -> time -> java, or time -> java).

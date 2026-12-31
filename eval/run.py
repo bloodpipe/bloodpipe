@@ -2,12 +2,16 @@
 
 Usage:
   python3 -I eval/run.py [--tools jq,shs,bloodpipe] [--tasks T01,T02] [--projection]
+                         [--shs container|native] [--rehearsal | --session ID]
 
 Tools:
   jq         eval/baselines/jq/Txx.sh over the raw log, with jq, grep and zstd.
-  shs        eval/baselines/shs/Txx.sh against a Spark History Server REST API
-             in the pinned Spark 4.1.4 container (one server per input set,
-             no network, --memory 4g, nice, one container at a time).
+  shs        eval/baselines/shs/Txx.sh against a Spark History Server REST API,
+             one server per input set. With --shs native (slice 004), the
+             native History Server from bench/shs-native/lock.json on loopback
+             with a 4 GiB heap; Docker is never called. Otherwise the pinned
+             Spark 4.1.4 container (no network, --memory 4g, nice, one
+             container at a time), the superseded U0 method.
   bloodpipe  eval/baselines/bloodpipe/Txx.sh. Skipped until a bloodpipe binary
              answers `analyse --json` on the idle vector. Set BLOODPIPE to its
              path, or put it on PATH, or build ./bloodpipe.
@@ -19,6 +23,13 @@ Tools:
 Before anything runs, every input is re-hashed and must match
 eval/ground-truth.frozen.json (written by eval/freeze.py). Writes
 eval/.out/results.json and eval/.out/results.md.
+
+Slice 004 (EVL-11, SHC-09): bench/idle.py's gate runs before every recipe
+run, and every run is also written as a format-2 raw file (arm
+`eval-scripted`) with its idle record: eval/.out/scripted-<stamp>.json for
+--rehearsal or ad hoc runs, and eval/results/raw/scripted-<stamp>.json only
+for a final-session run (--session ID, started by bench/final.sh). The
+scripted arms' timings are published only from the final idle session.
 
 A recipe is a sequence of steps separated by blank lines; each step is one
 command as an engineer or agent would type it. A step preceded by the comment
@@ -41,7 +52,11 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(HERE, "lib"))
 import inputs as I  # noqa: E402
 
-OUT = os.path.join(HERE, ".out")
+OUT = os.environ.get("BLOODPIPE_EVAL_OUT") or os.path.join(HERE, ".out")
+RAW = os.environ.get("BLOODPIPE_EVAL_RAW") or os.path.join(HERE, "results", "raw")
+BENCH = os.path.join(REPO, "bench")
+SHS_LOCK = os.environ.get("BLOODPIPE_SHS_LOCK") or os.path.join(BENCH, "shs-native", "lock.json")
+SHS_TIMEOUT = int(os.environ.get("BLOODPIPE_EVAL_SHS_TIMEOUT") or 120)
 DOCKER = os.environ.get("DOCKER") or shutil.which("docker") or "docker"
 SHS_IMAGE = ("apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@"
              "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7")
@@ -244,6 +259,127 @@ def shs_stop():
     docker("rm", "-f", SHS_NAME, check=False)
 
 
+class NativeShs:
+    """The native History Server for one input set (slice 004 R50): the lock's command, a 4 GiB heap,
+    loopback only, a fresh configuration; its cold start is recorded apart from session times."""
+
+    def __init__(self, logdir):
+        sys.path.insert(0, BENCH)
+        import native  # noqa: E402
+        self.native = native
+        self.lock = native.load_lock(SHS_LOCK)
+        plat = native.platform_key()
+        root = os.path.join(BENCH, ".out", "shs-native", plat)
+        self.spark = os.environ.get("BLOODPIPE_SPARK_HOME") or os.path.join(root, "spark")
+        java = os.environ.get("BLOODPIPE_JAVA_HOME")
+        if not java:
+            mac = os.path.join(root, "jdk", "Contents", "Home")
+            java = mac if os.path.isdir(mac) else os.path.join(root, "jdk")
+        self.java, self.plat, self.logdir = java, plat, logdir
+
+    def start(self, app_ids, env_base):
+        n = self.native
+        os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
+        import tempfile
+        self.base = tempfile.mkdtemp(prefix="eval-shs-", dir=os.path.join(OUT, "tmp"))
+        self.port = n.free_port()
+        dirs, _ = n.run_dirs(self.base, "memory", self.lock.get("config") or {}, self.logdir, self.port)
+        mem = ((self.lock.get("config") or {}).get("eval_environment") or {}).get("SPARK_DAEMON_MEMORY", "4g")
+        argv = n.command(self.lock, self.plat, self.spark, self.java, dirs["conf"], mem)
+        env = n.env_for(self.java, self.spark, dirs["conf"], dirs["home"], mem)
+        self.server = n.Server(argv, env, os.path.join(self.base, "server.log"))
+        self.server.start()
+        url = "http://127.0.0.1:%d" % self.port
+        shs = os.path.join(HERE, "baselines", "shs", "shs")
+        henv = dict(env_base, SHS_URL=url)
+        listed, deadline = set(), time.monotonic() + SHS_TIMEOUT
+        while time.monotonic() < deadline and self.server.alive():
+            p = subprocess.run([shs, "/applications"], env=henv, capture_output=True)
+            try:
+                listed = {a["id"] for a in json.loads(p.stdout)}
+            except (ValueError, TypeError, KeyError):
+                listed = set()
+            if set(app_ids) <= listed:
+                break
+            time.sleep(0.25)
+        t_listed = self.server.elapsed()
+        for a in sorted(set(app_ids) & listed):
+            subprocess.run([shs, "/applications/%s/jobs" % a], env=henv, capture_output=True)
+        lst = n.listeners(self.server.pgid) or []
+        bad = [l for l in lst if not n.loopback(l[0])]
+        if bad:
+            self.stop()
+            raise SystemExit("the native History Server listened beyond loopback: %s" % bad)
+        return url, {"server": "native", "cold_to_listed_ms": round(t_listed * 1000),
+                     "cold_to_replayed_ms": round(self.server.elapsed() * 1000), "listed": sorted(listed),
+                     "missing": sorted(set(app_ids) - listed), "heap": mem}
+
+    def stop(self):
+        if getattr(self, "server", None):
+            self.server.stop()
+            self.server = None
+        shutil.rmtree(getattr(self, "base", ""), ignore_errors=True)
+
+
+class Gate:
+    """bench/idle.py's gate before every recipe run, and the host check (SHC-09)."""
+
+    def __init__(self, rehearsal):
+        sys.path.insert(0, BENCH)
+        import idle  # noqa: E402
+        import host  # noqa: E402
+        self.idle, self.host, self.rehearsal = idle, host, rehearsal
+        pin = os.environ.get("BLOODPIPE_HOST_PIN") or (
+            os.path.join(BENCH, "hosts", "macos-reference.json") if sys.platform == "darwin" else None)
+        self.pin_name = os.path.basename(pin) if pin and os.path.exists(pin) else None
+        self.pinned = host.load_pin(pin) if self.pin_name else None
+        self.host_match = self.pinned is not None
+
+    def record(self):
+        return self.host.collect()
+
+    def before(self):
+        rec = self.idle.gate(rehearsal=self.rehearsal)
+        ok = self.pinned is not None and self.host.match(self.pinned, self.host.collect())[0]
+        if not ok:
+            self.host_match = False
+        return rec, ok
+
+
+def gated(gate, tool, inst, run):
+    """Run one recipe after the idle gate; an unrun or mismatched run is recorded, never timed."""
+    idle_rec, host_ok = gate.before()
+    if not idle_rec["accepted"]:
+        rec = {"tool": tool, "instance": inst["id"], "task": inst["task"], "correct": False, "steps": 0,
+               "wall_ms": None, "output_bytes": 0, "state": "incomplete", "fields": {}}
+    elif not host_ok and not gate.rehearsal:
+        rec = {"tool": tool, "instance": inst["id"], "task": inst["task"], "correct": False, "steps": 0,
+               "wall_ms": None, "output_bytes": 0, "state": "failed", "reason": "host_mismatch", "fields": {}}
+    else:
+        rec = run()
+        rec["state"] = "validated"
+    rec["idle"] = idle_rec
+    return rec
+
+
+def write_raw(doc, gate, a):
+    """The format-2 raw file of the scripted arms (arm eval-scripted)."""
+    final = bool(a.session) and not a.rehearsal
+    d = RAW if final else OUT
+    os.makedirs(d, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    raw = {"format": 2, "arm": "eval-scripted", "session": a.session if final else "rehearsal",
+           "shs": a.shs, "host": gate.record(), "host_record": gate.pin_name, "host_match": gate.host_match,
+           "frozen_utc": doc["frozen_utc"], "ran_utc": doc["ran_utc"], "skipped": doc["skipped"],
+           "shs_cold_starts": doc["shs_cold_starts"],
+           "runs": [{k: v for k, v in r.items() if k not in ("stderr_tail",)} for r in doc["results"]]}
+    path = os.path.join(d, "scripted-%s.json" % stamp)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(raw, f, indent=1)
+        f.write("\n")
+    return path
+
+
 # ---------------------------------------------------------------------------
 
 def bloodpipe_binary():
@@ -267,7 +403,12 @@ def main():
     ap.add_argument("--tools", default="jq,shs,bloodpipe")
     ap.add_argument("--tasks", default="")
     ap.add_argument("--projection", action="store_true")
+    ap.add_argument("--shs", choices=["container", "native"], default="container",
+                    help="native: the History Server from bench/shs-native/lock.json (slice 004)")
+    ap.add_argument("--rehearsal", action="store_true", help="record the idle gate without refusing; never published")
+    ap.add_argument("--session", default=None, help="the final session's ID (bench/final.sh)")
     a = ap.parse_args()
+    gate = Gate(a.rehearsal)
     tools = a.tools.split(",")
     want = set(a.tasks.split(",")) if a.tasks else None
 
@@ -292,7 +433,7 @@ def main():
     # The recipes' PATH: the shs helper, then the directories holding the
     # tools they need, then the system directories.
     tool_dirs = []
-    for t in ["jq", "zstd", "docker", "python3"]:
+    for t in ["jq", "zstd", "python3"] + (["docker"] if a.shs == "container" else []):
         w = shutil.which(t)
         if w and os.path.dirname(w) not in tool_dirs:
             tool_dirs.append(os.path.dirname(w))
@@ -300,17 +441,18 @@ def main():
                 "LC_ALL": "C", "HOME": work, "SHS_CONTAINER": SHS_NAME}
     # Recipes run with a scratch HOME, so the Docker CLI cannot find its
     # context (Colima or Docker Desktop keep the socket under the real home).
-    host = os.environ.get("DOCKER_HOST") or docker(
-        "context", "inspect", "--format", "{{.Endpoints.docker.Host}}", check=False).stdout.strip()
-    if host:
-        env_base["DOCKER_HOST"] = host
+    if a.shs == "container":
+        host = os.environ.get("DOCKER_HOST") or docker(
+            "context", "inspect", "--format", "{{.Endpoints.docker.Host}}", check=False).stdout.strip()
+        if host:
+            env_base["DOCKER_HOST"] = host
     results, skipped, cold = [], {}, []
 
     if "jq" in tools:
         print("== jq", flush=True)
         for inst in instances:
-            rec = run_instance("jq", os.path.join(HERE, "baselines", "jq", inst["task"] + ".sh"),
-                               inst, resmap, env_base, work)
+            rec = gated(gate, "jq", inst, lambda: run_instance(
+                "jq", os.path.join(HERE, "baselines", "jq", inst["task"] + ".sh"), inst, resmap, env_base, work))
             results.append(rec)
             print("  %-22s %s" % (inst["id"], "ok" if rec["correct"] else "WRONG"), flush=True)
 
@@ -319,8 +461,8 @@ def main():
         print("== proto", flush=True)
         env = dict(env_base, PROTO=os.path.join(HERE, "baselines", "proto", "proto"))
         for inst in instances:
-            rec = run_instance("proto", os.path.join(HERE, "baselines", "proto", inst["task"] + ".sh"),
-                               inst, resmap, env, work)
+            rec = gated(gate, "proto", inst, lambda: run_instance(
+                "proto", os.path.join(HERE, "baselines", "proto", inst["task"] + ".sh"), inst, resmap, env, work))
             results.append(rec)
             print("  %-22s %s" % (inst["id"], "ok" if rec["correct"] else "WRONG"), flush=True)
 
@@ -340,8 +482,8 @@ def main():
             if limit and any(resmap[r]["kind"] != "plain-file" for r in inst["inputs"].values()):
                 skipped.setdefault(name + " instances", []).append(inst["id"])
                 continue
-            rec = run_instance(name, os.path.join(HERE, "baselines", "bloodpipe", inst["task"] + ".sh"),
-                               inst, resmap, env, work)
+            rec = gated(gate, name, inst, lambda: run_instance(
+                name, os.path.join(HERE, "baselines", "bloodpipe", inst["task"] + ".sh"), inst, resmap, env, work))
             results.append(rec)
             print("  %-22s %s" % (inst["id"], "ok" if rec["correct"] else "WRONG"), flush=True)
 
@@ -355,22 +497,35 @@ def main():
             for n, (refs, insts) in enumerate(sorted(sets.items())):
                 logdir = os.path.join(OUT, "shs-logs", "set-%02d" % n)
                 renames = shs_stage_logs(refs, resmap, logdir)
-                c = shs_start(logdir, [resmap[r]["app_id"] for r in refs], timing)
+                env = dict(env_base, SHS_TIMING=timing, SHS_LOGDIR=logdir)
+                if a.shs == "native":
+                    server = NativeShs(logdir)
+                    url, c = server.start([resmap[r]["app_id"] for r in refs], env_base)
+                    env["SHS_URL"] = url
+                else:
+                    server = None
+                    c = shs_start(logdir, [resmap[r]["app_id"] for r in refs], timing)
                 c.update(inputs=list(refs), set=n)
                 cold.append(c)
                 print("  set %d %s: cold %d ms to listed, %d ms to replayed%s" % (
                     n, ",".join(refs), c["cold_to_listed_ms"], c["cold_to_replayed_ms"],
                     " MISSING " + ",".join(c["missing"]) if c["missing"] else ""), flush=True)
-                env = dict(env_base, SHS_TIMING=timing, SHS_LOGDIR=logdir)
-                for inst in insts:
-                    rec = run_instance("shs", os.path.join(HERE, "baselines", "shs", inst["task"] + ".sh"),
-                                       inst, resmap, env, work, timing, extra_prepare=renames)
-                    rec["shs_cold_to_replayed_ms"] = c["cold_to_replayed_ms"]
-                    results.append(rec)
-                    print("  %-22s %s" % (inst["id"], "ok" if rec["correct"] else "WRONG"), flush=True)
-                shs_stop()
+                try:
+                    for inst in insts:
+                        rec = gated(gate, "shs", inst, lambda: run_instance(
+                            "shs", os.path.join(HERE, "baselines", "shs", inst["task"] + ".sh"),
+                            inst, resmap, env, work, timing, extra_prepare=renames))
+                        rec["shs_cold_to_replayed_ms"] = c["cold_to_replayed_ms"]
+                        results.append(rec)
+                        print("  %-22s %s" % (inst["id"], "ok" if rec["correct"] else "WRONG"), flush=True)
+                finally:
+                    if server:
+                        server.stop()
+                    else:
+                        shs_stop()
         finally:
-            shs_stop()
+            if a.shs == "container":
+                shs_stop()
 
     doc = {"frozen_utc": frozen["frozen_utc"], "ran_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
            "skipped": skipped, "shs_cold_starts": cold, "results": results}
@@ -378,10 +533,13 @@ def main():
         json.dump(doc, f, indent=1, sort_keys=True)
     with open(os.path.join(OUT, "results.md"), "w", encoding="utf-8") as f:
         f.write(render(doc, tasks))
-    print("wrote eval/.out/results.json and eval/.out/results.md")
+    raw = write_raw(doc, gate, a)
+    print("wrote eval/.out/results.json, eval/.out/results.md and %s" % os.path.relpath(raw, REPO))
 
 
 def render(doc, tasks):
+    # Runs the idle gate left unrun (incomplete) or a host mismatch stopped are listed in the raw file only.
+    doc = dict(doc, results=[r for r in doc["results"] if r.get("state", "validated") == "validated"])
     tools = []
     for r in doc["results"]:
         if r["tool"] not in tools:

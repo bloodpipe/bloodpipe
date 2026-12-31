@@ -139,6 +139,8 @@ T001 checked on 31 December 2026: none of 001b, 002 and 001c is on `main` yet, s
 - [ ] T045 [US5] Run `eval/agent/check_helper.py` on every helper directory, start the native History Servers for the `shs` arm, recording each server's cold start, then run all sessions one at a time, for each task and repetition the four arms in the rotating order, on one model, with no other evaluation or benchmark running; measure each session with `proto/agent/measure.py` read-only (EVL-02, EVL-04, EVL-05).
 - [ ] T046 [US5] Score with `eval/agent/score_t22.py`, record compliance per run, void any task whose ground truth proves wrong for every arm with its reason, and publish `eval/results/T22.md` and `eval/results/T22-runs.json` with the outcome against `docs/utility-gate-2.md` "Outcomes" and `eval/AGENT.md` "Verdict rule", every task and every loss; an agent-criteria failure is reported for the owner, never tuned (EVL-06 to EVL-10, EVL-12, SC-01, SC-06, SO-35, V13).
 
+Progress note (31 December 2026): T040's harness part is done (`--shs native`, the idle gate before every recipe run, format-2 raw output, `eval/run_tests.py` as a local suite, and the smoke check on the `jq` and `shs` arms as a rehearsal). The Bloodpipe recipes' update for the shipped CLI and the `bloodpipe` arm of the smoke check wait for 001b and 002 to merge, so T040 stays open.
+
 **Checkpoint**: `python3 -I eval/agent/check_helper_tests.py && python3 -I eval/agent/setup_t22_tests.py && python3 -I eval/agent/score_t22_tests.py && test -s eval/results/T22.md`
 
 ---

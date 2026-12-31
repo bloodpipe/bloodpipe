@@ -73,6 +73,7 @@ SUITES = SUITES + HARNESS_SUITES
 # Suites that need local-only fixtures (the fetched corpus, fixtures/generated/).
 # They run only under --local, on the macOS reference host (slice 004 T050).
 LOCAL_SUITES = [
+    ("eval/run_tests.py", "python"),
 ]
 
 

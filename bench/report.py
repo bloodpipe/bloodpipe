@@ -271,6 +271,8 @@ def eligible(r, rep, linux=False):
         return False, "no_accepted_idle_record"
     if i.get("session") == "rehearsal":
         return False, "rehearsal"
+    if i.get("test_override"):
+        return False, "idle_test_override"
     return True, None
 
 

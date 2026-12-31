@@ -84,7 +84,18 @@ def read_proc(root="/proc"):
     return out
 
 
+TEST_HOOKS = ("BLOODPIPE_IDLE_TEST_LOAD", "BLOODPIPE_IDLE_TEST_PS", "BLOODPIPE_IDLE_WAIT_S", "BLOODPIPE_IDLE_MAX_REJECTIONS")
+
+
+def test_override():
+    """Self-test hooks (eval/run_tests.py): a fixed load, process list, wait and bound. Recorded in every
+    IdleRecord, and bench/report.py never summarises such a record."""
+    return any(k in os.environ for k in TEST_HOOKS)
+
+
 def census():
+    if "BLOODPIPE_IDLE_TEST_PS" in os.environ:
+        return parse_ps(os.environ["BLOODPIPE_IDLE_TEST_PS"])
     if sys.platform == "darwin":
         p = subprocess.run(["ps", "-axco", "pid=,ppid=,comm="], capture_output=True, text=True)
         return parse_ps(p.stdout)
@@ -157,6 +168,8 @@ def parse_load(text):
 
 
 def read_load():
+    if "BLOODPIPE_IDLE_TEST_LOAD" in os.environ:
+        return parse_load(os.environ["BLOODPIPE_IDLE_TEST_LOAD"])
     if sys.platform == "darwin":
         p = subprocess.run(["sysctl", "-n", "vm.loadavg"], capture_output=True, text=True)
         return parse_load(p.stdout)
@@ -172,14 +185,20 @@ def utc_now():
 
 
 def gate(load=read_load, census=census, sleep=time.sleep, utc=utc_now, rehearsal=False, root_pid=None,
-         allow_pids=(), threshold=THRESHOLD, wait_s=WAIT_S, max_rejections=MAX_REJECTIONS):
+         allow_pids=(), threshold=THRESHOLD, wait_s=None, max_rejections=None):
     """The IdleRecord of one repetition (data-model.md): preflight, load_1m, rejections, accepted."""
+    if wait_s is None:
+        wait_s = int(os.environ.get("BLOODPIPE_IDLE_WAIT_S") or WAIT_S)
+    if max_rejections is None:
+        max_rejections = int(os.environ.get("BLOODPIPE_IDLE_MAX_REJECTIONS") or MAX_REJECTIONS)
     rejections = []
     while True:
         pf = preflight(procs=census(), root_pid=root_pid, allow_pids=allow_pids)
         l1 = load()
         rec = {"session": "rehearsal" if rehearsal else "final", "preflight": pf["preflight"],
                "denied": pf["denied"], "load_1m": l1, "threshold": threshold, "at_utc": utc()}
+        if test_override():
+            rec["test_override"] = True
         if rehearsal:
             rec.update(rejections=[], accepted=True, state="accepted")
             return rec

@@ -221,7 +221,7 @@ The root Blood package `bloodpipe` with module folders at the repository root, u
 - [X] T094 Complete `tests/run.py` so it regenerates `oracle/vectors/oversized-line/events.jsonl`, then runs, in order, `test_registry.py`, `test_vectors.py`, `test_captures.py`, `test_damaged.py`, `test_zip.py`, `test_zip_memory.py`, `test_views.py`, `test_fields.py`, `test_ceilings.py`, `test_canaries.py`, `test_exit_codes.py`, `test_schema.py` (under `.venv`), `determinism/run.sh`, `offline/run.sh` and `test_source_policy.py` (SO-04).
 - [X] T095 Add a dated note to `docs/decisions/0001-toolchain.md` under decision 6 that slice 001 replaced the placeholder exit 1 for unavailable commands with exit 2 (spec CLI-04).
 - [X] T096 Run the finish gate on both targets through CI: `blood --frozen check`, `blood --frozen lint`, `blood --frozen test`, `blood --frozen build` and `python3 -I tests/run.py` on `macos-15` and `ubuntu-24.04`; record the passing run's ID and date under Platform checks in `specs/001-analyse-plain-log/quickstart.md` (constitution VII; SO-04).
-- [ ] T097 Walk through `specs/001-analyse-plain-log/quickstart.md` on macOS arm64 and Linux x86-64 and correct any step that does not behave as written (SO-04).
+- [X] T097 Walk through `specs/001-analyse-plain-log/quickstart.md` on macOS arm64 and Linux x86-64 and correct any step that does not behave as written (SO-04). Done by `.github/workflows/quickstart.yml`, which passed on `macos-15` (Python 3.10) and `ubuntu-24.04` (Python 3.9) in GitHub Actions run 52872696925 on 31 December 2026, for commit `28e2f4a`.
 
 **Checkpoint**: `python3 -I tests/run.py` passes locally and in CI on both platforms.
 

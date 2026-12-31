@@ -129,6 +129,8 @@ Run the whole guide on both targets before the slice ships (constitution princip
 
 The finish gate passed on both targets in GitHub Actions run 52861179595, on 30 December 2026, for commit `4f50a05`, with all 15 suites of `tests/run.py`.
 
+The manual workflow `.github/workflows/quickstart.yml` walks through this guide step by step, asserting each stated outcome. It passed on `macos-15` under Python 3.10 and on `ubuntu-24.04` under Python 3.9 in GitHub Actions run 52872696925, on 31 December 2026, for commit `28e2f4a` (T097).
+
 ## Known limits of this slice
 
 - Only one plain event file is read, given directly or inside a ZIP. Spark 4.1.4 writes Zstandard rolling logs by default, so a 4.1.4 log is readable here only if `spark.eventLog.compress=false` and `spark.eventLog.rolling.enabled=false` were set, or after it has been decompressed. Compressed files, directories, and ZIPs of rolling or compressed logs are refused with exit 3 (slice 002). To download a single attempt from a History Server, use `/api/v1/applications/<app-id>/<attempt-id>/logs`; without the attempt ID, an application with several attempts gives `AMBIGUOUS_ARCHIVE`.

@@ -65,6 +65,8 @@ HARNESS_SUITES = [
     ("eval/agent/setup_t22_tests.py", "python"),
     ("eval/agent/score_t22_tests.py", "python"),
     ("fixtures/capture/reproduce_tests.py", "python"),
+    ("bench/report_tests.py", "python"),
+    ("bench/final_tests.sh", "sh"),
 ]
 SUITES = SUITES + HARNESS_SUITES
 

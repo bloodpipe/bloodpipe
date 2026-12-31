@@ -220,6 +220,16 @@ def bloodpipe_arms(e):
     p = e.bp("tiny", "analyse", cb, crec, "--reps", "0")
     check((last().get("repetitions") or [{}])[0].get("state") in ("failed", "failed_validation"), "a crash fails")
 
+    env = dict(os.environ, BLOODPIPE_BENCH_OUT=e.out, BLOODPIPE_HOST_PIN=e.host_pin)
+    log = os.path.join(e.out, "gen", "tiny", "plain", EXP["app_id"])
+    p = subprocess.run([sys.executable, "-I", RUN, "capture", log, "--name", "tiny-capture", "--bin", b,
+                        "--binary-record", rec, "--reps", "2", "--rehearsal"], capture_output=True, text=True, env=env)
+    r = last()
+    check(p.returncode == 0 and r.get("arm") == "bloodpipe-analyse" and r.get("case") == "tiny-capture" and
+          r.get("variant") == "capture" and [x.get("state") for x in r.get("repetitions") or []] == ["validated"] * 3,
+          "a real capture through analyse: %d %s" % (p.returncode, p.stderr[-300:]))
+    check((r.get("log") or {}).get("decoded_bytes") == os.path.getsize(log), "the capture's decoded size is recorded")
+
     p = e.bp("tiny", "diff", b, rec, "--candidate", "tiny2", "--reps", "0")
     r = last()
     x = (r.get("repetitions") or [{}])[0]
@@ -434,6 +444,21 @@ def main():
         check(reps and all(x.get("state") == "failed" and x.get("reason") == "host_mismatch" for x in reps),
               "host mismatch: %r" % [(x.get("state"), x.get("reason")) for x in reps])
         check(res and res[-1][1].get("host_match") is False, "host_match false")
+        check(p.returncode == 3, "a host mismatch exits 3 so the final session stops: %d" % p.returncode)
+        check(len(reps) == 1, "a host mismatch ends the cell")
+
+        # ---- --config memory alone: an in-memory failure exits 4 and runs no disk cell.
+        fresh()
+        p = e.run("--reps", "1", "--config", "memory", mode="oom-memory")
+        res = e.results()
+        check(p.returncode == 4 and [x[1].get("configuration") for x in res] == ["memory"],
+              "--config memory failure: exit %d, %r" % (p.returncode, [x[1].get("configuration") for x in res]))
+        fresh()
+        p = e.run("--reps", "0", "--config", "disk", mode="ok")
+        res = e.results()
+        x = res[-1][1]["repetitions"][0] if res else {}
+        check(p.returncode == 0 and isinstance(x.get("store_bytes"), int), "the disk store's size is recorded: %r" %
+              x.get("store_bytes"))
 
         # ---- --resume skips completed repetitions and appends to the same results.json.
         fresh()

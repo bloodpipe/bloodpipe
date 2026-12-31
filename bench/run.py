@@ -843,6 +843,8 @@ def shs_native_once(a, cfg, exp, history, rep, kind):
                          "tree_peak_rss_bytes": max(srv.samples, default=None), "tree_samples": len(srv.samples)}
         if rec.get("state") != "validated":
             rec["log_tail"] = native.scrub(native.tail(strip_time(log)), vals)
+        if cfg["configuration"] == "disk":
+            rec["store_bytes"] = ScratchWatch(dirs["store"]).size()
         shutil.rmtree(base, ignore_errors=True)
 
 
@@ -907,7 +909,7 @@ def run_shs_native(a, configuration):
                 mib(m.get("jvm_peak_rss_bytes")), mib(m.get("tree_peak_rss_bytes")),
                 rec["state"] + ("" if rec["state"] == "validated" else ": %s" % (
                     rec.get("reason") or rec.get("error") or rec.get("validation_errors")))), flush=True)
-            if rec["state"] != "validated" and (i == 0 or rec.get("reason") == "non_loopback_listener"):
+            if rec["state"] != "validated" and (i == 0 or rec.get("reason") in ("non_loopback_listener", "host_mismatch")):
                 break
             stop_after_hook(ran)
     finally:
@@ -1296,6 +1298,16 @@ def bp_repetition(a, prefix, mode, exp, path, ref, qs, cand=None):
     return rec
 
 
+EXIT_HOST_MISMATCH = 3   # bench/final.py stops the session (HST-06).
+EXIT_MEMORY_FAILED = 4   # --config memory: the first run failed; bench/final.py may try the disk store.
+
+
+def exit_status(reps):
+    if any(x.get("reason") == "host_mismatch" for x in reps):
+        return EXIT_HOST_MISMATCH
+    return 0 if reps and all(x["state"] == "validated" for x in reps) else 1
+
+
 def run_bloodpipe(a):
     """The Bloodpipe arms in format 2: api, analyse or diff, with provenance, gate, host match and resume."""
     root, man, exp = load_case(a.case)
@@ -1382,7 +1394,7 @@ def run_bloodpipe(a):
                 i, kind, rec.get("wall_ms"), mib(rec.get("peak_rss_bytes")), mib(rec.get("scratch_peak_bytes")),
                 rec.get("exit"), rec["state"] + ("" if rec["state"] == "validated" else ": %s" % (
                     rec.get("reason") or rec.get("validation_errors")))), flush=True)
-            if rec["state"] != "validated" and i == 0:
+            if rec["state"] != "validated" and (i == 0 or rec.get("reason") == "host_mismatch"):
                 break
             stop_after_hook(ran)
     finally:
@@ -1458,6 +1470,13 @@ def run_ref_parser(a):
                 pr["reason"] = ("no output (exit %s)" % r["exit"]) if parsed is None else \
                     "its output matches none of the validated totals (jobs, stage attempts, terminal task attempts)"
             atomic_json(probe_path, pr)
+            if not matching:
+                # An excluded arm is published with its reason (SHC-08): a format-2 file with no repetitions.
+                hrec, name, ok, _ = host_record()
+                write_results(make_run_dir("ref-parser", a.case, a.variant), {
+                    "format": 2, "arm": "ref-parser", "claim": False, "case": a.case, "variant": a.variant,
+                    "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok,
+                    "probe": pr, "validated_on": [], "log": log_summary(man, a.variant), "repetitions": []}, quiet=True)
             print("ref-parser probe on %s: %s" % (a.case, "measured on %s" % ", ".join(matching) if matching
                                                   else "excluded: %s" % pr["reason"]), flush=True)
             return 0
@@ -1468,13 +1487,25 @@ def run_ref_parser(a):
         if not pr.get("measured"):
             print("ref-parser excluded on %s: %s" % (a.case, pr.get("reason")), flush=True)
             return 1
-        hrec, name, ok, _ = host_record()
-        results = {"format": 2, "arm": "ref-parser", "claim": False, "case": a.case, "variant": a.variant,
-                   "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok,
-                   "note": "Non-claim reference arm: Sync Computing's spark_log_parser at the lock's commit.",
-                   "validated_on": pr["matching"], "log": log_summary(man, a.variant), "repetitions": []}
-        run_dir = make_run_dir("ref-parser", a.case, a.variant)
+        key = "ref-parser/%s/%s" % (a.case, a.variant)
+        prog = Progress(a.resume)
+        prev = prog.cell(key)
+        if prev:
+            run_dir = os.path.join(OUT, prev["run_dir"])
+            results = json.load(open(os.path.join(run_dir, "results.json")))
+            done = set(prev["done"])
+        else:
+            hrec, name, ok, _ = host_record()
+            results = {"format": 2, "arm": "ref-parser", "claim": False, "case": a.case, "variant": a.variant,
+                       "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok,
+                       "note": "Non-claim reference arm: Sync Computing's spark_log_parser at the lock's commit.",
+                       "validated_on": pr["matching"], "probe": pr, "log": log_summary(man, a.variant),
+                       "repetitions": []}
+            run_dir = make_run_dir("ref-parser", a.case, a.variant)
+            done = set()
         for i in range(1 + a.reps):
+            if i in done:
+                continue
             idle_rec, host_ok, diffs = gate_repetition(a)
             if not idle_rec["accepted"]:
                 rec = {"state": "incomplete"}
@@ -1490,16 +1521,152 @@ def run_ref_parser(a):
                 rec.update(validation_errors=errs, state="failed_validation" if errs else "validated")
             rec.update(rep=i, kind="first" if i == 0 else "warm", idle=idle_rec)
             results["repetitions"].append(rec)
+            results["repetitions"].sort(key=lambda x: x["rep"])
             results["summary"] = summarise_bp(results["repetitions"])
             write_results(run_dir, results, quiet=True)
+            prog.update(key, run_dir, i)
             print("  ref-parser run %d: %s ms, peak RSS %s, %s" % (i, rec.get("wall_ms"), mib(rec.get("peak_rss_bytes")),
                                                                 rec["state"]), flush=True)
-            if rec["state"] != "validated" and i == 0:
+            if rec["state"] != "validated" and (i == 0 or rec.get("reason") == "host_mismatch"):
                 break
         write_results(run_dir, results)
         return 0 if all(x["state"] == "validated" for x in results["repetitions"]) else 1
     finally:
         shutil.rmtree(stage, ignore_errors=True)
+
+
+# ------------------------------------------------------------------ real captures (section 14's small fixtures; REF-05)
+
+GOLDEN_DIRS = [os.path.join(REPO, "goldens", "shs-4.1.4"), os.path.join(REPO, "goldens", ".local", "shs-4.1.4")]
+
+
+def capture_decoded(path):
+    """Decoded bytes of a capture: from its FX1 MANIFEST.json when it has one, else the file sizes."""
+    d = os.path.abspath(path)
+    while d != REPO and d != "/":
+        m = os.path.join(d, "MANIFEST.json")
+        # Exact name only: on a case-insensitive file system a generated case's manifest.json would match.
+        if os.path.isdir(d) and "MANIFEST.json" in os.listdir(d):
+            man = json.load(open(m))
+            if "layout" in man:
+                return sum(f.get("decoded_bytes", 0) for f in man.get("files", [])) or None
+        d = os.path.dirname(d)
+    if os.path.isdir(path):
+        return None
+    return os.path.getsize(path)
+
+
+def capture_log(path):
+    """The log a CLI is given: the capture's events entry when PATH is a capture directory."""
+    if os.path.isdir(os.path.join(path, "events")):
+        entries = sorted(os.listdir(os.path.join(path, "events")))
+        return os.path.join(path, "events", entries[0])
+    return path
+
+
+def golden_requests(name):
+    """The golden's Q01 to Q04-shaped requests for a capture, with their bodies (api mode)."""
+    sys.path.insert(0, os.path.join(REPO, "goldens"))
+    import check as golden_check  # noqa: E402
+    for root in GOLDEN_DIRS:
+        d = os.path.join(root, name)
+        if os.path.exists(os.path.join(d, "manifest.json")):
+            man, resp, blob = golden_check.load_golden(d)
+            want = []
+            for ent in resp:
+                p = ent["path"]
+                if "?" in p:
+                    continue
+                parts = p.strip("/").split("/")
+                if parts == ["applications"] or (len(parts) == 2 and parts[0] == "applications") or \
+                        (len(parts) == 3 and parts[2] in ("jobs", "stages")):
+                    want.append((p, ent["status"], blob[ent["body"]["offset"]:ent["body"]["offset"] + ent["body"]["bytes"]]))
+            return want, man.get("incomplete", False)
+    return None, False
+
+
+def run_capture(a):
+    """analyse (or api, against the History Server golden) on one real capture, in format 2."""
+    os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
+    binary = os.path.abspath(a.bin)
+    prov = check_release(binary, a.binary_record)
+    log = capture_log(os.path.abspath(a.path))
+    arm = "bloodpipe-" + a.mode
+    reqs, incomplete = (golden_requests(a.name) if a.mode == "api" else (None, False))
+    if a.mode == "api" and not reqs:
+        sys.exit("no History Server golden for %s: api answers cannot be validated" % a.name)
+    key = "%s/%s/capture" % (arm, a.name)
+    prog = Progress(a.resume)
+    prev = prog.cell(key)
+    if prev:
+        run_dir = os.path.join(OUT, prev["run_dir"])
+        results = json.load(open(os.path.join(run_dir, "results.json")))
+        done = set(prev["done"])
+    else:
+        hrec, name, ok, _ = host_record()
+        results = {"format": 2, "arm": arm, "mode": a.mode, "case": a.name, "variant": "capture", "capture": True,
+                   "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok, "binary": prov,
+                   "nice": a.nice, "log": {"case": a.name, "decoded_bytes": capture_decoded(a.path),
+                                           "path": os.path.relpath(log, REPO)}, "repetitions": []}
+        run_dir = make_run_dir(arm, a.name, "capture")
+        done = set()
+    sys.path.insert(0, os.path.join(REPO, "eval", "parity"))
+    first = next((r.get("output_sha256") for r in results["repetitions"] if r["state"] == "validated"), None)
+    for i in range(1 + a.reps):
+        if i in done:
+            continue
+        idle_rec, host_ok, diffs = gate_repetition(a)
+        if not idle_rec["accepted"]:
+            rec = {"state": "incomplete"}
+        elif not host_ok:
+            rec = {"state": "failed", "reason": "host_mismatch", "host_differs": diffs}
+            results["host_match"] = False
+        elif a.mode == "analyse":
+            r, out = run_one([binary, "analyse", log, "--json"], a)
+            rec = dict(r, output_sha256=digest(out))
+            errs = ["exit %s" % r["exit"]] if r["exit"] != 0 else []
+            try:
+                if json.loads(out).get("status") != "complete":
+                    errs.append("status %s" % json.loads(out).get("status"))
+            except ValueError:
+                errs.append("output is not JSON")
+            rec.update(validation_errors=errs, state="failed_validation" if errs else "validated")
+        else:
+            import diff as parity  # noqa: E402  (eval/parity/diff.py: the documented normalisations)
+            rec, errs, outs = {"queries": {}}, [], []
+            for path, status, body in reqs:
+                r, out = run_one([binary, "api", log, path], a)
+                outs.append(out)
+                got = out[:-1] if out.endswith(b"\n") else out
+                st = status if r["exit"] == 0 else "exit %s" % r["exit"]
+                _, ok, note = parity.compare((status, body), (st, got), incomplete)
+                if not ok:
+                    errs.append("%s: %s" % (path, note))
+                rec["queries"][path] = r
+            q = rec["queries"].values()
+            rec.update(wall_ms=round(sum(x["wall_ms"] or 0 for x in q), 1), exit=max(x["exit"] for x in q),
+                       peak_rss_bytes=max((x.get("peak_rss_bytes") or 0) for x in q),
+                       scratch_peak_bytes=max(x["scratch_peak_bytes"] for x in q),
+                       scratch_left_bytes=sum(x["scratch_left_bytes"] for x in q),
+                       output_sha256=digest(b"\0".join(outs)), validation_errors=errs[:20],
+                       state="failed_validation" if errs else "validated")
+        if rec["state"] == "validated":
+            if first is None:
+                first = rec["output_sha256"]
+            elif rec["output_sha256"] != first:
+                rec.update(state="failed_validation", reason="output_differs")
+        rec.update(rep=i, kind="first" if i == 0 else "warm", idle=idle_rec)
+        results["repetitions"].append(rec)
+        results["repetitions"].sort(key=lambda x: x["rep"])
+        results["summary"] = summarise_bp(results["repetitions"])
+        write_results(run_dir, results, quiet=True)
+        prog.update(key, run_dir, i)
+        print("  %s %s run %d: %s ms, peak RSS %s, %s" % (arm, a.name, i, rec.get("wall_ms"),
+                                                          mib(rec.get("peak_rss_bytes")), rec["state"]), flush=True)
+        if rec["state"] != "validated" and (i == 0 or rec.get("reason") == "host_mismatch"):
+            break
+    write_results(run_dir, results)
+    return results
 
 
 # ------------------------------------------------------------------ results
@@ -1573,12 +1740,25 @@ def main():
     p.add_argument("--rehearsal", action="store_true", help="record the idle gate without refusing; never published")
     p.add_argument("--session", default=None, help="the final session's ID")
     p.add_argument("--resume", metavar="PROGRESS", default=None, help="skip repetitions the progress file records")
+    p = sub.add_parser("capture", help="Bloodpipe on one real capture (section 14's small fixtures; REF-05)")
+    p.add_argument("path")
+    p.add_argument("--name", required=True, help="the capture's input ID, as in the golden index")
+    p.add_argument("--mode", default="analyse", choices=["analyse", "api"])
+    p.add_argument("--bin", default=os.path.join(REPO, "bloodpipe"))
+    p.add_argument("--binary-record", default=BINARY_RECORD)
+    p.add_argument("--reps", type=int, default=10)
+    p.add_argument("--nice", type=int, default=0)
+    p.add_argument("--timeout", type=int, default=3600)
+    p.add_argument("--rehearsal", action="store_true")
+    p.add_argument("--session", default=None)
+    p.add_argument("--resume", metavar="PROGRESS", default=None)
     p = sub.add_parser("ref-parser", help="the lightweight parser arm, a non-claim reference (SHC-08)")
     common(p)
     p.add_argument("--probe", action="store_true", help="record which validated totals its output exposes")
     p.add_argument("--parser", default=None, help="the spark-log-parser command (default: the fetched one)")
     p.add_argument("--rehearsal", action="store_true")
     p.add_argument("--session", default=None)
+    p.add_argument("--resume", metavar="PROGRESS", default=None)
     p = sub.add_parser("provenance", help="record a binary's SHA-256, build command and toolchain (SCL-10)")
     p.add_argument("--bin", required=True)
     p.add_argument("--build-command", required=True)
@@ -1621,11 +1801,20 @@ def main():
         if a.nice == 10 and "--nice" not in sys.argv:
             a.nice = 0   # contracts/native-shs.md: niceness 0, as for the Bloodpipe arms.
         rs = run_shs_native_cells(a)
-        last = rs[-1]
-        sys.exit(0 if last["summary"]["validated"] == len(last["repetitions"]) and last["repetitions"] else 1)
+        reps = [x for r in rs for x in r["repetitions"]]
+        first = next((x for x in rs[0]["repetitions"] if x["rep"] == 0), {})
+        if a.config == "memory" and first.get("state") == "failed" and \
+                first.get("reason") not in ("host_mismatch", "non_loopback_listener"):
+            sys.exit(EXIT_MEMORY_FAILED)
+        sys.exit(exit_status(rs[-1]["repetitions"] if not any(x.get("reason") == "host_mismatch" for x in reps)
+                             else reps))
     elif a.cmd == "shs":
         r = run_shs(a)
         sys.exit(0 if r["summary"]["invalid_runs"] == 0 and r["summary"]["valid_runs"] else 1)
+    elif a.cmd == "capture":
+        r = run_capture(a)
+        reps = r["repetitions"]
+        sys.exit(exit_status(reps))
     elif a.cmd == "ref-parser":
         if a.nice == 10 and "--nice" not in sys.argv:
             a.nice = 0
@@ -1637,8 +1826,7 @@ def main():
         if a.nice == 10 and "--nice" not in sys.argv:
             a.nice = 0
         r = run_bloodpipe(a)
-        reps = r["repetitions"]
-        sys.exit(0 if reps and all(x["state"] == "validated" for x in reps) else 1)
+        sys.exit(exit_status(r["repetitions"]))
     else:
         r = run_cli_arm(a, a.cmd)
         sys.exit(0 if r.get("skipped") or (r["summary"]["invalid_runs"] == 0) else 1)

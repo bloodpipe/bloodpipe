@@ -276,6 +276,8 @@ def e2e_checks(tmp):
         write_run(runs, "20270106T020000Z", shs("n5m", "zstd", "disk", 900.0, [880.0] * 10, 1900 * MIB, [1900 * MIB] * 10)),
         write_run(runs, "20270106T030000Z", analyse("n5m", "zstd", 300000.0, [290000.0] * 10, 300 * MIB)),
         write_run(runs, "20270106T040000Z", single("bloodpipe-analyse", "n10m", "plain", "failed_validation", 6)),
+        write_run(runs, "20270106T050000Z", _diff()),
+        write_run(runs, "20270106T060000Z", _ref()),
     ]
     readme = os.path.join(root, "README.md")
     before = read(readme)
@@ -328,6 +330,10 @@ def e2e_checks(tmp):
     nat = read(native)
     check("disk" in nat and "880.0 s" in nat, "native.md prints the disk-store cell's figures")
     check("](raw/" in nat, "native.md links raw files relative to itself")
+    check(re.search(r"\| 100,000-task plain log against `n1m` \|.*\| pass \|", nat) is not None,
+          "native.md judges diff's peak against SO-23 (larger analyse peak plus 8 MiB passes)")
+    check("measured, validated on jobs, terminal attempts" in nat and "Lightweight" not in b,
+          "the lightweight parser appears in native.md as a non-claim arm, never in the README block")
 
     # --check passes, then detects a one-character edit in native.md and in the block, not outside it.
     p = run("--final", *files, "--root", root, "--readme", readme, "--check")
@@ -403,7 +409,13 @@ def e2e_checks(tmp):
     check(p.returncode == 0 and re.search(r"^### .*[Ss]econdary.*Linux|^### .*Linux.*[Ss]econdary", b, re.M) is not None,
           "the README gains a secondary Linux section when linux.md exists: %s" % p.stderr)
     check("AMD EPYC 7763 64-Core Processor" in b and "spread" in b, "the Linux section names CPU models and the spread")
-    check(b.find("Linux") > b.find("### Misses and limits"), "the Linux section comes last")
+    check(b.find("### Secondary") > b.find("### Misses and limits"), "the Linux section comes last")
+    for line in b[b.find("### Secondary"):].splitlines():
+        if line.startswith("| ") and not line.startswith(("| Log", "| Runner |", "| ---")):
+            for cell in line.strip("|").split("|")[1:]:
+                cell = cell.strip()
+                if re.search(r"\d", cell) and not re.fullmatch(r".* \(\d+\.\d%\)|n/a|[A-Za-z ,()]*Q04[A-Za-z ,()]*", cell):
+                    check("](bench/results/raw/linux/" in cell, "Linux figure without a raw link: %r" % cell)
     for phrase in FORBIDDEN:
         check(phrase.lower() not in b.lower(), "the block with Linux never says %r" % phrase)
 
@@ -447,6 +459,23 @@ def _shs_failed(case, variant):
     r.update(configuration="memory", native_lock={"sha256": "0" * 64, "configuration": "memory"})
     r["repetitions"] = [{"rep": 0, "kind": "first", "state": "failed", "error": "server exited before listing the application",
                          "listed_s": 600.0, "memory": {"jvm_peak_rss_bytes": 2200 * MIB}, "idle": idle()}]
+    return r
+
+
+def _diff():
+    r = base("bloodpipe-diff", "n100k", "plain")
+    r.update(mode="diff", candidate={"case": "n1m", "variant": "plain"})
+    r["repetitions"] = [{"rep": 0, "kind": "first", "state": "validated", "exit": 0, "wall_ms": 9000.0,
+                         "peak_rss_bytes": 158 * MIB, "scratch_peak_bytes": 0, "scratch_left_bytes": 0, "idle": idle(),
+                         "sides": {"baseline": {"peak_rss_bytes": 120 * MIB, "exit": 0, "wall_ms": 1.0},
+                                   "candidate": {"peak_rss_bytes": 150 * MIB, "exit": 0, "wall_ms": 1.0}}}]
+    return r
+
+
+def _ref():
+    r = analyse("n100k", "plain", 2000.0, [2100.0] * 10, 300 * MIB)
+    r.update(arm="ref-parser", claim=False, validated_on=["jobs", "terminal_attempts"])
+    del r["mode"]
     return r
 
 

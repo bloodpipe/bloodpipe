@@ -1,0 +1,105 @@
+namespace bloodpipe
+
+// Task T010 (research R2): which directory primitives the pinned toolchain
+// gives this package. The descriptor-relative calls (`std.os.DirFd`,
+// `BorrowedDirFd.fstatat`, `open_at_bytes`, `list_dir_into`) all need
+// `std.os.Libc`, which a package reaches only with `ffi: Ffi {}` in its
+// manifest; Bloodpipe has no `ffi` (ADR 0005's review rule). These tests prove
+// the fallback research R2 names, on `std.sys.Fs` alone: a listing that never
+// follows links, `lstat` that tells regular files, directories, links and
+// special files apart, an open that refuses a final-component link, and
+// descriptor identity to detect a substituted entry after the fact.
+
+// A FIFO or socket cannot be made without a process API, which
+// tests/policy/test_source_policy.py forbids under source/; a character
+// device (`/dev/null`) stands for every non-regular, non-link kind, and the
+// Python suites plant real FIFOs in directory inputs (task T030).
+priv fn fill_probe_dir(d: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text(std.path.join(d, "events_1_app"), "{}\n")?
+    std.sys.Fs.create_dir(std.path.join(d, "sub"))?
+    std.sys.Fs.symlink(std.path.join(d, "events_1_app"), std.path.join(d, "link"))?
+}
+
+test "a listing reports links and special files without following them" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dirfd")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        fill_probe_dir(t.path())?
+        let listing = std.sys.Fs.list_lossless(t.path())?
+        assert listing.invalid.is_empty()
+        let names: Vec<str> = []
+        for e in listing.entries { names.push(e.name.clone()) }
+        names.sort()
+        assert names == ["events_1_app", "link", "sub"]
+        let kinds: Vec<std.sys.FileKind> = []
+        for n in names {
+            let st = std.sys.Fs.stat(std.path.join(t.path(), n))?
+            kinds.push(st.kind)
+        }
+        assert kinds == [std.sys.FileKind.File, std.sys.FileKind.Symlink, std.sys.FileKind.Dir]
+        assert std.sys.Fs.stat("/dev/null")?.kind == std.sys.FileKind.Other
+    }
+}
+
+test "opening without following refuses a link and keeps the entry's identity" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dirfd")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        fill_probe_dir(t.path())?
+        let link = try std.sys.Fs.open_os(std.path.OsPath.from_str(std.path.join(t.path(), "link")), .ReadNonBlockNoFollow)
+        let refused = match move link {
+            .Ok(fd) => {
+                std.sys.Fs.close_quiet(move fd)
+                false
+            },
+            .Err(_) => true,
+        }
+        assert refused
+        let p = std.path.join(t.path(), "events_1_app")
+        let listed = std.sys.Fs.stat(p)?
+        let fd = std.sys.Fs.open_os(std.path.OsPath.from_str(p), .ReadNonBlockNoFollow)?
+        let opened = try std.sys.Fs.stat_fd(fd)
+        std.sys.Fs.close_quiet(move fd)
+        let .Ok(o) = opened else { fail NotFound {} }
+        assert o.dev == listed.dev && o.inode == listed.inode && o.len == listed.len && o.modified == listed.modified
+    }
+}
+
+test "a directory opens as a descriptor whose identity matches its path" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dirfd")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        fill_probe_dir(t.path())?
+        let byname = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(t.path()))?
+        let fd = std.sys.Fs.open_os(std.path.OsPath.from_str(t.path()), .ReadNonBlock)?
+        let opened = try std.sys.Fs.stat_fd(fd)
+        std.sys.Fs.close_quiet(move fd)
+        let .Ok(o) = opened else { fail NotFound {} }
+        assert o.kind == std.sys.FileKind.Dir
+        assert o.dev == byname.dev && o.inode == byname.inode
+    }
+}
+
+test "a name that is not UTF-8 is listed apart, not dropped silently" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("dirfd")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let raw = std.bytes.Bytes.new()
+        raw.push_str(t.path())
+        let tail: [u8; 3] = ['/', 'x', 0xFF]
+        raw.push_bytes(tail)
+        // APFS refuses such a name (EILSEQ); Linux file systems accept it.
+        let made = try std.sys.Fs.open_mode_os(std.path.OsPath.from_bytes(raw.view_of()), .ReadWriteCreateNew, 0o600)
+        let created = match move made {
+            .Ok(fd) => {
+                std.sys.Fs.close_quiet(move fd)
+                true
+            },
+            .Err(_) => false,
+        }
+        let listing = std.sys.Fs.list_lossless(t.path())?
+        assert listing.entries.is_empty()
+        assert listing.invalid.len() == (if created { 1 } else { 0 })
+        assert created || std.os.target() is .MacOs
+    }
+}

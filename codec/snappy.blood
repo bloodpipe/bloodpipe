@@ -1,0 +1,16 @@
+namespace bloodpipe
+
+// Placeholder until task T048 implements this codec behind its framing gate
+// (spec COD-06). Until then the codec is off and its signature refuses the
+// input with UNSUPPORTED_CODEC before any decoder is made.
+
+pub struct SnappyStream {
+    pub decoded: u64 = 0
+    pub verified: u64 = 0
+}
+
+pub fn SnappyStream.new(_max_out: u64, _max_window: u64) -> SnappyStream { SnappyStream {} }
+
+pub fn SnappyStream.push(mut _s: SnappyStream, _chunk: [u8], _sink: [u8] -> () fails E) -> Option<CodecFault> fails E { .Some(.Unsupported) }
+
+pub fn SnappyStream.finish(mut _s: SnappyStream) -> Option<CodecFault> { .Some(.Unsupported) }

@@ -4,8 +4,11 @@
 Parses the error, stderr-only, warning and finding tables of
 specs/001-analyse-plain-log/contracts/registry.md and the `CodeInfo` rows of
 report/registry.blood, and fails on any difference in code, effect, exit,
-location or message. Other suites import `registry_codes()` to assert that
-every code Bloodpipe emits is registered.
+location or message. Slice 002 adds rows in
+specs/002-rolling-and-compressed/contracts/registry.md (spec SRC-04): its new
+errors and warnings, and the new messages of widened codes, must appear in
+001a's file unchanged, which stays the one registry. Other suites import
+`registry_codes()` to assert that every code Bloodpipe emits is registered.
 """
 
 import os
@@ -19,6 +22,7 @@ import harness  # noqa: E402
 
 REGISTRY_MD = os.path.join(harness.CONTRACTS, "registry.md")
 REGISTRY_BLOOD = os.path.join(harness.ROOT, "report", "registry.blood")
+REGISTRY_002 = os.path.join(harness.ROOT, "specs", "002-rolling-and-compressed", "contracts", "registry.md")
 
 
 def _cells(row):
@@ -54,7 +58,7 @@ def contract():
                     rows[code] = ("fatal", int(cells[1]), False, _tick(cells[3]))
             elif section == "Warnings" and len(cells) == 4:
                 effect = {"Partial": "partial", "Info": "info"}[cells[1]]
-                located = {"Yes": True, "No": False}[cells[2]]
+                located = {"Yes": True, "No": False, "Segment": True}[cells[2]]
                 rows[code] = (effect, 4 if effect == "partial" else 0, located, _tick(cells[3]))
             elif section == "Findings" and len(cells) == 3:
                 rows[code] = ("finding", 0, False, "")
@@ -83,6 +87,33 @@ def blood():
     return rows
 
 
+def contract_002():
+    """Slice 002's additions: code -> (effect, exit, located, message), with
+    message None for a widened code whose message is unchanged."""
+    rows = {}
+    section = None
+    with open(REGISTRY_002, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("## "):
+                section = line[3:].strip()
+                continue
+            if not line.startswith("|"):
+                continue
+            cells = _cells(line)
+            code = _tick(cells[0]) if cells else None
+            if code is None or not re.fullmatch(r"[A-Z][A-Z0-9_]*", code):
+                continue
+            if section == "Errors" and len(cells) == 4 and cells[1].isdigit():
+                rows[code] = ("fatal", int(cells[1]), False, _tick(cells[3]))
+            elif section == "Errors" and len(cells) == 2:
+                m = re.search(r"New message: `(.*?)`|Message: `(.*?)`", cells[1])
+                rows[code] = ("widened", None, None, (m.group(1) or m.group(2)) if m else None)
+            elif section == "Warnings" and len(cells) == 4:
+                rows[code] = ({"Partial": "partial", "Info": "info"}[cells[1]],
+                              4 if cells[1] == "Partial" else 0, True, _tick(cells[3]))
+    return rows
+
+
 def registry_codes():
     """Every code in contracts/registry.md: the closed list for this build."""
     return set(contract())
@@ -96,6 +127,16 @@ def main():
         suite.check("report/registry.blood exists", False, REGISTRY_BLOOD)
         return suite.finish()
     got = blood()
+    added = contract_002()
+    suite.check("002 registry.md parsed", len(added) >= 14, "only %d rows parsed" % len(added))
+    for code, (effect, exit_code, located, message) in sorted(added.items()):
+        have = want.get(code)
+        if effect == "widened":
+            suite.check("002 widened code %s is in 001a's registry" % code, have is not None, code)
+            if have is not None and message is not None:
+                suite.equal("002 message of %s" % code, have[3], message)
+        else:
+            suite.equal("002 code %s" % code, have, (effect, exit_code, located, message))
     for code in sorted(set(want) | set(got)):
         suite.equal("code %s" % code, got.get(code), want.get(code))
     for code, (_, _, _, message) in got.items():

@@ -5,7 +5,7 @@ namespace bloodpipe
 
 test "every code has an effect, an exit and a message" {
     let rows = REGISTRY
-    assert rows.len() == 45
+    assert rows.len() == 54
     for row in rows {
         assert !row.name.is_empty()
         assert row.code.name() == row.name
@@ -77,4 +77,21 @@ test "registry order puts the located warnings before the end-of-input ones" {
     assert Code.MissingApplicationStart.order() < Code.UnresolvedJob.order()
     assert Code.UnmatchedTaskStart.order() < Code.UntimedSuccess.order()
     assert Code.CorruptArchiveData.order() < Code.InputChanged.order()
+}
+
+test "slice 002's codes have their registry effects, exits and locations" {
+    for c in [Code.UnsafeDirectoryEntry, Code.DuplicateSegment, Code.AmbiguousOrder, Code.CorruptStream] {
+        assert c.error_exit() == 3
+        assert !c.is_partial()
+    }
+    for c in [Code.CompactedSource, Code.MissingSegment, Code.IsolatedSegment, Code.TruncatedStream, Code.CorruptStreamData] {
+        assert c.is_partial()
+        assert c.is_located()
+        assert c.error_exit() == 3
+    }
+    // Segment-located warnings sit after the line-located ones and before
+    // the end-of-input ones, so a tie at one line resolves to the record.
+    assert Code.LegacyAttemptId.order() < Code.CompactedSource.order()
+    assert Code.CorruptStreamData.order() < Code.MissingApplicationStart.order()
+    assert Code.UnsupportedCodec.message() == "This compression format is not supported."
 }

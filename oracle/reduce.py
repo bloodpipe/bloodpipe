@@ -148,20 +148,24 @@ ERRORS = {
     "USAGE": (2, "The command line is not valid. Run 'bloodpipe analyse --help' for usage."),
     "INPUT_NOT_FOUND": (3, "The input path does not exist."),
     "INPUT_UNREADABLE": (3, "The input cannot be read."),
-    "UNSUPPORTED_INPUT": (3, "The input must be one regular local file; directories, devices, "
-                             "standard input and URLs are not supported in this version."),
+    "UNSUPPORTED_INPUT": (3, "The input must be a regular local file or directory; devices, "
+                             "standard input and URLs are not supported."),
     "UNSUPPORTED_FORMAT": (3, "The input is not a JSON Lines Spark event log."),
-    "UNSUPPORTED_CODEC": (3, "Compressed event logs are not supported in this version; "
-                             "decompress the log first."),
+    "UNSUPPORTED_CODEC": (3, "This compression format is not supported."),
     "CODEC_CONFLICT": (3, "The file name and the content disagree about compression."),
     "UNSUPPORTED_ARCHIVE": (3, "The archive uses a ZIP feature this version does not support."),
     "UNSAFE_ARCHIVE_MEMBER": (3, "The archive holds a member with an unsafe name or type."),
+    "UNSAFE_DIRECTORY_ENTRY": (3, "The input directory holds a link or a special file; only regular "
+                                  "files are read."),
     "NESTED_ARCHIVE": (3, "The archive holds another archive; nested archives are not supported."),
     "AMBIGUOUS_ARCHIVE": (3, "The archive holds more than one event log; download or analyse "
                              "one application attempt at a time."),
-    "UNSUPPORTED_LAYOUT": (3, "The archive layout is not supported in this version; only one "
-                              "plain event file is."),
+    "UNSUPPORTED_LAYOUT": (3, "The input layout is not supported; give one event file, one rolling "
+                              "or rollover directory, or a ZIP holding one."),
+    "DUPLICATE_SEGMENT": (3, "The rolling log holds two files with the same segment number."),
+    "AMBIGUOUS_ORDER": (3, "The order of the log's parts cannot be determined from their contents."),
     "CORRUPT_ARCHIVE": (3, "The archive is damaged."),
+    "CORRUPT_STREAM": (3, "The compressed event data is damaged."),
     "NO_USABLE_EVENTS": (3, "The input holds no usable Spark listener events."),
     "MULTIPLE_APPLICATIONS": (3, "The input holds more than one application; analyse one "
                                  "application attempt at a time."),
@@ -187,6 +191,14 @@ WARNINGS = {
     "UNTESTED_VERSION": (False, True, "The Spark version is outside the tested matrix."),
     "LEGACY_ATTEMPT_ID": (False, True, "No record carries a stage attempt ID; every stage and "
                                        "task record was read as attempt 0."),
+    "COMPACTED_SOURCE": (True, True, "The rolling log starts from a compacted file, which may have "
+                                     "dropped events."),
+    "MISSING_SEGMENT": (True, True, "A segment of the rolling log is missing."),
+    "ISOLATED_SEGMENT": (True, True, "The input is one segment of a rolling log, read without the rest "
+                                     "of its directory."),
+    "TRUNCATED_STREAM": (True, True, "The compressed stream ends early; the last decoded data was read."),
+    "CORRUPT_STREAM_DATA": (True, True, "The compressed data is damaged after valid records; replay "
+                                        "stopped there."),
     "MISSING_APPLICATION_START": (True, False, "The application start is missing."),
     "MISSING_APPLICATION_END": (True, False, "The application end is missing."),
     "CONTRADICTORY_ENDPOINTS": (True, False, "An end time precedes its start time."),

@@ -1,0 +1,16 @@
+namespace bloodpipe
+
+// Placeholder until task T048 implements this codec behind its framing gate
+// (spec COD-06). Until then the codec is off and its signature refuses the
+// input with UNSUPPORTED_CODEC before any decoder is made.
+
+pub struct LzfStream {
+    pub decoded: u64 = 0
+    pub verified: u64 = 0
+}
+
+pub fn LzfStream.new(_max_out: u64) -> LzfStream { LzfStream {} }
+
+pub fn LzfStream.push(mut _s: LzfStream, _chunk: [u8], _sink: [u8] -> () fails E) -> Option<CodecFault> fails E { .Some(.Unsupported) }
+
+pub fn LzfStream.finish(mut _s: LzfStream) -> Option<CodecFault> { .Some(.Unsupported) }

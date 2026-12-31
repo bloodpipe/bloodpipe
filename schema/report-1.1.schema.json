@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bloodpipe/bloodpipe/schema/report-1.1.schema.json",
+  "$id": "https://github.com/haemodynamics/bloodpipe/schema/report-1.1.schema.json",
   "title": "Bloodpipe report, schema version 1.1: analyse envelope and its error variants",
   "description": "Bloodpipe's `analyse` and `diff` envelopes, schema version 1.1: 1.0 with the optional additions of slice 003 (specs/003-findings-and-diff/contracts/schema-1.1.md).",
   "type": "object",

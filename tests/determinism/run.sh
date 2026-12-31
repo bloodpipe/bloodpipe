@@ -20,12 +20,32 @@ done
 locales="C C.UTF-8 ${third}"
 
 under_pty() {
-  # A pseudo-terminal from Python's pty module, the same on macOS and Linux.
-  python3 -I -c 'import pty, sys; pty.spawn(sys.argv[1:])' "$@" < /dev/null
+  # A pseudo-terminal on stdin and stdout, stderr to /dev/null, the same on
+  # macOS and Linux. under_pty.py says why pty.spawn is not used.
+  python3 -I "$root/tests/determinism/under_pty.py" "$@" < /dev/null
+}
+
+# Keeps both outputs of a difference under tests/.out/determinism/failed and
+# reports where they first differ, so a failing CI log says what changed.
+failures=0
+differs() {
+  failures=$((failures + 1))
+  mkdir -p "$out/failed"
+  cp "$2" "$out/failed/$failures.ref"
+  cp "$3" "$out/failed/$failures.got"
+  echo "determinism: $1" >&2
+  echo "  ref $(wc -c < "$2" | tr -d ' ') bytes, got $(wc -c < "$3" | tr -d ' ') bytes: $(cmp "$2" "$3" 2>&1 | head -n 1)" >&2
+  fail=1
 }
 
 fail=0
 runs=0
+
+# The pty runner itself must pass a large document through byte for byte.
+python3 -I "$root/tests/determinism/check_under_pty.py" || {
+  echo "determinism: under_pty.py altered a document; the pty results below are not evidence" >&2
+  fail=1
+}
 for dir in "$root"/oracle/vectors/*/; do
   name=$(basename "$dir")
   input=$(python3 -I -c "import json,sys,os; s=json.load(open(sys.argv[1])); print(os.path.join(sys.argv[2], s.get('events','events.jsonl')))" "$dir/expected.json" "$dir" 2>/dev/null) || continue
@@ -43,18 +63,15 @@ for dir in "$root"/oracle/vectors/*/; do
             if [ "$tty" = no ]; then
               env -i PATH=/usr/bin:/bin LC_ALL="$loc" TZ="$tz" COLUMNS="$cols" "$bin" analyse $flag -- "$input" > "$got" 2>/dev/null
             else
-              # Inside the pty stdout and stderr share one terminal: keep stderr out.
               under_pty env -i PATH=/usr/bin:/bin LC_ALL="$loc" TZ="$tz" COLUMNS="$cols" TERM=xterm \
-                sh -c 'exec "$0" analyse $1 -- "$2" 2>/dev/null' "$bin" "$flag" "$input" \
-                | tr -d '\r' > "$got"
+                "$bin" analyse $flag -- "$input" > "$got"
             fi
             runs=$((runs + 1))
             if [ "$first" = 1 ]; then
               mv "$got" "$ref"
               first=0
             elif ! cmp -s "$ref" "$got"; then
-              echo "determinism: $name $mode differs under LC_ALL=$loc TZ=$tz COLUMNS=$cols tty=$tty" >&2
-              fail=1
+              differs "$name $mode differs under LC_ALL=$loc TZ=$tz COLUMNS=$cols tty=$tty" "$ref" "$got"
             fi
           done
         done
@@ -91,16 +108,14 @@ while read -r name base cand; do
               env -i PATH=/usr/bin:/bin LC_ALL="$loc" TZ="$tz" COLUMNS="$cols" "$bin" diff $flags -- "$base" "$cand" > "$got" 2>/dev/null
             else
               under_pty env -i PATH=/usr/bin:/bin LC_ALL="$loc" TZ="$tz" COLUMNS="$cols" TERM=xterm \
-                sh -c 'exec "$0" diff $1 -- "$2" "$3" 2>/dev/null' "$bin" "$flags" "$base" "$cand" \
-                | tr -d '\r' > "$got"
+                "$bin" diff $flags -- "$base" "$cand" > "$got"
             fi
             runs=$((runs + 1))
             if [ "$first" = 1 ]; then
               mv "$got" "$ref"
               first=0
             elif ! cmp -s "$ref" "$got"; then
-              echo "determinism: diff $name $mode differs under LC_ALL=$loc TZ=$tz COLUMNS=$cols tty=$tty" >&2
-              fail=1
+              differs "diff $name $mode differs under LC_ALL=$loc TZ=$tz COLUMNS=$cols tty=$tty" "$ref" "$got"
             fi
           done
         done
@@ -108,6 +123,6 @@ while read -r name base cand; do
     done
   done
 done < "$pairs"
-rm -rf "$out"
+[ "$fail" = 0 ] && rm -rf "$out"
 echo "determinism: $runs runs (vectors and diff pairs) under locales [$locales], 2 time zones, 2 widths, redirected and under a pty"
 exit $fail

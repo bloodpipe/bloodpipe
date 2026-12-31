@@ -7,6 +7,11 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
+The first release is 0.1.1. Version 0.1.0 is skipped and never released:
+test runs of the release workflow left permanent public build attestations on
+files named `bloodpipe-0.1.0-<target>.tar.gz`, so no released file may share
+that name. The release workflow refuses a `v0.1.0` tag.
+
 ### Added
 
 - `bloodpipe analyse PATH` reports where one Spark application attempt spent

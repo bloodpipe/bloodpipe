@@ -251,6 +251,24 @@ dry-run attestations already published cannot be withdrawn; with the tag check
 they no longer pass `install.sh` or the documented manual check, but a bare
 `gh attestation verify --repo haemodynamics/bloodpipe` still accepts them.
 
+**Owner decision, 31 December 2026: 0.1.0 is never released.** So that no
+released file shares a name with those attestations, the first release is
+**0.1.1**. The release workflow's preflight refuses a `v0.1.0` tag outright,
+and refuses to publish while `package.blood` and `main.blood` still say
+`0.1.0`. `CHANGELOG.md` records the skip.
+
+The source version itself moves to 0.1.1 as a step of release preparation,
+after slices 001b and 002 merge, not now. `0.1.0` appears as the tool version
+in 107 files on `main`: `main.blood`, `package.blood`, the reference reducer
+(`oracle/reduce.py`, `oracle/check.py`), every oracle expectation, the contract
+examples, the schema fixtures and two tests. Branch `002-rolling` edits 45 of
+those files, mostly on the same lines as its schema 1.2 change, and adds 14
+more; `001b-api` edits 3. A bump today would conflict with both branches,
+whereas one mechanical replacement after they merge does not. Until then, dry
+runs from `main` name their files `bloodpipe-0.1.0-dryrun.<run id>-<target>`,
+which never matches a release name, and the preflight check stops any
+release that would carry 0.1.0.
+
 ## Consequences
 
 - A compiler upgrade means changing `BLOOD_VERSION`, every

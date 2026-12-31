@@ -80,6 +80,12 @@ jobs:
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
           fail() { echo "::error::$*"; exit 1; }
+          # Owner decision (ADR 0001): 0.1.0 is never released, because dry
+          # runs left public attestations on files named bloodpipe-0.1.0-*.
+          # The first release is 0.1.1.
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" = v0.1.0 ]; then
+            fail "v0.1.0 is never released (ADR 0001); the first release is v0.1.1"
+          fi
           pkg=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' package.blood)
           const=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' main.blood)
           [ -n "$pkg" ] || fail "package.blood has no version"
@@ -91,7 +97,8 @@ jobs:
           case "$pkg" in *[!0-9A-Za-z.-]*) fail "version $pkg has characters outside [0-9A-Za-z.-]" ;; esac
           publish=false
           if [ "$EVENT" = push ] || [ "$DRY_RUN" = false ]; then
-            [ "$GITHUB_REF_TYPE" = tag ] || fail "publishing needs a tag ref; run the dry run on a branch, or push tag v$pkg"
+            [ "$GITHUB_REF_TYPE" = tag ] || fail "publishing needs a tag ref; run the dry run on a branch, or push the release's vX.Y.Z tag"
+            [ "$pkg" != 0.1.0 ] || fail "the source still says 0.1.0, which is never released; bump it to 0.1.1 first (ADR 0001)"
             publish=true
           fi
           if [ "$GITHUB_REF_TYPE" = tag ]; then

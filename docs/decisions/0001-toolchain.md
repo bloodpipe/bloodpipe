@@ -222,6 +222,35 @@ suites as a hard gate before anything is attested or published. That job is
 the only proof of the macOS 15.0 minimum; a second clean verify runs on
 `macos-26`.
 
+### Note, 31 December 2026: dry-run attestations are not release attestations
+
+The release workflow's dry runs attest their files so that the attestation
+path stays tested, and for a public repository those attestations are
+permanent and public in the Sigstore transparency log. Until this note, dry
+runs named their files exactly like a release, `bloodpipe-0.1.0-<target>.tar.gz`,
+and `install.sh` checked only the repository and the signing workflow. Anyone
+running `gh attestation verify` on a dry-run tarball therefore saw it attested
+by this repository's release workflow, although it was never released. Runs
+52940682285 to 52961009434 left such attestations for `0.1.0` files built from
+`refs/heads/main`.
+
+Both ends are now fixed:
+
+- `install.sh` passes `--source-ref refs/tags/v<version>` and
+  `--signer-workflow` to `gh attestation verify`, so only an attestation made
+  while the release workflow ran on that version's tag passes. The README's
+  manual check uses the same options.
+- Dry runs name their files `bloodpipe-<version>-dryrun.<run id>-<target>.tar.gz`
+  and keep attesting them. Only a publishing run on a tag produces
+  release-named files, and the publish job refuses anything else.
+
+The attest job tests the check on every run: it serves its own files on
+loopback and runs `install.sh --require-attestation`, which must refuse a dry
+run's branch attestation and accept a release's tag attestation. The `0.1.0`
+dry-run attestations already published cannot be withdrawn; with the tag check
+they no longer pass `install.sh` or the documented manual check, but a bare
+`gh attestation verify --repo haemodynamics/bloodpipe` still accepts them.
+
 ## Consequences
 
 - A compiler upgrade means changing `BLOOD_VERSION`, every

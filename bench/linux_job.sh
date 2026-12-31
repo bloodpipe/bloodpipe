@@ -5,11 +5,9 @@
 #
 #   1  the small real captures, and n100k plain, zstd, rolling and zstd21
 #   2  n1m and hot1m, plain, zstd and rolling
-#   3  n5m, Zstandard only
-#   4  n10m, Zstandard only
-#   5  hot10m, Zstandard only
 #
-# hot10m-over is macOS-only and never generated here. The job checks that the
+# Only the published cases are timed (brief, accepted changes of 31 December
+# 2026 on the scope of the published comparison): no 5M or 10M case runs here. The job checks that the
 # frozen commit in eval/agent/binary.json is in the clone and that no product
 # source differs between it and HEAD, builds that commit in its own git
 # worktree under bench/.out/ (so the harness at HEAD is never replaced), stops
@@ -37,10 +35,7 @@ group="${1:-}"
 case "$group" in
   1) cells="captures n100k:plain n100k:zstd n100k:rolling n100k:zstd21" ;;
   2) cells="n1m:plain n1m:zstd n1m:rolling hot1m:plain hot1m:zstd hot1m:rolling" ;;
-  3) cells="n5m:zstd" ;;
-  4) cells="n10m:zstd" ;;
-  5) cells="hot10m:zstd" ;;
-  *) echo "usage: bench/linux_job.sh GROUP (1 to 5) [--list]" >&2; exit 2 ;;
+  *) echo "usage: bench/linux_job.sh GROUP (1 or 2) [--list]" >&2; exit 2 ;;
 esac
 if [ "${2:-}" = "--list" ]; then
   for c in $cells; do echo "$c"; done

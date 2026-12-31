@@ -231,6 +231,20 @@ def bloodpipe_arms(e):
           "a real capture through analyse: %d %s" % (p.returncode, p.stderr[-300:]))
     check((r.get("log") or {}).get("decoded_bytes") == os.path.getsize(log), "the capture's decoded size is recorded")
 
+    # The stopping rule (R53): a cell with no verdict stops after 5 warm repetitions; a small capture
+    # well inside its 500 ms budget stops at 5 with the budget decided; each records why.
+    p = e.bp("tiny", "analyse", b, rec, "--reps", "10")
+    r = last()
+    st = r.get("stopping") or {}
+    check(len([x for x in r.get("repetitions") or [] if x.get("kind") == "warm"]) == 5 and st.get("warm_used") == 5 and
+          "no published verdict" in st.get("reason", "") and st.get("rule") == "R53 v1",
+          "a cell with no verdict stops at 5 and says why: %r" % st)
+    p = subprocess.run([sys.executable, "-I", RUN, "capture", log, "--name", "tiny-capture-2", "--bin", b,
+                        "--binary-record", rec, "--reps", "10", "--rehearsal"], capture_output=True, text=True, env=env)
+    st = last().get("stopping") or {}
+    check(st.get("warm_used") == 5 and "budget_time pass" in st.get("reason", ""),
+          "a small capture well inside 500 ms stops at 5 with its budget decided: %r" % st.get("reason"))
+
     p = e.bp("tiny", "diff", b, rec, "--candidate", "tiny2", "--reps", "0")
     r = last()
     x = (r.get("repetitions") or [{}])[0]

@@ -70,6 +70,15 @@ def reps(first, warm, make, states=None, accepted=None, session="final", day="20
     return out
 
 
+def stop(r, reason=None):
+    """The stopping record bench/run.py writes (contracts/stopping-rule.md)."""
+    k = len([x for x in r["repetitions"] if x["kind"] == "warm"])
+    r["stopping"] = {"rule": "R53 v1", "min_warm": 5, "max_warm": 10, "warm_used": k,
+                     "reason": reason or ("maximum of 10 warm repetitions reached" if k == 10 else
+                                          "every verdict decided after %d warm repetitions: budget_time pass" % k)}
+    return r
+
+
 def base(arm, case, variant, session="final", host_match=True, host_record="macos-reference.json", host=None):
     return {"format": 2, "arm": arm, "case": case, "variant": variant, "session": session,
             "host": dict(host or PIN, free_bytes=1, load_1m=0.4), "host_record": host_record, "host_match": host_match,
@@ -83,7 +92,7 @@ def shs(case, variant, config, first_s, warm_s, jvm_first, jvm_warm, **kw):
     r["repetitions"] = reps(vals[0], vals[1:], lambda v: {
         "listed_s": round(v[0] * 0.7, 3), "first_answer_s": v[0], "all_answers_s": round(v[0] + 0.4, 3),
         "warm_ms": {}, "memory": {"jvm_peak_rss_bytes": v[1], "tree_peak_rss_bytes": v[1] + 4096}}, **kw)
-    return r
+    return stop(r)
 
 
 def api(case, variant, q04_first, q04_warm, peak_first, peak_warm, **kw):
@@ -98,7 +107,7 @@ def api(case, variant, q04_first, q04_warm, peak_first, peak_warm, **kw):
                 "scratch_left_bytes": 0, "exit": exit_, "all_queries_wall_ms": v[0] + 180.0}
     vals = list(zip([q04_first] + list(q04_warm), [peak_first] + list(peak_warm)))
     r["repetitions"] = reps(vals[0], vals[1:], make, **kw)
-    return r
+    return stop(r)
 
 
 def analyse(case, variant, wall_first, wall_warm, peak, exit_=0, scratch=8192, decoded=None, **kw):
@@ -114,7 +123,7 @@ def analyse(case, variant, wall_first, wall_warm, peak, exit_=0, scratch=8192, d
     if peaks:
         for rp, p in zip(r["repetitions"], peaks):
             rp["peak_rss_bytes"] = p
-    return r
+    return stop(r)
 
 
 def single(arm, case, variant, state, exit_, **extra):
@@ -217,21 +226,20 @@ def unit_checks():
           "a capture under 5 MiB: 500 ms passes, memory is not budgeted")
     check(budget(analyse("fx1-4.1.4-plain", "plain", 100.0, [501.0] * 10, 50 * MIB, decoded=4 * MIB)) == "miss",
           "a capture under 5 MiB: 501 ms misses")
-    c = report.cell_summary(analyse("n5m", "zstd", 1000.0, [900000.0] * 10, 300 * MIB))
-    check(c["budget"] == "complete_or_limit" and c["outcome"] == "completed", "n5m completing: %r" % c)
-    c = report.cell_summary(single("bloodpipe-analyse", "n10m", "plain", "failed_validation", 6))
-    check(c["budget"] == "complete_or_limit" and c["outcome"] == "limit",
-          "n10m ending with exit 6 and no scratch left is a documented limit: %r %r" % (c["budget"], c["outcome"]))
-    c = report.cell_summary(single("bloodpipe-api", "hot10m", "zstd", "failed", -9))
-    check(c["outcome"] == "miss", "a crash at 10M is a miss: %r" % c["outcome"])
-    c = report.cell_summary(single("bloodpipe-analyse", "n10m", "zstd", "failed_validation", 6, scratch_left_bytes=10))
-    check(c["outcome"] == "miss", "a limit that leaves scratch behind is a miss")
-    c = report.cell_summary(analyse("hot10m-over", "plain", 1000.0, [1000.0] * 10, 200 * MIB, exit_=6))
-    check(c["budget"] == "pass", "hot10m-over: validated exit 6 on every repetition passes: %r" % c["budget"])
-    c = report.cell_summary(analyse("hot10m-over", "plain", 1000.0, [1000.0] * 10, 200 * MIB, exit_=0))
-    check(c["budget"] == "miss", "hot10m-over: exit 0 misses even if marked validated")
-    c = report.cell_summary(single("bloodpipe-analyse", "hot10m-over", "plain", "failed_validation", 0))
-    check(c["budget"] == "not_full_protocol", "hot10m-over: a failed first run is not full protocol")
+    # Full protocol under the stopping rule: 5 to 10 warm repetitions, fewer than 10 only when decided.
+    c = report.cell_summary(analyse("n100k", "plain", 1000.0, [1000.0] * 5, 100 * MIB))
+    check(c["full_protocol"] is True and c["budget"] == "pass", "5 warm repetitions with every verdict decided: %r" % c)
+    r = analyse("n100k", "plain", 1000.0, [1000.0] * 7, 100 * MIB)
+    stop(r, "undecided: budget_time")
+    check(report.cell_summary(r)["full_protocol"] is False, "7 warm repetitions without a decided stop are not enough")
+    r = analyse("n100k", "plain", 1000.0, [1000.0] * 4, 100 * MIB)
+    check(report.cell_summary(r)["full_protocol"] is False, "4 warm repetitions are never enough")
+    r = analyse("n100k", "plain", 1000.0, [1000.0] * 10, 100 * MIB)
+    del r["stopping"]
+    check(report.cell_summary(r)["full_protocol"] is False, "a cell without its stopping record is not full protocol")
+    r = analyse("n100k", "plain", 1000.0, [1000.0] * 6, 100 * MIB)
+    r["stopping"]["warm_used"] = 5
+    check(report.cell_summary(r)["full_protocol"] is False, "a stopping record that disagrees with the runs")
     c = report.cell_summary(api("n100k", "plain", 100.0, [100.0] * 10, MIB, [MIB] * 10))
     check(c["budget"] is None, "api has no budget row below 5M")
 
@@ -272,10 +280,8 @@ def e2e_checks(tmp):
                                                     180 * MIB)),
         write_run(runs, "20270105T060000Z", analyse("n1m", "zstd", 30000.0, spread10(50000.0, 61000.0, 70000.0),
                                                     180 * MIB)),
-        write_run(runs, "20270106T010000Z", _shs_failed("n5m", "zstd")),
-        write_run(runs, "20270106T020000Z", shs("n5m", "zstd", "disk", 900.0, [880.0] * 10, 1900 * MIB, [1900 * MIB] * 10)),
-        write_run(runs, "20270106T030000Z", analyse("n5m", "zstd", 300000.0, [290000.0] * 10, 300 * MIB)),
-        write_run(runs, "20270106T040000Z", single("bloodpipe-analyse", "n10m", "plain", "failed_validation", 6)),
+        write_run(runs, "20270106T010000Z", _shs_failed("hot1m", "zstd")),
+        write_run(runs, "20270106T020000Z", shs("hot1m", "zstd", "disk", 90.0, [88.0] * 10, 1900 * MIB, [1900 * MIB] * 10)),
         write_run(runs, "20270106T050000Z", _diff()),
         write_run(runs, "20270106T060000Z", _ref()),
     ]
@@ -305,16 +311,15 @@ def e2e_checks(tmp):
     check(bool(sent) and sent.group(1) == "1.50" and sent.group(2) == "0.150",
           "the 'On this machine' sentence carries the medians with raw links: %r" % (sent and sent.groups(),))
     order = [b.find(x) for x in ("Mac14,2", "On this machine, for the", "### Section 14 budgets",
-                                 "### 5M and 10M", "### Misses and limits")]
+                                 "### Misses and limits")]
     check(all(x >= 0 for x in order) and order == sorted(order), "the block's sections are in the contract's order: %r" % order)
     check("docs/limitations.md" in b, "misses link docs/limitations.md")
     check(re.search(r"\| 1-million-task Zstandard log \|.*\| miss \|", b) is not None, "a budget miss is published as miss")
     check(re.search(r"\| 1-million-task plain log \|.*\| pass \|", b) is not None, "a budget pass is published")
-    check("RESOURCE_LIMIT" in b and "10-million-task plain log" in b, "the 10M limit is reported as capability")
-    cap = b[b.find("### 5M and 10M"):b.find("### Misses")]
-    check("failed" in cap and "disk" in cap, "the History Server's 5M outcome is given per configuration")
+    check("5M and 10M" not in b.split("### Misses")[0] and "tested, not timed" in b and "RESOURCE_LIMIT" in b,
+          "no 5M or 10M section; the ceilings are stated as tested, not timed")
     comp = b[b.find("On this machine, for the"):b.find("### Section 14")]
-    check("5-million" not in comp, "no ratio row where the History Server failed in memory")
+    check("single-stage Zstandard" not in comp, "no ratio row where the History Server failed in memory")
     check("Linux" not in b and "linux" not in b, "no Linux section when bench/results/linux.md is absent")
     low = b.lower()
     for phrase in FORBIDDEN:
@@ -328,7 +333,15 @@ def e2e_checks(tmp):
                 if re.search(r"\d", cell) and not re.fullmatch(r"[0-9.]+|pass|miss|n/a|≤ .*", cell):
                     check("](bench/results/raw/" in cell, "figure without a raw link: %r in %r" % (cell, line))
     nat = read(native)
-    check("disk" in nat and "880.0 s" in nat, "native.md prints the disk-store cell's figures")
+    check("disk" in nat and "88.0 s" in nat, "native.md prints the disk-store cell's figures")
+    check("Why it stopped" in nat and "maximum of 10 warm repetitions reached" in nat,
+          "native.md reports each cell's warm repetitions and why it stopped")
+    untimed = os.path.join(tmp, "untimed")
+    os.makedirs(untimed)
+    f5 = write_run(untimed, "20270107T010000Z", analyse("n5m", "zstd", 300000.0, [290000.0] * 10, 300 * MIB))
+    p5 = run("--final", f5, "--root", make_root(os.path.join(tmp, "u")), "--out", os.path.join(tmp, "u5.md"))
+    check(p5.returncode == 2 and "not published" in p5.stderr + p5.stdout,
+          "a 5M or 10M timing file is refused for publication: %d %s" % (p5.returncode, p5.stderr[-200:]))
     check("](raw/" in nat, "native.md links raw files relative to itself")
     check(re.search(r"\| 100,000-task plain log against `n1m` \|.*\| pass \|", nat) is not None,
           "native.md judges diff's peak against SO-23 (larger analyse peak plus 8 MiB passes)")

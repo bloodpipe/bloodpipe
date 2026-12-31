@@ -11,6 +11,8 @@ the disk store after an in-memory failure, if free space allows), Bloodpipe
 probe and, where it is measured, the parser; then the diff pairs, the small
 real captures, the level-21 capture, and the scripted eval/run.py arms.
 Each variant is generated just before its cells and deleted after them.
+Every cell has one first run and 5 to 10 warm repetitions under the stopping
+rule fixed in bench/stopping.py (research R53), which run.py applies.
 
 The idle gate and the host-record check run inside bench/run.py before every
 repetition. A host mismatch (run.py exit 3) stops the session: the owner
@@ -37,18 +39,14 @@ OUT = os.environ.get("BLOODPIPE_BENCH_OUT") or os.path.join(HERE, ".out")
 FINAL = os.path.join(OUT, "final")
 PY = [sys.executable, "-I"]
 
-CASES = [  # small to large (R51)
+CASES = [  # small to large (R51); the published cases only (n5m, n10m, hot10m and hot10m-over are untimed)
     ("n100k", ["plain", "zstd", "rolling", "zstd21"]),
     ("n1m", ["plain", "zstd", "rolling"]),
     ("hot1m", ["plain", "zstd", "rolling"]),
-    ("n5m", ["plain", "zstd", "rolling"]),
-    ("n10m", ["plain", "zstd", "rolling"]),
-    ("hot10m", ["plain", "zstd", "rolling"]),
-    ("hot10m-over", ["plain"]),
 ]
 # Case pairs for `diff`'s peak RSS (slice 003 SO-23), Zstandard to keep disk use small.
-DIFF_PAIRS = [("n100k", "n1m"), ("n1m", "hot1m"), ("n10m", "hot10m")]
-LIMIT_CASES = {"hot10m-over"}   # analyse only: it must end with RESOURCE_LIMIT, exit 6.
+DIFF_PAIRS = [("n100k", "n1m"), ("n1m", "hot1m")]
+LIMIT_CASES = set()   # The over-ceiling case is an untimed check (T037), never part of the final session.
 EXIT_HOST_MISMATCH = 3
 EXIT_MEMORY_FAILED = 4
 MIN_STORE_BYTES = 1 << 30
@@ -295,13 +293,15 @@ def main(argv):
     ap.add_argument("--rehearsal", action="store_true", help="record the idle gate without refusing; never published")
     ap.add_argument("--resume", action="store_true", help="continue the session in bench/.out/final/")
     ap.add_argument("--only", default=None, help="comma-separated cases (rehearsals only)")
-    ap.add_argument("--reps", type=int, default=None, help="warm repetitions (rehearsals only; default 10)")
+    ap.add_argument("--reps", type=int, default=None,
+                    help="the most warm repetitions (rehearsals only; default 10, with the stopping rule from the 5th)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--dry-run-seconds", type=int, default=600)
     ap.add_argument("--list", action="store_true", help="print the plan and exit")
     a = ap.parse_args(argv)
     if (a.only or a.reps is not None) and not a.rehearsal and not a.list:
-        sys.exit("--only and --reps are for rehearsals: the final session runs the full protocol (E4)")
+        sys.exit("--only and --reps are for rehearsals: the final session runs every cell with up to 10 warm "
+                 "repetitions under the stopping rule")
     only = set(a.only.split(",")) if a.only else None
     if a.list:
         for sid, _, _ in plan(only):

@@ -4,8 +4,8 @@
 #
 # Runs final.sh against stub arms, a stub generator, a stub idle gate and a
 # stub lock check, all of which record their calls, and checks: the order
-# (cases small to large; per case plain, Zstandard, rolling, then zstd21 for
-# n100k; per variant the History Server, Bloodpipe api, Bloodpipe analyse,
+# (the timed cases n100k, n1m and hot1m only, small to large; per case plain,
+# Zstandard, rolling, then zstd21 for n100k; per variant the History Server, Bloodpipe api, Bloodpipe analyse,
 # the reference parser); each variant generated before and deleted after its
 # cells; the disk store run only after an in-memory failure and only with
 # enough free space; the session stopping on a host mismatch; resumption
@@ -101,13 +101,13 @@ if mode == "full":
     for arm, case, v in seq:
         if arm == "gen" and case not in cases:
             cases.append(case)
-    if cases != ["n100k", "n1m", "hot1m", "n5m", "n10m", "hot10m", "hot10m-over"]:
-        errs.append("case order %r" % cases)
+    if cases != ["n100k", "n1m", "hot1m"]:
+        errs.append("case order %r: only n100k, n1m and hot1m are timed" % cases)
     order = [(c, v) for a, c, v in seq if a == "gen" and c == "n100k"]
     if [v for _, v in order[:4]] != ["plain", "zstd", "rolling", "zstd21"]:
         errs.append("n100k variant order %r" % order)
-    if [v for a, c, v in seq if a == "gen" and c == "hot10m-over"] != ["plain"]:
-        errs.append("hot10m-over must be plain only")
+    if any(c in ("n5m", "n10m", "hot10m", "hot10m-over") for a, c, v in seq):
+        errs.append("a 5M or 10M case in the final session")
     i = seq.index(("gen", "n1m", "zstd"))
     block = [a for a, c, v in seq[i + 1:i + 5]]
     if block != ["shs-memory", "bloodpipe-api", "bloodpipe-analyse", "ref-parser-probe"] and \
@@ -206,7 +206,7 @@ if again:
 if sb and sb[0] != sa[-1]:
     errs.append("the interrupted step did not resume first: %r vs %r" % (sb[0][:4], sa[-1][:4]))
 full = steps(b)
-if not any(s[0] == "gen" and s[1] == "hot10m-over" for s in full):
+if not any(s[0] == "run" and s[1] == "bloodpipe" and "diff" in s and "hot1m" in s for s in full):
     errs.append("the resumed session did not finish")
 for e in errs:
     print("FAIL: " + e)

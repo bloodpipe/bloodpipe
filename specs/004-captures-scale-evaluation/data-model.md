@@ -56,14 +56,18 @@ Per repetition, inside the run's `results.json` (HST-02 to HST-04; [contracts/id
 
 ## CellSummary
 
-Produced by `bench/report.py` from runs: per host, arm, case, variant and configuration, the first run, the median and range of the ten warm repetitions, counts of validated, failed and incomplete repetitions, and the verdicts:
+Produced by `bench/report.py` from runs: per host, arm, case, variant and configuration, the first run, the median and range of the warm repetitions (5 to 10, under the stopping rule), the warm repetitions used and why the cell stopped, counts of validated, failed and incomplete repetitions, and the verdicts:
 
 | Verdict | Rule | Source |
 | --- | --- | --- |
-| `budget` | `pass` or `miss` against section 14's row for the case (time and peak RSS), or `complete_or_limit` for 5M and 10M. | SCL-07, SCL-08. |
+| `budget` | `pass` or `miss` against section 14's row for the case (time and peak RSS); `n100k`, `n1m`, `hot1m` and the small captures only. | SCL-07. |
 | `criterion_6` | `pass` when Bloodpipe `api` Q04 median ≤ History Server first-answer median ÷ 10. | SHC-07. |
 | `criterion_7` | `pass` when Bloodpipe `api` peak RSS median ≤ History Server JVM peak median ÷ 4. | SHC-07. |
-| `full_protocol` | True when the first run and ten warm repetitions all validated. Verdicts are printed only when true; otherwise `not_full_protocol`. | Section 14. |
+| `full_protocol` | True when the first run and every one of its K warm repetitions validated, 5 ≤ K ≤ 10, and the stopping record agrees: K is 10, or the rule decided every verdict, or the cell has none ([contracts/stopping-rule.md](./contracts/stopping-rule.md)). Verdicts are printed only when true; otherwise `not_full_protocol`. | Section 14; brief, accepted changes of 31 December 2026 (later). |
+
+## StoppingRecord
+
+Per cell, `stopping` in `results.json` ([contracts/stopping-rule.md](./contracts/stopping-rule.md); research R53): `rule` (`R53 v1`), `min_warm`, `max_warm`, `bootstrap_resamples`, `level`, `rss_margin`, `cell_key`, `warm_used`, `reason`, `verdicts` and `last_evaluation` (each verdict's statistic, interval and decision).
 
 ## CompatibilityRow
 

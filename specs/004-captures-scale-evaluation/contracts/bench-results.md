@@ -13,12 +13,14 @@ This contract extends the `results.json` format of `bench/run.py` (see `bench/RE
 | `session` | The final session's ID and progress-file entry, or `rehearsal`. |
 | `repetitions[].idle` | The repetition's idle record ([contracts/idle-gate.md](./idle-gate.md)). |
 | `repetitions[].state` | The terminal value of `data-model.md` `BenchmarkRun.state`: `validated`, `failed_validation`, `failed` or `incomplete`. |
+| `started_utc` | When the cell started, to the microsecond. |
+| `stopping` | The cell's stopping record: the warm repetitions used and why it stopped ([contracts/stopping-rule.md](./stopping-rule.md)). |
 
 ## Bloodpipe arms
 
 `bloodpipe-api`: per repetition, ten processes, Q04 first; per process the wall time from launch to exit, peak RSS from `/usr/bin/time`, the scratch high-water mark of its private `TMPDIR`, leftovers, exit status and the validation result against the History Server's validated answer (`bench/.out/answers/<case>-<variant>.json`). The repetition's peak RSS is the largest over its ten processes.
 
-`bloodpipe-analyse`: per repetition, one `analyse PATH --json` process with the same measurements, validated against `expected.json`'s counts. `hot10m-over` validates exit 6 with `RESOURCE_LIMIT` and an empty scratch directory instead.
+`bloodpipe-analyse`: per repetition, one `analyse PATH --json` process with the same measurements, validated against `expected.json`'s counts. In the untimed ceiling check (task T037), `hot10m-over` validates exit 6 with `RESOURCE_LIMIT` and an empty scratch directory instead; that check is never published as a timing.
 
 `bloodpipe-diff`: one `diff BASELINE CANDIDATE --json` process per case pair, recording peak RSS, the two sides' `analyse` peaks and exit status, judged against slice 003's SO-23 rule; no timing verdict.
 
@@ -28,15 +30,14 @@ This contract extends the `results.json` format of `bench/run.py` (see `bench/RE
 
 ## Summaries and verdicts
 
-`bench/report.py` produces cell summaries ([data-model.md](../data-model.md#cellsummary)) only from `validated` repetitions with `host_match` true. Section 14's budgets are applied as follows:
+`bench/report.py` produces cell summaries ([data-model.md](../data-model.md#cellsummary)) only from `validated` repetitions with `host_match` true and an accepted idle record. Each cell has one first run and 5 to 10 warm repetitions under the stopping rule ([contracts/stopping-rule.md](./stopping-rule.md)); a cell is full protocol when that rule's conditions hold, and its medians and ranges are over all its warm repetitions. Only `n100k`, `n1m`, `hot1m` and the small real captures are timed and published (brief, accepted changes of 31 December 2026 on the scope of the published comparison); `bench/report.py` refuses a timing file for `n5m`, `n10m`, `hot10m` or `hot10m-over`, whose ceilings are tested, untimed, by task T037. Section 14's budgets are applied as follows:
 
 | Case | Budget | Measured on |
 | --- | --- | --- |
 | Each committed real capture under 5 MiB decoded | Median ≤ 500 ms. | `bloodpipe-analyse`. |
 | `n100k` | Median ≤ 5 s, peak RSS ≤ 192 MiB. | `bloodpipe-analyse`, each variant. |
 | `n1m`, `hot1m` | Median ≤ 60 s, peak RSS ≤ 256 MiB. | `bloodpipe-analyse`, each variant. |
-| `n5m`, `n10m`, `hot10m` | Complete or documented resource error, no crash; scratch disclosed. | `bloodpipe-analyse` and `bloodpipe-api`. |
-| `hot10m-over` | Exit 6, `RESOURCE_LIMIT`, no scratch left. | `bloodpipe-analyse`. |
+
 
 Gate 2's criteria 6 and 7 apply to every case and variant where `shs-native` (configuration `memory`) and `bloodpipe-api` both have full-protocol cells. A disk-store cell gets its figures printed and no ratio verdict.
 

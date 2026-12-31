@@ -165,16 +165,27 @@ def git_source_checks(tmp):
     open(os.path.join(up, "parser.py"), "w").write("print('two')\n")
     g("commit", "-qam", "two")
     url = "file://" + up
-    got = F.git_source(url, c1, t1, os.path.join(tmp, "src-ok"))
+    # The test's own upstream is a local file: URL; the offline switch the test run may set is for the network.
+    old = os.environ.pop("BLOODPIPE_OFFLINE", None)
+    try:
+        got = F.git_source(url, c1, t1, os.path.join(tmp, "src-ok"))
+    finally:
+        if old is not None:
+            os.environ["BLOODPIPE_OFFLINE"] = old
     check(got == t1 and open(os.path.join(tmp, "src-ok", "parser.py")).read() == "print('one')\n",
           "git_source must check out exactly the pinned commit, not the branch head")
-    for label, commit, tree in (("a tree other than the lock's", c1, "0" * 40),
-                                ("an abbreviated SHA", c1[:12], t1)):
-        try:
-            F.git_source(url, commit, tree, os.path.join(tmp, "src-" + label.split()[1]))
-            check(False, "git_source must refuse %s" % label)
-        except F.Refused:
-            pass
+    old = os.environ.pop("BLOODPIPE_OFFLINE", None)
+    try:
+        for label, commit, tree in (("a tree other than the lock's", c1, "0" * 40),
+                                    ("an abbreviated SHA", c1[:12], t1)):
+            try:
+                F.git_source(url, commit, tree, os.path.join(tmp, "src-" + label.split()[1]))
+                check(False, "git_source must refuse %s" % label)
+            except F.Refused as e:
+                check("OFFLINE" not in str(e), "%s refused for the wrong reason: %s" % (label, e))
+    finally:
+        if old is not None:
+            os.environ["BLOODPIPE_OFFLINE"] = old
     old = os.environ.get("BLOODPIPE_OFFLINE")
     os.environ["BLOODPIPE_OFFLINE"] = "1"
     try:

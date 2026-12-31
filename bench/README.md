@@ -50,6 +50,12 @@ The cases are:
 | `hot10m` | 10,000,000 | One stage holds every attempt. | About 44 GiB (estimate). |
 | `hot10m-over` | 10,000,001 | `hot10m`'s plan, from the same seed, plus one successful task in the same stage. Plain only. | About 44 GiB (estimate). |
 
+Only `n100k`, `n1m` and `hot1m` (every variant) are timed and published, for
+both tools (brief, accepted changes of 31 December 2026 on the scope of the
+published comparison). `n5m`, `n10m`, `hot10m` and `hot10m-over` are generated
+only for untimed ceiling checks, and no figure from them is a performance
+figure; `report.py` refuses to publish one.
+
 The 10M cases sit exactly at section 13's ceiling of 10 million distinct task
 attempts; `hot10m-over` passes it by one, so Bloodpipe must end it with
 `RESOURCE_LIMIT`, exit 6. For every case the generator counts the task starts
@@ -329,8 +335,17 @@ out of every summary. If the first run fails, the arm stops.
 
 ### Repetitions and statistics
 
-Each arm records one first run and ten warm repetitions. Summaries give the
-first run on its own and the median and range of the ten. Throughput is decoded
+Each cell records one first run, then 5 to 10 warm repetitions. From the 5th,
+before each next one, the stopping rule in `stopping.py` (research R53,
+[`contracts/stopping-rule.md`](../specs/004-captures-scale-evaluation/contracts/stopping-rule.md))
+ends the cell when every verdict it contributes to is decided: a budget when
+the 95% bootstrap interval of the median lies wholly on one side of it,
+criteria 6 and 7 when the interval of the ratio of medians does, and a peak
+budget when the largest peak is already over it or at most 90% of it. A
+History Server memory cell always runs 10, because the Bloodpipe cell it is
+compared with runs after it; a cell with no verdict stops at 5. Each
+`results.json` records `stopping`: the warm repetitions used and why. Summaries
+give the first run on its own and the median and range of the warm runs. Throughput is decoded
 bytes and terminal attempts per second of the first answer. Every run records
 the load average before it starts; on a busy host, compare medians and ranges,
 and rerun before quoting a number.
@@ -400,7 +415,8 @@ The comparison is narrower than it looks:
 ## Honesty rules
 
 - No claim without the full protocol: the same generated log, validated
-  answers, one first run and ten warm repetitions, and the host facts.
+  answers, one first run and 5 to 10 warm repetitions under the stopping rule,
+  and the host facts.
 - Publish the raw data: every `results.json` behind a published table goes to
   `results/raw/`, and the tables are produced from it by `report.py`.
 - Publish every result, including losses, failures and runs that failed

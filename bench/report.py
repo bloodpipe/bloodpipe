@@ -70,7 +70,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 MIB = 2**20
 BEGIN, END = "<!-- performance:begin -->", "<!-- performance:end -->"
-FULL_WARM = 10
+FULL_WARM = 10     # the most warm repetitions (research R53)
+MIN_WARM = 5       # the fewest; between them, the stopping rule decides (bench/stopping.py)
+# Brief, accepted changes of 31 December 2026 on the scope of the published comparison: these cases are
+# tested for their ceilings but never timed or published, for either tool.
+UNTIMED = ("n5m", "n10m", "hot10m", "hot10m-over")
+CEILINGS_SENTENCE = ("The 10-million-task ceiling and the 4 GiB scratch limit are tested, not timed: `hot10m-over` "
+                     "must end with `RESOURCE_LIMIT`, and no figure from the 5M or 10M logs is a performance figure; "
+                     "see %s.")
 
 # Phrases the generated text may never contain (readme-performance.md "What it may not say").
 FORBIDDEN = ("faster than", "slower than", "speed-up", "speedup", "speed up", "times faster", "x faster",
@@ -283,6 +290,23 @@ def stats(vals):
     return {"n": len(vals), "median": statistics.median(vals), "min": min(vals), "max": max(vals)}
 
 
+def full_protocol(r, reps, okreps, first, warm):
+    """One validated first run, then 5 to 10 contiguous validated warm repetitions whose count the stopping
+    rule recorded: fewer than 10 only when it decided every verdict, or the cell had none (contracts/stopping-rule.md)."""
+    if first is None:
+        return False
+    k = len([x for x in reps if x.get("kind") == "warm"])
+    if not (MIN_WARM <= k <= FULL_WARM) or len(warm) != k or not all(i in okreps for i in range(1 + k)):
+        return False
+    st = r.get("stopping") or {}
+    if not st.get("rule") or st.get("warm_used") != k:
+        return False
+    reason = st.get("reason") or ""
+    if k == FULL_WARM:
+        return True
+    return reason.startswith("every verdict decided") or reason.startswith("no published verdict")
+
+
 def cell_summary(r, linux=False):
     """data-model.md CellSummary for one format-2 run file."""
     arm = r["arm"]
@@ -303,9 +327,8 @@ def cell_summary(r, linux=False):
          "first": {m: (g(first) if first else None) for m, g, _, _ in metrics},
          "warm": {m: stats([g(x) for x in warm]) for m, g, _, _ in metrics},
          "largest": {m: stats([g(x) for x in ok]) for m, g, _, _ in metrics}}
-    c["full_protocol"] = (first is not None and len(warm) >= FULL_WARM and
-                          all(i in okreps for i in range(1 + FULL_WARM)) and
-                          not any(x.get("kind") == "warm" and x.get("rep") not in okreps for x in reps))
+    c["stopping"] = r.get("stopping") or {}
+    c["full_protocol"] = full_protocol(r, reps, okreps, first, warm)
     rule = budget_rule(arm, r.get("case"), (r.get("log") or {}).get("decoded_bytes"))
     c["budget_rule"] = rule
     c["budget"], c["outcome"] = None, None
@@ -509,6 +532,9 @@ def cell_key(c):
 def summarise_all(runs, linux=False):
     cells, seen = [], {}
     for r in runs:
+        if r.get("case") in UNTIMED:
+            raise Refused("%s is not published: the 5M and 10M logs are tested for their ceilings, never timed "
+                          "(brief, accepted changes of 31 December 2026): %s" % (r.get("case"), r.get("_path")))
         c = cell_summary(r, linux)
         c["_run"] = r
         k = cell_key(c) + ((session_id(r),) if linux else ())
@@ -689,11 +715,12 @@ def misses(cells, ctx, limitations):
             items.append("The History Server has no in-memory cell for the %s, so no criterion 6 or 7 verdict is "
                          "stated for it." % lab)
     lim = link("docs/limitations.md", limitations)
+    ceilings = CEILINGS_SENTENCE % lim
     if not items:
         return ["The final session recorded no miss, limit or cell short of the full protocol. %s records "
-                "Bloodpipe's other limits." % lim]
+                "Bloodpipe's other limits." % lim, "", ceilings]
     return ["Every miss, limit and cell short of the full protocol in the final session is listed below; %s records "
-            "what each means for users:" % lim, ""] + ["- " + x for x in items]
+            "what each means for users:" % lim, ""] + ["- " + x for x in items] + ["", ceilings]
 
 
 def every_cell(cells, ctx):
@@ -709,10 +736,14 @@ def every_cell(cells, ctx):
                          link(fval(first, unit), ctx.raw(c)) if first is not None else "n/a",
                          link(fval(w["median"], unit), ctx.raw(c)) if w else "n/a",
                          link("%s to %s" % (fval(w["min"], unit), fval(w["max"], unit)), ctx.raw(c)) if w else "n/a",
-                         link(counts_text(c), ctx.raw(c)), "yes" if c["full_protocol"] else "no"])
+                         link(counts_text(c), ctx.raw(c)), "yes" if c["full_protocol"] else "no",
+                         str(c["stopping"].get("warm_used", "n/a")),
+                         (c["stopping"].get("reason") or "not recorded").replace("|", "/")])
     return ["The table below gives, for every cell, the first run and the median and range of the warm repetitions, "
-            "from summarised runs only:", ""] + table(
-        ["Log", "Arm", "Store", "Measure", "First run", "Warm median", "Warm range", "Runs", "Full protocol"], rows)
+            "from summarised runs only, with how many warm repetitions the stopping rule (research R53) used and "
+            "why it stopped:", ""] + table(
+        ["Log", "Arm", "Store", "Measure", "First run", "Warm median", "Warm range", "Runs", "Full protocol",
+         "Warm repetitions", "Why it stopped"], rows)
 
 
 def diff_section(cells, ctx):
@@ -770,7 +801,6 @@ def readme_block(cells, runs, pin, ctx, host_link, limitations, method, linux_li
              "### History Server and Bloodpipe `api`", ""]
     lines += comparison(cells, ctx)
     lines += ["", "### Section 14 budgets for `analyse`", ""] + budgets(cells, ctx)
-    lines += ["", "### 5M and 10M logs", ""] + large(cells, ctx)
     lines += ["", "### Misses and limits", ""] + misses(cells, ctx, limitations)
     if linux_lines:
         lines += ["", "### Secondary figures: Linux x86-64, not pinned hardware", ""] + linux_lines
@@ -786,7 +816,6 @@ def native_md(cells, runs, pin, ctx, host_link, limitations, method):
              "## History Server and Bloodpipe `api`", ""]
     lines += comparison(cells, ctx)
     lines += ["", "## Section 14 budgets for `analyse`", ""] + budgets(cells, ctx)
-    lines += ["", "## 5M and 10M logs", ""] + large(cells, ctx)
     lines += ["", "## Misses and limits", ""] + misses(cells, ctx, limitations)
     lines += ["", "## Every cell", ""] + every_cell(cells, ctx)
     lines += ["", "## Peak memory of `diff`", ""] + diff_section(cells, ctx)

@@ -2,17 +2,18 @@
 
 **Feature directory**: `specs/004-captures-scale-evaluation` (on `main`) | **Date**: 2026-12-31 | **Spec**: [spec.md](./spec.md)
 
-**Governing revision**: `docs/brief.md` revision 1.0 with every accepted change through 31 December 2026, including the utility evaluation in place of pilots (SC-01, SC-06 and T22 replaced), the History Server direction with `docs/utility-gate-2.md`, the release channels, and **"Accepted change, 31 December 2026 (owner decision on the History Server comparison, sections 14 and utility gate 2)"**: the comparison runs last on an idle machine (one-minute load at most 1.0 per repetition) with the History Server native on the same host and disk; results read "on this machine, the History Server took X and Bloodpipe took Y"; the container baseline is superseded. Constitution 1.3.0. **Input**: brief section 17's plan prompt applied to slice 004: sections 14 to 16 and 18 (T19 to T22), the release checklist, and section 9's reference platforms.
+**Governing revision**: `docs/brief.md` revision 1.0 with every accepted change through 31 December 2026, including **"Accepted changes, 31 December 2026, later (owner decisions on the scope of the published comparison)"** (timings for `n100k`, `n1m` and `hot1m` only; 10M ceilings tested untimed; 5 to 10 warm repetitions under a stopping rule fixed in advance; community results after the first release), which supersede E4; and, among the earlier ones, the utility evaluation in place of pilots (SC-01, SC-06 and T22 replaced), the History Server direction with `docs/utility-gate-2.md`, the release channels, and **"Accepted change, 31 December 2026 (owner decision on the History Server comparison, sections 14 and utility gate 2)"**: the comparison runs last on an idle machine (one-minute load at most 1.0 per repetition) with the History Server native on the same host and disk; results read "on this machine, the History Server took X and Bloodpipe took Y"; the container baseline is superseded. Constitution 1.3.0. **Input**: brief section 17's plan prompt applied to slice 004: sections 14 to 16 and 18 (T19 to T22), the release checklist, and section 9's reference platforms.
 
 ## Summary
 
 This slice adds no product behaviour. It produces and publishes the evidence that M2 and the first release need:
 
 1. **Reference captures (T19, V09):** recapture every FX1 case on both pinned Spark images and check them structurally against the committed captures; capture History Server 3.5.10 goldens and reconcile `analyse` against the History Server of each log's own version; rerun `api` against the 4.1.4 goldens and the vendor samples; add a level-21 Zstandard capture for ADR 0003's open memory question.
-2. **Scale suite (T20, V11, SC-05):** add the two 10M shapes and an over-ceiling case to the generator; extend `bench/run.py` with a native History Server arm, the idle gate, release-build provenance and resumable sessions; rehearse everything unpublished; measure Linux on GitHub-hosted runners as secondary figures.
+2. **Scale suite (T20, V11, SC-05):** time and publish only `n100k`, `n1m` and `hot1m` (every variant) and the small real captures; add the two 10M shapes and an over-ceiling case to the generator for untimed ceiling checks only; extend `bench/run.py` with a native History Server arm, the idle gate, release-build provenance, resumable sessions and the stopping rule (one first run, then 5 to 10 warm repetitions; R53); rehearse everything unpublished; measure Linux on GitHub-hosted runners as secondary figures.
 3. **Publication (T21):** generate `docs/compatibility.md` from manifests, goldens and a test report, with a CI drift check; write `docs/limitations.md` and `docs/build.md`; define the README's Performance block as report-script output only.
 4. **Utility evaluation (T22 as replaced):** rerun the U1 tasks with four fresh arms (`jq`, native `shs`, the real binary's `api` and `analyse`) and score gate 2's criteria 3 to 5 and the replaced SC-01 and SC-06, publishing every run.
-5. **Final idle session, last:** one unattended script, started by the owner with nothing else running, measures Bloodpipe's budgets and the native History Server comparison on the macOS reference host; only report generation follows it.
+5. **After the first release:** a community results page, validated by `bench/report.py --check` and kept apart from the headline comparison, with its public call drafted for the owner's approval (R54).
+6. **Final idle session, last:** one unattended script, started by the owner with nothing else running, measures Bloodpipe's budgets and the native History Server comparison on the macOS reference host; only report generation follows it.
 
 ## Technical context
 
@@ -32,7 +33,7 @@ This slice adds no product behaviour. It produces and publishes the evidence tha
 
 **Constraints**: offline test runs; fetches opt-in and digest-locked; the idle gate for every published macOS figure; no figure from a rejected repetition; no comparison across hosts, cases, variants or configurations; public-repository review of every raw result (PUB-09).
 
-**Scale/scope**: generated cases from 2,000 to 10,000,001 task attempts and up to about 64 GB decoded; 572 agent sessions (E3); an estimated 30 to 40 hours of idle macOS host time (E4) (research R51).
+**Scale/scope**: timed cases from 2,000 to 1,000,000 task attempts (about 6 GiB decoded); untimed ceiling checks up to 10,000,001 task attempts and about 64 GB decoded; 572 agent sessions (E3); an estimated 8 to 11 hours of idle macOS host time for the final session (research R51, revised with the narrowed scope and the stopping rule).
 
 No item above is left as "NEEDS CLARIFICATION"; [research.md](./research.md) records each decision.
 
@@ -48,12 +49,12 @@ Each row answers the principle's **Check** line from `.specify/memory/constituti
 | II. Input privacy | Every decoded field and emitted text field named; V07 canaries; fixtures synthetic or manifested. | No new decoded or emitted field. V07 is reviewed across every command and input form, with gaps closed (SEC-01, SEC-02; T026 to T028). New inputs: recaptures (local, gitignored, scanned), generated cases (synthetic), the level-21 capture (local), 3.5.10 goldens (committed only under `goldens/README.md`'s rules). Raw results record command names and hardware facts only; `bench/run.py`'s `scrub()` is extended to replace the OS user name, host names and temporary paths that a native run exposes ([contracts/native-shs.md](./contracts/native-shs.md) "Private values", tested in T011), and T058 reviews every raw file (PUB-09). | Pass |
 | III. Exact measured counters | Every metric maps to a section 11 row or a `docs/shs-compatibility.md` derivation; section 12 and V06 cases are tests. | No new metric. V09 reconciles `analyse`'s section 11 metrics with the History Server's stage totals ([contracts/v09-reconciliation.md](./contracts/v09-reconciliation.md)); `api` stays checked by goldens. Measurements (times, RSS, scratch) are harness figures, not report metrics. | Pass |
 | IV. Visible uncertainty | Each new failure mode has a registry code, status, exit and test; nothing turns unknown into zero. | No new product failure mode. The harness keeps failed and rejected runs with their reasons and never fills a cell from them (HST-04, SHC-06); `hot10m-over` checks the existing `RESOURCE_LIMIT`. The compatibility matrix prints untested, never supported, when a test did not pass (PUB-02). | Pass |
-| V. Bounded resource use | Every growing structure has a ceiling and a test that reaches it; graceful exit 6. | No new product structure. The 10M shapes and `hot10m-over` reach section 13's task-attempt ceiling on real-size inputs (SCL-01, SCL-08); scratch high-water marks are compared with ADR 0004's budget, and the level-21 capture with ADR 0003's window estimate. A ceiling change would be a new ADR (none planned). | Pass |
+| V. Bounded resource use | Every growing structure has a ceiling and a test that reaches it; graceful exit 6. | No new product structure. The 10M shapes and `hot10m-over` reach section 13's task-attempt ceiling on real-size inputs in untimed checks (SCL-01, SCL-08); scratch high-water marks are compared with ADR 0004's budget, and the level-21 capture with ADR 0003's window estimate. A ceiling change would be a new ADR (none planned). | Pass |
 | VI. Deterministic versioned outputs | Schema validation or golden byte comparison; snapshots under two locales and time zones. | Unchanged product outputs; SC-03 is additionally checked at scale by comparing every repetition's validated output (T031). The acceptance task reruns `tests/determinism/run.sh` (T057). | Pass |
 | VII. Native Blood builds | Pinned toolchain and every new dependency with its record; tasks end with the finish gate on both platforms. | Blood 0.0.26, no new product dependency. The benchmarked binary is the release build with its provenance recorded (SCL-10). The finish gate runs on both platforms in T057; `docs/build.md` is walked through by CI on both (PUB-05, T052). Harness-only JVM and parser are recorded in `bench/shs-native/lock.json`, not ADRs, because they are not product dependencies. | Pass |
 | VIII. Fixture-driven compatibility | Every input variant has a named fixture with a manifest entry and expected outcome; the spec lists what stays unsupported. | This slice turns the rule into a generated artefact: every matrix row cites its fixture, digest, test and run, and lapses to untested when the test does not pass (PUB-01 to PUB-03). Reproduction proves the captures still regenerate (REF-01). Unsupported inputs are listed with their refusal codes. | Pass |
 | IX. Independent test oracles | Each expected output names its oracle. | V09 expectations come from the pinned History Servers (4.1.4 and 3.5.10); reproduction expectations from the driver's own `expected/`; scale validation from the generator's `expected.json` and the History Server's validated answers; evaluation ground truth from `eval/ground-truth.frozen.json`. Bloodpipe's output never supplies an expectation. | Pass |
-| X. Reproducible performance claims | Any performance statement links to its raw measurement and host record. | Every published figure is produced by `bench/report.py` from committed raw results and links its host record and method (PUB-06, PUB-07); the README's block is script-written between markers (R52). The section 14 protocol is followed in full (E4), plus the accepted change's idle gate and native History Server. | Pass |
+| X. Reproducible performance claims | Any performance statement links to its raw measurement and host record. | Every published figure is produced by `bench/report.py` from committed raw results and links its host record and method (PUB-06, PUB-07); the README's block is script-written between markers (R52). The section 14 protocol is followed for the published cases with one first run and 5 to 10 warm repetitions under a stopping rule fixed before the final session ([contracts/stopping-rule.md](./contracts/stopping-rule.md); every cell reports its count and reason), plus the accepted change's idle gate and native History Server. | Pass |
 
 **Gate result (pre-research)**: pass, with no exception.
 
@@ -78,8 +79,8 @@ Brief section 17 asks the plan to record these. Items 1 to 4 are resolved: the o
 ```text
 specs/004-captures-scale-evaluation/
 ├── plan.md                         # This file
-├── spec.md                         # Behaviour, with Clarifications and the owner's decisions E1 to E4
-├── research.md                     # Phase 0 decisions (R40 to R52)
+├── spec.md                         # Behaviour, with Clarifications, the owner's decisions E1 to E4 and their later revision
+├── research.md                     # Phase 0 decisions (R40 to R54)
 ├── data-model.md                   # Records the harness writes and reads
 ├── quickstart.md                   # How to run and check each part
 ├── contracts/
@@ -103,6 +104,7 @@ bench/
 ├── run.py                          # + shs --native, idle gate, provenance, --resume, ref-parser arm
 ├── report.py                       # + --final, --linux, README block
 ├── idle.py, idle_tests.py          # new: preflight, load gate, --rehearsal (R43)
+├── stopping.py, stopping_tests.py  # new: the stopping rule (R53)
 ├── final.sh, final_tests.sh        # new: the unattended final session (R51)
 ├── linux_job.sh, linux_job_tests.sh   # new: one Linux job group (R49)
 ├── host_tests.py, run_tests.py, report_tests.py   # new self-tests
@@ -159,6 +161,6 @@ No constitution exception is needed. The table records the heavier choices and t
 | Choice | Why needed | Simpler alternative rejected because |
 | --- | --- | --- |
 | Native History Server with a digest lock and signature check. | The accepted change requires it; the lock makes the comparator reproducible. | The container arm is the superseded record; Homebrew is unpinned. |
-| A resumable final session of 30 to 40 hours. | Section 14's full protocol on every cell, under a per-repetition idle gate (E4). | Fewer repetitions at 5M and 10M forfeit the protocol (E4's rejected alternative). |
+| A resumable final session of about 8 to 11 hours. | Every published cell under a per-repetition idle gate, with 5 to 10 warm repetitions decided by a rule fixed in advance. | A fixed 10 everywhere costs about 2 hours more and decides nothing more; fewer than 5 leaves too little for a bootstrap interval. |
 | 572 agent sessions with fresh baselines. | `eval/AGENT.md`'s ten repetitions and one batch for wall time (E3). | Reusing U0's baselines mixes batches; three runs leave SC-01 undecided. |
 | A generated compatibility matrix with a CI drift check. | Constitution VIII's lapse rule needs the matrix tied to tests. | A hand-written matrix drifts silently. |

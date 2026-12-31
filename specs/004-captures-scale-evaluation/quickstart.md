@@ -48,14 +48,20 @@ python3 -I bench/report.py bench/.out/runs/*-smoke-*/results.json
 
 Expected: every repetition `validated`, each with an idle record marked `session: rehearsal` ([contracts/bench-results.md](./contracts/bench-results.md)).
 
-To check the over-ceiling case, run:
+Expected also: each cell's `stopping` record gives the warm repetitions used and why it stopped. To test the stopping rule on synthetic series, run:
+
+```sh
+python3 -I bench/stopping.py --self-test
+```
+
+To run the untimed ceiling check for the over-ceiling case (task T037; never published as a timing), run:
 
 ```sh
 python3 -I bench/gen/generate.py hot10m-over --variants plain
 python3 -I bench/run.py bloodpipe hot10m-over --mode analyse --reps 0 --rehearsal
 ```
 
-Expected: exit 6, `RESOURCE_LIMIT`, an empty scratch directory.
+Expected: exit 6, `RESOURCE_LIMIT`, an empty scratch directory. Only `n100k`, `n1m`, `hot1m` and the small captures are timed; `bench/report.py --final` refuses a 5M or 10M timing file.
 
 ## 3. Check the idle gate
 

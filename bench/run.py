@@ -38,6 +38,7 @@ sys.path.insert(0, HERE)
 import host as hostrec  # noqa: E402
 import idle  # noqa: E402
 import native  # noqa: E402
+import stopping  # noqa: E402
 OUT = os.environ.get("BLOODPIPE_BENCH_OUT") or os.path.join(HERE, ".out")
 GEN = os.path.join(OUT, "gen")
 LOCK = os.path.join(HERE, "shs-native", "lock.json")
@@ -714,6 +715,88 @@ def stop_after_hook(done_now):
         sys.exit(75)
 
 
+# ------------------------------------------------------------------ the stopping rule (research R53)
+
+MIB_ = 2 ** 20
+TIMED_BUDGETS = {"n100k": (5000, 192 * MIB_), "n1m": (60000, 256 * MIB_), "hot1m": (60000, 256 * MIB_)}
+
+
+def warm_validated(results):
+    return [r for r in results["repetitions"] if r.get("kind") == "warm" and r.get("state") == "validated"]
+
+
+def partner_shs(case, variant, session):
+    """The History Server memory cell of the same case, variant and session, measured before the api cell."""
+    best = None
+    for d in os.listdir(os.path.join(OUT, "runs")) if os.path.isdir(os.path.join(OUT, "runs")) else []:
+        if "-shs-native-%s-%s-memory" % (case, variant) not in d:
+            continue
+        try:
+            r = json.load(open(os.path.join(OUT, "runs", d, "results.json")))
+        except (OSError, ValueError):
+            continue
+        if r.get("case") == case and r.get("variant") == variant and r.get("session") == session and \
+                r.get("configuration") == "memory" and (best is None or r.get("started_utc", "") > best.get("started_utc", "")):
+            best = r
+    return best
+
+
+def cell_specs(results):
+    """The verdicts this cell contributes to, with its validated warm figures (contracts/stopping-rule.md)."""
+    arm, case = results["arm"], results["case"]
+    warm = warm_validated(results)
+    if arm == "shs-native":
+        if results.get("configuration") == "memory":
+            return [{"name": "criteria_6_7", "kind": "pending",
+                     "why": "its figures are the denominators of criteria 6 and 7 for the Bloodpipe api cell measured next"}]
+        return []
+    if arm == "bloodpipe-analyse":
+        if results.get("capture"):
+            dec = (results.get("log") or {}).get("decoded_bytes")
+            return [{"name": "budget_time", "kind": "median_le", "sample": [r["wall_ms"] for r in warm],
+                     "threshold": 500}] if dec is not None and dec < 5 * MIB_ else []
+        if case in TIMED_BUDGETS:
+            t, m = TIMED_BUDGETS[case]
+            return [{"name": "budget_time", "kind": "median_le", "sample": [r["wall_ms"] for r in warm], "threshold": t},
+                    {"name": "budget_rss", "kind": "max_le", "threshold": m,
+                     # bench/report.py judges the peak budget on the largest peak of every summarised run.
+                     "sample": [r["peak_rss_bytes"] for r in results["repetitions"] if r.get("state") == "validated"]}]
+        return []
+    if arm == "bloodpipe-api" and not results.get("capture"):
+        p = partner_shs(case, results["variant"], results["session"])
+        pw = warm_validated(p) if p else []
+        if not pw:
+            return []
+        return [{"name": "criterion_6", "kind": "ratio_le", "numerator": [r["wall_ms"] for r in warm],
+                 "denominator": [r["first_answer_s"] * 1000 for r in pw], "threshold": 0.1},
+                {"name": "criterion_7", "kind": "ratio_le", "numerator": [r["peak_rss_bytes"] for r in warm],
+                 "denominator": [r["memory"]["jvm_peak_rss_bytes"] for r in pw], "threshold": 0.25}]
+    if arm == "bloodpipe-diff":
+        return [{"name": "so23", "kind": "each_le",
+                 "pairs": [(r["peak_rss_bytes"], max(r["sides"]["baseline"]["peak_rss_bytes"] or 0,
+                                                     r["sides"]["candidate"]["peak_rss_bytes"] or 0) + 8 * MIB_)
+                           for r in warm]}]
+    return []
+
+
+def stop_now(results, key, max_warm):
+    """Evaluate the rule on the cell's warm repetitions so far; record it; True when the cell stops."""
+    warm = [r for r in results["repetitions"] if r.get("kind") == "warm"]
+    first = next((r for r in results["repetitions"] if r.get("kind") == "first"), None)
+    if first is None or first.get("state") != "validated":
+        results["stopping"] = stopping.record(key, len(warm), "the first run did not validate", [], [])
+        return True
+    if any(r.get("state") != "validated" for r in warm):
+        results["stopping"] = stopping.record(
+            key, len(warm), "a warm repetition did not validate, so the cell is not full protocol and runs "
+                            "to its maximum", [], [])
+        return len(warm) >= max_warm
+    specs = cell_specs(results)
+    stop, reason, ev = stopping.decide(key, len(warm), specs, max_warm=max_warm)
+    results["stopping"] = stopping.record(key, len(warm), reason, ev, specs)
+    return stop
+
+
 # ------------------------------------------------------------------ History Server arm, native
 
 def native_homes(lock_path):
@@ -893,6 +976,8 @@ def run_shs_native(a, configuration):
         for i in range(reps):
             if i in done:
                 continue
+            if i >= 1 and stop_now(results, key, a.reps):
+                break
             kind = "first" if i == 0 else "warm"
             idle_rec, host_ok, diffs = gate_repetition(a)
             if not host_ok:
@@ -923,6 +1008,7 @@ def run_shs_native(a, configuration):
             stop_after_hook(ran)
     finally:
         shutil.rmtree(history, ignore_errors=True)
+    stop_now(results, key, a.reps)
     write_results(run_dir, results)
     return results
 
@@ -1374,6 +1460,8 @@ def run_bloodpipe(a):
         for i in range(reps):
             if i in done:
                 continue
+            if i >= 1 and stop_now(results, key, a.reps):
+                break
             kind = "first" if i == 0 else "warm"
             idle_rec, host_ok, diffs = gate_repetition(a)
             if not host_ok:
@@ -1410,6 +1498,7 @@ def run_bloodpipe(a):
         for d in (stage, cstage):
             if d:
                 shutil.rmtree(d, ignore_errors=True)
+    stop_now(results, key, a.reps)
     write_results(run_dir, results)
     return results
 
@@ -1515,6 +1604,8 @@ def run_ref_parser(a):
         for i in range(1 + a.reps):
             if i in done:
                 continue
+            if i >= 1 and stop_now(results, key, a.reps):
+                break
             idle_rec, host_ok, diffs = gate_repetition(a)
             if not idle_rec["accepted"]:
                 rec = {"state": "incomplete"}
@@ -1538,6 +1629,7 @@ def run_ref_parser(a):
                                                                 rec["state"]), flush=True)
             if rec["state"] != "validated" and (i == 0 or rec.get("reason") == "host_mismatch"):
                 break
+        stop_now(results, key, a.reps)
         write_results(run_dir, results)
         return 0 if all(x["state"] == "validated" for x in results["repetitions"]) else 1
     finally:
@@ -1624,6 +1716,8 @@ def run_capture(a):
     for i in range(1 + a.reps):
         if i in done:
             continue
+        if i >= 1 and stop_now(results, key, a.reps):
+            break
         idle_rec, host_ok, diffs = gate_repetition(a)
         if not idle_rec["accepted"]:
             rec = {"state": "incomplete"}
@@ -1674,6 +1768,7 @@ def run_capture(a):
                                                           mib(rec.get("peak_rss_bytes")), rec["state"]), flush=True)
         if rec["state"] != "validated" and (i == 0 or rec.get("reason") == "host_mismatch"):
             break
+    stop_now(results, key, a.reps)
     write_results(run_dir, results)
     return results
 
@@ -1695,9 +1790,14 @@ def log_summary(man, variant):
 
 
 def make_run_dir(arm, case, variant):
-    d = os.path.join(OUT, "runs", "%s-%s-%s-%s" % (now_stamp(), arm, case, variant))
-    os.makedirs(d)
-    return d
+    """A new run directory; stamps are to the second, so a second cell of the same name waits for the next."""
+    while True:
+        d = os.path.join(OUT, "runs", "%s-%s-%s-%s" % (now_stamp(), arm, case, variant))
+        try:
+            os.makedirs(d)
+            return d
+        except FileExistsError:
+            time.sleep(0.2)
 
 
 def write_results(run_dir, results, quiet=False):
@@ -1717,7 +1817,9 @@ def main():
     def common(p, variant="plain"):
         p.add_argument("case")
         p.add_argument("--variant", default=variant, choices=["plain", "zstd", "rolling", "zstd21"])
-        p.add_argument("--reps", type=int, default=10, help="warm repetitions after the first run (default 10)")
+        p.add_argument("--reps", type=int, default=10,
+                       help="the most warm repetitions after the first run (default 10); from the 5th, the stopping "
+                            "rule (bench/stopping.py) may end the cell earlier")
         p.add_argument("--nice", type=int, default=10)
         p.add_argument("--timeout", type=int, default=3600)
 

@@ -3,7 +3,8 @@
 # job runs one group of cases through bench/linux_job.sh, which builds the
 # commit frozen in eval/agent/binary.json in its own worktree, quiets the
 # runner, and measures the native History Server and Bloodpipe under the same
-# idle gate. GitHub-hosted runners are not pinned hardware: these figures are
+# idle gate, for the published cases only (n100k, n1m and hot1m; no 5M or 10M
+# cell). GitHub-hosted runners are not pinned hardware: these figures are
 # published as secondary, with the between-runner spread. Read-only.
 name: Bench (Linux, secondary)
 
@@ -28,7 +29,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        group: [1, 2, 3, 4, 5]
+        group: [1, 2]
     steps:
       # fetch-depth 0, so the frozen commit is present for the job's worktree.
       - name: Check out

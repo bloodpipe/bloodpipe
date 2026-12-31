@@ -3,12 +3,13 @@
 #
 # Runs the job script inside a scratch git repository holding a copy of it,
 # with stubbed df, systemctl, ps, blood and arms that record their calls, and
-# checks: each group's cases and variants (Zstandard only at 5M and 10M); the
+# checks: each group's cases and variants (n100k, n1m and hot1m only; no 5M or
+# 10M group); the
 # refusal when free space is below the variant's estimate; the services
 # stopped and recorded; a clear error when the frozen commit is absent; the
 # refusal when a product source differs between HEAD and the frozen commit;
 # no measurement when the census still shows a denylisted name; the build of
-# the frozen commit in its own worktree under bench/.out/; and hot10m-over
+# the frozen commit in its own worktree under bench/.out/; and no 5M or 10M case
 # never generated.
 #
 # Usage: bash bench/linux_job_tests.sh
@@ -91,18 +92,20 @@ run_job() {
     bash "$r/bench/linux_job.sh" "$@"
 }
 
-# Groups map to their cells; Zstandard only at 5M and 10M; never hot10m-over.
+# Groups map to their cells: n100k, n1m and hot1m only.
 want1="captures n100k:plain n100k:zstd n100k:rolling n100k:zstd21"
 [ "$(bash "$r/bench/linux_job.sh" 1 --list | tr '\n' ' ')" = "$want1 " ] || fail "group 1 cells"
-[ "$(bash "$r/bench/linux_job.sh" 3 --list)" = "n5m:zstd" ] || fail "group 3 is n5m Zstandard only"
-[ "$(bash "$r/bench/linux_job.sh" 4 --list)" = "n10m:zstd" ] || fail "group 4 is n10m Zstandard only"
-[ "$(bash "$r/bench/linux_job.sh" 5 --list)" = "hot10m:zstd" ] || fail "group 5 is hot10m Zstandard only"
-for g in 1 2 3 4 5; do
-  bash "$r/bench/linux_job.sh" "$g" --list | grep -q "hot10m-over" && fail "group $g lists hot10m-over"
+want2="n1m:plain n1m:zstd n1m:rolling hot1m:plain hot1m:zstd hot1m:rolling"
+[ "$(bash "$r/bench/linux_job.sh" 2 --list | tr '\n' ' ')" = "$want2 " ] || fail "group 2 cells"
+for g in 3 4 5; do
+  bash "$r/bench/linux_job.sh" "$g" --list > /dev/null 2>&1 && fail "group $g (5M or 10M) must not exist"
+done
+for g in 1 2; do
+  bash "$r/bench/linux_job.sh" "$g" --list | grep -q "n5m\|n10m\|hot10m" && fail "group $g lists a 5M or 10M case"
 done
 
 # A full group: services stopped and recorded, census printed, frozen commit built in a worktree, cells run.
-run_job g3 3 > "$tmp/log-g3" 2>&1 || fail "group 3 exits non-zero: $(tail -5 "$tmp/log-g3")"
+run_job g3 2 > "$tmp/log-g3" 2>&1 || fail "group 2 exits non-zero: $(tail -5 "$tmp/log-g3")"
 c="$tmp/calls-g3"
 grep -q "systemctl stop docker.socket docker containerd walinuxagent" "$c" || fail "services not stopped"
 grep -q "walinuxagent" "$r/bench/.out/linux/services.txt" 2>/dev/null || fail "the stopped services are not recorded"
@@ -110,39 +113,38 @@ grep -q "Runner.Worker" "$tmp/log-g3" || fail "the census by name is not printed
 grep -q "blood --frozen build --release in linux-build" "$c" || fail "the frozen commit is not built in its worktree"
 [ "$(git -C "$r/bench/.out/linux-build" rev-parse HEAD 2>/dev/null)" = "$frozen" ] || fail "the worktree is not at the frozen commit"
 [ "$(git -C "$r" rev-parse HEAD)" != "$frozen" ] || fail "test setup: HEAD should be after the frozen commit"
-grep -q "^gen n5m --one-variant --variants zstd" "$c" || fail "n5m zstd not generated"
-grep -q "^run shs n5m --variant zstd --native --config memory" "$c" || fail "History Server arm not run"
-grep -q "^run bloodpipe n5m --variant zstd --mode api" "$c" || fail "api arm not run"
-grep -q "^run bloodpipe n5m --variant zstd --mode analyse" "$c" || fail "analyse arm not run"
-grep -q "plain\|rolling" "$c" && fail "group 3 must not touch plain or rolling"
-grep -q "hot10m-over" "$c" && fail "hot10m-over generated"
-[ ! -d "$r/bench/.out/gen/n5m/zstd" ] || fail "the variant is not deleted after its cells"
+grep -q "^gen n1m --one-variant --variants zstd" "$c" || fail "n1m zstd not generated"
+grep -q "^run shs n1m --variant zstd --native --config memory" "$c" || fail "History Server arm not run"
+grep -q "^run bloodpipe n1m --variant zstd --mode api" "$c" || fail "api arm not run"
+grep -q "^run bloodpipe hot1m --variant rolling --mode analyse" "$c" || fail "analyse arm not run"
+grep -q "n5m\|n10m\|hot10m" "$c" && fail "a 5M or 10M case generated"
+[ ! -d "$r/bench/.out/gen/n1m/zstd" ] || fail "the variant is not deleted after its cells"
 
 # Group 1 runs the small captures through analyse.
 run_job g1 1 > "$tmp/log-g1" 2>&1 || fail "group 1 exits non-zero: $(tail -5 "$tmp/log-g1")"
 grep -q "^run capture .*local-1 --name fx1-4.1.4-plain --mode analyse" "$tmp/calls-g1" || fail "small captures not run"
 
 # Free space below the variant's estimate: refused, not generated.
-STUB_FREE_KB=1 run_job space 4 > "$tmp/log-space" 2>&1
+STUB_FREE_KB=1 run_job space 2 > "$tmp/log-space" 2>&1
 grep -q "^gen" "$tmp/calls-space" && fail "a variant was generated without the free space"
-grep -q "refusing n10m/zstd" "$tmp/log-space" || fail "the refusal is not reported"
+grep -q "refusing n1m/plain" "$tmp/log-space" || fail "the refusal is not reported"
 
 # A persistent denylisted process: no measurement.
-STUB_PREFLIGHT_REFUSE=1 run_job deny 3 > "$tmp/log-deny" 2>&1 && fail "a refused preflight must end the job non-zero"
+STUB_PREFLIGHT_REFUSE=1 run_job deny 2 > "$tmp/log-deny" 2>&1 && fail "a refused preflight must end the job non-zero"
 grep -q "^run \|^gen " "$tmp/calls-deny" && fail "measured despite a refused preflight"
 grep -q "ending without measuring" "$tmp/log-deny" || fail "the refusal is not reported"
 
 # A product source change after the frozen commit: refused.
 echo y >> "$r/source/reader.blood"
 git -C "$r" -c user.email=t@example.invalid -c user.name=t commit -qam "product change"
-run_job prod 3 > "$tmp/log-prod" 2>&1 && fail "a product change must be refused"
+run_job prod 2 > "$tmp/log-prod" 2>&1 && fail "a product change must be refused"
 grep -q "product sources differ" "$tmp/log-prod" || fail "the product change is not reported"
 grep -q "^run \|^gen " "$tmp/calls-prod" && fail "measured despite a product change"
 git -C "$r" reset -q --hard HEAD~1
 
 # The frozen commit absent from the clone: a clear error.
 echo '{"commit": "0123456789abcdef0123456789abcdef01234567"}' > "$r/eval/agent/binary.json"
-run_job absent 3 > "$tmp/log-absent" 2>&1 && fail "an absent frozen commit must fail"
+run_job absent 2 > "$tmp/log-absent" 2>&1 && fail "an absent frozen commit must fail"
 grep -q "fetch-depth: 0" "$tmp/log-absent" || fail "the absent commit error does not say how to fix it"
 
 git -C "$r" worktree remove --force "$r/bench/.out/linux-build" > /dev/null 2>&1 || true

@@ -58,6 +58,7 @@ HARNESS_SUITES = [
     ("tests/contract/test_report.py", "python"),
     ("bench/host_tests.py", "python"),
     ("bench/idle_tests.py", "python"),
+    ("bench/stopping_tests.py", "python"),
     ("bench/shs-native/fetch_tests.py", "python"),
     ("bench/run_tests.py", "python"),
     ("bench/gen/generate_tests.py", "python"),

@@ -1,0 +1,12 @@
+#!/bin/bash
+# GET a Spark History Server REST path from `bloodpipe serve`, for example: api /applications
+# Same shape as eval/baselines/shs/shs (slice 004 R50, E2): `bloodpipe serve`
+# runs on loopback at $API_URL for the logs in $API_LOGDIR, started once per
+# helper directory before the runs. The body goes to stdout; curl's request
+# time and HTTP status are appended to $API_TIMING when set.
+set -euo pipefail
+out=$(curl -sS -w '\n__T__%{time_total} %{http_code}' "${API_URL:?set API_URL to the serve address}/api/v1$1")
+meta=${out##*__T__}
+body=${out%$'\n'__T__*}
+[ -n "${API_TIMING:-}" ] && echo "$meta" >> "$API_TIMING"
+printf '%s\n' "$body"

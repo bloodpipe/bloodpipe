@@ -26,3 +26,11 @@ __pycache__/
 /tests/.out/fuzz/
 /oracle/.out/
 /oracle/vectors/oversized-line/events.jsonl
+# The api suites' generated data (slice 001b): JVM ground truth, synthetic
+# corner cases and large generated logs. Covered by /tests/.out/ above; listed
+# so that narrowing that rule cannot expose them.
+/tests/.out/gt/
+/tests/.out/cases/
+/tests/.out/large/
+/tests/.out/zips/
+/tests/.out/jars/

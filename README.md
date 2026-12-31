@@ -98,9 +98,19 @@ compatibility matrix, you can install Bloodpipe in three ways:
 - **GitHub Releases:** download `bloodpipe-<version>-<target>.tar.gz` for
   `aarch64-apple-darwin` or `x86_64-unknown-linux-gnu` from the
   [releases page](https://github.com/haemodynamics/bloodpipe/releases), with
-  `SHA256SUMS`. To check a download, run `shasum -a 256 -c SHA256SUMS
-  --ignore-missing` and `gh attestation verify <tarball> --repo
-  haemodynamics/bloodpipe`, then copy `bloodpipe` anywhere on your `PATH`.
+  `SHA256SUMS`. To check a download of version `X.Y.Z`, run these commands,
+  then copy `bloodpipe` anywhere on your `PATH`:
+
+  ```sh
+  shasum -a 256 -c SHA256SUMS --ignore-missing
+  gh attestation verify bloodpipe-X.Y.Z-<target>.tar.gz \
+    --repo haemodynamics/bloodpipe \
+    --signer-workflow haemodynamics/bloodpipe/.github/workflows/release.yml \
+    --source-ref refs/tags/vX.Y.Z
+  ```
+
+  The `--source-ref` option matters: it accepts only an attestation made while
+  the release workflow ran on that version's tag, not one from a test run.
 
 Each release's notes are its section of [`CHANGELOG.md`](CHANGELOG.md).
 

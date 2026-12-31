@@ -1,0 +1,129 @@
+namespace bloodpipe
+
+// java.util.Date as the History Server writes it: SimpleDateFormat
+// "yyyy-MM-dd'T'HH:mm:ss.SSS'GMT'" in Locale.US over a GregorianCalendar in a
+// GMT SimpleTimeZone. That calendar is a hybrid: the Julian calendar before
+// 1582-10-15 and the Gregorian calendar from it. "yyyy" is the year of the
+// era, zero-padded to four digits and never truncated, so 1 BC prints 0001.
+// Every epoch millisecond in the i64 range is valid. Ported from
+// spikes/shsjson/jdate.blood (ADR 0006 decision 4).
+
+priv const JK_MS_PER_DAY: i64 = 86_400_000
+/// Fixed day number (day 1 = Gregorian 0001-01-01) of 1970-01-01.
+priv const JK_EPOCH_FIXED: i64 = 719_163
+/// Fixed day number of 1582-10-15, the first Gregorian day.
+priv const JK_CUTOVER_FIXED: i64 = 577_736
+/// Fixed day number of Julian 0001-01-01.
+priv const JK_JULIAN_EPOCH: i64 = -1
+
+/// A calendar date with an astronomical year (0 is 1 BC).
+@derive(Copy, Eq, std.Show)
+pub struct JkCivilDate {
+    pub year: i64
+    pub month: i64
+    pub day: i64
+}
+
+priv fn jk_floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if (a % b != 0) && ((a < 0) != (b < 0)) { q - 1 } else { q }
+}
+
+// Without a multiplication, so i64::MIN milliseconds cannot overflow.
+priv fn jk_floor_mod(a: i64, b: i64) -> i64 {
+    let r = a % b
+    if r != 0 && ((r < 0) != (b < 0)) { r + b } else { r }
+}
+
+priv fn jk_gregorian_leap(y: i64) -> bool {
+    jk_floor_mod(y, 4) == 0 && (jk_floor_mod(y, 100) != 0 || jk_floor_mod(y, 400) == 0)
+}
+
+priv fn jk_julian_leap(y: i64) -> bool { jk_floor_mod(y, 4) == 0 }
+
+priv fn jk_month_offset(month: i64, leap: bool) -> i64 {
+    if month <= 2 { 0 } else if leap { -1 } else { -2 }
+}
+
+priv fn jk_fixed_from_gregorian(y: i64, m: i64, d: i64) -> i64 {
+    let p = y - 1
+    365 * p + jk_floor_div(p, 4) - jk_floor_div(p, 100) + jk_floor_div(p, 400)
+        + jk_floor_div(367 * m - 362, 12) + jk_month_offset(m, jk_gregorian_leap(y)) + d
+}
+
+priv fn jk_fixed_from_julian(y: i64, m: i64, d: i64) -> i64 {
+    let p = y - 1
+    JK_JULIAN_EPOCH - 1 + 365 * p + jk_floor_div(p, 4)
+        + jk_floor_div(367 * m - 362, 12) + jk_month_offset(m, jk_julian_leap(y)) + d
+}
+
+priv fn jk_gregorian_year(fixed: i64) -> i64 {
+    let d0 = fixed - 1
+    let n400 = jk_floor_div(d0, 146_097)
+    let d1 = jk_floor_mod(d0, 146_097)
+    let n100 = jk_floor_div(d1, 36_524)
+    let d2 = jk_floor_mod(d1, 36_524)
+    let n4 = jk_floor_div(d2, 1_461)
+    let d3 = jk_floor_mod(d2, 1_461)
+    let n1 = jk_floor_div(d3, 365)
+    let y = 400 * n400 + 100 * n100 + 4 * n4 + n1
+    if n100 == 4 || n1 == 4 { y } else { y + 1 }
+}
+
+/// The civil date of a fixed day number in the hybrid calendar.
+pub fn jk_civil_from_fixed(fixed: i64) -> JkCivilDate {
+    if fixed >= JK_CUTOVER_FIXED {
+        let year = jk_gregorian_year(fixed)
+        let prior = fixed - jk_fixed_from_gregorian(year, 1, 1)
+        let corr: i64 = if fixed < jk_fixed_from_gregorian(year, 3, 1) { 0 } else if jk_gregorian_leap(year) { 1 } else { 2 }
+        let month = jk_floor_div(12 * (prior + corr) + 373, 367)
+        let day = fixed - jk_fixed_from_gregorian(year, month, 1) + 1
+        JkCivilDate { year, month, day }
+    } else {
+        let year = jk_floor_div(4 * (fixed - JK_JULIAN_EPOCH) + 1_464, 1_461)
+        let prior = fixed - jk_fixed_from_julian(year, 1, 1)
+        let corr: i64 = if fixed < jk_fixed_from_julian(year, 3, 1) { 0 } else if jk_julian_leap(year) { 1 } else { 2 }
+        let month = jk_floor_div(12 * (prior + corr) + 373, 367)
+        let day = fixed - jk_fixed_from_julian(year, month, 1) + 1
+        JkCivilDate { year, month, day }
+    }
+}
+
+priv fn jk_push_padded(mut out: std.bytes.Bytes, v: i64, width: u64) {
+    let ds: str = ""
+    std.text.push_i64(mut ds, v)
+    let n = ds.len()
+    if n < width {
+        for _ in 0..(width - n) { out.push_byte('0') }
+    }
+    out.push_str(ds)
+}
+
+/// Append the date text (without quotes) for epoch milliseconds `ms`.
+pub fn jk_push_date_text(mut out: std.bytes.Bytes, ms: i64) {
+    let days = jk_floor_div(ms, JK_MS_PER_DAY)
+    let in_day = jk_floor_mod(ms, JK_MS_PER_DAY)
+    let c = jk_civil_from_fixed(days + JK_EPOCH_FIXED)
+    let year_of_era = if c.year > 0 { c.year } else { 1 - c.year }
+    jk_push_padded(mut out, year_of_era, 4)
+    out.push_byte('-')
+    jk_push_padded(mut out, c.month, 2)
+    out.push_byte('-')
+    jk_push_padded(mut out, c.day, 2)
+    out.push_byte('T')
+    jk_push_padded(mut out, in_day / 3_600_000, 2)
+    out.push_byte(':')
+    jk_push_padded(mut out, (in_day / 60_000) % 60, 2)
+    out.push_byte(':')
+    jk_push_padded(mut out, (in_day / 1_000) % 60, 2)
+    out.push_byte('.')
+    jk_push_padded(mut out, in_day % 1_000, 3)
+    out.push_str("GMT")
+}
+
+/// Append a java.util.Date as Jackson writes it with the History Server's format.
+pub fn jk_push_date(mut out: std.bytes.Bytes, ms: i64) {
+    out.push_byte('"')
+    jk_push_date_text(mut out, ms)
+    out.push_byte('"')
+}

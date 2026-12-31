@@ -273,6 +273,45 @@
 >   001c merges before slice 004 closes. The History Server arm runs natively,
 >   not in a container.
 
+> **Accepted changes, 31 December 2026, later (owner decisions on the scope of
+> the published comparison; these supersede "Full protocol everywhere" above):**
+>
+> * **Sizes:** the published performance comparison, and section 14's published
+>   timings for both tools, cover cases up to 1M task attempts only (`n100k`,
+>   `n1m` and `hot1m`, every variant), on macOS and on the Linux runners. The
+>   5M and 10M cases are not timed or published for either tool. Section 14's
+>   5M stress row is withdrawn from publication.
+> * **Ceilings still tested, untimed:** the 10M ceiling and the 4 GiB scratch
+>   limit remain requirements. They are verified by tests and by the engineering
+>   measurements in ADR 0009 (scratch bytes and peak memory), and `hot10m-over`
+>   must still end with `RESOURCE_LIMIT`. None of these is quoted as a
+>   performance figure.
+> * **Repetitions, a stopping rule fixed in advance:** each cell has one first
+>   run, then at least 5 and at most 10 warm repetitions. Warm repetitions stop
+>   early only under a rule committed before the final session starts: from the
+>   fifth warm repetition, a cell stops when every verdict it feeds is settled
+>   at 95% confidence (a bootstrap interval wholly on one side of the
+>   threshold; for a memory limit, a peak already over it or at most 90% of
+>   it). This is a stated 95% rule, not a proof that more repetitions could not
+>   change the verdict. A cell whose verdicts never settle, and any cell whose
+>   median is published without a verdict, runs all 10. Comparison cells
+>   alternate the two tools' repetitions and stop as a pair.
+> * **Community results:** after the first release, a separate page invites
+>   results from other machines, validated by `bench/report.py --check` and never
+>   mixed into the headline comparison. The call is drafted for the owner's
+>   approval before anything is posted.
+
+> **Accepted change, 31 December 2026, later still (owner decision on `api`
+> memory, recorded before the measurements it governs):**
+>
+> * **`api` memory budget:** at any one ceiling of section 13 or ADR 0009, at
+>   its real value, `bloodpipe api`'s peak memory footprint is at most
+>   1.5 GiB on the macOS reference host. The figure is the process's physical
+>   footprint, which counts compressed memory, not resident set size alone.
+> * A ceiling that breaks the budget is fixed or lowered; the budget is never
+>   raised to fit a measurement. The check is untimed and is not a published
+>   performance figure.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

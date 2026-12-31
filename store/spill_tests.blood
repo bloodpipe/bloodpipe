@@ -717,3 +717,93 @@ test "an ENOSPC tail write is RESOURCE_LIMIT and leaves no run, tail or director
         }
     }
 }
+
+// ---------------------------------------------------------------- fixed-width records (T023)
+
+/// A 40-byte SQL metric record: execution, accumulator, value, task, arrival.
+priv fn sql_rec(exec: i64, acc: i64, value: i64, task: i64, arrival: i64) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for v in [exec, acc, value, task, arrival] { b.push_u64_le(v.to_u64()) }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn le_i64(b: [u8], at: u64) -> i64 {
+    let v: u64 = 0
+    for k in 0u64..8 { v = v | (b[at + k].to_u64() << (8 * k)) }
+    v.to_i64()
+}
+
+/// Execution, accumulator and value, signed.
+priv fn sql_cmp(a: [u8], b: [u8]) -> Ordering {
+    for at in [0u64, 8, 16] {
+        let c = le_i64(a, at).cmp(le_i64(b, at))
+        if c != .Equal { return c }
+    }
+    .Equal
+}
+
+test "fixed-width records spill at 4, merge in order, and compact in passes" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let sc = Scratch.new(small().max_scratch_bytes)
+            let s = FixedSorter.new(40, 4)
+            let want: Vec<(i64, i64, i64)> = []
+            // A deterministic shuffle with negative values and repeats.
+            for i in 0i64..37 {
+                let exec = (i * 7) % 3
+                let acc = (i * 5) % 4
+                let value = ((i * 13) % 11) - 5
+                s.push(sql_rec(exec, acc, value, i, i).view_of(), sql_cmp, mut sc)?
+                want.push((exec, acc, value))
+            }
+            want.sort()
+            assert s.runs() == 9
+            s.compact(sql_cmp, 2, mut sc)?
+            assert s.runs() <= 2
+            let m = s.merge(sql_cmp, 2, mut sc)?
+            let got: Vec<(i64, i64, i64)> = []
+            let read = try {
+                let out = std.bytes.Bytes.new()
+                while m.next(sql_cmp, mut out)? {
+                    got.push((le_i64(out.view_of(), 0), le_i64(out.view_of(), 8), le_i64(out.view_of(), 16)))
+                    out.clear()
+                }
+            }
+            m.close(mut sc)
+            read?
+            assert got == want
+            sc.cleanup()
+            assert leftover(t.path())? == 0
+        }
+    }
+}
+
+test "a merge refuses more runs than it may open, and discard removes the runs" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let sc = Scratch.new(small().max_scratch_bytes)
+            let s = FixedSorter.new(40, 4)
+            for i in 0i64..20 { s.push(sql_rec(0, 0, 20 - i, i, i).view_of(), sql_cmp, mut sc)? }
+            assert s.runs() == 4
+            let s2 = FixedSorter.new(40, 4)
+            for i in 0i64..9 { s2.push(sql_rec(0, 0, i, i, i).view_of(), sql_cmp, mut sc)? }
+            let r = try s2.merge(sql_cmp, 1, mut sc)
+            let refused = match move r {
+                .Ok(m) => {
+                    m.close(mut sc)
+                    false
+                },
+                .Err(e) => e == StoreError.Limit,
+            }
+            assert refused
+            s.discard(mut sc)
+            assert s.runs() == 0
+            sc.cleanup()
+            assert leftover(t.path())? == 0
+        }
+    }
+}

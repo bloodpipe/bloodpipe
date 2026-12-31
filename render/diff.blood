@@ -219,7 +219,7 @@ pub fn diff_error_envelope(code: Code, side: Option<Side>) -> str {
     o.key("code")
     o.text(code.name())
     o.key("message")
-    o.text(if code is .Usage { usage_message(true) } else { code.message() })
+    o.text(if code is .Usage { usage_message("diff") } else { code.message() })
     o.key("side")
     match side {
         .Some(s) => o.text(s.name()),

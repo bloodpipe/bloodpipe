@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Compare `bloodpipe api` with the committed History Server goldens (task T050).
+
+Runs every golden request of the slice-001 inputs (`eval-*`, `fx1-*-plain`,
+`fx1-*-abrupt-plain`) through goldens/check.py's staging, exit map
+(`spec001`) and eval/parity/diff.py's compare(), and applies the strict
+rules: any difference fails; a `whitespace` note fails (equal only after
+re-serialising, which would hide layout, double and escape defects); a
+normalisation the golden does not list for that response in
+responses.jsonl fails; at least 95% of responses must match exactly.
+Differences are listed by endpoint class (API-03, API-05, API-07, API-08;
+SO-07). The oracle is the History Server goldens alone.
+
+Usage:
+    python3 -I tests/api/test_goldens.py [ID-or-glob ...]
+"""
+
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import lib  # noqa: E402
+
+CMD = "./bloodpipe api {log} {endpoint}"
+MIN_EXACT = 0.95
+
+
+def main(argv):
+    lib.binary()
+    ids = lib.golden_ids(argv or None)
+    if not ids:
+        print("FAIL no golden input matches %s" % (argv or lib.SLICE_001))
+        return 1
+    outcomes, skipped = lib.compare_goldens(CMD, ids)
+    s = lib.summarise(outcomes)
+    print("%d responses over %d inputs: exact %d (%.2f%%), normalised %s"
+          % (s["responses"], len(ids) - len(skipped), s["exact"], 100 * s["exact_share"], s["normalised"] or "none"))
+    for input_id, why in skipped:
+        print("skipped %s: %s" % (input_id, why))
+    bad = 0
+    by_class = {}
+    for o, why in s["failures"]:
+        by_class.setdefault(lib.endpoint_class(o.path), []).append((o, why))
+    for cls in sorted(by_class):
+        print("FAIL %s: %d" % (cls, len(by_class[cls])))
+        for o, why in by_class[cls][:5]:
+            print("  %s %s: %s" % (o.input_id, o.path, why))
+        bad += len(by_class[cls])
+    if s["responses"] and s["exact_share"] < MIN_EXACT:
+        print("FAIL exact share %.2f%% is below %.0f%%" % (100 * s["exact_share"], 100 * MIN_EXACT))
+        bad += 1
+    if skipped:
+        print("FAIL %d slice-001 inputs were skipped" % len(skipped))
+        bad += 1
+    if bad:
+        return 1
+    print("ok every response matches under the strict rules")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

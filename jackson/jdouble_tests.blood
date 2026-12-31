@@ -1,0 +1,81 @@
+namespace bloodpipe
+
+// Java's Double.toString as Jackson 2.21 writes a double (ADR 0006 decision 2;
+// API-03). Oracle: the JVM ground truth of tests/jvm/run.sh (Temurin 21,
+// Jackson 2.21.2): each expected text below is copied from
+// tests/.out/gt/doubles.tsv, never from this code. The full set is checked by
+// jackson/ground_truth_tests.blood when the ground truth exists.
+
+priv fn jd(x: f64) -> str {
+    let b = std.bytes.Bytes.new()
+    jk_push_double(mut b, x)
+    b.to_str() ?? ""
+}
+
+priv fn jd_bits(bits: u64) -> str { jd(std.f64.from_bits(bits)) }
+
+test "jdouble: thresholds between plain and scientific" {
+    assert jd(1.0e7) == "1.0E7"
+    assert jd(9999999.0) == "9999999.0"
+    assert jd(0.001) == "0.001"
+    assert jd(0.0009999999999999998) == "9.999999999999998E-4"
+    assert jd(0.1) == "0.1"
+    assert jd(1.23456789e-5) == "1.23456789E-5"
+    assert jd(123456789.0) == "1.23456789E8"
+    assert jd(100.0) == "100.0"
+    assert jd(1234.5) == "1234.5"
+}
+
+test "jdouble: signs, zero and non-finite values quoted" {
+    assert jd(-0.0) == "-0.0"
+    assert jd(0.0) == "0.0"
+    assert jd_bits(0x7ff8_0000_0000_0000) == "\"NaN\""
+    assert jd_bits(0x7fff_ffff_ffff_ffff) == "\"NaN\""
+    assert jd_bits(0x7ff0_0000_0000_0000) == "\"Infinity\""
+    assert jd_bits(0xfff0_0000_0000_0000) == "\"-Infinity\""
+    assert jd(-1.5) == "-1.5"
+}
+
+test "jdouble: MIN_VALUE, the two-digit rule and the extremes" {
+    assert jd_bits(1) == "4.9E-324"
+    assert jd_bits(2) == "9.9E-324"
+    assert jd_bits(3) == "1.5E-323"
+    assert jd_bits(0x7fef_ffff_ffff_ffff) == "1.7976931348623157E308"
+    assert jd_bits(0x0010_0000_0000_0000) == "2.2250738585072014E-308"
+    assert jd(1.0e23) == "1.0E23"
+    assert jd(2.0e23) == "2.0E23"
+    assert jd(9007199254740993.0) == "9.007199254740992E15"
+}
+
+test "jdouble: a sample of every ground-truth group" {
+    // Powers of two and their neighbours.
+    assert jd_bits(0x2880_0000_0000_0001) == "1.2994262207056127E-113"
+    assert jd_bits(0x7fe0_0000_0000_0001) == "8.988465674311582E307"
+    // Powers of ten and their neighbours.
+    assert jd_bits(0x2878_a052_2c7e_7095) == "1.0E-113"
+    assert jd_bits(0x7fe1_ccf3_85eb_c89f) == "9.999999999999998E307"
+    // Subnormals.
+    assert jd_bits(0x0000_0000_0000_029b) == "3.295E-321"
+    assert jd_bits(0x0000_0000_0000_07cf) == "9.876E-321"
+    // Integers and halves.
+    assert jd_bits(0x3fe0_0000_0000_0000) == "0.5"
+    assert jd_bits(0x40ba_0b00_0000_0000) == "6667.0"
+    assert jd_bits(0x40d3_8800_0000_0000) == "20000.0"
+    // Uniform random bit patterns.
+    assert jd_bits(0x74f0_2bc7_0d7a_9a42) == "1.896939063708075E255"
+    assert jd_bits(0xa001_71cf_2945_bcf4) == "-1.6263440834729933E-154"
+    assert jd_bits(0xdc45_745a_f2d1_29b4) == "-3.1187941375596125E136"
+    // Random decimals.
+    assert jd_bits(0x7fcb_453f_d455_c3bf) == "3.8300000000000006E307"
+    assert jd_bits(0xda73_ea0f_3df2_8fc3) == "-5.3921643E127"
+    assert jd_bits(0x4014_7368_d173_636a) == "5.1127045370748"
+    // Integral values as doubles.
+    assert jd_bits(0x40cc_6c00_0000_0000) == "14552.0"
+    assert jd_bits(0x42ef_3694_3826_4160) == "2.74554203222539E14"
+    assert jd_bits(0x416e_bfcc_c000_0000) == "1.6121446E7"
+    // Scaled uniform values and ratios.
+    assert jd_bits(0x4201_a824_1782_bc0f) == "9.479422704341825E9"
+    assert jd_bits(0x4031_500a_f470_995c) == "17.312667157640462"
+    assert jd_bits(0x3feb_1243_f6b3_04d4) == "0.84597967322784"
+    assert jd_bits(0x4024_4391_9b1f_67bb) == "10.131970260223047"
+}

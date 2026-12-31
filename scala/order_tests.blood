@@ -1,0 +1,64 @@
+namespace bloodpipe
+
+// Scala 2.13 Map, HashMap, HashSet and mapFromJson order (ADR 0006 decision 6;
+// API-03). Oracle: the JVM ground truth of tests/jvm/run.sh (Scala 2.13.17),
+// copied from tests/.out/gt/orders.tsv and the spike's verified vectors,
+// never from this code.
+
+priv fn long_hashes(ks: [i64]) -> Vec<u32> {
+    let hs: Vec<u32> = []
+    for k in ks { hs.push(sc_long_hash(k)) }
+    hs
+}
+
+priv fn text_hashes(ks: [str]) -> Vec<u32> {
+    let hs: Vec<u32> = []
+    for k in ks { hs.push(JText.from_str(k).java_hash().to_u32()) }
+    hs
+}
+
+test "order: immutable maps of up to four entries keep insertion order" {
+    assert sc_immutable_map_order([3401u32, 3038]) == [0u64, 1]
+    assert sc_immutable_map_order(long_hashes([231_569_949_125, 231_569_949_126, 231_569_949_127])) == [0u64, 1, 2]
+    assert sc_immutable_map_order(long_hashes([9, 1, 5, 3])) == [0u64, 1, 2, 3]
+}
+
+test "order: immutable maps of Long keys beyond four entries (CHAMP)" {
+    let ks: Vec<i64> = [498_482_498_961, 498_482_498_962, 498_482_498_963, 498_482_498_964,
+        498_482_498_965, 498_482_498_966, 498_482_498_967, 498_482_498_968]
+    // Expected: ...961, ...968, ...967, ...964, ...966, ...962, ...963, ...965.
+    assert sc_immutable_map_order(long_hashes(ks)) == [0u64, 7, 6, 3, 5, 1, 2, 4]
+}
+
+test "order: Long hashes for negative keys and keys above 2^31" {
+    assert sc_long_hash(-1) == 0xffff_ffffu32
+    assert sc_long_hash(2_147_483_647) == 0x7fff_ffffu32
+    assert sc_long_hash(2_147_483_648) == 0x8000_0000u32
+    assert sc_long_hash(-2_147_483_649) == 0x8000_0000u32
+}
+
+test "order: JsonProtocol.mapFromJson, small and large" {
+    let k4: Vec<str> = ["stdout40", "url11", "http45", "307"]
+    let v4: Vec<str> = ["http://host-4:8042/stdout40", "http://host-6:8042/url11", "435", "http://host-63:8042/307"]
+    // Expected: url11, 307, stdout40, http45.
+    assert sc_json_object_map_order(text_hashes(k4), text_hashes(v4)) == [1u64, 3, 0, 2]
+    let k7: Vec<str> = ["url47", "log48", "port36", "url36", "host37", "host7", "port20"]
+    let v7: Vec<str> = ["http://host-21:8042/url47", "http://host-85:8042/log48", "1891", "http://host-38:8042/url36",
+        "http://host-57:8042/host37", "http://host-70:8042/host7", "http://host-66:8042/port20"]
+    // Expected: log48, url36, host37, port36, url47, port20, host7.
+    assert sc_json_object_map_order(text_hashes(k7), text_hashes(v7)) == [1u64, 3, 4, 2, 0, 6, 5]
+}
+
+test "order: mutable.HashMap of Long keys across a table resize" {
+    let ks: Vec<i64> = [26_883, -6_157_527_973_298_520_363, 26_870, 26_881, -7_370_084_768_564_847_212, 26_884,
+        -3_315_793_920_186_654_246, -5_480_396_239_976_115_639, -3_038_373_673_744_424_094, 26_853, 26_876, 26_890,
+        26_878, 26_868]
+    assert sc_mutable_hash_order(long_hashes(ks)) == [6u64, 3, 0, 5, 9, 7, 11, 4, 13, 1, 2, 8, 10, 12]
+}
+
+test "order: String keys hash over UTF-16 units, supplementary characters included" {
+    let mixed = JText.from_raw(std.bytes.of_str("\u{1376}\\uDD6D\\uD831\\udd97\\u001D\\\"*\\u0002t\\ud86a\\ud882\\u001e\\u002eE\\udac5\\uE9ED\\u001B\\udee7")) ?? JText.from_str("")
+    assert mixed.java_hash() == 1_163_803_799
+    assert JText.from_str("\u{1f600}").java_hash() == 1_772_899
+    assert jt_from_utf16([0xd800u16]).java_hash() == 55_296
+}

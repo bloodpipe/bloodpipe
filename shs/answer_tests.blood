@@ -1,0 +1,183 @@
+namespace bloodpipe
+
+// Answer and Producer (data-model.md Answer.body, Answer.working_set,
+// Failure.code; API-14, API-16). Oracle: the contract in contracts/engine.md
+// (fill bounds, completion, failure and release rules).
+
+/// Drives a producer to completion at `budget`, checking the bound of every step.
+priv fn ans_drain(mut p: Producer, cat: Catalogue, budget: u64) -> (Vec<u8>, bool, u64) needs { std.sys.Fs } {
+    let all = std.bytes.Bytes.new()
+    let bounded = true
+    let steps: u64 = 0
+    loop {
+        let out = std.bytes.Bytes.new()
+        let done = p.fill(cat, mut out, budget)
+        if out.len() > budget + JK_PENDING_MAX { bounded = false }
+        if !done && out.is_empty() { bounded = false }
+        all.push_bytes(out.view_of())
+        steps += 1
+        if done { break }
+        if steps > 10_000_000 { break }
+    }
+    (std.bytes.Bytes.into_vec(move all), bounded, steps)
+}
+
+priv fn ans_doc_tokens(n: u64) -> Vec<u8> {
+    let t = TokBuf.new()
+    t.begin_array()
+    for i in 0..n {
+        t.begin_object()
+        t.key("id")
+        t.long(i.to_i64())
+        t.key("name")
+        t.text(std.bytes.of_str("task \u{1f600} \u{1}"))
+        t.key("when")
+        t.date(1_798_613_091_857)
+        t.key("ratio")
+        t.double(0.5)
+        t.key("ok")
+        t.bool(i % 2 == 0)
+        t.end_object()
+    }
+    t.end_array()
+    t.into_vec()
+}
+
+test "answer: fixed texts and empty bodies are producers too" {
+    provide { std.sys.Host } {
+        let cat = Catalogue.empty()
+        let text = Producer.fixed(std.bytes.of_str("unknown job: 7"))
+        let (b1, ok1, _) = ans_drain(mut text, cat, 4)
+        text.close()
+        assert b1 == std.bytes.of_str("unknown job: 7")
+        assert ok1
+        let empty = Producer.empty()
+        let out = std.bytes.Bytes.new()
+        let fin = empty.fill(cat, mut out, 1)
+        let none = empty.failure().is_none()
+        empty.close()
+        assert fin
+        assert out.is_empty()
+        assert none
+        let a = Answer.jersey_not_found()
+        let status = a.status
+        let jersey = a.kind is .JerseyNotFound
+        let small = a.working_set == .Small
+        a.close()
+        assert status == 404
+        assert jersey
+        assert small
+        let e = Answer.server_error(Explanation.NotJson { line: 12 })
+        let out2 = std.bytes.Bytes.new()
+        let e_status = e.status
+        let e_fin = e.body.fill(cat, mut out2, 64)
+        e.close()
+        assert e_status == 500
+        assert e_fin
+        assert out2.is_empty()
+        cat.close()
+    }
+}
+
+test "answer: a JSON producer appends at most budget + 8,192 bytes per step, and at least one until complete" {
+    provide { std.sys.Host } {
+        let cat = Catalogue.empty()
+        let whole = Producer.json(ans_doc_tokens(200), RenderFlags.none())
+        let (all, ok, _) = ans_drain(mut whole, cat, 1 << 30)
+        whole.close()
+        assert ok
+        for budget in [1u64, 7, 64, 65_536] {
+            let p = Producer.json(ans_doc_tokens(200), RenderFlags.none())
+            let (b, bounded, steps) = ans_drain(mut p, cat, budget)
+            p.close()
+            assert bounded
+            assert b == all
+            if budget == 1 { assert steps > 200 }
+        }
+        cat.close()
+    }
+}
+
+test "answer: a long text is suspended mid-value within the bound" {
+    provide { std.sys.Host } {
+        let cat = Catalogue.empty()
+        let t = TokBuf.new()
+        t.begin_object()
+        t.key("t")
+        let big = std.bytes.Bytes.new()
+        for i in 0u64..300_000 { big.push_byte((i % 32).to_u8()) }
+        t.text(big.view_of())
+        t.end_object()
+        let p = Producer.json(t.into_vec(), RenderFlags.none())
+        let (b, bounded, steps) = ans_drain(mut p, cat, 1)
+        p.close()
+        assert bounded
+        assert steps > 100
+        let w = JWriter.new()
+        let one = std.bytes.Bytes.new()
+        w.begin_object(mut one)
+        jw_key(mut w, mut one, "t")
+        w.text(mut one, big.view_of())
+        w.end_object(mut one)
+        assert b == std.bytes.Bytes.into_vec(move one)
+        cat.close()
+    }
+}
+
+test "answer: a failed producer reports its code and appends nothing more; release is idempotent" {
+    provide { std.sys.Host } {
+        let cat = Catalogue.empty()
+        // A record the empty catalogue does not hold is an internal defect.
+        let t = TokBuf.new()
+        t.begin_array()
+        t.end_array()
+        let p = Producer.json(t.into_vec(), RenderFlags.none())
+        producer_push_record(mut p, RecordRef { offset: 0, length: 10 })
+        let out = std.bytes.Bytes.new()
+        let done = false
+        for _ in 0u64..10 {
+            if p.fill(cat, mut out, 1) {
+                done = true
+                break
+            }
+        }
+        assert done
+        let f = p.failure()
+        let before = out.len()
+        let again = p.fill(cat, mut out, 65_536)
+        p.release()
+        p.release()
+        p.close()
+        cat.close()
+        assert f is .Some(_)
+        if f is .Some(x) { assert x.code is .InternalError | .InputChanged | .InputUnreadable }
+        assert again
+        assert out.len() == before
+    }
+}
+
+test "answer: the working set is fixed when the answer is created" {
+    provide { std.sys.Host } {
+        let cat = Catalogue.empty()
+        let a = Answer.resource(Producer.json(ans_doc_tokens(3), RenderFlags.none()), .Large)
+        let w1 = a.working_set
+        let out = std.bytes.Bytes.new()
+        let _ = a.body.fill(cat, mut out, 1)
+        let w2 = a.working_set
+        a.close()
+        let b = Answer.spark_text(404, "unknown stage: 3")
+        let w3 = b.working_set
+        let k = b.kind is .SparkText
+        b.close()
+        cat.close()
+        assert w1 == .Large
+        assert w2 == .Large
+        assert w3 == .Small
+        assert k
+    }
+}
+
+test "answer: explanation texts are fixed and name no input value" {
+    let e = Explanation.NotJson { line: 12 }
+    assert e.text() == "The Spark History Server lists this application but cannot build its data: line 12 is not valid JSON, and the log is not marked as in progress."
+}

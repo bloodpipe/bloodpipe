@@ -1,0 +1,266 @@
+namespace bloodpipe
+
+// Generators and slots of the JSON renderer (shs/answer.blood; research R8,
+// R12). A generator walks a list fixed at load, or positions an answer
+// computed, and pushes the frames of its next element. A slot, stored inside
+// a record, is filled when the record is rendered: with a value the History
+// Server stores by reference (read as its final version), or with members that
+// depend on the request (stage details and summaries, SQL details).
+
+/// `"executorLogs" : {...}` of a task: the executor's stored log map, or `{ }`
+/// when the store holds no such executor. Parameter: the executor ID.
+pub const SL_EXEC_LOGS: u8 = 1
+/// A member the History Server stores by reference: emitted with the latest
+/// record of a key when the store holds one. Parameter: rd_ref_param.
+pub const SL_REF: u8 = 2
+/// Stage details: `tasks`, `executorSummary`, `speculationSummary`.
+/// Parameter: the stage ID and attempt as two i64.
+pub const SL_STAGE_DETAILS: u8 = 3
+/// Stage summaries: `taskMetricsDistributions`, `executorMetricsDistributions`.
+/// Parameter: the stage ID and attempt as two i64.
+pub const SL_STAGE_SUMMARIES: u8 = 4
+/// SQL `planDescription`. Parameter: the plan text record.
+pub const SL_SQL_PLAN: u8 = 5
+/// SQL `nodes` and `edges`. Parameter: their record.
+pub const SL_SQL_DETAILS: u8 = 6
+/// The driver's `totalDuration` and `totalGCTime`. Parameter: the stored
+/// values as two i64.
+pub const SL_DRIVER: u8 = 7
+/// The environment's `resourceProfiles`: every profile by ID.
+pub const SL_PROFILES: u8 = 8
+
+/// The parameter of an SL_REF slot: the member name and the store key.
+pub fn rd_ref_param(member: str, key: StoreKey) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(member.len().to_u32())
+    b.push_str(member)
+    b.push_byte(key.kind)
+    tk_push_i64(mut b, key.a)
+    tk_push_i64(mut b, key.b)
+    b.push_u32_le(key.t.len().to_u32())
+    b.push_bytes(key.t.view_of())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Two i64 as a slot parameter.
+pub fn rd_pair_param(a: i64, b: i64) -> Vec<u8> {
+    let x = std.bytes.Bytes.new()
+    tk_push_i64(mut x, a)
+    tk_push_i64(mut x, b)
+    std.bytes.Bytes.into_vec(move x)
+}
+
+/// A record reference as a slot parameter.
+pub fn rd_rec_param(rec: RecordRef) -> Vec<u8> {
+    let x = std.bytes.Bytes.new()
+    x.push_u64_le(rec.offset)
+    x.push_u32_le(rec.length)
+    std.bytes.Bytes.into_vec(move x)
+}
+
+priv fn rd_rec_of(p: [u8]) -> RecordRef {
+    RecordRef { offset: tk_read_i64(p, 0).to_u64(), length: tk_read_u32(p, 8) }
+}
+
+/// A member key as tokens.
+pub fn rd_key_toks(k: [u8]) -> Vec<u8> {
+    let t = TokBuf.new()
+    t.key_text(k)
+    t.into_vec()
+}
+
+priv fn rd_toks(f: (mut TokBuf) -> ()) -> Vec<u8> {
+    let t = TokBuf.new()
+    f(mut t)
+    t.into_vec()
+}
+
+/// Fills a slot: pushes onto `out` the frames to render, first frame first.
+pub fn slot_resolve(kind: u8, p: [u8], cat: Catalogue, at: AttemptRef, flags: RenderFlags, mut out: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
+    let s = cat.store(at)?
+    if kind == SL_EXEC_LOGS {
+        out.push(Frame.mem(rd_key_toks(std.bytes.of_str("executorLogs").view_of())))
+        if s.lookup(StoreKey.text(SK_EXEC_LOGS, p)) is .Some(rec) {
+            out.push(Frame.rec(rec))
+        } else {
+            out.push(Frame.mem(rd_toks { t =>
+                t.begin_object()
+                t.end_object()
+            }))
+        }
+        return
+    }
+    if kind == SL_REF {
+        let ml = tk_read_u32(p, 0).to_u64()
+        let member = p[4..4 + ml]
+        let at_k = 4 + ml
+        let tl = tk_read_u32(p, at_k + 17).to_u64()
+        let key = StoreKey {
+            kind: p[at_k], a: tk_read_i64(p, at_k + 1), b: tk_read_i64(p, at_k + 9),
+            t: rd_vec(p[at_k + 21..at_k + 21 + tl]),
+        }
+        let peak = key.kind == SK_PEAK_EXEC || key.kind == SK_PEAK_STAGE || key.kind == SK_PEAK_EXEC_STAGE
+        if s.lookup(key) is .Some(rec) {
+            out.push(Frame.mem(rd_key_toks(member)))
+            out.push(if peak { Frame.rec_with_header(rec) } else { Frame.rec(rec) })
+        }
+        return
+    }
+    if kind == SL_STAGE_DETAILS {
+        if !flags.details { return }
+        let stage = ShsStageKey { id: tk_read_i64(p, 0), attempt: tk_read_i64(p, 8) }
+        stage_details_frames(cat, s, stage, flags, mut out)?
+        return
+    }
+    if kind == SL_STAGE_SUMMARIES {
+        if !flags.with_summaries { return }
+        let stage = ShsStageKey { id: tk_read_i64(p, 0), attempt: tk_read_i64(p, 8) }
+        stage_summary_frames(cat, s, stage, flags, mut out)?
+        return
+    }
+    if kind == SL_SQL_PLAN {
+        out.push(Frame.mem(rd_key_toks(std.bytes.of_str("planDescription").view_of())))
+        if flags.plan_description {
+            out.push(Frame.rec(rd_rec_of(p)))
+        } else {
+            out.push(Frame.mem(rd_toks { t => t.str("") }))
+        }
+        return
+    }
+    if kind == SL_SQL_DETAILS {
+        if flags.sql_details {
+            out.push(Frame.rec(rd_rec_of(p)))
+        } else {
+            out.push(Frame.mem(rd_toks { t =>
+                t.key("nodes")
+                t.begin_array()
+                t.end_array()
+                t.key("edges")
+                t.begin_array()
+                t.end_array()
+            }))
+        }
+        return
+    }
+    if kind == SL_PROFILES {
+        out.push(Frame.mem(rd_toks { t => t.begin_array() }))
+        out.push(Frame.gen(Gen.of_list(LIST_PROFILES, 0, s.profiles.len(), false)))
+        out.push(Frame.mem(rd_toks { t => t.end_array() }))
+        return
+    }
+    if kind == SL_DRIVER {
+        let duration = tk_read_i64(p, 0)
+        let gc = tk_read_i64(p, 8)
+        let d = driver_overrides(s, duration, gc, p[16] == 1)?
+        out.push(Frame.mem(rd_toks { t =>
+            t.field_long("totalDuration", d.0)
+            t.field_long("totalGCTime", d.1)
+        }))
+        return
+    }
+    fail StoreError.Io
+}
+
+priv fn rd_vec(b: [u8]) -> Vec<u8> {
+    let v: Vec<u8> = Vec.with_capacity(b.len())
+    for x in b { v.push(x) }
+    v
+}
+
+/// Pushes the frames of a generator's next element; false once it is done.
+pub fn gen_next(mut g: Gen, cat: Catalogue, at: AttemptRef, flags: RenderFlags, mut out: Vec<Frame>) -> bool needs { std.sys.Fs } fails { StoreError } {
+    let _ = flags
+    if g.i >= g.end { return false }
+    let k = g.i
+    g.i += 1
+    if g.kind == GEN_REFS {
+        out.push(Frame.rec(g.refs[k]))
+    } else if g.kind == GEN_KEYED {
+        out.push(Frame.mem(rd_key_toks(g.keys[k].view_of())))
+        out.push(Frame.rec(g.refs[k]))
+    } else if g.kind == GEN_LISTED {
+        let s = cat.store(at)?
+        let list = rd_list(s, g.list)
+        let k2 = k
+        loop {
+            let real = if !g.pos.is_empty() { g.pos[k2].to_u64() } else if g.reverse { g.start + g.end - 1 - k2 } else { k2 }
+            if real >= list.len() { fail StoreError.Io }
+            if gen_keeps(g, list[real]) {
+                out.push(Frame.rec(list[real].rec))
+                return true
+            }
+            if g.i >= g.end { return false }
+            k2 = g.i
+            g.i += 1
+        }
+    } else if g.kind == GEN_TASKS || g.kind == GEN_TASK_MAP {
+        let s = cat.store(at)?
+        let entries = s.tasks.view(g.stage)
+        let order = s.tasks.map_order(g.stage)
+        let buf = std.bytes.Bytes.new()
+        let k2 = k
+        loop {
+            if g.seen >= g.skip && g.seen - g.skip >= g.take { return false }
+            let p = if !g.pos.is_empty() { g.pos[k2].to_u64() } else if g.filter == GF_MAP_ORDER { order[k2].to_u64() } else { k2 }
+            if p >= entries.len() { fail StoreError.Io }
+            let e = s.tasks.at(entries, p)
+            let keep = if g.filter == GF_TASK_STATUS { task_status_matches(task_header(cat, e.rec, mut buf)?.status, g.statuses.view_of()) } else { true }
+            if keep {
+                g.seen += 1
+                if g.seen > g.skip {
+                    if g.kind == GEN_TASK_MAP {
+                        out.push(Frame.mem(rd_key_toks(std.bytes.of_str("${e.task_id}").view_of())))
+                    }
+                    rd_task_frames(cat, s, e, mut buf, mut out)?
+                    return true
+                }
+            }
+            if g.i >= g.end { return false }
+            k2 = g.i
+            g.i += 1
+        }
+    } else if g.kind == GEN_EXEC_SUMMARIES {
+        let s = cat.store(at)?
+        let list = s.exec_summaries(g.stage)
+        if k >= list.len() { fail StoreError.Io }
+        out.push(Frame.mem(rd_key_toks(list[k].key.t.view_of())))
+        out.push(Frame.rec_with_header(list[k].rec))
+    } else {
+        fail StoreError.Io
+    }
+    true
+}
+
+/// One task's TaskData: tokens from its head, the stored tail, then tokens
+/// from its head again (shs/status/live.blood `LiveTask.record`).
+priv fn rd_task_frames(cat: Catalogue, s: AttemptStore, e: TaskIndexEntry, mut buf: std.bytes.Bytes, mut out: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
+    let h = task_header(cat, e.rec, mut buf)?
+    let head_len = 4 + tk_read_u32(buf.view_of(), 0).to_u64()
+    let exec = s.dict.get(h.exec)
+    out.push(Frame.mem(task_head_toks(h, e.task_id, exec.clone(), s.dict.get(h.host)).into_vec()))
+    out.push(Frame.rec(RecordRef { offset: e.rec.offset + head_len, length: (e.rec.length.to_u64() - head_len).to_u32() }))
+    let tail = task_tail_toks(h, exec) catch { _ => fail StoreError.Io }
+    out.push(Frame.mem(tail.into_vec()))
+}
+
+/// Whether a walking generator keeps a list entry.
+priv fn gen_keeps(g: Gen, e: Ordered) -> bool {
+    if g.filter == GF_FLAG { return g.statuses.is_empty() || g.statuses.contains(e.flag) }
+    if g.filter == GF_EXEC_ACTIVE || g.filter == GF_EXEC_ANY {
+        if e.key.t.view_of() == std.bytes.of_str("fallback").view_of() { return false }
+        return g.filter == GF_EXEC_ANY || e.flag == 1
+    }
+    if g.filter == GF_RDD_CACHED { return e.m1 > 0 }
+    true
+}
+
+/// A list the attempt's store fixed at load.
+pub fn rd_list(s: AttemptStore, list: u8) -> [Ordered] from { s } {
+    if list == LIST_JOBS { return s.jobs.view_of() }
+    if list == LIST_STAGES { return s.stages.view_of() }
+    if list == LIST_EXECUTORS { return s.executors.view_of() }
+    if list == LIST_RDDS { return s.rdds.view_of() }
+    if list == LIST_PROCESSES { return s.processes.view_of() }
+    if list == LIST_PROFILES { return s.profiles.view_of() }
+    s.sqls.view_of()
+}

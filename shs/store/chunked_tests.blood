@@ -1,0 +1,62 @@
+namespace bloodpipe
+
+// ChunkVec and ChunkText (ADR 0009, Measurements). Oracle: a plain Vec and
+// Bytes over the same operations; the bound is the allocator's own count.
+
+test "ChunkVec agrees with a Vec across chunk boundaries, through set and truncate" {
+    let c: ChunkVec<u64> = ChunkVec.new()
+    let v: Vec<u64> = []
+    for i in 0u64..300_000 {
+        c.push(i * 3)
+        v.push(i * 3)
+    }
+    for i in [0u64, 15, 16, 47, 48, 131_055, 131_056, 196_591, 196_592, 299_999] {
+        assert c.at(i) == v[i]
+        c.set(i, i)
+        v[i] = i
+        assert c.at(i) == i
+    }
+    for n in [250_000u64, 131_056, 131_055, 17, 16, 1, 0] {
+        c.truncate(n)
+        v.truncate(n)
+        assert c.len() == n
+        for i in 0..n {
+            if i % 997 == 0 || i + 1 == n { assert c.at(i) == v[i] }
+        }
+    }
+    c.push(5)
+    assert c.len() == 1 && c.at(0) == 5
+}
+
+test "ChunkVec never reallocates: building n entries allocates their bytes and chunk headers only" {
+    let n: u64 = 500_000
+    let before = std.perf.heap_bytes()
+    let c: ChunkVec<TaskIndexEntry> = ChunkVec.new()
+    for i in 0..n { c.push(TaskIndexEntry { task_id: i.to_i64(), rec: RecordRef { offset: i, length: 1 }, completion: 0 }) }
+    let used = std.perf.heap_bytes() - before
+    // 32-byte entries, the last chunk's unused tail at most 65,536 entries,
+    // and the list of chunk headers.
+    assert used <= 32 * n + 32 * 65_536 + 64 * 1_024
+    assert chunk_vec_capacity(c) < n + 65_536
+}
+
+test "ChunkText stores each text once and gives it back, long texts in chunks of their own" {
+    let c = ChunkText.new()
+    let want = std.bytes.Bytes.new()
+    let places: Vec<(u64, u64, u64)> = []
+    let x: u64 = 7
+    for i in 0u64..20_000 {
+        x = std.hash.mix64(x)
+        // Mostly short; every 997th is 5,000 to 2,000,000 bytes.
+        let n = if i % 997 == 0 { 5_000 + x % 1_995_000 } else { x % 40 }
+        let t: Vec<u8> = Vec.filled(n, (i % 251).to_u8())
+        let at = want.len()
+        want.push_bytes(t.view_of())
+        places.push((c.push(t.view_of()), at, n))
+    }
+    assert chunk_text_len(c) == want.len()
+    for p in places { assert c.view(p.0, p.2) == want.view_of()[p.1..p.1 + p.2] }
+    // Chunks exceed the text by at most the open 1 MiB chunk and the unused
+    // tails of the full ones, each under a sixteenth of its chunk.
+    assert chunk_text_capacity(c) <= chunk_text_len(c) + chunk_text_len(c) / 15 + 1_048_576
+}

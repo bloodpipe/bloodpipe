@@ -1,0 +1,19 @@
+namespace bloodpipe
+
+// Jobs (API-03): the list, newest job ID first, filtered by status, and one
+// job (AbstractApplicationResource.jobsList and oneJob; AppStatusStore.jobsList).
+
+pub fn jobs_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let frames: Vec<Frame> = []
+    frames.push(Frame.mem(tk_open_array()))
+    frames.push(Frame.gen(Gen.walk(LIST_JOBS, s.jobs.len(), false, GF_FLAG, rt.statuses.clone())))
+    frames.push(Frame.mem(tk_close_array()))
+    Answer.resource(Producer.frames(frames, RenderFlags.none(), at), .Small)
+}
+
+pub fn job_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let .Some(rec) = s.lookup(StoreKey.ints(SK_JOB, rt.a, 0)) else { return Answer.spark_text(404, "unknown job: ${rt.a}") }
+    Answer.resource(Producer.frames([Frame.rec(rec)], RenderFlags.none(), at), .Small)
+}

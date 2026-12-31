@@ -1,0 +1,284 @@
+namespace bloodpipe
+
+// One pass over one PATH (research R7; API-02, API-04, API-09, API-14):
+// 001a's reading layer gives the lines; each line feeds, in line order, the
+// listing (only lines with its exact prefixes), AppStatusListener and
+// SQLAppStatusListener, as ReplayListenerBus feeds them. A line that is not
+// JSON is skipped only when it is the last line of a log named `.inprogress`;
+// otherwise the History Server cannot build the application (CannotBuild,
+// with the line number). A record JsonProtocol cannot decode stops the replay
+// at that line, keeping everything before it. An unknown Event is skipped.
+
+/// Why a PATH ended the load: a reading-layer refusal (its code), a ceiling,
+/// an arithmetic overflow, scratch I/O, a changed input, or a signal.
+@derive(Copy, Eq, std.Show)
+pub struct PathFault {
+    pub code: Code
+}
+
+/// The outcome of one PATH's pass.
+pub struct PathLoad {
+    pub log: LoadedLog
+    pub listing: Result<ListingInfo, MissingField>
+    pub build: AttemptBuild
+}
+
+priv fn pf(c: Code) -> PathFault { PathFault { code: c } }
+
+priv fn pf_load(e: LoadFault) -> PathFault {
+    match e {
+        .Limit => pf(.ResourceLimit),
+        .Overflow => pf(.ArithmeticOverflow),
+        .Io => pf(.InternalError),
+    }
+}
+
+/// The replay state shared by the line callback.
+priv struct ReplayState {
+    status: StatusListener
+    sql: SqlListener
+    listing: ListingCollector
+    /// The replay stopped at a record it could not decode.
+    stopped: bool
+    /// A line that is not JSON, waiting to learn whether it is the last.
+    pending_bad: Option<u64>
+    /// A line that is not JSON and is not the last: the attempt cannot be built.
+    cannot_build: Option<u64>
+    fault: Option<PathFault>
+}
+
+/// Replays one PATH into `w`, with its own attempt store.
+pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option<std.sys.SignalWatcher>, mut w: ShsWriter) -> PathLoad needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { PathFault } {
+    let input = reading_open(path, limits.base, std.mem.replace(mut watcher, .None)) catch { e =>
+        fail pf(e.code)
+    }
+    let sel = try input.select()
+    if sel is .Err(e) {
+        let old = std.mem.replace(mut watcher, input.take_watcher())
+        close_watcher(move old)
+        input.close()
+        fail pf(e.code)
+    }
+    let name = input_name(input)
+    let mtime = input_mtime_ms(input).to_i64()
+    let snapshot = input.inp.snapshot
+    let size = input_size(input)
+    let crc = input_member_crc32(input)
+    let in_progress = is_in_progress_name(name)
+    let st = ReplayState {
+        status: StatusListener.new(mtime), sql: SqlListener.new(limits.retained_sql_executions, limits.max_resident_text_bytes, limits.base.spill_buffer_records),
+        listing: ListingCollector.new(), stopped: false, pending_bad: .None, cannot_build: .None, fault: .None,
+    }
+    let read = try input.lines({ item, bytes => rp_line(mut st, mut w, item, bytes) })
+    let old = std.mem.replace(mut watcher, input.take_watcher())
+    close_watcher(move old)
+    let fin = input.finish()
+    if read is .Err(e) { fail pf(e.code) }
+    if st.fault is .Some(f) { fail f }
+    if fin.changed { fail pf(.InputChanged) }
+    // A line that is not JSON at the very end is skipped only in a log in progress.
+    if st.pending_bad is .Some(line) && !in_progress { st.cannot_build = .Some(line) }
+    let log = LoadedLog { name: name.clone(), mtime_ms: mtime, in_progress, path: path.clone(), snapshot, size,
+        member_crc32: crc, input_index: index }
+    let listing = st.listing.result(size, in_progress, mtime)
+    if listing.is_err() { return PathLoad { log, listing, build: .CannotBuild { explanation: .NotJson { line: 0 } } } }
+    if st.cannot_build is .Some(line) {
+        return PathLoad { log, listing, build: .CannotBuild { explanation: .NotJson { line } } }
+    }
+    st.status.flush(mut w) catch { e => fail pf_load(e) }
+    st.sql.flush(mut w.sc) catch { e => fail pf_load(e) }
+    w.flush_cache(mut st.status.store) catch { e => fail pf_load(e) }
+    let store = finish_store(mut st.status, mut st.sql, mut w) catch { e => fail pf_load(e) }
+    // The SQL spill runs end with the load (research R8).
+    st.sql.discard(mut w.sc)
+    PathLoad { log, listing, build: .Built { store } }
+}
+
+/// One line of the pass.
+priv fn rp_line(mut st: ReplayState, mut w: ShsWriter, item: LineItem, bytes: [u8]) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    if st.fault.is_some() { return }
+    if item.kind is .Oversized { .. } {
+        st.fault = .Some(pf(.ResourceLimit))
+        return
+    }
+    // A pending non-JSON line is followed by another line: it was not the last.
+    if st.pending_bad is .Some(line) {
+        if st.cannot_build.is_none() { st.cannot_build = .Some(line) }
+        st.pending_bad = .None
+    }
+    let listing = listing_line(bytes)
+    if item.kind is .Blank {
+        // An empty line has no Event: the replay stops there (the listing never sees it).
+        st.stopped = true
+        return
+    }
+    let parsed = rp_parse(bytes)
+    if parsed.kind == RP_TOO_DEEP {
+        st.fault = .Some(pf(.ResourceLimit))
+        return
+    }
+    if parsed.kind == RP_NOT_JSON {
+        if listing { st.listing.offer(item.start_offset, .None, .None, false) }
+        if !st.stopped && st.cannot_build.is_none() { st.pending_bad = .Some(item.line) }
+        return
+    }
+    let d = parsed.doc
+    let decoded = rp_decode(d)
+    if decoded.kind == RP_OVERFLOW {
+        st.fault = .Some(pf(.ArithmeticOverflow))
+        return
+    }
+    if decoded.kind == RP_STOP {
+        if listing { st.listing.offer(item.start_offset, .Some(d), .None, true) }
+        st.stopped = true
+        return
+    }
+    match decoded.ev {
+        ev => {
+            if listing { st.listing.offer(item.start_offset, .Some(d), ev.clone(), false) }
+            if st.stopped || st.cannot_build.is_some() { return }
+            let .Some(e) = ev else { return }
+            let r = try {
+                st.status.on_event(mut w, e)?
+                st.sql.on_event(mut w, e)?
+            }
+            if r is .Err(f) { st.fault = .Some(pf_load(f)) }
+        },
+    }
+}
+
+/// The end of input: the orders that do not depend on query parameters,
+/// fixed once (research R8), and the records answers read whole.
+priv fn finish_store(mut l: StatusListener, mut q: SqlListener, mut w: ShsWriter) -> AttemptStore needs { std.sys.Fs } fails { LoadFault } {
+    let s = std.mem.replace(mut l.store, AttemptStore.new(std.u64.MAX, std.u64.MAX))
+    s.tasks.finish()
+    // Jobs by ID descending; stages by (ID, attempt).
+    let jobs = s.kv.of_kind(SK_JOB)
+    jobs.sort_by { a, b => b.0.a.cmp(a.0.a) }
+    for e in move jobs { s.jobs.push(Ordered { key: e.0, rec: e.1.rec, m1: e.1.m1, m2: e.1.m2, flag: e.1.flag }) }
+    let stages = s.kv.of_kind(SK_STAGE)
+    stages.sort_by { a, b =>
+        let c = a.0.a.cmp(b.0.a)
+        if c == .Equal { a.0.b.cmp(b.0.b) } else { c }
+    }
+    for e in move stages { s.stages.push(Ordered { key: e.0, rec: e.1.rec, m1: e.1.m1, m2: e.1.m2, flag: e.1.flag }) }
+    let execs = s.kv.of_kind(SK_EXECUTOR)
+    execs.sort_by { a, b => jt_compare_java(a.0.t.view_of(), b.0.t.view_of()) }
+    for e in move execs { s.executors.push(Ordered { key: e.0, rec: e.1.rec, m1: e.1.m1, m2: e.1.m2, flag: e.1.flag }) }
+    // No answer looks up a process or a resource profile by key after load.
+    s.processes = s.kv.take_kind(SK_PROCESS)
+    s.processes.sort_by { a, b => jt_compare_java(a.key.t.view_of(), b.key.t.view_of()) }
+    s.profiles = s.kv.take_kind(SK_RP)
+    s.profiles.sort_by { a, b => a.key.a.cmp(b.key.a) }
+    // Cached RDDs with at least one cached partition, by ID.
+    let rdds = s.kv.of_kind(SK_RDD)
+    rdds.sort_by { a, b => a.0.a.cmp(b.0.a) }
+    for e in move rdds {
+        let parts = l.rdd_partition_count(e.0.a).to_i64()
+        s.rdds.push(Ordered { key: e.0, rec: e.1.rec, m1: parts, m2: 0, flag: 0 })
+    }
+    // Executor-stage summaries per stage attempt: by executor ID in Java
+    // order, then in the immutable Map's order.
+    let sums = s.kv.of_kind(SK_EXEC_STAGE)
+    sums.sort_by { a, b =>
+        let c = a.0.a.cmp(b.0.a)
+        if c != .Equal { return c }
+        let d = a.0.b.cmp(b.0.b)
+        if d != .Equal { return d }
+        jt_compare_java(a.0.t.view_of(), b.0.t.view_of())
+    }
+    let i: u64 = 0
+    while i < sums.len() {
+        let j = i
+        while j < sums.len() && sums[j].0.a == sums[i].0.a && sums[j].0.b == sums[i].0.b { j += 1 }
+        let hs: Vec<u32> = []
+        for k in i..j { hs.push(JText.from_wtf8(sums[k].0.t.view_of()).java_hash().to_u32()) }
+        let group: Vec<Ordered> = []
+        for k in sc_immutable_map_order(hs) {
+            let e = sums[i + k]
+            group.push(Ordered { key: e.0.clone(), rec: e.1.rec, m1: 0, m2: 0, flag: 0 })
+        }
+        s.exec_stage.insert(ShsStageKey { id: sums[i].0.a, attempt: sums[i].0.b }, group)
+        i = j
+    }
+    // The environment answer.
+    if l.env_record() is .Some(t) { w.put(mut s, StoreKey.ints(SK_ENV, 0, 0), t.view(), 0, 0, 0)? }
+    // SQL executions: their last snapshot with the latest plan graph.
+    let ids: Vec<i64> = []
+    q.written.for_each { k, _ => ids.push(k) }
+    ids.sort()
+    for id in ids {
+        let .Some(snap) = q.written.get_view(id) else { continue }
+        let plan = TokBuf.new()
+        if snap.plan is .Some(p) { plan.text(p.view()) }
+        let plan_rec = w.lw.append(plan.view(), mut w.sc) catch { e => fail lf_store(e) }
+        let values: Vec<(i64, JText)> = snap.metric_values.clone() ?? []
+        let details = if q.graphs.get_view(id) is .Some(g) { sql_details_toks(g, values) } else { sql_empty_details() }
+        let det_rec = w.lw.append(details.view(), mut w.sc) catch { e => fail lf_store(e) }
+        let t = sql_execution_toks(snap, plan_rec, det_rec, s.now) catch { _ => fail LoadFault.Overflow }
+        w.put(mut s, StoreKey.ints(SK_SQL, id, 0), t.view(), 0, 0, 0)?
+    }
+    // Every record is in the log before any key's record is read.
+    w.flush_cache(mut s)?
+    for id in ids {
+        let r = s.lookup(StoreKey.ints(SK_SQL, id, 0)) ?? RecordRef { offset: 0, length: 0 }
+        s.sqls.push(Ordered { key: StoreKey.ints(SK_SQL, id, 0), rec: r, m1: 0, m2: 0, flag: 0 })
+    }
+    // No answer may meet a record that was never written.
+    for list in [s.jobs.view_of(), s.stages.view_of(), s.executors.view_of(), s.processes.view_of(), s.profiles.view_of(),
+        s.rdds.view_of(), s.sqls.view_of()] {
+        for e in list {
+            if e.rec.offset == PENDING_OFFSET { fail LoadFault.Io }
+        }
+    }
+    for g in s.exec_stage.values_view() {
+        for e in g {
+            if e.rec.offset == PENDING_OFFSET { fail LoadFault.Io }
+        }
+    }
+    s
+}
+
+priv const RP_OK: u8 = 0
+priv const RP_NOT_JSON: u8 = 1
+priv const RP_TOO_DEEP: u8 = 2
+priv const RP_STOP: u8 = 3
+priv const RP_OVERFLOW: u8 = 4
+
+priv struct RpParsed {
+    kind: u8
+    doc: JDoc
+}
+
+priv fn rp_parse(bytes: [u8]) -> RpParsed {
+    let empty = JDoc { nodes: [], buf: std.bytes.Bytes.new() }
+    let r = JDoc.parse(bytes) catch {
+        NotJson { .. } => return RpParsed { kind: RP_NOT_JSON, doc: empty },
+        JDepth { .. } => return RpParsed { kind: RP_TOO_DEEP, doc: empty },
+    }
+    RpParsed { kind: RP_OK, doc: r }
+}
+
+priv struct RpDecoded {
+    kind: u8
+    ev: Option<ShsEvent>
+}
+
+priv fn rp_decode(d: JDoc) -> RpDecoded {
+    let r = decode_event(d) catch {
+        ShsStop { .. } => return RpDecoded { kind: RP_STOP, ev: .None },
+        ShsOverflow { .. } => return RpDecoded { kind: RP_OVERFLOW, ev: .None },
+    }
+    RpDecoded { kind: RP_OK, ev: r }
+}
+
+priv fn sql_empty_details() -> TokBuf {
+    let t = TokBuf.new()
+    t.key("nodes")
+    t.begin_array()
+    t.end_array()
+    t.key("edges")
+    t.begin_array()
+    t.end_array()
+    t
+}

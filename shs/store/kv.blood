@@ -1,0 +1,478 @@
+namespace bloodpipe
+
+// The engine's store (data-model.md StoreRecord, RecordRef; research R8; API-09,
+// API-16). Every write point appends a versioned record to an append-only
+// record log in 001a's private scratch directory (store/scratch.blood), in
+// 64 KiB blocks charged to the scratch budget before each write; an in-memory
+// index maps each key to its latest record, so a later read sees "the value at
+// the last write", as the History Server's KVStore does. Superseded records
+// stay in the log and stay charged. After load the log is read-only: one
+// shared read-only descriptor, and each reader keeps its own offsets and block
+// buffer (positioned reads), so any number of readers interleave.
+
+/// The record log's write block.
+pub const KV_BLOCK_BYTES: u64 = 65_536
+
+/// Where one written record lies in the record log.
+@derive(Copy, Eq, Hash, std.Show)
+pub struct RecordRef {
+    pub offset: u64
+    pub length: u32
+}
+
+/// A store key: the kind and its natural key, integers as an `i64` pair and
+/// text keys as their WTF-8 bytes.
+@derive(Eq, Hash, std.Show)
+pub struct StoreKey {
+    pub kind: u8
+    pub a: i64
+    pub b: i64
+    pub t: Vec<u8>
+}
+
+pub fn StoreKey.ints(kind: u8, a: i64, b: i64) -> StoreKey { StoreKey { kind, a, b, t: [] } }
+
+pub fn StoreKey.text(kind: u8, t: [u8]) -> StoreKey {
+    let v: Vec<u8> = Vec.with_capacity(t.len())
+    for x in t { v.push(x) }
+    StoreKey { kind, a: 0, b: 0, t: v }
+}
+
+/// The latest version of one key, with index values its kind needs.
+@derive(Copy, Eq, std.Show)
+pub struct KvEntry {
+    pub rec: RecordRef
+    pub m1: i64
+    pub m2: i64
+    pub flag: u8
+}
+
+/// The record log while it is written. Linear: it must be finished or abandoned.
+pub linear struct LogWriter {
+    priv run: RunWriter
+    priv block: std.bytes.Bytes
+    priv offset: u64
+    priv max_record: u64
+}
+
+/// Starts the record log: creates its file in the scratch directory.
+pub fn LogWriter.open(mut sc: Scratch, max_record: u64) -> LogWriter needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let run = sc.new_run()?
+    LogWriter { run, block: std.bytes.Bytes.with_capacity(KV_BLOCK_BYTES), offset: 0, max_record }
+}
+
+priv fn LogWriter.flush(mut lw: LogWriter, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
+    if lw.block.is_empty() { return }
+    lw.run.write(lw.block.view_of(), mut sc)?
+    lw.block.clear()
+}
+
+/// Appends one record and returns where it lies. A record above the record
+/// ceiling is refused before anything is written.
+pub fn LogWriter.append(mut lw: LogWriter, payload: [u8], mut sc: Scratch) -> RecordRef needs { std.sys.Fs } fails { StoreError } {
+    let n = payload.len()
+    if n > lw.max_record || n > 0xffff_ffff { fail StoreError.Limit }
+    let at = lw.offset
+    if lw.block.len() + n > KV_BLOCK_BYTES {
+        lw.flush(mut sc)?
+    }
+    if n >= KV_BLOCK_BYTES {
+        lw.run.write(payload, mut sc)?
+    } else {
+        lw.block.push_bytes(payload)
+    }
+    lw.offset = at + n
+    RecordRef { offset: at, length: n.to_u32() }
+}
+
+/// Writes `payload` over the record at `rec`, which has its length: a later
+/// version of the same key that costs no new bytes. A record lies wholly in
+/// the unflushed block or wholly in the file (`append` flushes first, and
+/// writes a record of a block or more straight to the file).
+pub fn LogWriter.overwrite(mut lw: LogWriter, rec: RecordRef, payload: [u8]) needs { std.sys.Fs } fails { StoreError } {
+    if payload.len() != rec.length.to_u64() { fail StoreError.Io }
+    let block_start = lw.offset - lw.block.len()
+    if rec.offset >= block_start {
+        let at = rec.offset - block_start
+        for i in 0..payload.len() { lw.block.set(at + i, payload[i]) }
+        return
+    }
+    if rec.offset + payload.len() > block_start { fail StoreError.Io }
+    lw.run.write_at(rec.offset, payload)?
+}
+
+/// Reads back a record written during this load: from the unflushed block,
+/// or from the file.
+pub fn LogWriter.read_back(lw: LogWriter, rec: RecordRef, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
+    let n = rec.length.to_u64()
+    let block_start = lw.offset - lw.block.len()
+    if rec.offset >= block_start {
+        let at = rec.offset - block_start
+        if at + n > lw.block.len() { fail StoreError.Io }
+        into.clear()
+        into.push_bytes(lw.block.view_of()[at..at + n])
+        return
+    }
+    if rec.offset + n > block_start { fail StoreError.Io }
+    lw.run.read_at(rec.offset, n, mut into)?
+}
+
+/// The bytes appended so far.
+priv fn log_writer_size(lw: LogWriter) -> u64 { lw.offset }
+
+/// Writes the last block and opens the log read-only for answers.
+pub fn LogWriter.finish(move lw: LogWriter, mut sc: Scratch) -> LogReader needs { std.sys.Fs } fails { StoreError } {
+    let LogWriter { run, block, offset, .. } = lw
+    if !block.is_empty() {
+        let wrote = try run.write(block.view_of(), mut sc)
+        if wrote is .Err(e) {
+            sc.abandon_run(move run)
+            fail e
+        }
+    }
+    let file = sc.finish_run(move run)?
+    let opened = try std.sys.Fs.open(file.path, .Read)
+    match move opened {
+        .Ok(fd) => LogReader { fd, size: offset },
+        .Err(_) => fail StoreError.Io,
+    }
+}
+
+/// Closes and removes a log that will not be finished.
+pub fn LogWriter.abandon(move lw: LogWriter, mut sc: Scratch) needs { std.sys.Fs } {
+    let LogWriter { run, .. } = lw
+    sc.abandon_run(move run)
+}
+
+/// The finished record log: the catalogue's one read-only descriptor.
+pub linear struct LogReader {
+    priv fd: std.os.Fd
+    priv size: u64
+}
+
+pub fn LogReader.size(r: LogReader) -> u64 { r.size }
+
+/// Reads `len` bytes at `at` into `into`, replacing its contents.
+pub fn LogReader.read_at(r: LogReader, at: u64, len: u64, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
+    into.clear()
+    if at + len > r.size { fail StoreError.Io }
+    let got = std.sys.Fs.read_at(r.fd, at, len, mut into) catch { _ => fail StoreError.Io }
+    if got != len { fail StoreError.Io }
+}
+
+/// Reads one whole record.
+priv fn log_read(r: LogReader, rec: RecordRef, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
+    r.read_at(rec.offset, rec.length.to_u64(), mut into)?
+}
+
+pub fn LogReader.close(move r: LogReader) needs { std.sys.Fs } {
+    let LogReader { fd, .. } = r
+    std.sys.Fs.close_quiet(move fd)
+}
+
+/// A reader's position in one record, with its own block buffer: a positioned
+/// read of at most 64 KiB whenever the bytes it needs are not buffered.
+pub struct RecordCursor {
+    pub pos: u64
+    pub end: u64
+    priv buf: std.bytes.Bytes
+    priv buf_at: u64
+}
+
+pub fn RecordCursor.new(rec: RecordRef) -> RecordCursor {
+    RecordCursor { pos: rec.offset, end: rec.offset + rec.length.to_u64(), buf: std.bytes.Bytes.new(), buf_at: 0 }
+}
+
+pub fn RecordCursor.at_end(c: RecordCursor) -> bool { c.pos >= c.end }
+
+/// Makes sure the next `n` bytes (at most one block) are buffered.
+pub fn RecordCursor.ensure(mut c: RecordCursor, log: LogReader, n: u64) needs { std.sys.Fs } fails { StoreError } {
+    if c.pos + n > c.end { fail StoreError.Io }
+    if c.pos >= c.buf_at && c.pos + n <= c.buf_at + c.buf.len() { return }
+    let len = std.num.min(KV_BLOCK_BYTES, c.end - c.pos)
+    if len < n { fail StoreError.Io }
+    log.read_at(c.pos, len, mut c.buf)?
+    c.buf_at = c.pos
+}
+
+/// The byte at the position, after `ensure`.
+pub fn RecordCursor.peek(c: RecordCursor, k: u64) -> u8 { c.buf.view_of()[c.pos - c.buf_at + k] }
+
+/// The buffered bytes from the position, at most `max`, after `ensure(1)`.
+pub fn RecordCursor.avail(c: RecordCursor, max: u64) -> [u8] from { c } {
+    let from = c.pos - c.buf_at
+    let to = std.num.min(c.buf.len(), from + max)
+    c.buf.view_of()[from..to]
+}
+
+pub fn RecordCursor.u8(mut c: RecordCursor, log: LogReader) -> u8 needs { std.sys.Fs } fails { StoreError } {
+    c.ensure(log, 1)?
+    let v = c.peek(0)
+    c.pos += 1
+    v
+}
+
+pub fn RecordCursor.u32(mut c: RecordCursor, log: LogReader) -> u32 needs { std.sys.Fs } fails { StoreError } {
+    c.ensure(log, 4)?
+    let v: u32 = 0
+    for k in 0u64..4 { v = v | (c.peek(k).to_u32() << (8 * k).to_u32()) }
+    c.pos += 4
+    v
+}
+
+pub fn RecordCursor.u64(mut c: RecordCursor, log: LogReader) -> u64 needs { std.sys.Fs } fails { StoreError } {
+    c.ensure(log, 8)?
+    let v: u64 = 0
+    for k in 0u64..8 { v = v | (c.peek(k).to_u64() << (8 * k)) }
+    c.pos += 8
+    v
+}
+
+/// One indexed key and its latest entry, packed in 64 bytes: the integer
+/// keys, the text key's place in the shared text buffer, the record and the
+/// index values.
+@derive(Copy)
+priv struct KvSlot {
+    a: i64
+    b: i64
+    text_at: u64
+    rec_offset: u64
+    m1: i64
+    m2: i64
+    text_len: u32
+    rec_len: u32
+    kind: u8
+    flag: u8
+    live: bool
+}
+
+priv const KV_SHARDS: u64 = 64
+priv const KV_FIRST_SHARD: u64 = 4
+
+/// The latest-version index of the non-task kinds, with their ceilings
+/// (ADR 0009, Measurements): packed 64-byte slots in a ChunkVec, the text
+/// keys in a ChunkText, and 64 open-addressing shards of slot numbers with
+/// linear probing and backward-shift deletion, each doubling on its own at
+/// three quarters full. A std Map of StoreKey to KvEntry measured 300 bytes
+/// per entry with a 7-byte key. A deleted key's slot is reused; its text
+/// stays until `take_kind` rebuilds the index.
+pub struct ShsKv {
+    priv slots: ChunkVec<KvSlot>
+    priv free: Vec<u32>
+    /// Per shard: 0 for an empty place, else a slot number + 1.
+    priv shards: Vec<Vec<u32>>
+    priv shard_used: Vec<u64>
+    priv text: ChunkText
+    priv counted: u64
+    priv max_entities: u64
+    priv text_bytes: u64
+    priv kinds: Vec<u64>
+}
+
+priv fn kv_shards() -> Vec<Vec<u32>> {
+    let out: Vec<Vec<u32>> = Vec.with_capacity(KV_SHARDS)
+    for _ in 0..KV_SHARDS { out.push(Vec.filled(KV_FIRST_SHARD, 0)) }
+    out
+}
+
+pub fn ShsKv.new(max_entities: u64) -> ShsKv {
+    ShsKv { slots: ChunkVec.new(), free: [], shards: kv_shards(), shard_used: Vec.filled(KV_SHARDS, 0), text: ChunkText.new(),
+        counted: 0, max_entities, text_bytes: 0, kinds: Vec.filled(32, 0) }
+}
+
+priv fn kv_hash(kind: u8, a: i64, b: i64, t: [u8]) -> u64 {
+    let h = std.hash.mix64(kind.to_u64() ^ std.hash.mix64(a.to_u64() ^ std.hash.mix64(b.to_u64())))
+    if t.is_empty() { return h }
+    let w = std.hash.WyHash.new(h)
+    w.update(t)
+    w.finish()
+}
+
+priv fn ShsKv.slot_text(kv: ShsKv, s: KvSlot) -> [u8] from { kv } { kv.text.view(s.text_at, s.text_len.to_u64()) }
+
+priv fn ShsKv.slot_hash(kv: ShsKv, s: KvSlot) -> u64 { kv_hash(s.kind, s.a, s.b, kv.slot_text(s)) }
+
+/// A hash's shard (its top six bits) and its home place in the shard.
+priv fn kv_home(kv: ShsKv, h: u64) -> (u64, u64) {
+    let sh = h >> 58
+    (sh, h & (kv.shards[sh].len() - 1))
+}
+
+/// The shard and place holding `key`, or the empty place where it would go.
+priv fn ShsKv.find(kv: ShsKv, key: StoreKey) -> (u64, u64, bool) {
+    let (sh, home) = kv_home(kv, kv_hash(key.kind, key.a, key.b, key.t.view_of()))
+    let mask = kv.shards[sh].len() - 1
+    let i = home
+    loop {
+        let n = kv.shards[sh][i]
+        if n == 0 { return (sh, i, false) }
+        let s = kv.slots.at((n - 1).to_u64())
+        if s.kind == key.kind && s.a == key.a && s.b == key.b && kv.slot_text(s) == key.t.view_of() { return (sh, i, true) }
+        i = (i + 1) & mask
+    }
+}
+
+/// Doubles one shard, placing its slot numbers again.
+priv fn ShsKv.grow_shard(mut kv: ShsKv, sh: u64) {
+    let old = std.mem.replace(mut kv.shards[sh], Vec.filled(kv.shards[sh].len() * 2, 0))
+    let mask = kv.shards[sh].len() - 1
+    for n in old {
+        if n == 0 { continue }
+        let i = kv.slot_hash(kv.slots.at((n - 1).to_u64())) & mask
+        while kv.shards[sh][i] != 0 { i = (i + 1) & mask }
+        kv.shards[sh][i] = n
+    }
+}
+
+/// Points `key` at a newly written record. A new key beyond `max_entities`
+/// is RESOURCE_LIMIT before insertion.
+pub fn ShsKv.put(mut kv: ShsKv, move key: StoreKey, rec: RecordRef, m1: i64, m2: i64, flag: u8) fails { StoreError } {
+    let (sh, i, found) = kv.find(key)
+    if found {
+        let n = (kv.shards[sh][i] - 1).to_u64()
+        let s = kv.slots.at(n)
+        s.rec_offset = rec.offset
+        s.rec_len = rec.length
+        s.m1 = m1
+        s.m2 = m2
+        s.flag = flag
+        kv.slots.set(n, s)
+        return
+    }
+    if kv.counted >= kv.max_entities { fail StoreError.Limit }
+    if key.t.len() > 0xFFFF_FFFF { fail StoreError.Limit }
+    let at = if key.t.is_empty() { 0 } else { kv.text.push(key.t.view_of()) }
+    let s = KvSlot { a: key.a, b: key.b, text_at: at, rec_offset: rec.offset, m1, m2, text_len: key.t.len().to_u32(),
+        rec_len: rec.length, kind: key.kind, flag, live: true }
+    let n = if (try kv.free.pop()).ok() is .Some(f) {
+        kv.slots.set(f.to_u64(), s)
+        f.to_u64()
+    } else {
+        kv.slots.push(s)
+        kv.slots.len() - 1
+    }
+    kv.counted += 1
+    kv.text_bytes += key.t.len()
+    kv.kinds[(key.kind & 31).to_u64()] += 1
+    kv.shards[sh][i] = (n + 1).to_u32()
+    kv.shard_used[sh] += 1
+    if kv.shard_used[sh] * 4 > kv.shards[sh].len() * 3 { kv.grow_shard(sh) }
+}
+
+/// Points an indexed key at its record once it is written (the writer's
+/// cache flush); a key no longer indexed is left alone.
+pub fn ShsKv.set_rec(mut kv: ShsKv, key: StoreKey, rec: RecordRef) {
+    let (sh, i, found) = kv.find(key)
+    if !found { return }
+    let n = (kv.shards[sh][i] - 1).to_u64()
+    let s = kv.slots.at(n)
+    s.rec_offset = rec.offset
+    s.rec_len = rec.length
+    kv.slots.set(n, s)
+}
+
+priv fn kv_entry(s: KvSlot) -> KvEntry {
+    KvEntry { rec: RecordRef { offset: s.rec_offset, length: s.rec_len }, m1: s.m1, m2: s.m2, flag: s.flag }
+}
+
+/// The latest version of `key`.
+pub fn ShsKv.get(kv: ShsKv, key: StoreKey) -> Option<KvEntry> {
+    let (sh, i, found) = kv.find(key)
+    if !found { return .None }
+    .Some(kv_entry(kv.slots.at((kv.shards[sh][i] - 1).to_u64())))
+}
+
+/// Removes `key` from the index (retention). Its records stay in the log.
+pub fn ShsKv.delete(mut kv: ShsKv, key: StoreKey) {
+    let (sh, i, found) = kv.find(key)
+    if !found { return }
+    let n = (kv.shards[sh][i] - 1).to_u64()
+    let s = kv.slots.at(n)
+    s.live = false
+    kv.slots.set(n, s)
+    kv.free.push(n.to_u32())
+    kv.kinds[(s.kind & 31).to_u64()] -= 1
+    kv.counted -= 1
+    kv.text_bytes -= s.text_len.to_u64()
+    kv.shard_used[sh] -= 1
+    // Backward shift: later entries of the probe run move into the hole.
+    let mask = kv.shards[sh].len() - 1
+    let hole = i
+    let j = i
+    loop {
+        j = (j + 1) & mask
+        let m = kv.shards[sh][j]
+        if m == 0 { break }
+        let home = kv.slot_hash(kv.slots.at((m - 1).to_u64())) & mask
+        let stays = if hole <= j { home > hole && home <= j } else { home > hole || home <= j }
+        if !stays {
+            kv.shards[sh][hole] = m
+            hole = j
+        }
+    }
+    kv.shards[sh][hole] = 0
+}
+
+pub fn ShsKv.len(kv: ShsKv) -> u64 { kv.counted }
+
+/// The number of keys of one kind.
+pub fn ShsKv.count(kv: ShsKv, kind: u8) -> u64 { kv.kinds[(kind & 31).to_u64()] }
+
+/// Text held by the index's keys.
+pub fn ShsKv.text_bytes(kv: ShsKv) -> u64 { kv.text_bytes }
+
+/// Bytes the index holds: its slots, free list, shards and text chunks. For
+/// shs/store/kv_tests.blood.
+priv fn kv_held_bytes(kv: ShsKv) -> u64 {
+    let t: u64 = 0
+    for sh in kv.shards { t += sh.len() * 4 }
+    chunk_vec_capacity(kv.slots) * 64 + kv.free.len() * 4 + t + chunk_text_capacity(kv.text)
+}
+
+priv fn ShsKv.key_of(kv: ShsKv, s: KvSlot) -> StoreKey {
+    let k = StoreKey.ints(s.kind, s.a, s.b)
+    let t = kv.slot_text(s)
+    if !t.is_empty() { k.t = t.to_vec() }
+    k
+}
+
+/// Every key of `kind` with its entry, in slot order.
+pub fn ShsKv.of_kind(kv: ShsKv, kind: u8) -> Vec<(StoreKey, KvEntry)> {
+    let out: Vec<(StoreKey, KvEntry)> = Vec.with_capacity(kv.count(kind))
+    for k in 0..kv.slots.len() {
+        let s = kv.slots.at(k)
+        if s.live && s.kind == kind { out.push((kv.key_of(s), kv_entry(s))) }
+    }
+    out
+}
+
+/// Moves every entry of one kind out of the index, as the ordered list's
+/// entries, and rebuilds the index's arrays and text buffer with the rest, so
+/// their memory is freed: for kinds no answer looks up by key after load,
+/// whose ordered list then holds the only copy (ADR 0009, Measurements).
+pub fn ShsKv.take_kind(mut kv: ShsKv, kind: u8) -> Vec<Ordered> {
+    let out: Vec<Ordered> = Vec.with_capacity(kv.count(kind))
+    for k in 0..kv.slots.len() {
+        let s = kv.slots.at(k)
+        if s.live && s.kind == kind {
+            out.push(Ordered { key: kv.key_of(s), rec: RecordRef { offset: s.rec_offset, length: s.rec_len }, m1: s.m1, m2: s.m2, flag: s.flag })
+        }
+    }
+    // The rest, into new containers; the old ones are freed on replacement.
+    let rest = ShsKv.new(kv.max_entities)
+    for k in 0..kv.slots.len() {
+        let s = kv.slots.at(k)
+        if !s.live || s.kind == kind { continue }
+        let key = kv.key_of(s)
+        let _ = try rest.put(move key, RecordRef { offset: s.rec_offset, length: s.rec_len }, s.m1, s.m2, s.flag)
+    }
+    kv.slots = rest.slots
+    kv.free = rest.free
+    kv.shards = rest.shards
+    kv.shard_used = rest.shard_used
+    kv.text = rest.text
+    kv.counted = rest.counted
+    kv.text_bytes = rest.text_bytes
+    kv.kinds = rest.kinds
+    out
+}

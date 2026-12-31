@@ -1,0 +1,37 @@
+namespace bloodpipe
+
+// java.util.Date as the History Server's Jackson writes it (ADR 0006 decision
+// 4; API-03). Oracle: the JVM ground truth of tests/jvm/run.sh, copied from
+// tests/.out/gt/dates.tsv, never from this code.
+
+priv fn date_text(ms: i64) -> str {
+    let b = std.bytes.Bytes.new()
+    jk_push_date(mut b, ms)
+    b.to_str() ?? ""
+}
+
+test "jdate: epoch, sub-second negatives and four-digit padding" {
+    assert date_text(0) == "\"1970-01-01T00:00:00.000GMT\""
+    assert date_text(1) == "\"1970-01-01T00:00:00.001GMT\""
+    assert date_text(-1) == "\"1969-12-31T23:59:59.999GMT\""
+    assert date_text(-1001) == "\"1969-12-31T23:59:58.999GMT\""
+    assert date_text(1_798_613_091_857) == "\"2026-12-30T06:44:51.857GMT\""
+    assert date_text(-30_610_224_000_000) == "\"0999-12-27T00:00:00.000GMT\""
+    assert date_text(253_402_300_800_000) == "\"10000-01-01T00:00:00.000GMT\""
+}
+
+test "jdate: the Julian calendar before 15 October 1582" {
+    assert date_text(-12_219_292_800_000) == "\"1582-10-15T00:00:00.000GMT\""
+    assert date_text(-12_219_292_800_001) == "\"1582-10-04T23:59:59.999GMT\""
+    assert date_text(-62_135_596_800_000) == "\"0001-01-03T00:00:00.000GMT\""
+    assert date_text(-62_198_755_200_000) == "\"0002-01-03T00:00:00.000GMT\""
+}
+
+test "jdate: 1 BC is written as year of era 0001" {
+    assert date_text(-62_167_219_200_000) == "\"0001-01-03T00:00:00.000GMT\""
+}
+
+test "jdate: the whole i64 range" {
+    assert date_text(std.i64.MIN) == "\"292269055-12-02T16:47:04.192GMT\""
+    assert date_text(std.i64.MAX) == "\"292278994-08-17T07:12:55.807GMT\""
+}

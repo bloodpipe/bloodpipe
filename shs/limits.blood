@@ -1,0 +1,41 @@
+namespace bloodpipe
+
+// The ceilings only the History Server engine has (data-model.md ShsLimits;
+// spec API-09; research R9). They extend 001a's `Limits`, which is used
+// unchanged as `base`. The binary uses `ShsLimits.defaults()`; tests build
+// smaller values through `LoadOptions.limits`, so no switch or environment
+// variable changes a limit. Every count ceiling, 001a's included, counts over
+// the whole catalogue; 001a's per-input ceilings stay per input.
+
+@derive(Copy, Eq, std.Show)
+pub struct ShsLimits {
+    /// 001a's ceilings: line, depth, input, archive, jobs, stage attempts,
+    /// task starts and ends, scratch and spill buffer.
+    pub base: Limits = Limits {}
+    /// Executor IDs, block-manager-only executors included.
+    pub max_executors: u64 = 100_000
+    /// Store index entries other than tasks, jobs, stages and executors.
+    pub max_entities: u64 = 10_000_000
+    /// Text held by live entities and indexes.
+    pub max_resident_text_bytes: u64 = 1_073_741_824
+    /// PATHs in one catalogue (section 13's segment ceiling, read per input).
+    pub max_paths: u64 = 10_000
+    /// One store record (an RDD's partition list, a stage's killed-task
+    /// summary, an executor's log map).
+    pub max_record_bytes: u64 = 67_108_864
+    /// A producer's ordering buffers: a derived constant, not a load ceiling
+    /// (100,000 retained tasks or max_executors summaries of at most 32 bytes).
+    pub max_producer_working_bytes: u64 = 4_194_304
+    /// The producer step `api` uses; `serve` passes its own. Not a ceiling.
+    pub step_budget_bytes: u64 = 65_536
+    /// The History Server's retention defaults: output semantics, never errors.
+    pub retained_jobs: u64 = 1_000
+    pub retained_stages: u64 = 1_000
+    pub retained_tasks_per_stage: u64 = 100_000
+    pub retained_dead_executors: u64 = 100
+    pub retained_sql_executions: u64 = 1_000
+}
+
+/// The brief's and the History Server's defaults. Only `main.blood` and
+/// `cli/api.blood` call this in the product.
+pub fn ShsLimits.defaults() -> ShsLimits { ShsLimits { base: Limits.brief() } }

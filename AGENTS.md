@@ -38,6 +38,9 @@ from memory:
   <kw>` and `blood map --sig 'std.*<kw>*'`.
 - Inner loop: edit, then `blood test`. Finish gate: `blood check`, `blood lint`,
   and `blood build`.
+- Before every push, run `blood --frozen lint` in each package that CI lints
+  (`PACKAGES` in `.github/workflows/ci.yml`: `.` and every spike), not only
+  in `.`. CI fails on any warning; advice does not fail it.
 - The pinned toolchain is in `BLOOD_VERSION`. Put `~/.blood/bin` on `PATH`.
 
 ## Testing

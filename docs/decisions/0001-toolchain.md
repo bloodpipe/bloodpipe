@@ -203,6 +203,106 @@ A Linux binary built from source with plain `blood build` on a glibc 2.36 or
 later host, such as `ubuntu-24.04`, still needs glibc 2.36 wherever it runs.
 Building from source on an older host has not been tested.
 
+### Note, 31 December 2026: macOS release builds on macos-26
+
+GitHub's `macos-15` Apple silicon pool repeatedly failed to assign a runner to
+the release workflow's build, and `macos-14` is no longer offered. Release
+builds of the macOS binary therefore run on `macos-26` (macOS 26, Xcode 26.6).
+Blood 0.0.26 passes `-mmacosx-version-min=15.0` (target
+`arm64-apple-macosx15.0`) itself, so the deployment target stays **macOS
+15.0**; only the SDK changes, from the macOS 15 SDK of Xcode 16.4 to SDK 26.x.
+A local build on macOS 27 already shows the same pair: `LC_BUILD_VERSION`
+minos 15.0, SDK 26.5.
+
+A newer SDK can introduce a dependency on something added after macOS 15,
+which only fails when the binary loads on macOS 15. The release build logs the
+minos and SDK from `otool -l` and fails unless minos is 15.0, and a clean
+`macos-15` runner runs the published tarball through the full end-to-end
+suites as a hard gate before anything is attested or published. That job is
+the only proof of the macOS 15.0 minimum; a second clean verify runs on
+`macos-26`.
+
+### Note, 31 December 2026: dry-run attestations are not release attestations
+
+The release workflow's dry runs attest their files so that the attestation
+path stays tested, and for a public repository those attestations are
+permanent and public in the Sigstore transparency log. Until this note, dry
+runs named their files exactly like a release, `bloodpipe-0.1.0-<target>.tar.gz`,
+and `install.sh` checked only the repository and the signing workflow. Anyone
+running `gh attestation verify` on a dry-run tarball therefore saw it attested
+by this repository's release workflow, although it was never released. Runs
+52940682285 to 52961009434 left such attestations for `0.1.0` files built from
+`refs/heads/main`.
+
+Both ends are now fixed:
+
+- `install.sh` passes `--source-ref refs/tags/v<version>` and
+  `--signer-workflow` to `gh attestation verify`, so only an attestation made
+  while the release workflow ran on that version's tag passes. The README's
+  manual check uses the same options.
+- Dry runs name their files `bloodpipe-<version>-dryrun.<run id>-<target>.tar.gz`
+  and keep attesting them. Only a publishing run on a tag produces
+  release-named files, and the publish job refuses anything else.
+
+The attest job tests the check on every run: it serves its own files on
+loopback and runs `install.sh --require-attestation`, which must refuse a dry
+run's branch attestation and accept a release's tag attestation. The `0.1.0`
+dry-run attestations already published cannot be withdrawn; with the tag check
+they no longer pass `install.sh` or the documented manual check, but a bare
+`gh attestation verify --repo haemodynamics/bloodpipe` still accepts them.
+
+**Owner decision, 31 December 2026: 0.1.0 is never released.** So that no
+released file shares a name with those attestations, the first release is
+**0.1.1**. The release workflow's preflight refuses a `v0.1.0` tag outright,
+and refuses to publish while `package.blood` and `main.blood` still say
+`0.1.0`. `CHANGELOG.md` records the skip.
+
+The source version itself moves to 0.1.1 as a step of release preparation,
+after slices 001b and 002 merge, not now. `0.1.0` appears as the tool version
+in 107 files on `main`: `main.blood`, `package.blood`, the reference reducer
+(`oracle/reduce.py`, `oracle/check.py`), every oracle expectation, the contract
+examples, the schema fixtures and two tests. Branch `002-rolling` edits 45 of
+those files, mostly on the same lines as its schema 1.2 change, and adds 14
+more; `001b-api` edits 3. A bump today would conflict with both branches,
+whereas one mechanical replacement after they merge does not. Until then, dry
+runs from `main` name their files `bloodpipe-0.1.0-dryrun.<run id>-<target>`,
+which never matches a release name, and the preflight check stops any
+release that would carry 0.1.0.
+
+### Note, 31 December 2026: Homebrew tap access by deploy key
+
+The release workflow updates `haemodynamics/homebrew-tap` over SSH with a
+read-write ed25519 deploy key on that repository only, titled "bloodpipe
+release workflow", whose private key is the Actions secret
+`HOMEBREW_TAP_DEPLOY_KEY` in `haemodynamics/bloodpipe`. The owner chose it over
+a fine-grained token because it reaches one repository and nothing else.
+
+The key goes to `ssh-agent` on standard input in the two jobs that need it
+and is never written to a file. `github.com`'s Ed25519 host key is pinned in
+the workflow from GitHub's published known_hosts entry, and the job checks it
+against the documented fingerprint
+`SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`, so nothing is trusted on
+first use. If GitHub rotates that key, update `GITHUB_HOST_KEY` and
+`GITHUB_HOST_KEY_SHA256` together.
+
+Every run, dry runs included, proves both directions before anything is
+published, and publishing waits for it. It reads the tap with
+`git ls-remote`. Then it pushes a throwaway branch,
+`ci-access-check-<run id>`, holding one empty commit on top of `main`, and
+deletes it in the same step; a shell trap deletes it whatever fails in
+between, and the job checks that the branch is gone and `main` did not move.
+Only a publishing run pushes to `main`. Without the secret, both tap jobs post
+a notice and succeed.
+
+The tap's `main` had no branch protection and no rulesets. It now has one
+repository ruleset, "main: no force-push or deletion" (rules `deletion` and
+`non_fast_forward` on the default branch, no bypass actors). The release's
+fast-forward push is unaffected, but a leaked or misused deploy key can no
+longer rewrite or delete the tap's history. Pull requests and status checks
+are deliberately not required, because either would refuse the deploy key's
+direct push. Other branches, including the access-check branch, carry no
+rules.
+
 ## Consequences
 
 - A compiler upgrade means changing `BLOOD_VERSION`, every

@@ -74,6 +74,10 @@ pub enum Code {
     MissingMetric
     UntimedIntervals
     ZeroBaseline
+    HistoryServerCannotLoad
+    DuplicateAttempt
+    AmbiguousLogName
+    UnsafeTerminalOutput
 }
 
 /// What a code does to a run.
@@ -110,7 +114,7 @@ pub struct CodeInfo {
     pub message: str
 }
 
-pub const REGISTRY: [CodeInfo; 66] = [
+pub const REGISTRY: [CodeInfo; 70] = [
     CodeInfo { code: .Usage, name: "USAGE", effect: .Fatal, exit: 2, located: false, message: "The command line is not valid. Run 'bloodpipe analyse --help' for usage." },
     CodeInfo { code: .InputNotFound, name: "INPUT_NOT_FOUND", effect: .Fatal, exit: 3, located: false, message: "The input path does not exist." },
     CodeInfo { code: .InputUnreadable, name: "INPUT_UNREADABLE", effect: .Fatal, exit: 3, located: false, message: "The input cannot be read." },
@@ -177,17 +181,75 @@ pub const REGISTRY: [CodeInfo; 66] = [
     CodeInfo { code: .MissingMetric, name: "MISSING_METRIC", effect: .DeltaReason, exit: 0, located: false, message: "A value is unavailable for at least one run." },
     CodeInfo { code: .UntimedIntervals, name: "UNTIMED_INTERVALS", effect: .DeltaReason, exit: 0, located: false, message: "Untimed intervals were left out, so the figure is inexact." },
     CodeInfo { code: .ZeroBaseline, name: "ZERO_BASELINE", effect: .DeltaReason, exit: 0, located: false, message: "The baseline value is zero, so no percentage is defined." },
+    CodeInfo { code: .HistoryServerCannotLoad, name: "HISTORY_SERVER_CANNOT_LOAD", effect: .Fatal, exit: 3, located: false, message: "The Spark History Server cannot list this log: FIELD is missing from the application start." },
+    CodeInfo { code: .DuplicateAttempt, name: "DUPLICATE_ATTEMPT", effect: .Fatal, exit: 3, located: false, message: "Two inputs hold the same application attempt; give each attempt once." },
+    CodeInfo { code: .AmbiguousLogName, name: "AMBIGUOUS_LOG_NAME", effect: .Fatal, exit: 3, located: false, message: "Two inputs of one application have the same file name; rename one of them." },
+    CodeInfo { code: .UnsafeTerminalOutput, name: "UNSAFE_TERMINAL_OUTPUT", effect: .Fatal, exit: 2, located: false, message: "The answer contains bytes a terminal would interpret; redirect standard output to a file or a pipe." },
 ]
 
-/// The `USAGE` message for each command (slice 003 contracts/registry.md):
-/// it names the command whose line was invalid. Keep each row on one line.
-pub const USAGE_MESSAGES: [(str, str); 2] = [
+/// HISTORY_SERVER_CANNOT_LOAD's message when there is no application start at
+/// all (specs/001b-api/contracts/registry.md); the row's message has FIELD.
+pub const HSCL_NO_START: str = "The Spark History Server cannot list this log: it has no application start event."
+
+/// HISTORY_SERVER_CANNOT_LOAD's fixed causes of slice 002
+/// (specs/002-rolling-and-compressed/contracts/registry.md; spec SHS-05).
+pub const HSCL_SEGMENT_INDEX: str = "The Spark History Server cannot list this log: its rolling segments are not numbered consecutively."
+pub const HSCL_STATUS_FILE: str = "The Spark History Server cannot list this log: the rolling directory does not hold exactly one status file."
+pub const HSCL_GZIP: str = "The Spark History Server cannot list this log: it has no gzip codec."
+pub const HSCL_DATABRICKS: str = "The Spark History Server cannot list this log: it does not read Databricks rollover parts."
+
+/// What a code means for a command other than `analyse`, in one phase
+/// (specs/001b-api/contracts/registry.md and specs/001c-serve/contracts/
+/// registry.md, "Additional kinds and messages for existing codes"). Keyed by
+/// (code, command, phase); tests/contract/test_registry.py parses these rows,
+/// one per line, and compares them with those tables.
+pub struct CommandRow {
+    pub code: Code
+    pub command: str
+    /// `load` (before any answer exists) or `answer` (while a body is produced).
+    pub phase: str
+    /// `Error` or `Answer failure`.
+    pub kind: str
+    pub exit: u8
+    pub message: str
+}
+
+pub const COMMAND_ROWS: [CommandRow; 9] = [
+    CommandRow { code: .InputChanged, command: "api", phase: "load", kind: "Error", exit: 3, message: "The input changed or disappeared while it was being read; no answer was given." },
+    CommandRow { code: .InputChanged, command: "api", phase: "answer", kind: "Answer failure", exit: 3, message: "The input changed after it was loaded; the archive is incomplete." },
+    CommandRow { code: .InputUnreadable, command: "api", phase: "answer", kind: "Answer failure", exit: 3, message: "The input could not be read again; the archive is incomplete." },
+    CommandRow { code: .InternalError, command: "api", phase: "answer", kind: "Answer failure", exit: 1, message: "An unexpected internal error occurred; the answer is incomplete." },
+    CommandRow { code: .ArithmeticOverflow, command: "api", phase: "load", kind: "Error", exit: 6, message: "A value in the input is outside the exact range Bloodpipe supports, or would be converted with loss; no answer was given." },
+    CommandRow { code: .OutputFailed, command: "api", phase: "answer", kind: "Error", exit: 1, message: "The answer could not be written." },
+    CommandRow { code: .Interrupted, command: "api", phase: "load", kind: "Error", exit: 130, message: "Interrupted; no answer was written." },
+    CommandRow { code: .Interrupted, command: "api", phase: "answer", kind: "Error", exit: 130, message: "Interrupted; the answer is incomplete." },
+    CommandRow { code: .CorruptStream, command: "api", phase: "load", kind: "Error", exit: 3, message: "The compressed event data is damaged; no answer was given." },
+]
+
+/// The row for (code, command, phase), if the command gives the code its own.
+pub fn command_row(code: Code, command: str, phase: str) -> Option<CommandRow> {
+    for r in COMMAND_ROWS {
+        if r.code == code && r.command == command && r.phase == phase { return .Some(r.clone()) }
+    }
+    .None
+}
+
+/// The `USAGE` message for each command (slice 003 contracts/registry.md,
+/// the one home of these messages; 001b's `api` row is there too): it names
+/// the command whose line was invalid. Keep each row on one line.
+pub const USAGE_MESSAGES: [(str, str); 3] = [
     ("analyse", "The command line is not valid. Run 'bloodpipe analyse --help' for usage."),
     ("diff", "The command line is not valid. Run 'bloodpipe diff --help' for usage."),
+    ("api", "The command line is not valid. Run 'bloodpipe api --help' for usage."),
 ]
 
-/// The `USAGE` message for `diff` (true) or `analyse` (false).
-pub fn usage_message(diff: bool) -> str { USAGE_MESSAGES[if diff { 1 } else { 0 }].1.clone() }
+/// The `USAGE` message for `command`; `analyse`'s for a command not listed.
+pub fn usage_message(command: str) -> str {
+    for (c, m) in USAGE_MESSAGES {
+        if c == command { return m.clone() }
+    }
+    USAGE_MESSAGES[0].1.clone()
+}
 
 /// The code's position in REGISTRY: registry.md row order.
 pub fn Code.order(c: Code) -> u64 {

@@ -1,0 +1,136 @@
+namespace bloodpipe
+
+// A JSON string as Jackson 2.21's UTF8JsonGenerator writes it with default
+// features, which is what the History Server sends (ADR 0006 decision 3;
+// ported from spikes/shsjson/jstr.blood and extended to JText's WTF-8):
+//
+// * `"` and `\` get a backslash; BS, TAB, LF, FF and CR get \b \t \n \f \r.
+// * Every other byte below 0x20 becomes \u00XX with upper-case hex.
+// * DEL, `/` and every character up to U+FFFF are written as raw UTF-8.
+// * A character above U+FFFF is written as its UTF-16 surrogate pair, each
+//   half as \uXXXX with upper-case hex (COMBINE_UNICODE_SURROGATES_IN_UTF8 is
+//   off by default).
+// * A lone surrogate, which a JVM String can hold, is one \uXXXX escape.
+
+priv fn jk_hex_digit(n: u32) -> u8 {
+    let d = (n & 15).to_u8()
+    if d < 10 { '0' + d } else { 'A' + d - 10 }
+}
+
+priv fn jk_push_u(mut out: std.bytes.Bytes, unit: u32) {
+    out.push_str("\\u")
+    out.push_byte(jk_hex_digit(unit >> 12))
+    out.push_byte(jk_hex_digit(unit >> 8))
+    out.push_byte(jk_hex_digit(unit >> 4))
+    out.push_byte(jk_hex_digit(unit))
+}
+
+/// The escape letter for an ASCII byte, 0 when written as itself, or 1 for \u00XX.
+priv fn jk_ascii_escape(b: u8) -> u8 {
+    if b == '"' { '"' }
+    else if b == '\\' { '\\' }
+    else if b >= 0x20 { 0 }
+    else if b == 0x08 { 'b' }
+    else if b == 0x09 { 't' }
+    else if b == 0x0a { 'n' }
+    else if b == 0x0c { 'f' }
+    else if b == 0x0d { 'r' }
+    else { 1 }
+}
+
+/// Appends the escaped form of whole WTF-8 sequences in `b` (no quotes).
+/// `b` must end on a sequence boundary.
+pub fn jk_escape_into(mut out: std.bytes.Bytes, b: [u8]) {
+    let n = b.len()
+    let run: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let c = b[i]
+        if c < 0x80 {
+            let e = jk_ascii_escape(c)
+            if e == 0 {
+                i += 1
+                continue
+            }
+            out.push_bytes(b[run..i])
+            if e == 1 {
+                jk_push_u(mut out, c.to_u32())
+            } else {
+                out.push_byte('\\')
+                out.push_byte(e)
+            }
+            i += 1
+            run = i
+        } else if c >= 0xf0 {
+            out.push_bytes(b[run..i])
+            let v = jt_decode_at(b, i) - 0x1_0000
+            jk_push_u(mut out, 0xd800 + (v >> 10))
+            jk_push_u(mut out, 0xdc00 + (v & 0x3ff))
+            i += 4
+            run = i
+        } else if c == 0xed && i + 1 < n && b[i + 1] >= 0xa0 {
+            out.push_bytes(b[run..i])
+            jk_push_u(mut out, jt_decode_at(b, i))
+            i += 3
+            run = i
+        } else {
+            i += 1
+        }
+    }
+    out.push_bytes(b[run..n])
+}
+
+/// Appends `t` (WTF-8) as a quoted JSON string, escaped as Jackson does.
+pub fn jk_push_text(mut out: std.bytes.Bytes, t: [u8]) {
+    out.push_byte('"')
+    jk_escape_into(mut out, t)
+    out.push_byte('"')
+}
+
+/// Appends an ASCII or UTF-8 `s` as a quoted JSON string.
+pub fn jk_push_str(mut out: std.bytes.Bytes, s: str) { jk_push_text(mut out, std.bytes.of_str(s)) }
+
+/// The most output one escaped input byte can produce: a control byte as
+/// \u00XX (a four-byte character gives 12 bytes, 3 per byte).
+pub const JK_ESCAPE_GROWTH: u64 = 6
+
+/// An escaper fed a WTF-8 text in arbitrary chunks: a sequence split across
+/// two chunks is held back (at most three bytes) until it is whole.
+pub struct JEscaper {
+    priv carry: Vec<u8>
+}
+
+pub fn JEscaper.new() -> JEscaper { JEscaper { carry: [] } }
+
+/// Escapes the whole sequences of `carry` + `chunk` and keeps the rest.
+pub fn JEscaper.feed(mut e: JEscaper, mut out: std.bytes.Bytes, chunk: [u8]) {
+    let start: u64 = 0
+    if !e.carry.is_empty() {
+        let need = jt_seq_len(e.carry[0])
+        while e.carry.len() < need && start < chunk.len() {
+            e.carry.push(chunk[start])
+            start += 1
+        }
+        if e.carry.len() < need { return }
+        jk_escape_into(mut out, e.carry.view_of())
+        e.carry.clear()
+    }
+    // The last whole sequence boundary of the chunk.
+    let end = chunk.len()
+    let k = end
+    let back: u64 = 0
+    while k > start && back < 4 {
+        k -= 1
+        back += 1
+        let c = chunk[k]
+        if c < 0x80 || c >= 0xc0 {
+            if k + jt_seq_len(c) > end { end = k }
+            break
+        }
+    }
+    jk_escape_into(mut out, chunk[start..end])
+    for x in chunk[end..chunk.len()] { e.carry.push(x) }
+}
+
+/// Whether bytes are held back (the text ended inside a sequence).
+pub fn JEscaper.pending(e: JEscaper) -> bool { !e.carry.is_empty() }

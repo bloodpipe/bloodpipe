@@ -1,0 +1,85 @@
+namespace bloodpipe
+
+// decode_target (data-model.md Request; API-12). Oracle: the History Server
+// captures in spikes/serve/shs/heads.shs.txt and Jetty's documented reasons
+// (`Bad Message 400` with `reason: Bad Request` or `reason: Ambiguous URI
+// empty segment`).
+
+priv fn ok_target(raw: str) -> Request {
+    match decode_target(raw) {
+        .Ok(r) => r,
+        .Bad(_) => Request { segments: ["<bad>"], raw_segments: [], params: [], api_prefixed: false, raw_path: "" },
+    }
+}
+
+priv fn bad_reason(raw: str) -> str {
+    match decode_target(raw) {
+        .Ok(_) => "<ok>",
+        .Bad(b) => b.reason,
+    }
+}
+
+test "target: segments are decoded one by one, %2F kept inside its segment" {
+    let r = ok_target("/api/v1/applications/local%2D1798569272368/jobs/0")
+    assert r.segments == ["applications", "local-1798569272368", "jobs", "0"]
+    assert r.api_prefixed
+    let s = ok_target("/api/v1/applications/local-1798569272368%2Fjobs")
+    assert s.segments == ["applications", "local-1798569272368/jobs"]
+    // The raw segment is kept for Jersey's template matching.
+    let t = ok_target("/api/v1/applications/x/jobs/%30")
+    assert t.segments == ["applications", "x", "jobs", "0"]
+    assert t.raw_segments == ["applications", "x", "jobs", "%30"]
+}
+
+test "target: an empty segment is Ambiguous URI empty segment" {
+    assert bad_reason("/api/v1//applications") == "Ambiguous URI empty segment"
+    assert bad_reason("/applications//jobs") == "Ambiguous URI empty segment"
+}
+
+test "target: malformed escapes and escapes that are not UTF-8 are Bad Request" {
+    assert bad_reason("/api/v1/applications/x/jobs/0%") == "Bad Request"
+    assert bad_reason("/applications/%4") == "Bad Request"
+    assert bad_reason("/applications/%zz") == "Bad Request"
+    assert bad_reason("/applications/%C3%28") == "Bad Request"
+    assert bad_reason("/applications?status=%zz") == "Bad Request"
+}
+
+test "target: a trailing slash adds no segment" {
+    assert ok_target("/api/v1/applications/").segments == ["applications"]
+    assert ok_target("/api/v1/version/").segments == ["version"]
+    assert ok_target("/applications/").segments == ["applications"]
+}
+
+test "target: plus is a space in the query only" {
+    let r = ok_target("/api/v1/applications?limit=+1")
+    assert r.params.len() == 1
+    assert r.params[0].name == "limit"
+    assert r.params[0].value == " 1"
+    assert ok_target("/applications/a+b").segments == ["applications", "a+b"]
+    assert ok_target("/applications?limit=%31").params[0].value == "1"
+}
+
+test "target: repeated parameters stay in order; a parameter without = has an empty value" {
+    let r = ok_target("/applications/x/jobs?status=succeeded&status=failed&details")
+    assert r.params.len() == 3
+    assert r.params[0].value == "succeeded"
+    assert r.params[1].value == "failed"
+    assert r.params[2].name == "details"
+    assert r.params[2].value == ""
+}
+
+test "target: the /api/v1 prefix is optional and reported" {
+    let a = ok_target("/api/v1/version")
+    assert a.api_prefixed
+    assert a.segments == ["version"]
+    let b = ok_target("/version")
+    assert !b.api_prefixed
+    assert b.segments == ["version"]
+    let c = ok_target("/api/v1x/version")
+    assert !c.api_prefixed
+    assert c.segments == ["api", "v1x", "version"]
+    let d = ok_target("/api/v1")
+    assert d.api_prefixed
+    assert d.segments.is_empty()
+    assert ok_target("/api/v1/applications?x=1").raw_path == "/api/v1/applications"
+}

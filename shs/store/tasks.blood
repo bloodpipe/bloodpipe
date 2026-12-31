@@ -1,0 +1,205 @@
+namespace bloodpipe
+
+// The per-stage task index (data-model.md TaskIndexEntry; research R8; API-09).
+// The History Server keeps tasks in its store keyed by task ID, indexed by
+// stage attempt and by completion time; Bloodpipe keeps the task records in
+// the record log and, per stage attempt, a vector of index entries: the task
+// ID, the record, and the completion-time index value (`launchTime +
+// duration`) that retention orders by. Retention deletes entries only; the
+// records stay in the log. At end of input each vector is sorted by task ID,
+// the in-memory store's natural key, and a task written twice keeps its last
+// write. Every stored entry counts against `Limits.max_task_ends`, checked
+// before insertion.
+
+/// A stage attempt: stage ID and attempt ID.
+@derive(Copy, Eq, Ord, Hash, std.Show)
+pub struct ShsStageKey {
+    pub id: i64
+    pub attempt: i64
+}
+
+/// One stored task.
+@derive(Copy, Eq, std.Show)
+pub struct TaskIndexEntry {
+    pub task_id: i64
+    pub rec: RecordRef
+    pub completion: i64
+}
+
+pub struct TaskIndex {
+    /// Each stage attempt's entries, in chunks that never reallocate
+    /// (ADR 0009, Measurements), and where each stage's list is.
+    priv lists: Vec<ChunkVec<TaskIndexEntry>>
+    priv where: Map<ShsStageKey, u64>
+    /// Per stage attempt, after `finish`: the entries' positions in the order
+    /// Scala's immutable Map iterates the stage's `tasks` (keys by task ID,
+    /// inserted by ID descending), fixed at load because no parameter changes it.
+    priv map_orders: Map<ShsStageKey, Vec<u32>>
+    priv count: u64
+    priv max: u64
+    priv sorted: bool
+    priv no_order: Vec<u32>
+}
+
+/// One stage attempt's entries, as `TaskIndex.at` reads them.
+@derive(Copy)
+pub struct StageView {
+    priv list: Option<u64>
+    pub n: u64
+}
+
+pub fn StageView.len(v: StageView) -> u64 { v.n }
+
+pub fn TaskIndex.new(max_task_ends: u64) -> TaskIndex {
+    TaskIndex { lists: [], where: Map.new(), map_orders: Map.new(), count: 0, max: max_task_ends, sorted: false, no_order: [] }
+}
+
+/// Stores one task write under its stage attempt; RESOURCE_LIMIT before the
+/// insertion that would exceed the ceiling.
+pub fn TaskIndex.add(mut ti: TaskIndex, stage: ShsStageKey, e: TaskIndexEntry) fails { StoreError } {
+    if ti.count >= ti.max { fail StoreError.Limit }
+    ti.count += 1
+    let k = match ti.where.get_view(stage) {
+        .Some(k) => k,
+        .None => {
+            ti.lists.push(ChunkVec.new())
+            ti.where.insert(stage, ti.lists.len() - 1)
+            ti.lists.len() - 1
+        },
+    }
+    ti.lists[k].push(e)
+}
+
+/// The number of stored entries over every stage.
+priv fn task_index_len(ti: TaskIndex) -> u64 { ti.count }
+
+/// The number of stored entries of one stage attempt.
+pub fn TaskIndex.stage_len(ti: TaskIndex, stage: ShsStageKey) -> u64 { ti.view(stage).n }
+
+/// A stage attempt's entries: sorted by task ID after `finish`.
+pub fn TaskIndex.view(ti: TaskIndex, stage: ShsStageKey) -> StageView {
+    match ti.where.get_view(stage) {
+        .Some(k) => StageView { list: .Some(k), n: ti.lists[k].len() },
+        .None => StageView { list: .None, n: 0 },
+    }
+}
+
+/// Entry `i` of a stage attempt's view; `i` below `v.n`.
+pub fn TaskIndex.at(ti: TaskIndex, v: StageView, i: u64) -> TaskIndexEntry {
+    let k = v.list ?? 0
+    ti.lists[k].at(i)
+}
+
+/// Retention (AppStatusListener.cleanupTasks): deletes the `n` entries of the
+/// stage with the smallest (completion, task ID). Returns how many it deleted.
+pub fn TaskIndex.remove_oldest(mut ti: TaskIndex, stage: ShsStageKey, n: u64) -> u64 {
+    let .Some(k) = ti.where.get_view(stage) else { return 0 }
+    let len = ti.lists[k].len()
+    let order: Vec<(i64, i64, u64)> = Vec.with_capacity(len)
+    for i in 0..len {
+        let e = ti.lists[k].at(i)
+        order.push((e.completion, e.task_id, i))
+    }
+    order.sort()
+    let take = std.num.min(n, order.len())
+    let gone: Set<u64> = Set.new()
+    for j in 0..take { let _ = gone.insert(order[j].2) }
+    let keep: ChunkVec<TaskIndexEntry> = ChunkVec.new()
+    for i in 0..len {
+        if !gone.contains(i) { keep.push(ti.lists[k].at(i)) }
+    }
+    ti.lists[k] = keep
+    ti.count -= take
+    take
+}
+
+/// Retention of a whole stage (AppStatusListener.cleanupStages).
+pub fn TaskIndex.drop_stage(mut ti: TaskIndex, stage: ShsStageKey) {
+    if ti.where.remove(stage) is .Some(k) {
+        ti.count -= ti.lists[k].len()
+        ti.lists[k] = ChunkVec.new()
+    }
+}
+
+/// Whether entry `a` sorts before entry `b`: by task ID, then record offset.
+priv fn ti_before(a: TaskIndexEntry, b: TaskIndexEntry) -> bool {
+    a.task_id < b.task_id || (a.task_id == b.task_id && a.rec.offset < b.rec.offset)
+}
+
+/// Heap sort in place: no allocation, as the entries never move to a copy.
+priv fn ti_sort(mut c: ChunkVec<TaskIndexEntry>) {
+    let n = c.len()
+    if n < 2 { return }
+    let start = n / 2
+    while start > 0 {
+        start -= 1
+        ti_sift(mut c, start, n)
+    }
+    let end = n
+    while end > 1 {
+        end -= 1
+        let top = c.at(0)
+        c.set(0, c.at(end))
+        c.set(end, top)
+        ti_sift(mut c, 0, end)
+    }
+}
+
+priv fn ti_sift(mut c: ChunkVec<TaskIndexEntry>, root: u64, end: u64) {
+    let r = root
+    loop {
+        let child = 2 * r + 1
+        if child >= end { return }
+        let big = child
+        if child + 1 < end && ti_before(c.at(child), c.at(child + 1)) { big = child + 1 }
+        if !ti_before(c.at(r), c.at(big)) { return }
+        let t = c.at(r)
+        c.set(r, c.at(big))
+        c.set(big, t)
+        r = big
+    }
+}
+
+/// End of input: each stage's entries sorted by task ID, in place; a task
+/// written more than once keeps its last write. The record log is
+/// append-only and an entry is added with its task's latest record, so the
+/// later of two writes of one task ID has the higher record offset.
+pub fn TaskIndex.finish(mut ti: TaskIndex) {
+    let keys: Vec<(ShsStageKey, u64)> = []
+    ti.where.for_each { s, k => keys.push((s, k)) }
+    for sk in keys {
+        let (stage, k) = sk
+        ti_sort(mut ti.lists[k])
+        let n = ti.lists[k].len()
+        let kept: u64 = 0
+        for j in 0..n {
+            if j + 1 < n && ti.lists[k].at(j + 1).task_id == ti.lists[k].at(j).task_id {
+                ti.count -= 1
+                continue
+            }
+            ti.lists[k].set(kept, ti.lists[k].at(j))
+            kept += 1
+        }
+        ti.lists[k].truncate(kept)
+        // Inserted by task ID descending, as stage_task_map_frames inserts them.
+        let hashes: Vec<u32> = Vec.with_capacity(kept)
+        let i = kept
+        while i > 0 {
+            i -= 1
+            hashes.push(sc_long_hash(ti.lists[k].at(i).task_id))
+        }
+        let mo: Vec<u32> = Vec.with_capacity(kept)
+        for h in sc_immutable_map_order(hashes) { mo.push((kept - 1 - h).to_u32()) }
+        ti.map_orders.insert(stage, mo)
+    }
+    ti.sorted = true
+}
+
+/// A stage attempt's `tasks` map order, as positions into its entries.
+pub fn TaskIndex.map_order(ti: TaskIndex, stage: ShsStageKey) -> [u32] from { ti } {
+    if ti.map_orders.get_view(stage) is .Some(v) { return v.view_of() }
+    ti.no_order.view_of()
+}
+
+/// Whether `finish` has run.
+pub fn TaskIndex.is_sorted(ti: TaskIndex) -> bool { ti.sorted }

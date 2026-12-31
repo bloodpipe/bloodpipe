@@ -1,0 +1,144 @@
+namespace bloodpipe
+
+// JText (data-model.md JText.bytes) and Jackson's string escapes (API-03,
+// API-11). Oracle: the JVM ground truth of tests/jvm/run.sh: lone.tsv,
+// jsontext.tsv, compare.tsv and strings.tsv under tests/.out/gt/, copied here
+// and never computed from this code.
+
+priv fn jesc(t: JText) -> str {
+    let b = std.bytes.Bytes.new()
+    jk_push_text(mut b, t.view())
+    std.text.from_utf8_lossy(b.view_of())
+}
+
+priv fn jesc_bytes(t: JText) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    jk_push_text(mut b, t.view())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn raw(s: str) -> JText { JText.from_raw(std.bytes.of_str(s)) ?? JText.from_str("<bad>") }
+
+priv fn units(t: JText) -> Vec<u16> { t.utf16_units() }
+
+test "text: every JSON escape decodes" {
+    assert units(raw("\\u0041")) == [0x41u16]
+    assert units(raw("\\/")) == [0x2fu16]
+    assert units(raw("\\b\\f\\n\\r\\t\\\"\\\\")) == [0x08u16, 0x0c, 0x0a, 0x0d, 0x09, 0x22, 0x5c]
+    assert units(raw("\\u00e9\\u00E9\u{e9}")) == [0xe9u16, 0xe9, 0xe9]
+    assert units(raw("\\u2028")) == [0x2028u16]
+}
+
+test "text: surrogate pairs give four-byte UTF-8, lone surrogates their three-byte form" {
+    assert raw("\\ud83d\\ude00").view() == raw("\u{1f600}").view()
+    assert raw("\\ud83d\\ude00").view().len() == 4
+    assert units(raw("\\ud83d\\ude00")) == [0xd83du16, 0xde00]
+    assert raw("\\uD800").view() == [0xedu8, 0xa0, 0x80]
+    assert units(raw("a\\uDC00b")) == [0x61u16, 0xdc00, 0x62]
+    // A high surrogate followed by a non-surrogate stays lone.
+    assert units(raw("\\uD83D\\u0041")) == [0xd83du16, 0x41]
+    // A low surrogate before a high one is two lone surrogates.
+    assert units(raw("\\uDC00\\uD800")) == [0xdc00u16, 0xd800]
+}
+
+test "text: equal strings spelled differently give equal bytes" {
+    assert raw("\\u0041").view() == raw("A").view()
+    assert raw("\\/").view() == raw("/").view()
+    assert raw("\\u00e9").view() == raw("\u{e9}").view()
+    assert raw("\\uD83D\\uDE00").view() == raw("\\ud83d\\ude00").view()
+}
+
+test "text: Jackson's escapes from the JVM's jsontext.tsv" {
+    assert jesc(raw("\\u0041")) == "\"A\""
+    assert jesc(raw("\\/")) == "\"/\""
+    assert jesc(raw("\\ud83d\\ude00")) == "\"\\uD83D\\uDE00\""
+    assert jesc(raw("\u{1f600}")) == "\"\\uD83D\\uDE00\""
+    assert jesc_bytes(raw("\\uD800")) == std.bytes.of_str("\"\\uD800\"")
+    assert jesc_bytes(raw("a\\uDC00b")) == std.bytes.of_str("\"a\\uDC00b\"")
+    assert jesc_bytes(raw("\\uD83D\\u0041")) == std.bytes.of_str("\"\\uD83DA\"")
+    assert jesc(raw("\\u00e9\\u00E9\u{e9}")) == "\"\u{e9}\u{e9}\u{e9}\""
+    assert jesc(raw("\\u2028")) == "\"\u{2028}\""
+    assert jesc(raw("\\u0000\\u001f\\u007f")) == "\"\\u0000\\u001F\u{7f}\""
+    assert jesc(raw("\\b\\f\\n\\r\\t\\\"\\\\")) == "\"\\b\\f\\n\\r\\t\\\"\\\\\""
+}
+
+test "text: Jackson's escapes for every control byte, DEL, U+2028 and above U+FFFF" {
+    assert jesc(JText.from_str("\u{0}")) == "\"\\u0000\""
+    assert jesc(JText.from_str("\u{1}")) == "\"\\u0001\""
+    assert jesc(JText.from_str("\u{7}")) == "\"\\u0007\""
+    assert jesc(JText.from_str("\u{8}")) == "\"\\b\""
+    assert jesc(JText.from_str("\u{9}")) == "\"\\t\""
+    assert jesc(JText.from_str("\u{a}")) == "\"\\n\""
+    assert jesc(JText.from_str("\u{b}")) == "\"\\u000B\""
+    assert jesc(JText.from_str("\u{c}")) == "\"\\f\""
+    assert jesc(JText.from_str("\u{d}")) == "\"\\r\""
+    assert jesc(JText.from_str("\u{e}")) == "\"\\u000E\""
+    assert jesc(JText.from_str("\u{1f}")) == "\"\\u001F\""
+    assert jesc(JText.from_str("\"")) == "\"\\\"\""
+    assert jesc(JText.from_str("\\")) == "\"\\\\\""
+    assert jesc(JText.from_str("/")) == "\"/\""
+    assert jesc(JText.from_str("\u{7f}")) == "\"\u{7f}\""
+    assert jesc(JText.from_str("\u{80}")) == "\"\u{80}\""
+    assert jesc(JText.from_str("\u{9b}")) == "\"\u{9b}\""
+    assert jesc(JText.from_str("\u{2028}")) == "\"\u{2028}\""
+    assert jesc(JText.from_str("\u{ffff}")) == "\"\u{ffff}\""
+    assert jesc(JText.from_str("\u{10000}")) == "\"\\uD800\\uDC00\""
+    assert jesc(JText.from_str("\u{10ffff}")) == "\"\\uDBFF\\uDFFF\""
+}
+
+test "text: lone surrogates from the JVM's lone.tsv" {
+    assert jesc_bytes(jt_from_utf16([0xd800u16])) == std.bytes.of_str("\"\\uD800\"")
+    assert jesc_bytes(jt_from_utf16([0xdfffu16])) == std.bytes.of_str("\"\\uDFFF\"")
+    assert jesc_bytes(jt_from_utf16([0x61u16, 0xd800])) == std.bytes.of_str("\"a\\uD800\"")
+    assert jesc_bytes(jt_from_utf16([0xdc00u16, 0x61])) == std.bytes.of_str("\"\\uDC00a\"")
+    assert jesc_bytes(jt_from_utf16([0xd800u16, 0xd800])) == std.bytes.of_str("\"\\uD800\\uD800\"")
+    assert jesc_bytes(jt_from_utf16([0xdc00u16, 0xd800])) == std.bytes.of_str("\"\\uDC00\\uD800\"")
+    assert jesc_bytes(jt_from_utf16([0xd83du16, 0xde00, 0xd800])) == std.bytes.of_str("\"\\uD83D\\uDE00\\uD800\"")
+    assert jesc_bytes(jt_from_utf16([0xde00u16, 0xd83d])) == std.bytes.of_str("\"\\uDE00\\uD83D\"")
+    assert jesc_bytes(jt_from_utf16([0x78u16, 0xdbff])) == std.bytes.of_str("\"x\\uDBFF\"")
+}
+
+test "text: utf16_units and java_hash from the JVM's jsontext.tsv" {
+    assert raw("\\u0041").java_hash() == 65
+    assert raw("\\ud83d\\ude00").java_hash() == 1_772_899
+    assert raw("\\uD800").java_hash() == 55_296
+    assert raw("a\\uDC00b").java_hash() == 1_839_235
+    assert raw("\\uD83D\\u0041").java_hash() == 1_716_132
+    assert raw("\\u00e9\\u00E9\u{e9}").java_hash() == 231_369
+    assert raw("\\b\\f\\n\\r\\t\\\"\\\\").java_hash() == -1_136_723_044
+    assert JText.from_str("").java_hash() == 0
+}
+
+test "text: compare_java is String.compareTo over UTF-16 units (compare.tsv)" {
+    // U+FFFF sorts after U+10000, whose first unit is D800.
+    assert jt_from_utf16([0xffffu16]).compare_java(jt_from_utf16([0xd800u16, 0xdc00])) == .Greater
+    assert jt_from_utf16([0xd800u16, 0xdc00]).compare_java(jt_from_utf16([0xffffu16])) == .Less
+    assert JText.from_str("a").compare_java(JText.from_str("ab")) == .Less
+    assert JText.from_str("").compare_java(JText.from_str("")) == .Equal
+    assert JText.from_str("B").compare_java(JText.from_str("a")) == .Less
+    assert jt_from_utf16([0xe000u16]).compare_java(jt_from_utf16([0xd83du16, 0xde00])) == .Greater
+    assert jt_from_utf16([0xd800u16]).compare_java(jt_from_utf16([0xd800u16, 0xdc00])) == .Less
+    assert JText.from_str("10").compare_java(JText.from_str("9")) == .Less
+    assert JText.from_str("driver").compare_java(JText.from_str("1")) == .Greater
+}
+
+test "text: contains_ascii_ci folds ASCII letters only" {
+    assert JText.from_str("spark.my.SECRET.key").contains_ascii_ci("secret")
+    assert JText.from_str("Password").contains_ascii_ci("password")
+    assert JText.from_str("aws.access.KEY").contains_ascii_ci("access.key")
+    assert !JText.from_str("nothing here").contains_ascii_ci("token")
+    // The Kelvin sign U+212A is not `k` without UNICODE_CASE.
+    assert !JText.from_str("access\u{212a}ey").contains_ascii_ci("accesskey")
+    assert JText.from_str("ACCESSKEY").contains_ascii_ci("accesskey")
+}
+
+test "text: push_text_plain writes ? for a lone surrogate, as String.getBytes does" {
+    let b = std.bytes.Bytes.new()
+    raw("a\\uD800b\\ud83d\\ude00").push_text_plain(mut b)
+    assert b.view_of() == std.bytes.of_str("a?b\u{1f600}")
+}
+
+test "text: from_raw refuses a malformed escape" {
+    let r = try JText.from_raw(std.bytes.of_str("\\uZZZZ"))
+    assert r.is_err()
+}

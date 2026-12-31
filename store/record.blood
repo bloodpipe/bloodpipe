@@ -214,9 +214,9 @@ pub fn TaskRecord.shuffle_read(r: TaskRecord) -> Option<Sum> {
 }
 
 /// Exact projection equality for duplicate detection: every projected field
-/// except the arrival line. Metrics compare as the section 11 values they
-/// give, so `Local Bytes Read` and `Remote Bytes Read` compare through their
-/// sum, as the reference reducer does.
+/// except the arrival line (brief section 10). Since slice 003 every stored
+/// counter compares on its own, `Local Bytes Read` and `Remote Bytes Read`
+/// included (oracle OQ-28); the identity pass also compares the tails.
 pub fn same_projection(a: TaskRecord, b: TaskRecord) -> bool {
     if a.kind != b.kind || a.stage_id != b.stage_id || a.attempt_id != b.attempt_id || a.task_id != b.task_id { return false }
     if a.opt_index() != b.opt_index() || a.opt_attempt() != b.opt_attempt() { return false }
@@ -229,10 +229,10 @@ pub fn same_projection(a: TaskRecord, b: TaskRecord) -> bool {
     if fa != fb || a.speculative() != b.speculative() || a.reason != b.reason { return false }
     if a.has(F_METRICS) != b.has(F_METRICS) { return false }
     if !a.has(F_METRICS) { return true }
-    for slot in [M_RUN, M_GC, M_INPUT, M_WRITE, M_DISK, M_MEMORY, M_PEAK] {
+    for slot in [M_RUN, M_GC, M_INPUT, M_LOCAL, M_REMOTE, M_WRITE, M_DISK, M_MEMORY, M_PEAK] {
         if a.metric(slot) != b.metric(slot) { return false }
     }
-    a.shuffle_read() == b.shuffle_read()
+    true
 }
 
 @inline

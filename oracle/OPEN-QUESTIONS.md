@@ -56,6 +56,26 @@ A task attempt with `Finish Time` equal to `Launch Time` is timed (001a) with du
 
 Spec CLI-12 recognises JSON mode when `--json` precedes any `--`. The oracle treats any argument equal to `--json` before the first `--` as recognising JSON mode, including one in the position of `--fields`'s value (`--fields --json`), which is then an unknown field name. No view tests that case.
 
+### OQ-31: the envelope rows of `diff --help`
+
+Slice 003's `contracts/cli.md` says `diff --help` prints "every row of fields.md's `diff` sections", which are the full and summary result. A `diff` document's envelope (`schema_version` to `error.message`, and `error.side`) is also part of what a consumer reads and of the 1.1 schema's `diff` shape. Bloodpipe prints the envelope rows of `analyse --help` (001a's, with slice 003's envelope changes), adds `error.side` after `error.message`, then the full and summary rows. `tests/contract/test_fields.py` checks that set against the schema's `diff` paths, view by view (task T066 reading).
+
+### OQ-32: where the 1.1 schema fixtures live
+
+`contracts/schema-1.1.md` section 6 adds 1.1 fixtures to `schema/fixtures/`, two of them rewritten 1.0 names (`analyse-idle.json`, `analyse-summary-baseline-b.json`), while task T054 still validates "the 1.0 fixtures against the 1.0 schema". Both sets are kept: the 1.0 fixtures stay where they were, and the 1.1 ones are in `schema/fixtures/1.1/`. An `analyse` error under 1.1 differs from its 1.0 fixture only in `schema_version`, so the schema test compares Bloodpipe's errors with the 1.0 fixtures after that one substitution (task T066 reading).
+
+### OQ-33: how the order of the two scratch directories is observed
+
+Task T052 names a test-only `scratch_events()` log. Blood has no global mutable state for a test-only switch, so each scratch directory records its own creation and removal, and the library entry point `run_diff` returns both sides' events in order beside the outcome; the binary ignores them. `cli/run_tests.blood` asserts that the baseline's directory is created and removed before the candidate's is created (task T066 reading).
+
+### OQ-34: the constructed worst case of `diff --summary`
+
+Research R27 sizes the worst case with every metric delta at `U128` maxima (4,806 bytes complete, 3,804 inconclusive). A delta with a baseline of 1 and a value of 2^128 - 1 has no printable percentage: 100 times the difference overflows, which is `ARITHMETIC_OVERFLOW`. The largest delta Bloodpipe can print uses the largest reachable total, 10^7 task ends of 2^64 - 1 each, against a baseline of 1. Built that way, with three stage rows of four codes per side, every changing reason and the maximum counts, the worst cases are 3,958 bytes complete and 3,758 bytes inconclusive (`compare/diff_tests.blood`), within the 6,144-byte ceiling (task T066 reading).
+
+### OQ-35: the side of an interrupt during `diff`
+
+Spec CMP-11 gives an error `side` when it is "raised while reading that input". A signal belongs to neither input, so Bloodpipe gives `INTERRUPTED` no side. `INTERRUPTED` writes no stdout document and its stderr line is 001a's, so the reading is not visible in any output (task T066 reading).
+
 ## Open
 
 These arose while implementing slice 001a's clarified spec. Each states the reading the oracle takes.
@@ -121,4 +141,5 @@ These need no decision, but tests and readers should know them:
 - **The 27 further `Task Metrics` counters are validated (research R12 difference 25, spec CNT-01).** The reducer checks each of them under the approved-key rules (type, sign, fraction, exponent, range and duplicates). Since slice 003 it also reports them, at application scope (`counters` and `counter_samples`). `bad-extra-counter` holds one malformed counter in each of three parents (`Task Metrics`, `Shuffle Write Metrics` and `Push Based Shuffle`) and is refused three times; the reducer without this check reported it complete.
 - **The `diff` summary sizes meet SO-21.** Over the 21 non-error pair summaries, the median is 965 bytes and the largest 1,643 bytes (`fx1-3.5-vs-4.1`, whose sides each list three stage attempts); `b-vs-c` is the 958-byte contract example byte for byte, and `b-vs-r`, with two metric deltas, is 1,152 bytes, as the spec estimates. `check.py` prints every size.
 - **`fx1-3.5-vs-4.1` is the one expectation taken from the reducer.** Task T007 allows it for the FX1 plain captures, with `VERSION_CHANGED` hand-checked. The captures also differ in measured input bytes, so the pair raises `INPUT_BYTES_CHANGED` too; that and the equal settings were hand-checked as well.
+- **The 1.1 schema validates every expectation.** `uv run --no-project --with jsonschema python3 -I oracle/check.py --schema` (task T066) validates all 362 runs over the 135 vectors and 24 diff pairs against `schema/report-1.1.schema.json`; so does the same command under the harness `.venv`.
 - **The summary sizes meet SO-06.** Over the 69 non-error summaries of the vectors, the median is under 1,024 bytes. `baseline-b`'s summary equals the 879-byte contract example byte for byte.

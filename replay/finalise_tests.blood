@@ -309,3 +309,14 @@ test "u64 maxima through the new aggregates are exact" {
         assert a.task_time.cpu_ratio()? == .Some("0.00")
     }
 }
+
+test "a repeat that moves shuffle bytes between local and remote is a conflict (oracle OQ-28)" {
+    provide { std.sys.Host } {
+        // 60 local and 40 remote, then 40 local and 60 remote: the same sum.
+        let a = te(1, ",\"Index\":0", "Success", ",\"Launch Time\":0", ",\"Finish Time\":10", "", ",\"Task Metrics\":{\"Shuffle Read Metrics\":{\"Local Bytes Read\":60,\"Remote Bytes Read\":40}}")
+        let b = te(1, ",\"Index\":0", "Success", ",\"Launch Time\":0", ",\"Finish Time\":10", "", ",\"Task Metrics\":{\"Shuffle Read Metrics\":{\"Local Bytes Read\":40,\"Remote Bytes Read\":60}}")
+        let (_, t) = analysed([a, b])?
+        assert tally_count(t, .ConflictingEvent) == 1
+        assert tally_count(t, .DuplicateEvent) == 0
+    }
+}

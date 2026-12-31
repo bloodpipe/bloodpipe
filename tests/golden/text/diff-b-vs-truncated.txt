@@ -1,0 +1,39 @@
+Comparison: inconclusive, comparability unverified
+Reasons: VERSION_UNKNOWN, WORKLOAD_UNVERIFIED
+Settings changed: none
+Baseline: complete, 22 records, 0 ignored, 0 invalid, 0 unknown, Spark version n/a
+Candidate: partial, 23 records, 0 ignored, 1 invalid, 0 unknown, Spark version n/a
+
+Changes (candidate minus baseline):
+  wall time: 12.00 s -> 12.00 s, n/a (n/a, PARTIAL_INPUT)
+  executor run time: 15.00 s -> 15.00 s, n/a (n/a, PARTIAL_INPUT)
+  JVM GC time: 0 ms -> 0 ms, n/a (n/a, PARTIAL_INPUT)
+  input: 0 B -> 0 B, n/a (n/a, PARTIAL_INPUT)
+  shuffle read: 800 B -> 800 B, n/a (n/a, PARTIAL_INPUT)
+  shuffle write: 0 B -> 0 B, n/a (n/a, PARTIAL_INPUT)
+  disk spill: 4.00 KiB -> 4.00 KiB, n/a (n/a, PARTIAL_INPUT)
+  memory spill: 0 B -> 0 B, n/a (n/a, PARTIAL_INPUT)
+  max task peak execution memory: 0 B -> 0 B, n/a (n/a, PARTIAL_INPUT)
+  stage-covered time: 9.00 s -> 9.00 s, n/a (n/a, PARTIAL_INPUT)
+  outside all stages: 3.00 s -> 3.00 s, n/a (n/a, PARTIAL_INPUT)
+  tasks running: 8.00 s -> 8.00 s, n/a (n/a, PARTIAL_INPUT)
+  no task running: 4.00 s -> 4.00 s, n/a (n/a, PARTIAL_INPUT)
+  in a job with no task: 1.00 s -> 1.00 s, n/a (n/a, PARTIAL_INPUT)
+  no job: 3.00 s -> 3.00 s, n/a (n/a, PARTIAL_INPUT)
+
+Baseline stage attempts: 1 shown of 1, longest first
+  stage 7 attempt 0: succeeded, 9.00 s
+Candidate stage attempts: 1 shown of 1, longest first
+  stage 7 attempt 0: succeeded, 9.00 s
+Stage IDs are local to each run and are never matched across runs.
+
+Baseline findings: 2
+  stage 7 attempt 0, DISK_SPILL
+  stage 7 attempt 0, LONG_TASK_TAIL
+Candidate findings: 2
+  stage 7 attempt 0, DISK_SPILL
+  stage 7 attempt 0, LONG_TASK_TAIL
+
+Baseline warnings: none
+Candidate warnings: 1
+  TRUNCATED_RECORD: 1 (first at line 23)

@@ -31,14 +31,69 @@ pub struct StageRow {
     pub median_twice: Option<Sum>
     pub max: Option<u64>
     pub slowest: Vec<SlowTask>
+    /// Slice 003's per-stage evidence and task time.
+    pub extra: StageExtra = StageExtra {}
+}
+
+/// What slice 003 adds to a stage row (data-model.md StageAgg additions,
+/// Finding evidence): task time, attempt costs and the order statistics of
+/// the spill, shuffle-read and read-bytes populations.
+@derive(Copy, Eq)
+pub struct StageExtra {
+    pub task_time: TaskTimeAgg = TaskTimeAgg {}
+    pub failed_cost: AttemptCost = AttemptCost {}
+    pub killed_cost: AttemptCost = AttemptCost {}
+    /// Nearest-rank p95 of the winner durations.
+    pub p95: Option<u64> = .None
+    /// Disk and memory spill over the measured attempts carrying each counter.
+    pub disk_max: Option<Sum> = .None
+    pub disk_median_twice: Option<Sum> = .None
+    pub memory_max: Option<Sum> = .None
+    pub memory_median_twice: Option<Sum> = .None
+    /// Winners measuring both shuffle-read counters, and input as well.
+    pub shuffle_readers: u64 = 0
+    pub read_readers: u64 = 0
+    pub shuffle_median_twice: Option<Sum> = .None
+    pub shuffle_max: Option<Sum> = .None
+    pub shuffle_largest_task: u64 = 0
+    pub read_median_twice: Option<Sum> = .None
+    /// Read bytes of the slowest winner (001a `slowest_task_id`).
+    pub slowest_read: Option<Sum> = .None
+}
+
+/// The wall-time split (data-model.md WallTime): exact unions within the
+/// application window, null with the runtime, and the untimed counts.
+@derive(Copy, Eq, std.Show)
+pub struct WallTime {
+    pub stage_covered: Option<u64> = .None
+    pub outside_stages: Option<u64> = .None
+    pub busy: Option<u64> = .None
+    pub idle: Option<u64> = .None
+    pub job_without_task: Option<u64> = .None
+    pub no_job: Option<u64> = .None
+    pub untimed_stage_attempts: u64 = 0
+    pub untimed_task_attempts: u64 = 0
+    pub untimed_jobs: u64 = 0
 }
 
 /// A finding's evidence (data-model.md Finding).
 @derive(Copy, Eq)
 pub enum Evidence {
-    LongTaskTail { duration_samples: u64, median_twice: Sum, max: u64, slowest_task_id: u64 }
-    DiskSpill { bytes: Sum, measured_attempts: u64 }
-    FailedAttempts { failed_count: u64, total_attempts: u64 }
+    LongTaskTail {
+        duration_samples: u64, median_twice: Sum, max: u64, slowest_task_id: u64,
+        p95: u64 = 0, slowest_read: Option<Sum> = .None, median_read_twice: Option<Sum> = .None,
+    }
+    DiskSpill {
+        bytes: Sum, measured_attempts: u64,
+        memory: Option<Sum> = .None, max_disk: Sum = Sum.zero(), median_disk_twice: Sum = Sum.zero(),
+        max_memory: Option<Sum> = .None, median_memory_twice: Option<Sum> = .None,
+    }
+    FailedAttempts {
+        failed_count: u64, total_attempts: u64,
+        killed_count: u64 = 0, failed_duration: Option<Sum> = .None, failed_run: Option<Sum> = .None,
+        killed_duration: Option<Sum> = .None, killed_run: Option<Sum> = .None,
+    }
+    ShuffleReadTail { readers: u64, median_twice: Sum, max: Sum, largest_task_id: u64 }
 }
 
 @derive(Copy, Eq)
@@ -64,4 +119,12 @@ pub struct Analysis {
     /// Every finding, sorted (data-model.md Orderings), before the cap.
     pub findings: Vec<Finding>
     pub warnings: Vec<WarningGroup>
+    /// Slice 003: the wall-time split, application task time and counters.
+    pub wall_time: WallTime = WallTime {}
+    pub task_time: TaskTimeAgg = TaskTimeAgg {}
+    pub counters: Counters = Counters {}
+    /// Stage rows and findings a freeze removed (report/freeze.blood), so
+    /// `stage_count` and the omitted counts stay those of the whole log.
+    pub stages_cut: u64 = 0
+    pub findings_cut: u64 = 0
 }

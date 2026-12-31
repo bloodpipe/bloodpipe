@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Independent reference reducer for Bloodpipe's test oracle.
 
-A small, readable implementation of brief sections 7 (deltas only), 10 and 11,
-as clarified by slice 001 (specs/001-analyse-plain-log: spec.md,
-data-model.md and contracts/), for one plain Spark listener JSON Lines file
-or a ZIP archive holding one. It emits the `analyse` envelope in the full,
-`--summary` and `--fields` views, with `--strict`, and the comparability,
-reasons and deltas of a `diff`.
+A small, readable implementation of brief sections 7, 10 and 11, as clarified
+by slice 001a (specs/001-analyse-plain-log) and slice 003
+(specs/003-findings-and-diff: spec.md, data-model.md and contracts/), for one
+plain Spark listener JSON Lines file or a ZIP archive holding one per input.
+It emits the `analyse` envelope in the full, `--summary` and `--fields`
+views, with `--strict`, and the `diff` envelope in the same three views, with
+`--strict`, the order of work of slice 003's contracts/cli.md, and usage
+errors. Both commands emit schema 1.1.
 
 Python 3 standard library only. It shares no code with Bloodpipe or with any
 existing Spark log or ZIP parser: the ZIP reader below parses the central
@@ -15,7 +17,13 @@ reading open, the choice is listed in oracle/OPEN-QUESTIONS.md as "OQ-n".
 
 Usage:
     python3 -I oracle/reduce.py analyse [--top N] [--summary | --fields NAMES] [--strict] [--] PATH
-    python3 -I oracle/reduce.py diff BASELINE CANDIDATE
+    python3 -I oracle/reduce.py diff [--json] [--strict] [--summary | --fields NAMES] [--] BASELINE CANDIDATE
+
+Output is always the JSON envelope (JSON mode is implied), except that a
+`diff` usage error without `--json` before `--` prints nothing, as text mode
+writes its usage error to stderr only. `diff` exits with the command's exit
+code (0, 2, 3, 4 or 6); `analyse` exits 0 whatever its status, as callers
+compare the document only.
 """
 
 import json
@@ -28,7 +36,7 @@ import zlib
 from decimal import Decimal
 from fractions import Fraction
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 TOOL_VERSION = "0.1.0"
 
 # data-model.md Limits.
@@ -52,6 +60,11 @@ MAX_SETTING_BYTES = 32
 U64_MAX = 2 ** 64 - 1
 U128_MAX = 2 ** 128 - 1
 SUMMARY_STAGES = 3
+# Slice 003 data-model.md Limits (additions).
+DIFF_ROWS = 5
+SHUFFLE_TAIL_MIN_READERS = 10
+SHUFFLE_TAIL_FACTOR = 5
+SHUFFLE_TAIL_THRESHOLD_BYTES = 268435456
 
 METRIC_KEYS = [
     "executor_run_ms", "jvm_gc_ms", "input_bytes", "shuffle_read_bytes",
@@ -71,7 +84,60 @@ RESULT_KEYS = [
     "source", "settings", "coverage", "runtime_ms", "jobs", "tasks", "metrics",
     "samples", "unmeasured_attempts", "stage_count", "stages_omitted", "stages",
     "findings_omitted", "findings",
+    # Slice 003 data-model.md AnalyseAdditions, after findings.
+    "wall_time", "task_time", "counters", "counter_samples",
 ]
+
+# Slice 003 data-model.md DiffResult, in order.
+DIFF_KEYS = ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas"]
+WALL_KEYS = ["stage_covered_ms", "outside_stages_ms", "busy_ms", "idle_ms",
+             "job_without_task_ms", "no_job_ms"]
+# Slice 003 data-model.md Delta, Keys.
+DELTA_KEYS = ["runtime_ms"] + METRIC_KEYS + WALL_KEYS
+# Which untimed counts make each wall-time delta UNTIMED_INTERVALS (data-model.md Delta).
+UNTIMED_FOR = {
+    "stage_covered_ms": ("untimed_stage_attempts",),
+    "outside_stages_ms": ("untimed_stage_attempts",),
+    "busy_ms": ("untimed_task_attempts",),
+    "idle_ms": ("untimed_task_attempts",),
+    "job_without_task_ms": ("untimed_task_attempts", "untimed_jobs"),
+    "no_job_ms": ("untimed_task_attempts", "untimed_jobs"),
+}
+
+# Slice 003 data-model.md Counters, in emitted order: (key, parent, Spark field, aggregate).
+# Parents: "top" is Task Metrics itself; "read" Shuffle Read Metrics; "push" its
+# Push Based Shuffle; "write" Shuffle Write Metrics; "input" Input Metrics;
+# "output" Output Metrics.
+COUNTERS = [
+    ("executor_deserialize_ms", "top", "Executor Deserialize Time", "sum"),
+    ("executor_deserialize_cpu_ns", "top", "Executor Deserialize CPU Time", "sum"),
+    ("executor_cpu_ns", "top", "Executor CPU Time", "sum"),
+    ("result_size_bytes", "top", "Result Size", "sum"),
+    ("result_serialization_ms", "top", "Result Serialization Time", "sum"),
+    ("max_task_peak_on_heap_execution_bytes", "top", "Peak On Heap Execution Memory", "max"),
+    ("max_task_peak_off_heap_execution_bytes", "top", "Peak Off Heap Execution Memory", "max"),
+    ("shuffle_remote_blocks_fetched", "read", "Remote Blocks Fetched", "sum"),
+    ("shuffle_local_blocks_fetched", "read", "Local Blocks Fetched", "sum"),
+    ("shuffle_fetch_wait_ms", "read", "Fetch Wait Time", "sum"),
+    ("shuffle_remote_bytes_read_to_disk", "read", "Remote Bytes Read To Disk", "sum"),
+    ("shuffle_records_read", "read", "Total Records Read", "sum"),
+    ("shuffle_remote_requests_ms", "read", "Remote Requests Duration", "sum"),
+    ("push_corrupt_merged_block_chunks", "push", "Corrupt Merged Block Chunks", "sum"),
+    ("push_merged_fetch_fallback_count", "push", "Merged Fetch Fallback Count", "sum"),
+    ("push_merged_remote_blocks_fetched", "push", "Merged Remote Blocks Fetched", "sum"),
+    ("push_merged_local_blocks_fetched", "push", "Merged Local Blocks Fetched", "sum"),
+    ("push_merged_remote_chunks_fetched", "push", "Merged Remote Chunks Fetched", "sum"),
+    ("push_merged_local_chunks_fetched", "push", "Merged Local Chunks Fetched", "sum"),
+    ("push_merged_remote_bytes_read", "push", "Merged Remote Bytes Read", "sum"),
+    ("push_merged_local_bytes_read", "push", "Merged Local Bytes Read", "sum"),
+    ("push_merged_remote_requests_ms", "push", "Merged Remote Requests Duration", "sum"),
+    ("shuffle_write_time_ns", "write", "Shuffle Write Time", "sum"),
+    ("shuffle_records_written", "write", "Shuffle Records Written", "sum"),
+    ("input_records_read", "input", "Records Read", "sum"),
+    ("output_bytes_written", "output", "Bytes Written", "sum"),
+    ("output_records_written", "output", "Records Written", "sum"),
+]
+COUNTER_KEYS = [c[0] for c in COUNTERS]
 
 # data-model.md Approved keys: the 27 further Task Metrics counters (CNT-01),
 # by parent object. With the nine reported ones, these are the 36 counters
@@ -171,6 +237,8 @@ ERRORS = {
     "ARITHMETIC_OVERFLOW": (6, "An exact counter exceeded its supported range."),
     "INTERNAL_ERROR": (1, "An unexpected internal error occurred."),
 }
+# Slice 003 contracts/registry.md, "USAGE message": the message names the command.
+DIFF_USAGE_MESSAGE = "The command line is not valid. Run 'bloodpipe diff --help' for usage."
 
 # Warnings in registry row order: code -> (partial, located, meaning).
 WARNINGS = {
@@ -372,7 +440,8 @@ class Reducer:
         self.app_identity = None
         self.app_start = None
         self.app_end = None
-        self.jobs = {}            # job_id -> {"start": proj or None, "end": proj or None, "outcome"}
+        self.jobs = {}            # job_id -> outcome ("succeeded", "failed" or None)
+        self.job_times = {}       # job_id -> {"submitted": Opt u64, "completed": Opt u64} (WT-04)
         self.stages = {}          # (stage, attempt) -> Stage
         self.lifecycle = {}       # dedup key -> projection
         self.task_starts = {}     # (stage, attempt, task) -> projection
@@ -503,6 +572,7 @@ class Reducer:
         self.used("SparkListenerJobStart")
         if self.once(("job_start", job_id), submitted, line):
             self.job(job_id, line)
+            self.job_times.setdefault(job_id, {"submitted": None, "completed": None})["submitted"] = submitted
 
     def on_JobEnd(self, event, line):
         job_id = u64(event, "Job ID", required=True)
@@ -514,6 +584,7 @@ class Reducer:
             return
         self.job(job_id, line)
         self.jobs[job_id] = outcome
+        self.job_times.setdefault(job_id, {"submitted": None, "completed": None})["completed"] = completed
         if outcome is None:
             self.warn("UNCLASSIFIED_JOB_RESULT", line)
 
@@ -566,6 +637,9 @@ class Reducer:
     def on_TaskEnd(self, event, line):
         payload, legacy, info = self.task_record(event)
         payload["finish"] = u64(info, "Finish Time")
+        # Slice 003 data-model.md Approved keys (addition): task ends only; a
+        # task start's Getting Result Time stays unread.
+        payload["getting_result"] = u64(info, "Getting Result Time")
         speculative = field(info, "Speculative")
         if speculative is not MISSING and not isinstance(speculative, bool):
             raise Invalid("Speculative")
@@ -670,35 +744,45 @@ class Reducer:
         self.legacy = []
 
 
-def validate_extra_counters(metrics):
-    """Research R12 difference 25 (spec CNT-01): the 27 further counters are decoded
-    and validated under the approved-key rules but not reported. A non-object
-    parent holds no counters (OQ-22)."""
+def extra_counters(metrics):
+    """The 27 further counters (slice 003 data-model.md Counters), validated under
+    the approved-key rules (research R12 difference 25, spec CNT-01) and, since
+    slice 003, kept in Counters order (spec CNT-02; R26). A non-object parent
+    holds no counters (OQ-22)."""
     def sub(obj, name):
         value = field(obj, name)
         return value if isinstance(value, dict) else None
 
     read = sub(metrics, "Shuffle Read Metrics")
+    parents = {
+        "top": metrics,
+        "read": read,
+        "push": sub(read, "Push Based Shuffle") if read is not None else None,
+        "write": sub(metrics, "Shuffle Write Metrics"),
+        "input": sub(metrics, "Input Metrics"),
+        "output": sub(metrics, "Output Metrics"),
+    }
+    # Validate in 001a's order (parent by parent), then project in Counters order.
     for parent, keys in (
-        (metrics, EXTRA_COUNTERS_TOP),
-        (read, EXTRA_COUNTERS_SHUFFLE_READ),
-        (sub(read, "Push Based Shuffle") if read is not None else None, EXTRA_COUNTERS_PUSH),
-        (sub(metrics, "Shuffle Write Metrics"), EXTRA_COUNTERS_SHUFFLE_WRITE),
-        (sub(metrics, "Input Metrics"), EXTRA_COUNTERS_INPUT),
-        (sub(metrics, "Output Metrics"), EXTRA_COUNTERS_OUTPUT),
+        ("top", EXTRA_COUNTERS_TOP), ("read", EXTRA_COUNTERS_SHUFFLE_READ),
+        ("push", EXTRA_COUNTERS_PUSH), ("write", EXTRA_COUNTERS_SHUFFLE_WRITE),
+        ("input", EXTRA_COUNTERS_INPUT), ("output", EXTRA_COUNTERS_OUTPUT),
     ):
-        if parent is not None:
+        if parents[parent] is not None:
             for key in keys:
-                u64(parent, key)
+                u64(parents[parent], key)
+    return tuple(u64(parents[parent], name) if parents[parent] is not None else None
+                 for _, parent, name, _ in COUNTERS)
 
 
 def project_metrics(metrics):
-    """Map one Task Metrics object to the section 11 dictionary (None: counter absent)."""
+    """Map one Task Metrics object to the section 11 dictionary (None: counter absent),
+    with the separate read counters and the 27 further counters (slice 003)."""
     def sub(name):
         value = field(metrics, name)
         return value if isinstance(value, dict) else None  # OQ-22
 
-    validate_extra_counters(metrics)
+    counters = extra_counters(metrics)
     read = sub("Shuffle Read Metrics")
     local = u64(read, "Local Bytes Read") if read is not None else None
     remote = u64(read, "Remote Bytes Read") if read is not None else None
@@ -713,7 +797,17 @@ def project_metrics(metrics):
         "disk_spill_bytes": u64(metrics, "Disk Bytes Spilled"),
         "memory_spill_bytes": u64(metrics, "Memory Bytes Spilled"),
         "max_task_peak_execution_bytes": u64(metrics, "Peak Execution Memory"),
+        # Projected separately (001a TaskRecord.metric_values), so a repeat that
+        # moves bytes between them is a conflict, not a duplicate.
+        "local_bytes_read": local,
+        "remote_bytes_read": remote,
+        "counters": counters,
     }
+
+
+def counter(task, key):
+    """One further counter of a measured attempt, or None."""
+    return task["metrics"]["counters"][COUNTER_KEYS.index(key)]
 
 
 # ================================================================ aggregation
@@ -806,6 +900,171 @@ def text_or_null(value):
     return None if value is None else str(value)
 
 
+# ---------------------------------------------------------------- slice 003 figures
+
+def p95(values):
+    """Nearest-rank p95 (slice 003 data-model.md Order statistics): v[(95n + 99) // 100]."""
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    return ordered[(95 * len(ordered) + 99) // 100 - 1]
+
+
+def clip(interval, low, high):
+    """An interval clipped to [low, high], or None when nothing of it is left."""
+    start, end = max(interval[0], low), min(interval[1], high)
+    return (start, end) if end > start else None
+
+
+def union_length(intervals):
+    """Total length of the union, by sorting starts and merging overlaps."""
+    total, current = 0, None
+    for start, end in sorted(intervals):
+        if current is None or start > current[1]:
+            if current is not None:
+                total += current[1] - current[0]
+            current = [start, end]
+        else:
+            current[1] = max(current[1], end)
+    if current is not None:
+        total += current[1] - current[0]
+    return total
+
+
+def wall_time(r, runtime, all_tasks):
+    """Slice 003 data-model.md WallTime (spec WT-01 to WT-04)."""
+    stages, untimed_stages = [], 0
+    for key in sorted(r.stages):
+        row = r.stages[key]
+        if row.submitted is not None and row.completed is not None and row.completed >= row.submitted:
+            stages.append((row.submitted, row.completed))
+        else:
+            untimed_stages += 1
+    tasks, untimed_tasks = [], 0
+    for task in all_tasks:
+        if duration(task) is None:
+            untimed_tasks += 1
+        else:
+            tasks.append((task["launch"], task["finish"]))
+    jobs, untimed_jobs = [], 0
+    for job_id in sorted(r.jobs):
+        times = r.job_times.get(job_id, {"submitted": None, "completed": None})
+        s, c = times["submitted"], times["completed"]
+        if s is None or c is None or c < s:
+            untimed_jobs += 1
+        else:
+            jobs.append((s, c))
+    out = {k: None for k in WALL_KEYS}
+    if runtime is not None:
+        low, high = r.app_start, r.app_end
+
+        def clipped(intervals):
+            return [x for x in (clip(i, low, high) for i in intervals) if x is not None]
+
+        covered = union_length(clipped(stages))
+        busy = union_length(clipped(tasks))
+        jobs_or_tasks = union_length(clipped(jobs) + clipped(tasks))
+        out = {
+            "stage_covered_ms": str(covered),
+            "outside_stages_ms": str(runtime - covered),
+            "busy_ms": str(busy),
+            "idle_ms": str(runtime - busy),
+            "job_without_task_ms": str(jobs_or_tasks - busy),
+            "no_job_ms": str(runtime - jobs_or_tasks),
+        }
+    out["untimed_stage_attempts"] = untimed_stages
+    out["untimed_task_attempts"] = untimed_tasks
+    out["untimed_jobs"] = untimed_jobs
+    return out
+
+
+def complete_total(measured, get):
+    """Section 11's rule for a sum: every measured attempt carries it and at least one does."""
+    values = [get(t) for t in measured]
+    if not values or any(v is None for v in values):
+        return None
+    return checked(sum(values))
+
+
+def scheduler_delay(task):
+    """Spark's scheduler delay of one measured attempt (spec TT-03), or None when an input is missing."""
+    m = task["metrics"]
+    run = m["executor_run_ms"]
+    deser = counter(task, "executor_deserialize_ms")
+    ser = counter(task, "result_serialization_ms")
+    fetch_start = task["getting_result"]
+    span = duration(task)
+    if span is None or run is None or deser is None or ser is None or fetch_start is None:
+        return None
+    if span == 0:
+        return 0
+    getting = task["finish"] - fetch_start if fetch_start > 0 else 0  # signed: may be negative
+    return max(0, span - run - deser - ser - getting)
+
+
+def task_time(tasks, totals):
+    """Slice 003 data-model.md TaskTime over the measured attempts in scope (spec TT-01 to TT-03)."""
+    measured = [t for t in tasks if t["metrics"] is not None]
+    run = totals["executor_run_ms"]
+
+    def ratio(numerator, scale):
+        if numerator is None or run is None or run == 0:
+            return None
+        return two_places(Fraction(numerator, scale * run))
+
+    fetch = complete_total(measured, lambda t: counter(t, "shuffle_fetch_wait_ms"))
+    write = complete_total(measured, lambda t: counter(t, "shuffle_write_time_ns"))
+    cpu = complete_total(measured, lambda t: counter(t, "executor_cpu_ns"))
+    delay = complete_total(measured, scheduler_delay)
+    return {
+        "gc_ratio": ratio(totals["jvm_gc_ms"], 1),
+        "fetch_wait_ratio": ratio(fetch, 1),
+        "shuffle_write_ratio": ratio(write, 10 ** 6),
+        "cpu_ratio": ratio(cpu, 10 ** 6),
+        "scheduler_delay_ms": text_or_null(delay),
+    }
+
+
+def counter_aggregates(tasks):
+    """(counters, counter_samples) at application scope (spec CNT-02; brief section 11 null rule)."""
+    measured = [t for t in tasks if t["metrics"] is not None]
+    values, samples = {}, {}
+    for i, (key, _, _, aggregate_kind) in enumerate(COUNTERS):
+        present = [t["metrics"]["counters"][i] for t in measured if t["metrics"]["counters"][i] is not None]
+        samples[key] = len(present)
+        if not present or len(present) != len(measured):
+            values[key] = None
+        elif aggregate_kind == "max":
+            values[key] = str(max(present))
+        else:
+            values[key] = str(checked(sum(present)))
+    return values, samples
+
+
+def attempt_cost(attempts):
+    """Slice 003 data-model.md AttemptCost: (count, duration_total, run_total)."""
+    durations = [duration(t) for t in attempts]
+    duration_total = None
+    if attempts and all(d is not None for d in durations):
+        duration_total = checked(sum(durations))
+    measured = [t for t in attempts if t["metrics"] is not None]
+    run_total = complete_total(measured, lambda t: t["metrics"]["executor_run_ms"])
+    return len(attempts), duration_total, run_total
+
+
+def read_bytes(task):
+    """Input plus local and remote shuffle bytes read by a winner, or None (FND-01)."""
+    m = task["metrics"]
+    if m is None or m["input_bytes"] is None or m["shuffle_read_bytes"] is None:
+        return None
+    return m["input_bytes"] + m["shuffle_read_bytes"]
+
+
+def half_text(fraction):
+    """A half string (an exact median of bytes), as ms_text."""
+    return ms_text(fraction)
+
+
 def stage_row(reducer, row, tasks):
     metrics, samples, unmeasured = aggregate(tasks)
     won, usable = winners(tasks)
@@ -848,31 +1107,76 @@ def stage_row(reducer, row, tasks):
             }
             for t in top
         ],
+        "task_time": task_time(tasks, metrics),
     }
 
     def finding(code, evidence):
         return {"code": code, "stage_id": str(row.stage_id),
                 "attempt_id": str(row.attempt_id), "evidence": evidence}
 
+    measured = [t for t in tasks if t["metrics"] is not None]
     findings = []
     if usable and len(durations) >= 8 and med > 0:
         biggest = max(durations)
         if biggest >= 3 * med and biggest - med >= 1000:
+            reads = [read_bytes(w) for w in won]
+            slowest_read = median_read = read_ratio = None
+            if all(v is not None for v in reads):  # StageAgg.read_readers == winners
+                slowest_read = read_bytes(top[0])
+                median_read = median(reads)
+                if median_read != 0:
+                    read_ratio = two_places(Fraction(slowest_read) / median_read)
             findings.append(finding("LONG_TASK_TAIL", {
                 "duration_samples": len(durations),
                 "median_ms": ms_text(med),
                 "max_ms": str(biggest),
                 "ratio": two_places(Fraction(biggest) / med),
                 "slowest_task_id": str(top[0]["task_id"]),
+                "drag_ms": ms_text(Fraction(biggest) - med),
+                "p95_ms": str(p95(durations)),
+                "slowest_read_bytes": text_or_null(slowest_read),
+                "median_read_bytes": half_text(median_read),
+                "read_ratio": read_ratio,
             }))
     if metrics["disk_spill_bytes"] is not None and metrics["disk_spill_bytes"] > 0:
+        disk = [t["metrics"]["disk_spill_bytes"] for t in measured]
+        memory = None
+        if metrics["memory_spill_bytes"] is not None:
+            memory = [t["metrics"]["memory_spill_bytes"] for t in measured]
         findings.append(finding("DISK_SPILL", {
             "disk_spill_bytes": str(metrics["disk_spill_bytes"]),
             "measured_attempts": samples["disk_spill_bytes"],
+            "memory_spill_bytes": text_or_null(metrics["memory_spill_bytes"]),
+            "max_task_disk_spill_bytes": str(max(disk)),
+            "median_task_disk_spill_bytes": half_text(median(disk)),
+            "max_task_memory_spill_bytes": None if memory is None else str(max(memory)),
+            "median_task_memory_spill_bytes": None if memory is None else half_text(median(memory)),
         }))
     if counts["failed"] > 0:
+        killed_count, killed_duration, killed_run = attempt_cost(
+            [t for t in tasks if t["outcome"] == "killed"])
+        _, failed_duration, failed_run = attempt_cost([t for t in tasks if t["outcome"] == "failed"])
         findings.append(finding("FAILED_ATTEMPTS", {
-            "failed_count": counts["failed"], "total_attempts": len(tasks)}))
+            "failed_count": counts["failed"], "total_attempts": len(tasks),
+            "killed_count": killed_count,
+            "failed_duration_ms": text_or_null(failed_duration),
+            "failed_executor_run_ms": text_or_null(failed_run),
+            "killed_duration_ms": text_or_null(killed_duration),
+            "killed_executor_run_ms": text_or_null(killed_run),
+        }))
+    shuffle = [w["metrics"]["shuffle_read_bytes"] if w["metrics"] is not None else None for w in won]
+    if (usable and len(won) >= SHUFFLE_TAIL_MIN_READERS
+            and all(v is not None for v in shuffle)):  # StageAgg.shuffle_readers == winners
+        largest = max(shuffle)
+        med_read = median(shuffle)
+        if 2 * largest > SHUFFLE_TAIL_FACTOR * (2 * med_read) and largest > SHUFFLE_TAIL_THRESHOLD_BYTES:
+            findings.append(finding("SHUFFLE_READ_TAIL", {
+                "readers": len(won),
+                "median_shuffle_read_bytes": half_text(med_read),
+                "max_shuffle_read_bytes": str(largest),
+                "ratio": None if med_read == 0 else two_places(Fraction(largest) / med_read),
+                "largest_task_id": str(min(w["task_id"] for w, v in zip(won, shuffle) if v == largest)),
+            }))
     return report, stage_duration, findings
 
 
@@ -921,6 +1225,7 @@ def finish(r, top_n):
     untimed = sorted((x for x in rows if x[0] is None), key=lambda x: (x[1], x[2]))
     ranked = [x[3] for x in timed + untimed]
     findings.sort(key=lambda f: (int(f["stage_id"]), int(f["attempt_id"]), f["code"]))
+    counters, counter_samples = counter_aggregates(all_tasks)
 
     result = {
         "source": {"family": "spark", "spark_version": r.spark_version,
@@ -939,16 +1244,20 @@ def finish(r, top_n):
         "stages": ranked[:top_n],
         "findings_omitted": max(0, len(findings) - MAX_FINDINGS),
         "findings": findings[:MAX_FINDINGS],
+        "wall_time": wall_time(r, runtime, all_tasks),
+        "task_time": task_time(all_tasks, metrics),
+        "counters": counters,
+        "counter_samples": counter_samples,
     }
     return result, ranked, findings
 
 
 # ================================================================ warnings and strict
 
-def warning_groups(occurrences):
+def warning_groups(occurrences, side="input"):
     groups = {}
     for code, line, _ in occurrences:
-        g = groups.setdefault(code, {"code": code, "side": "input", "segment": None,
+        g = groups.setdefault(code, {"code": code, "side": side, "segment": None,
                                      "line": None, "count": 0})
         g["count"] += 1
         if line is not None and (g["line"] is None or line < g["line"]):
@@ -1231,21 +1540,38 @@ def verify_member(m, raw):
 
 # ================================================================ analyse
 
-def envelope(status, result, warnings=(), omitted=0, error=None):
+def envelope(status, result, warnings=(), omitted=0, error=None, command="analyse"):
     return {"schema_version": SCHEMA_VERSION, "tool_version": TOOL_VERSION,
-            "command": "analyse", "status": status, "result": result,
+            "command": command, "status": status, "result": result,
             "warnings": list(warnings), "warnings_omitted": omitted, "error": error}
 
 
+def message_for(code, command="analyse"):
+    """The registry's fixed message; a strict rejection carries its warning's meaning."""
+    if code == "USAGE" and command == "diff":
+        return DIFF_USAGE_MESSAGE
+    return ERRORS[code][1] if code in ERRORS else WARNINGS[code][2]
+
+
+def exit_for(code):
+    """The registry exit of an error code; a strict rejection exits 3."""
+    return ERRORS[code][0] if code in ERRORS else 3
+
+
 def error_envelope(code):
-    message = ERRORS[code][1] if code in ERRORS else WARNINGS[code][2]
-    return envelope("error", None, error={"code": code, "message": message})
+    return envelope("error", None, error={"code": code, "message": message_for(code)})
 
 
-def summary_view(result, ranked, findings, groups, occurrences):
+def stage_codes(findings):
+    """(stage_id, attempt_id) -> sorted finding codes, including any beyond the cap."""
     by_stage = {}
     for f in findings:
         by_stage.setdefault((f["stage_id"], f["attempt_id"]), set()).add(f["code"])
+    return {k: sorted(v) for k, v in by_stage.items()}
+
+
+def summary_view(result, ranked, findings, groups, occurrences):
+    by_stage = stage_codes(findings)
     longest = []
     for row in ranked[:SUMMARY_STAGES]:
         standout = {}
@@ -1260,7 +1586,7 @@ def summary_view(result, ranked, findings, groups, occurrences):
             "stage_id": row["stage_id"], "attempt_id": row["attempt_id"],
             "outcome": row["outcome"], "duration_ms": row["duration_ms"],
             "standout": standout,
-            "findings": sorted(by_stage.get((row["stage_id"], row["attempt_id"]), ())),
+            "findings": by_stage.get((row["stage_id"], row["attempt_id"]), []),
         })
     finding_counts = {}
     for f in findings:
@@ -1276,7 +1602,13 @@ def summary_view(result, ranked, findings, groups, occurrences):
     }
 
 
-def analyse(path, top_n=5, view="full", fields=None, strict=False):
+def read_input(path, top_n=5, strict=False):
+    """Analyse one input to the end.
+
+    Returns {"error": code} for a fatal input or a strict rejection, and
+    otherwise {"error": None, "status", "result" (stages cut to top_n),
+    "ranked" (every stage row), "findings" (all, uncapped), "occurrences"}.
+    """
     reducer = Reducer()
     fatal = None
     result = ranked = findings = None
@@ -1304,80 +1636,184 @@ def analyse(path, top_n=5, view="full", fields=None, strict=False):
     if strict:
         code = first_strict_defect(reducer.occurrences, fatal)
         if code is not None:
-            return error_envelope(code)
+            return {"error": code}
     if fatal is not None:
-        return error_envelope(fatal.code)
-
-    groups = warning_groups(reducer.occurrences)
+        return {"error": fatal.code}
     partial = any(WARNINGS[code][0] for code, _, _ in reducer.occurrences)
-    status = "partial" if partial else "complete"
+    return {"error": None, "status": "partial" if partial else "complete", "result": result,
+            "ranked": ranked, "findings": findings, "occurrences": reducer.occurrences}
+
+
+def analyse(path, top_n=5, view="full", fields=None, strict=False):
+    side = read_input(path, top_n, strict)
+    if side["error"] is not None:
+        return error_envelope(side["error"])
+    groups = warning_groups(side["occurrences"])
+    result = side["result"]
     if view == "summary":
-        return envelope(status, summary_view(result, ranked, findings, groups, reducer.occurrences),
-                        [], len(groups))
+        return envelope(side["status"], summary_view(result, side["ranked"], side["findings"], groups,
+                                                     side["occurrences"]), [], len(groups))
     if view == "fields":
         result = {k: result[k] for k in RESULT_KEYS if k in fields}
-    return envelope(status, result, groups[:MAX_WARNING_GROUPS],
+    return envelope(side["status"], result, groups[:MAX_WARNING_GROUPS],
                     max(0, len(groups) - MAX_WARNING_GROUPS))
 
 
-# ================================================================ diff (slice 003; section 7 deltas)
+# ================================================================ diff (slice 003)
 
-def delta(before, after):
+def delta(before, after, partial=False, untimed=False):
+    """Slice 003 data-model.md Delta (spec CMP-03, CMP-04)."""
     out = {"before": before, "after": after, "absolute": None, "percent": None, "reason": None}
+    if partial:
+        out["reason"] = "PARTIAL_INPUT"
+        return out
     if before is None or after is None:
         out["reason"] = "MISSING_METRIC"
         return out
     difference = int(after) - int(before)
-    out["absolute"] = str(difference)  # OQ-3: no leading "+"
-    if int(before) == 0:
-        out["reason"] = "ZERO_BASELINE"
-    else:
+    out["absolute"] = str(difference)  # no leading "+" (spec Clarifications, OQ-3)
+    if int(before) != 0:
         out["percent"] = two_places(Fraction(100 * difference, int(before)))
+    if untimed:
+        out["reason"] = "UNTIMED_INTERVALS"
+    elif int(before) == 0:
+        out["reason"] = "ZERO_BASELINE"
     return out
 
 
-def diff(baseline, candidate):
-    """Comparability, reasons and deltas for two analyse envelopes (section 7)."""
-    a, b = baseline["result"], candidate["result"]
-    partial = baseline["status"] != "complete" or candidate["status"] != "complete"
+SIZE_UNITS = {"b": 1, "k": 2 ** 10, "kb": 2 ** 10, "m": 2 ** 20, "mb": 2 ** 20,
+              "g": 2 ** 30, "gb": 2 ** 30, "t": 2 ** 40, "tb": 2 ** 40, "p": 2 ** 50, "pb": 2 ** 50}
+
+
+def setting_meaning(text):
+    """Slice 003 data-model.md SettingValue: (kind, value) of a value that passed 001a's grammar."""
+    low = text.lower()
+    if low in ("true", "false"):
+        return ("Boolean", low == "true")
+    size = re.fullmatch(r"([0-9]+)([a-z]+)", low)
+    if size:
+        return ("Size", int(size.group(1)) * SIZE_UNITS[size.group(2)])
+    return ("Number", Fraction(Decimal(text)))
+
+
+def settings_changes(before, after):
+    """Slice 003 data-model.md SettingChange list, in allowlist order (spec CMP-07)."""
+    changes = []
+    for key in SETTING_KEYS:
+        a, b = before[key], after[key]
+        if a is not None and b is not None and setting_meaning(a) != setting_meaning(b):
+            changes.append({"setting": key, "before": a, "after": b})
+    return changes
+
+
+def comparison(a, b):
+    """(comparability, reasons, settings_changes) for two analyse results (spec CMP-05 to CMP-07)."""
     reasons = {"WORKLOAD_UNVERIFIED"}
-    changed = False
     ia, ib = a["metrics"]["input_bytes"], b["metrics"]["input_bytes"]
     if ia is None or ib is None:
         reasons.add("INPUT_UNKNOWN")
     elif ia != ib:
         reasons.add("INPUT_BYTES_CHANGED")
-        changed = True
     va, vb = a["source"]["spark_version"], b["source"]["spark_version"]
     if va is None or vb is None:
         reasons.add("VERSION_UNKNOWN")
     elif va != vb:
         reasons.add("VERSION_CHANGED")
-        changed = True
     if a["source"]["family"] != b["source"]["family"]:
         reasons.add("SOURCE_CHANGED")
-        changed = True
-    deltas = {}
-    for key in ["runtime_ms"] + METRIC_KEYS:
-        before = a["runtime_ms"] if key == "runtime_ms" else a["metrics"][key]
-        after = b["runtime_ms"] if key == "runtime_ms" else b["metrics"][key]
-        if partial:
-            deltas[key] = {"before": before, "after": after, "absolute": None,
-                           "percent": None, "reason": "PARTIAL_INPUT"}
-        else:
-            deltas[key] = delta(before, after)
+    changes = settings_changes(a["settings"], b["settings"])
+    if changes:
+        reasons.add("SETTINGS_CHANGED")
+    changing = {"INPUT_BYTES_CHANGED", "VERSION_CHANGED", "SOURCE_CHANGED", "SETTINGS_CHANGED"}
+    return ("changed" if reasons & changing else "unverified"), sorted(reasons), changes
+
+
+def figure(result, key):
+    if key == "runtime_ms":
+        return result["runtime_ms"]
+    if key in WALL_KEYS:
+        return result["wall_time"][key]
+    return result["metrics"][key]
+
+
+def deltas(a, b, partial):
+    out = {}
+    for key in DELTA_KEYS:
+        untimed = any(a["wall_time"][c] > 0 or b["wall_time"][c] > 0 for c in UNTIMED_FOR.get(key, ()))
+        out[key] = delta(figure(a, key), figure(b, key), partial, untimed)
+    return out
+
+
+def side_summary(side):
+    """Slice 003 data-model.md SideSummary."""
+    by_stage = stage_codes(side["findings"])
     return {
-        "status": "inconclusive" if partial else "complete",
-        "comparability": "changed" if changed else "unverified",
-        "reasons": sorted(reasons),
-        "deltas": deltas,
+        "status": side["status"],
+        "longest_stages": [
+            {"stage_id": row["stage_id"], "attempt_id": row["attempt_id"], "outcome": row["outcome"],
+             "duration_ms": row["duration_ms"],
+             "findings": by_stage.get((row["stage_id"], row["attempt_id"]), [])}
+            for row in side["ranked"][:SUMMARY_STAGES]
+        ],
+        "finding_count": len(side["findings"]),
+        "warning_counts": {g["code"]: g["count"] for g in warning_groups(side["occurrences"])},
     }
+
+
+def diff_error(code, side):
+    return envelope("error", None, command="diff",
+                    error={"code": code, "message": message_for(code, "diff"), "side": side})
+
+
+def diff(baseline, candidate, view="full", fields=None, strict=False):
+    """The diff envelope (contracts/cli.md "Order of work and precedence")."""
+    base = read_input(baseline, DIFF_ROWS, strict)
+    if base["error"] is not None:
+        return diff_error(base["error"], "baseline")  # the candidate is never opened
+    cand = read_input(candidate, DIFF_ROWS, strict)
+    if cand["error"] is not None:
+        return diff_error(cand["error"], "candidate")  # even over a partial baseline
+    a, b = base["result"], cand["result"]
+    partial = base["status"] == "partial" or cand["status"] == "partial"
+    comparability, reasons, changes = comparison(a, b)
+    full = {"baseline": a, "candidate": b, "comparability": comparability, "reasons": reasons,
+            "settings_changes": changes, "deltas": deltas(a, b, partial)}
+    groups = (warning_groups(base["occurrences"], "baseline")
+              + warning_groups(cand["occurrences"], "candidate"))
+    status = "inconclusive" if partial else "complete"
+    if view == "summary":
+        summary = {
+            "comparability": comparability, "reasons": reasons,
+            "runtime_ms": full["deltas"]["runtime_ms"],
+            "stage_covered_ms": full["deltas"]["stage_covered_ms"],
+            "outside_stages_ms": full["deltas"]["outside_stages_ms"],
+            "deltas": {k: full["deltas"][k] for k in METRIC_KEYS
+                       if full["deltas"][k]["reason"] == "MISSING_METRIC"
+                       or full["deltas"][k]["absolute"] not in (None, "0")},
+            "baseline": side_summary(base), "candidate": side_summary(cand),
+        }
+        return envelope(status, summary, [], len(groups), command="diff")
+    if view == "fields":
+        full = {k: full[k] for k in DIFF_KEYS if k in fields}
+    return envelope(status, full, groups[:MAX_WARNING_GROUPS],
+                    max(0, len(groups) - MAX_WARNING_GROUPS), command="diff")
+
+
+def diff_exit(document):
+    """Slice 003 data-model.md Outcome and exit mapping for diff."""
+    if document["status"] == "complete":
+        return 0
+    if document["status"] == "inconclusive":
+        return 4
+    return exit_for(document["error"]["code"])
 
 
 # ================================================================ command line
 
 class Usage(Exception):
-    pass
+    def __init__(self, json_mode=True):
+        super().__init__("usage")
+        self.json_mode = json_mode
 
 
 def parse_analyse_args(args):
@@ -1431,6 +1867,59 @@ def run_analyse(args):
     return analyse(**kwargs)
 
 
+def parse_diff_args(args):
+    """Slice 003 contracts/cli.md "Parsing rules for diff". Returns kwargs or raises Usage,
+    whose json_mode says whether --json appeared before any --."""
+    before_dashes = args[:args.index("--")] if "--" in args else args
+    json_mode = "--json" in before_dashes
+    paths, view, fields, strict = [], "full", None, False
+    seen, i, options_done = set(), 0, False
+    while i < len(args):
+        arg = args[i]
+        if not options_done and arg == "--":
+            options_done = True
+        elif not options_done and arg.startswith("-") and arg != "-":
+            if arg in seen:
+                raise Usage(json_mode)
+            seen.add(arg)
+            if arg == "--json":
+                pass
+            elif arg == "--strict":
+                strict = True
+            elif arg == "--summary":
+                view = "summary"
+            elif arg == "--fields":
+                i += 1
+                if i >= len(args):
+                    raise Usage(json_mode)
+                names = args[i].split(",")
+                if any(n not in DIFF_KEYS for n in names) or len(set(names)) != len(names):
+                    raise Usage(json_mode)
+                view, fields = "fields", names
+            else:
+                raise Usage(json_mode)  # --top, --help beside other arguments, or an unknown option
+        else:
+            paths.append(arg)
+        i += 1
+    if len(paths) != 2 or ("--summary" in seen and "--fields" in seen):
+        raise Usage(json_mode)
+    if "--fields" in seen and not json_mode:
+        raise Usage(json_mode)
+    return {"baseline": paths[0], "candidate": paths[1], "view": view, "fields": fields,
+            "strict": strict}
+
+
+def run_diff(args):
+    """(document, exit): the document is None for a text-mode usage error, which writes
+    only to stderr."""
+    try:
+        kwargs = parse_diff_args(args)
+    except Usage as usage:
+        return (diff_error("USAGE", None) if usage.json_mode else None), 2
+    document = diff(**kwargs)
+    return document, diff_exit(document)
+
+
 def dumps(document):
     return json.dumps(document, separators=(",", ":"), ensure_ascii=False)
 
@@ -1439,9 +1928,15 @@ def main(argv):
     if argv and argv[0] == "analyse":
         print(dumps(run_analyse(argv[1:])))
         return 0
-    if len(argv) == 3 and argv[0] == "diff":
-        print(dumps(diff(analyse(argv[1]), analyse(argv[2]))))
+    if argv[:1] == ["diff"] and argv[1:] in (["--help"], ["-h"]):
+        print("diff --help is text; the oracle does not render it (contracts/fields.md is its source).",
+              file=sys.stderr)
         return 0
+    if argv and argv[0] == "diff":
+        document, code = run_diff(argv[1:])
+        if document is not None:
+            print(dumps(document))
+        return code
     print(__doc__.strip(), file=sys.stderr)
     return 2
 

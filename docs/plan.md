@@ -29,12 +29,13 @@ verified it and committed it.
 | U1 | Utility evaluation on public data (first part done: 15 tasks, 42 instances, jq and History Server baselines) (accepted change, replacing interviews): a task set with ground truth fixed in advance, run with Bloodpipe and with `jq`/`grep` and the History Server REST API as baselines, by a person-style script and by a coding agent; measure correctness, steps, wall time and agent input tokens. Inputs: public corpora (SparkDoctor, Sync Computing, Apache spark-events) and FX1 captures with injected causes (skew, spill, extra shuffle, a slowdown outside any stage). Task set and baselines start now; Bloodpipe runs join after S001. | FX1; S001 for the Bloodpipe runs. | done |
 | U2 | Log availability survey from public vendor docs: how to obtain a Spark event log on Databricks (classic, serverless, SQL), EMR, Dataproc, Glue, Synapse, Fabric and Kubernetes. | K1. | done |
 | S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). (specified; implementing on branch `002-rolling`) | S001. | running |
-| S003 | Slice 003 (M2): findings and comparison (T15 to T18). (specified; implementing on branch `003-diff`) | S001. | running |
-| S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | todo |
+| S003 | Slice 003 (M2): findings and comparison (T15 to T18). (done: 68 of 68 tasks, merged in PR #2) | S001. | done |
+| S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | running |
 | S007 | Slice 007: capacity (core-time, idle share, peak concurrent cores, tasks per core, tiny tasks). | S004. | todo |
 | S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |
 | S009 | Slice 009: stage matching in `diff` with keyed plan hashes, evidence and confidence. | S003, S008. | todo |
 | S010 | Slice 010: critical-path and ideal-parallelism model, behind its own validation gate. | S007. | todo |
+| REL1 | Release pipeline: a tag-triggered workflow building macOS arm64 and Linux x86-64 binaries with SHA-256 checksums and provenance attestations on GitHub Releases; `install.sh` that picks the binary, verifies the checksum and installs to a chosen prefix; the `haemodynamics/homebrew-tap` formula updated by CI; README install section updated to lead with these. First release after S004's benchmarks and compatibility matrix. | S001, S004. | running |
 | S005 | Slice 005 (M3): `check` policy with runtime and opt-in metric limits, agent and CI recipes (T23 to T25). | S004. | todo |
 | S006 | Slice 006 (M4): terminal explorer (T26 to T28). | S004. | todo |
 
@@ -61,5 +62,5 @@ before slice 001's plan:
 
 ## Coordination notes
 
-* Schema version: slices 002 and 003 both add to the analyse schema. Whichever lands first takes 1.1, the other 1.2 (slice 002 research R16).
+* Schema version: slice 003 merged first and took 1.1 (31 December 2026); slice 002 takes 1.2 (slice 002 research R16).
 * Slice 002 implement waits for: 001a reading-layer additions N6 to N13 (accepted 31 December 2026, to be implemented first), 001b and 001c accepting `specs/002-rolling-and-compressed/contracts/engine-additions.md`, and 001b merging for its phase 5.

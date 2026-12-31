@@ -11,7 +11,8 @@
     "Metric totals cover the eight measured attempts only, so they equal B's: executor_run_ms 15000 (not R's 19000), shuffle_read_bytes 800 (not 900), disk_spill_bytes 4096.",
     "Every sample count is 8 (not R's 9) at both scopes; DISK_SPILL measured_attempts 8.",
     "tasks.speculative 1 (task 8's flag is true), as in R; durations and LONG_TASK_TAIL as in B.",
-    "coverage.records 24, as in R."
+    "coverage.records 24, as in R.",
+    "Slice 003 counters: the killed attempt is unmeasured, so the counters return to B's 8, 8 and 80 with 8 samples. It is still timed ([105000, 109000]), so busy stays 8000; task time over the 8 measured attempts is B's."
   ],
   "same_as": "variant-r",
   "set": {
@@ -41,6 +42,38 @@
       "max_task_peak_execution_bytes": 8
     },
     "result.stages.0.unmeasured_attempts": 1,
-    "result.findings.0.evidence.measured_attempts": 8
+    "result.findings.0.evidence.measured_attempts": 8,
+    "result.counters.shuffle_remote_blocks_fetched": "8",
+    "result.counters.shuffle_local_blocks_fetched": "8",
+    "result.counters.shuffle_remote_bytes_read_to_disk": "80",
+    "result.counter_samples": {
+      "executor_deserialize_ms": 8,
+      "executor_deserialize_cpu_ns": 8,
+      "executor_cpu_ns": 8,
+      "result_size_bytes": 8,
+      "result_serialization_ms": 8,
+      "max_task_peak_on_heap_execution_bytes": 8,
+      "max_task_peak_off_heap_execution_bytes": 8,
+      "shuffle_remote_blocks_fetched": 8,
+      "shuffle_local_blocks_fetched": 8,
+      "shuffle_fetch_wait_ms": 8,
+      "shuffle_remote_bytes_read_to_disk": 8,
+      "shuffle_records_read": 8,
+      "shuffle_remote_requests_ms": 8,
+      "push_corrupt_merged_block_chunks": 8,
+      "push_merged_fetch_fallback_count": 8,
+      "push_merged_remote_blocks_fetched": 8,
+      "push_merged_local_blocks_fetched": 8,
+      "push_merged_remote_chunks_fetched": 8,
+      "push_merged_local_chunks_fetched": 8,
+      "push_merged_remote_bytes_read": 8,
+      "push_merged_local_bytes_read": 8,
+      "push_merged_remote_requests_ms": 8,
+      "shuffle_write_time_ns": 8,
+      "shuffle_records_written": 8,
+      "input_records_read": 8,
+      "output_bytes_written": 8,
+      "output_records_written": 8
+    }
   }
 }

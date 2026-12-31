@@ -2,7 +2,7 @@
 
 The published schema `schema/report-1.1.schema.json` is slice 001a's `schema/report-1.0.schema.json` (identical to `specs/001-analyse-plain-log/contracts/report.schema.json`) with the changes below. Every change adds optional structure under a new minor version, as brief section 6 allows. Section 1 replaces 1.0's top-level `properties` for `result`, `error` and `warnings` and its `allOf`, because those name the `analyse` shapes only; every other 1.0 definition is kept and extended as sections 2 to 5 say. `schema/report-1.0.schema.json` stays published unchanged (001a research R14). The version number is subject to escalation E2 (spec Clarifications): if slice 002 publishes 1.1 first, these changes become 1.2 and are applied on top of 002's.
 
-`additionalProperties: false` stays on every object with fixed properties. `$id` becomes `https://github.com/bloodpipe/bloodpipe/schema/report-1.1.schema.json`.
+`additionalProperties: false` stays on every object with fixed properties. `$id` becomes `https://github.com/haemodynamics/bloodpipe/schema/report-1.1.schema.json`.
 
 ## 1. Envelope
 

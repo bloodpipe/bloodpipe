@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="t d">
+<title id="t">Bloodpipe</title>
+<desc id="d">A crimson blood drop with a heartbeat trace cut through it: one beat, then a flatline.</desc>
+<rect width="512" height="512" fill="#0f0b0c"/>
+<g transform="translate(0 0)">
+<mask id="pulse" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+<rect width="512" height="512" fill="#fff"/>
+<path d="M64 336L192 336L232 192L280 416L312 336L448 336" fill="none" stroke="#000" stroke-width="32" stroke-linejoin="round" stroke-linecap="round"/>
+</mask>
+<path fill="#d0142c" mask="url(#pulse)" d="M256 33.6Q326.4 180.8 371.3 272.3A128 128 0 1 1 140.7 272.3Q185.6 180.8 256 33.6Z"/>
+</g>
+</svg>

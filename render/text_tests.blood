@@ -38,3 +38,69 @@ test "missing values print n/a" {
     assert metric_text(m, K_RUN)? == "n/a"
     assert metric_text(m, K_INPUT)? == "n/a"
 }
+
+// Slice 003 (tasks.md T030; TXT-04, TXT-06; contracts/text-output.md "Value
+// formats added" and "analyse additions"). Expected strings are the
+// contract's examples or follow its rules by hand.
+
+priv fn bare(runtime: Option<u64>, w: WallTime) -> Analysis {
+    Analysis {
+        status: .Complete, spark_version: .None, settings: Settings.none(), coverage: Coverage {},
+        runtime, jobs: JobCounts {}, tasks: TaskCounts {}, metrics: Metrics {}, stages: [], findings: [], warnings: [],
+        wall_time: w,
+    }
+}
+
+test "half byte values print with .5 below 1 KiB and as IEC units above" {
+    assert bytes_text_twice(Sum.zero())? == "0 B"
+    assert bytes_text_twice(Sum.of(101))? == "50.5 B"
+    assert bytes_text_twice(Sum.of(2046))? == "1023 B"
+    assert bytes_text_twice(Sum.of(2047))? == "1023.5 B"
+    // 1536.5 bytes is 1.50 KiB (1536.5 / 1024 = 1.5005).
+    assert bytes_text_twice(Sum.of(3073))? == "1.50 KiB"
+    assert bytes_text_twice(Sum.of(8192))? == "4.00 KiB"
+}
+
+test "the wall-time split line, with and without the inexact suffix and for a null runtime" {
+    // The contract's worked example for baseline B.
+    let b = bare(.Some(12000), WallTime { stage_covered: .Some(9000), outside_stages: .Some(3000), busy: .Some(8000), idle: .Some(4000), job_without_task: .Some(1000), no_job: .Some(3000) })
+    assert wall_split_line(b)? == "Wall time split: stages 9.00 s, outside stages 3.00 s; tasks running 8.00 s, no task running 4.00 s (in a job 1.00 s, no job 3.00 s)\n"
+    let u = bare(.Some(100), WallTime { stage_covered: .Some(0), outside_stages: .Some(100), busy: .Some(0), idle: .Some(100), job_without_task: .Some(0), no_job: .Some(100), untimed_stage_attempts: 1, untimed_task_attempts: 2, untimed_jobs: 1 })
+    assert wall_split_line(u)? == "Wall time split: stages 0 ms, outside stages 100 ms; tasks running 0 ms, no task running 100 ms (in a job 0 ms, no job 100 ms); inexact, left out: 1 untimed stage attempt, 2 untimed task attempts, 1 untimed job\n"
+    let j = bare(.Some(100), WallTime { stage_covered: .Some(0), outside_stages: .Some(100), busy: .Some(0), idle: .Some(100), job_without_task: .Some(0), no_job: .Some(100), untimed_jobs: 3 })
+    assert wall_split_line(j)?.ends_with("; inexact, left out: 3 untimed jobs\n")
+    assert wall_split_line(bare(.None, WallTime { untimed_jobs: 1 }))? == "Wall time split: n/a\n"
+}
+
+test "the task-time text prints ratios as in JSON and n/a for nulls" {
+    assert task_time_text(TaskTimeAgg {})? == "GC n/a, fetch wait n/a, shuffle write n/a, CPU n/a; scheduler delay n/a"
+    let t = TaskTimeAgg {}
+    t.add(TaskTimeInput { timed: true, launch: 0, finish: 1000, run: .Some(1000), gc: .Some(0), fetch_wait: .Some(0), write_ns: .Some(0), cpu_ns: .Some(0), deser: .Some(0), ser: .Some(0), getting_result: .Some(0) })?
+    assert task_time_text(t)? == "GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay 0 ms"
+}
+
+test "finding sentences follow the contract, with n/a for nulls" {
+    // The contract's worked example for baseline B.
+    let spill = Finding { code: .DiskSpill, stage_id: 7, attempt_id: 0, evidence: .DiskSpill {
+        bytes: Sum.of(4096), measured_attempts: 8, memory: .Some(Sum.zero()), max_disk: Sum.of(4096),
+        median_disk_twice: Sum.zero(), max_memory: .Some(Sum.zero()), median_memory_twice: .Some(Sum.zero()) } }
+    assert finding_sentence(spill)? == "disk spill 4.00 KiB (4096 B) across 8 measured attempts; largest per attempt 4.00 KiB, median 0 B; memory spill 0 B, largest 0 B, median 0 B"
+    let tail = Finding { code: .LongTaskTail, stage_id: 7, attempt_id: 0, evidence: .LongTaskTail {
+        duration_samples: 8, median_twice: Sum.of(2000), max: 8000, slowest_task_id: 7, p95: 8000,
+        slowest_read: .Some(Sum.of(100)), median_read_twice: .Some(Sum.of(200)) } }
+    assert finding_sentence(tail)? == "slowest task 7 took 8.00 s, 8.00 times the median 1.00 s, across 8 samples; 7.00 s above the median, p95 8.00 s; it read 100 B against a median of 100 B (ratio 1.00)"
+    let nulls = Finding { code: .LongTaskTail, stage_id: 7, attempt_id: 0, evidence: .LongTaskTail {
+        duration_samples: 8, median_twice: Sum.of(2000), max: 8000, slowest_task_id: 7, p95: 8000 } }
+    assert finding_sentence(nulls)?.ends_with("it read n/a against a median of n/a (ratio n/a)")
+    let failed = Finding { code: .FailedAttempts, stage_id: 1, attempt_id: 0, evidence: .FailedAttempts {
+        failed_count: 2, total_attempts: 5, killed_count: 1, failed_run: .Some(Sum.of(250)), killed_duration: .Some(Sum.of(100)) } }
+    assert finding_sentence(failed)? == "2 failed of 5 task attempts, taking n/a (executor run time 250 ms); 1 killed, taking 100 ms (executor run time n/a)"
+    let skew = Finding { code: .ShuffleReadTail, stage_id: 1, attempt_id: 0, evidence: .ShuffleReadTail {
+        readers: 12, median_twice: Sum.zero(), max: Sum.of(300_000_000), largest_task_id: 4 } }
+    assert finding_sentence(skew)? == "task 4 read 286.10 MiB of shuffle data, n/a times the median 0 B, across 12 winners; Spark's skew thresholds are 5 times the median and 256.00 MiB"
+    for f in [spill, tail, nulls, failed, skew] {
+        let s = finding_sentence(f)?
+        assert !s.contains("skew ") || s.contains("skew thresholds")
+        assert !s.contains("straggler") && !s.contains("slow host")
+    }
+}

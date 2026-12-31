@@ -7,7 +7,8 @@
   ],
   "hand_derived": [
     "Job 0's end (line 21) is replaced by a start for job 1: both jobs lack an end, so unresolved 2 and UNRESOLVED_JOB count 2.",
-    "--strict gives UNRESOLVED_JOB."
+    "--strict gives UNRESOLVED_JOB.",
+    "Slice 003 WT-04: job 0 (start, no end) and job 1 (start at 110000, no end) both lack a Completion Time: untimed_jobs 2. J is empty, so J union T = T = [101000, 109000] = 8000; job_without_task 8000 - 8000 = 0; no_job 12000 - 8000 = 4000; stage_covered, busy and idle stay B's."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -25,7 +26,10 @@
         "line": null,
         "count": 2
       }
-    ]
+    ],
+    "result.wall_time.job_without_task_ms": "0",
+    "result.wall_time.no_job_ms": "4000",
+    "result.wall_time.untimed_jobs": 2
   },
   "strict": "UNRESOLVED_JOB"
 }

@@ -18,14 +18,27 @@ pub enum StoreError {
     Io
 }
 
-/// One finished run on disk.
+/// One finished run on disk, with its companion tail file for the
+/// identity-end order (research R21; empty `tail_path` otherwise).
 @derive(Eq, std.Show)
 pub struct RunFile {
     pub path: str
     pub bytes: u64
+    pub tail_path: str = ""
+    pub tail_bytes: u64 = 0
+}
+
+/// What happened to a scratch directory, in order (slice 003 T052): `diff`
+/// returns both sides' events so tests can show that the baseline's directory
+/// was removed before the candidate's was created (spec LIM-05).
+@derive(Eq, std.Show)
+pub enum ScratchEvent {
+    Created(str)
+    Removed(str)
 }
 
 pub struct Scratch {
+    priv events: Vec<ScratchEvent>
     priv budget: u64
     priv used_bytes: u64
     priv high: u64
@@ -37,7 +50,7 @@ pub struct Scratch {
 }
 
 pub fn Scratch.new(budget: u64) -> Scratch {
-    Scratch { budget, used_bytes: 0, high: 0, dir: .None, files: 0, live: [], open_now: 0, open_max: 0 }
+    Scratch { events: [], budget, used_bytes: 0, high: 0, dir: .None, files: 0, live: [], open_now: 0, open_max: 0 }
 }
 
 /// The parent directory: TMPDIR when it names an absolute, existing directory.
@@ -84,6 +97,7 @@ priv fn Scratch.ensure_dir(mut sc: Scratch) -> str needs { std.sys.Env, std.sys.
         let made = try std.sys.Fs.create_dir_mode(path, 0o700)
         match made {
             .Ok(_) => {
+                sc.events.push(.Created(path.clone()))
                 sc.dir = .Some(path.clone())
                 return path
             },
@@ -201,6 +215,10 @@ pub fn Scratch.cleanup(mut sc: Scratch) needs { std.sys.Fs } {
     sc.used_bytes = 0
     if sc.dir is .Some(d) {
         let _ = try std.sys.Fs.remove(d)
+        sc.events.push(.Removed(d.clone()))
     }
     sc.dir = .None
 }
+
+/// The directory events so far, in order.
+pub fn Scratch.events(sc: Scratch) -> Vec<ScratchEvent> { sc.events.clone() }

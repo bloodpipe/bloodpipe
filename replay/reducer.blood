@@ -315,7 +315,7 @@ priv fn Reducer.on_stage(mut r: Reducer, p: Projection, line: u64) {
 priv fn Reducer.on_task(mut r: Reducer, p: Projection, line: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
     r.note_attempt_id(p.legacy, line)
     let rec = TaskRecord.from_projection(p, line)
-    let added = try r.store.add(rec, mut r.scratch)
+    let added = try r.store.add(rec, Tail.from_projection(p), mut r.scratch)
     if added is .Err(e) {
         r.stop(if e is .Limit { Code.ResourceLimit } else { Code.InternalError }, line)
         return

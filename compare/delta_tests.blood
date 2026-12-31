@@ -1,0 +1,85 @@
+namespace bloodpipe
+
+// Deltas (tasks.md T040; spec CMP-02 to CMP-04; AC-06; V06; data-model.md
+// Delta). Expected values are hand computed.
+
+priv fn some(v: u64) -> Option<Sum> { .Some(Sum.of(v)) }
+
+test "positive, negative and zero differences with their percentages" {
+    // AC-06: 12,000 to 15,000 is +3,000 and 25.00%.
+    let up = delta_of(some(12000), some(15000), false, false)?
+    assert up.absolute_text() == .Some("3000")
+    assert up.percent == .Some("25.00")
+    assert up.reason.is_none()
+    let down = delta_of(some(15000), some(12000), false, false)?
+    assert down.absolute_text() == .Some("-3000")
+    assert down.percent == .Some("-20.00")
+    let same = delta_of(some(800), some(800), false, false)?
+    assert same.absolute_text() == .Some("0")
+    assert same.percent == .Some("0.00")
+}
+
+test "a zero baseline keeps the difference and has no percentage" {
+    let d = delta_of(some(0), some(512), false, false)?
+    assert d.absolute_text() == .Some("512")
+    assert d.percent.is_none()
+    assert d.reason == .Some(Code.ZeroBaseline)
+}
+
+test "a missing operand keeps the other and nulls the difference" {
+    let a = delta_of(some(800), .None, false, false)?
+    assert a.before == some(800) && a.after.is_none()
+    assert a.absolute.is_none() && a.percent.is_none()
+    assert a.reason == .Some(Code.MissingMetric)
+    let b = delta_of(.None, some(1), false, false)?
+    assert b.reason == .Some(Code.MissingMetric)
+}
+
+test "a partial side suppresses every difference first" {
+    let d = delta_of(some(12000), some(15000), true, false)?
+    assert d.before == some(12000) && d.after == some(15000)
+    assert d.absolute.is_none() && d.percent.is_none()
+    assert d.reason == .Some(Code.PartialInput)
+    // PARTIAL_INPUT wins over MISSING_METRIC and UNTIMED_INTERVALS.
+    assert delta_of(.None, some(1), true, true)?.reason == .Some(Code.PartialInput)
+}
+
+test "untimed intervals keep the numbers and win over a zero baseline" {
+    let d = delta_of(some(3000), some(6000), false, true)?
+    assert d.absolute_text() == .Some("3000")
+    assert d.percent == .Some("100.00")
+    assert d.reason == .Some(Code.UntimedIntervals)
+    let z = delta_of(some(0), some(10), false, true)?
+    assert z.reason == .Some(Code.UntimedIntervals)
+    assert z.percent.is_none()
+    // MISSING_METRIC wins over UNTIMED_INTERVALS.
+    assert delta_of(.None, some(1), false, true)?.reason == .Some(Code.MissingMetric)
+}
+
+test "UNTIMED_INTERVALS applies only to the wall-time keys whose counts are above zero" {
+    let none = UntimedCounts {}
+    let stage = UntimedCounts { stages: 1 }
+    let task = UntimedCounts { tasks: 1 }
+    let job = UntimedCounts { jobs: 1 }
+    // Key order: runtime, eight metrics, then the six wall-time keys.
+    for k in 0..9 { assert !untimed_applies(k, stage, task) }
+    assert untimed_applies(DK_STAGE_COVERED, stage, none) && untimed_applies(DK_OUTSIDE_STAGES, none, stage)
+    assert !untimed_applies(DK_BUSY, stage, stage)
+    assert untimed_applies(DK_BUSY, task, none) && untimed_applies(DK_IDLE, none, task)
+    assert untimed_applies(DK_JOB_WITHOUT_TASK, task, none) && untimed_applies(DK_NO_JOB, none, task)
+    assert untimed_applies(DK_JOB_WITHOUT_TASK, job, none) && untimed_applies(DK_NO_JOB, none, job)
+    assert !untimed_applies(DK_BUSY, job, job) && !untimed_applies(DK_STAGE_COVERED, job, task)
+    assert DELTA_KEYS.len() == 15
+    assert DELTA_KEYS[0] == "runtime_ms" && DELTA_KEYS[14] == "no_job_ms"
+}
+
+test "values at U128 maxima are exact or ArithOverflow" {
+    let top: Option<Sum> = .Some(Sum.max_value())
+    let d = try delta_of(some(1), top, false, false)
+    assert d.is_err()
+    // The largest reachable total, 10^7 attempts of u64 maxima, is exact.
+    let reach = Sum.of(std.u64.MAX).times(10_000_000)?
+    let e = delta_of(.Some(reach), some(0), false, false)?
+    assert e.absolute_text() == .Some("-184467440737095516150000000")
+    assert e.percent == .Some("-100.00")
+}

@@ -1,0 +1,236 @@
+{
+  "name": "version-changed",
+  "baseline": "tested-version",
+  "candidate": "untested-version",
+  "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts.",
+  "brief_states": [
+    "Section 7: VERSION_CHANGED for different known Spark versions sets comparability to changed; slice 003 spec US4 scenario 7.",
+    "001a RP-10: UNTESTED_VERSION is informational, so the candidate stays complete."
+  ],
+  "hand_derived": [
+    "Each side's result is its vector's hand-written analyse result, whose single stage row is within slice 003's five (Limits.diff_rows).",
+    "Both are B with a SparkListenerLogStart first: 4.1.4 against 3.4.1, both valid and different: VERSION_CHANGED, comparability changed. Every figure is B's on both sides.",
+    "The candidate's UNTESTED_VERSION group (line 1) appears with side candidate; the status is complete.",
+    "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides. warnings_omitted 1."
+  ],
+  "expect": {
+    "schema_version": "1.1",
+    "tool_version": "0.1.0",
+    "command": "diff",
+    "status": "complete",
+    "result": {
+      "baseline": {
+        "$vector": "tested-version"
+      },
+      "candidate": {
+        "$vector": "untested-version"
+      },
+      "comparability": "changed",
+      "reasons": [
+        "VERSION_CHANGED",
+        "WORKLOAD_UNVERIFIED"
+      ],
+      "settings_changes": [],
+      "deltas": {
+        "runtime_ms": {
+          "before": "12000",
+          "after": "12000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "executor_run_ms": {
+          "before": "15000",
+          "after": "15000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "jvm_gc_ms": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "input_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "shuffle_read_bytes": {
+          "before": "800",
+          "after": "800",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "shuffle_write_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "disk_spill_bytes": {
+          "before": "4096",
+          "after": "4096",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "memory_spill_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "max_task_peak_execution_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "stage_covered_ms": {
+          "before": "9000",
+          "after": "9000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "outside_stages_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "busy_ms": {
+          "before": "8000",
+          "after": "8000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "idle_ms": {
+          "before": "4000",
+          "after": "4000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "job_without_task_ms": {
+          "before": "1000",
+          "after": "1000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "no_job_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        }
+      }
+    },
+    "warnings": [
+      {
+        "code": "UNTESTED_VERSION",
+        "side": "candidate",
+        "segment": 1,
+        "line": 1,
+        "count": 1
+      }
+    ],
+    "warnings_omitted": 0,
+    "error": null
+  },
+  "views": [
+    {
+      "args": [
+        "--json",
+        "--summary"
+      ],
+      "expect": {
+        "schema_version": "1.1",
+        "tool_version": "0.1.0",
+        "command": "diff",
+        "status": "complete",
+        "result": {
+          "comparability": "changed",
+          "reasons": [
+            "VERSION_CHANGED",
+            "WORKLOAD_UNVERIFIED"
+          ],
+          "runtime_ms": {
+            "before": "12000",
+            "after": "12000",
+            "absolute": "0",
+            "percent": "0.00",
+            "reason": null
+          },
+          "stage_covered_ms": {
+            "before": "9000",
+            "after": "9000",
+            "absolute": "0",
+            "percent": "0.00",
+            "reason": null
+          },
+          "outside_stages_ms": {
+            "before": "3000",
+            "after": "3000",
+            "absolute": "0",
+            "percent": "0.00",
+            "reason": null
+          },
+          "deltas": {},
+          "baseline": {
+            "status": "complete",
+            "longest_stages": [
+              {
+                "stage_id": "7",
+                "attempt_id": "0",
+                "outcome": "succeeded",
+                "duration_ms": "9000",
+                "findings": [
+                  "DISK_SPILL",
+                  "LONG_TASK_TAIL"
+                ]
+              }
+            ],
+            "finding_count": 2,
+            "warning_counts": {}
+          },
+          "candidate": {
+            "status": "complete",
+            "longest_stages": [
+              {
+                "stage_id": "7",
+                "attempt_id": "0",
+                "outcome": "succeeded",
+                "duration_ms": "9000",
+                "findings": [
+                  "DISK_SPILL",
+                  "LONG_TASK_TAIL"
+                ]
+              }
+            ],
+            "finding_count": 2,
+            "warning_counts": {
+              "UNTESTED_VERSION": 1
+            }
+          }
+        },
+        "warnings": [],
+        "warnings_omitted": 1,
+        "error": null
+      }
+    }
+  ]
+}

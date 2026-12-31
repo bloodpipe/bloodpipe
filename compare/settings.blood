@@ -1,0 +1,99 @@
+namespace bloodpipe
+
+// Allowlisted settings compared by meaning (spec CMP-07; data-model.md
+// SettingValue and SettingChange; brief accepted change of 31 December 2026,
+// E1). Every non-null value passed 001a's plain-value grammar, so it is a
+// boolean, a size (digits and a unit) or a plain number (digits, optionally
+// with up to nine fraction digits), and parsing cannot fail.
+
+@derive(Copy, Eq, std.Show)
+pub enum SettingKind {
+    Number
+    Size
+    Boolean
+}
+
+@derive(Copy, Eq)
+pub struct SettingValue {
+    pub kind: SettingKind
+    /// Number: the value times 10^9; Size: the bytes; Boolean: 1 or 0.
+    pub bytes: Sum
+}
+
+// `lower` (spark/settings.blood) and `is_digit` (spark/version.blood) are
+// the package's ASCII helpers.
+
+/// The value of an ASCII decimal string of at most 18 digits.
+priv fn digits_value(b: [u8]) -> u64 {
+    let v: u64 = 0
+    for c in b {
+        if is_digit(c) { v = v * 10 + (c - '0').to_u64() }
+    }
+    v
+}
+
+pub fn SettingValue.parse(text: str) -> SettingValue {
+    let b = std.bytes.of_str(text)
+    let n = b.len()
+    if n == 4 || n == 5 {
+        let w: Vec<u8> = []
+        for c in b { w.push(lower(c)) }
+        if w == std.bytes.of_str("true") { return SettingValue { kind: .Boolean, bytes: Sum.of(1) } }
+        if w == std.bytes.of_str("false") { return SettingValue { kind: .Boolean, bytes: Sum.zero() } }
+    }
+    let i: u64 = 0
+    while i < n && is_digit(b[i]) { i += 1 }
+    let whole = digits_value(b.view_of()[0..i])
+    if i < n && b[i] != '.' {
+        // A size: digits then b, k, kb, m, mb, g, gb, t, tb, p or pb.
+        let shift: u64 = match lower(b[i]) {
+            'k' => 10, 'm' => 20, 'g' => 30, 't' => 40, 'p' => 50, _ => 0,
+        }
+        let bytes = Sum.of(whole).times(1 << shift) ?? Sum.max_value()
+        return SettingValue { kind: .Size, bytes }
+    }
+    // A plain number: the whole part and up to nine fraction digits, scaled by 10^9.
+    let frac: u64 = 0
+    let places: u64 = 0
+    if i < n {
+        let j = i + 1
+        while j < n && places < 9 {
+            frac = frac * 10 + (b[j] - '0').to_u64()
+            places += 1
+            j += 1
+        }
+    }
+    while places < 9 {
+        frac *= 10
+        places += 1
+    }
+    let scaled = Sum.of(whole).times(1_000_000_000) ?? Sum.max_value()
+    SettingValue { kind: .Number, bytes: scaled.plus(Sum.of(frac)) ?? Sum.max_value() }
+}
+
+/// Two non-null written values are equal in meaning: same kind, same value.
+pub fn setting_equal(a: str, b: str) -> bool {
+    let x = SettingValue.parse(a)
+    let y = SettingValue.parse(b)
+    x.kind == y.kind && x.bytes == y.bytes
+}
+
+/// One allowlisted setting whose values differ in meaning, as written.
+@derive(Eq, std.Show)
+pub struct SettingChange {
+    pub setting: str
+    pub before: str
+    pub after: str
+}
+
+/// Every setting non-null on both sides whose values differ in meaning, in
+/// allowlist order; a null on either side is never compared.
+pub fn setting_changes(before: Settings, after: Settings) -> Vec<SettingChange> {
+    let out: Vec<SettingChange> = []
+    for i in 0..N_SETTINGS {
+        if before.get(i) is .Some(a) && after.get(i) is .Some(b) {
+            if !setting_equal(a, b) { out.push(SettingChange { setting: SETTING_KEYS[i].clone(), before: a.clone(), after: b.clone() }) }
+        }
+    }
+    out
+}

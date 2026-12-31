@@ -1,6 +1,7 @@
 Coverage: complete, 2 records, 0 ignored, 0 invalid, 0 unknown
 Source: spark, Spark version n/a, 1 segment
 Wall time: 1.00 s
+Wall time split: stages 0 ms, outside stages 1.00 s; tasks running 0 ms, no task running 1.00 s (in a job 0 ms, no job 1.00 s)
 Jobs: 0 succeeded, 0 failed, 0 unresolved
 Tasks: 0 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
 
@@ -13,6 +14,8 @@ Resource metrics:
   disk spill: n/a (0 samples)
   memory spill: n/a (0 samples)
   max task peak execution memory: n/a (0 samples)
+
+Task time (each over executor run time, overlapping): GC n/a, fetch wait n/a, shuffle write n/a, CPU n/a; scheduler delay n/a
 
 Settings:
   spark.memory.fraction: n/a

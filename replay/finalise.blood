@@ -7,6 +7,13 @@ namespace bloodpipe
 // per task index (earliest finish, then lowest task ID); the duration pass
 // gives the median, maximum and slowest winners. `runtime_ms` comes from the
 // application endpoints only, never from stage durations (AC-02).
+//
+// Slice 003 (research R22): the identity pass also sums the further counters
+// and task time, fills the failed and killed attempt costs, counts untimed
+// task attempts and feeds the launch and spill orders; those are consumed
+// next, for the wall-time split and the spill evidence, and deleted. The
+// winner pass also feeds the shuffle-read and read-bytes orders; the duration
+// pass takes the p95; the two read orders are consumed last.
 
 /// The aggregates of one stage attempt, built in identity order.
 priv struct StageAgg {
@@ -15,6 +22,65 @@ priv struct StageAgg {
     tasks: TaskCounts = TaskCounts {}
     metrics: Metrics = Metrics {}
     durations: DurationStats = DurationStats {}
+    extra: StageExtra = StageExtra {}
+    disk_nonzero: u64 = 0
+    memory_nonzero: u64 = 0
+}
+
+/// What the identity pass gathers beyond the stage aggregates.
+priv struct Gathered {
+    counters: Counters = Counters {}
+    launches: KeySorter
+    disk: KeySorter
+    memory: KeySorter
+    /// The application window, when the runtime is known.
+    window: Option<(u64, u64)> = .None
+    untimed_tasks: u64 = 0
+}
+
+priv fn Gathered.new(limits: Limits, window: Option<(u64, u64)>) -> Gathered {
+    let cap = limits.spill_buffer_records
+    Gathered {
+        launches: KeySorter.new(.Launch, cap), disk: KeySorter.new(.DiskSpill, cap),
+        memory: KeySorter.new(.MemorySpill, cap), window,
+    }
+}
+
+/// Accounts a kept task end's slice 003 figures in its stage and the application.
+priv fn gather(mut g: Gathered, mut agg: StageAgg, mut app: StageAgg, rec: TaskRecord, t: Tail, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { Fatal } {
+    let added = try gather_sums(mut g, mut agg, mut app, rec, t)
+    if added.is_err() { fail overflow() }
+    if rec.has(F_METRICS) {
+        if rec.metric(M_DISK) is .Some(v) && v > 0 {
+            agg.disk_nonzero += 1
+            g.disk.push(OrderRec { stage_id: rec.stage_id, attempt_id: rec.attempt_id, key: Sum.of(v), task_id: rec.task_id }, mut sc) catch { e => fail store_fatal(e) }
+        }
+        if rec.metric(M_MEMORY) is .Some(v) && v > 0 {
+            agg.memory_nonzero += 1
+            g.memory.push(OrderRec { stage_id: rec.stage_id, attempt_id: rec.attempt_id, key: Sum.of(v), task_id: rec.task_id }, mut sc) catch { e => fail store_fatal(e) }
+        }
+    }
+    if !rec.is_timed() {
+        g.untimed_tasks += 1
+    } else if g.window is .Some((ws, we)) {
+        if clip(rec.launch, rec.finish, ws, we) is .Some((a, b)) {
+            g.launches.push(OrderRec.launch(a, b), mut sc) catch { e => fail store_fatal(e) }
+        }
+    }
+}
+
+priv fn gather_sums(mut g: Gathered, mut agg: StageAgg, mut app: StageAgg, rec: TaskRecord, t: Tail) fails { ArithOverflow } {
+    g.counters.add(rec, t)?
+    if rec.has(F_METRICS) {
+        let input = TaskTimeInput.of(rec, t)
+        agg.extra.task_time.add(input)?
+        app.extra.task_time.add(input)?
+    }
+    match TaskReason.from_code(rec.reason).outcome() {
+        .Failed => agg.extra.failed_cost.add(rec)?,
+        .Killed => agg.extra.killed_cost.add(rec)?,
+        _ => {},
+    }
 }
 
 priv fn agg_for(mut aggs: Vec<StageAgg>, stage_id: u64, attempt_id: u64) -> u64 {
@@ -55,7 +121,7 @@ pub fn Reducer.resolve_legacy(mut r: Reducer) {
 
 /// The identity pass, and the winner sorter it fills. With `warnings_only`,
 /// only repeats and unknown reasons are tallied (--strict after a fatal).
-priv fn Reducer.identity_pass(mut r: Reducer, mut app: StageAgg, mut aggs: Vec<StageAgg>, mut winners: Sorter, warnings_only: bool, w: Option<std.sys.SignalWatcher>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
+priv fn Reducer.identity_pass(mut r: Reducer, mut app: StageAgg, mut aggs: Vec<StageAgg>, mut winners: Sorter, mut g: Gathered, warnings_only: bool, w: Option<std.sys.SignalWatcher>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let store = std.mem.replace(mut r.store, TaskStore.new(r.limits))
     let ip = store.identity(r.carried, mut r.scratch) catch { e => fail store_fatal(e) }
     let failure: Option<Fatal> = .None
@@ -88,6 +154,11 @@ priv fn Reducer.identity_pass(mut r: Reducer, mut app: StageAgg, mut aggs: Vec<S
                     let b = try app.metrics.add(rec)
                     if a.is_err() || b.is_err() {
                         failure = .Some(overflow())
+                        break
+                    }
+                    let gathered = try gather(mut g, mut aggs[i], mut app, rec, ip.tail(), mut r.scratch)
+                    if gathered is .Err(f) {
+                        failure = .Some(f)
                         break
                     }
                     if reason is .Success {
@@ -123,10 +194,11 @@ pub fn Reducer.task_warnings(mut r: Reducer, w: Option<std.sys.SignalWatcher>) n
     let app = StageAgg { stage_id: 0, attempt_id: 0 }
     let aggs: Vec<StageAgg> = []
     let winners = Sorter.new(.Winner, r.limits.spill_buffer_records)
-    r.identity_pass(mut app, mut aggs, mut winners, true, w)?
+    let g = Gathered.new(r.limits, .None)
+    r.identity_pass(mut app, mut aggs, mut winners, mut g, true, w)?
 }
 
-priv fn Reducer.winner_and_duration(mut r: Reducer, move winners: Sorter, mut aggs: Vec<StageAgg>, w: Option<std.sys.SignalWatcher>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
+priv fn Reducer.winner_and_duration(mut r: Reducer, move winners: Sorter, mut aggs: Vec<StageAgg>, mut shuffle: KeySorter, mut reads: KeySorter, w: Option<std.sys.SignalWatcher>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let bound = open_run_bound(r.limits)
     let durations = Sorter.new(.Duration, r.limits.spill_buffer_records)
     let wm = winners.merge(bound, mut r.scratch) catch { e => fail store_fatal(e) }
@@ -161,6 +233,22 @@ priv fn Reducer.winner_and_duration(mut r: Reducer, move winners: Sorter, mut ag
             failure = .Some(store_fatal(e))
             break
         }
+        if rec.shuffle_read() is .Some(v) {
+            aggs[at].extra.shuffle_readers += 1
+            let p = try shuffle.push(OrderRec { stage_id: rec.stage_id, attempt_id: rec.attempt_id, key: v, task_id: rec.task_id }, mut r.scratch)
+            if p is .Err(e) {
+                failure = .Some(store_fatal(e))
+                break
+            }
+        }
+        if rec.read_bytes() is .Some(v) {
+            aggs[at].extra.read_readers += 1
+            let p = try reads.push(OrderRec { stage_id: rec.stage_id, attempt_id: rec.attempt_id, key: v, task_id: rec.task_id }, mut r.scratch)
+            if p is .Err(e) {
+                failure = .Some(store_fatal(e))
+                break
+            }
+        }
     }
     wm.close(mut r.scratch)
     if failure is .Some(f) { fail f }
@@ -192,6 +280,166 @@ priv fn Reducer.winner_and_duration(mut r: Reducer, move winners: Sorter, mut ag
     }
     dm.close(mut r.scratch)
     if failure is .Some(f) { fail f }
+}
+
+/// The size of a later order's population for one stage attempt, and its
+/// zeros left out of the run.
+priv fn population(order: LaterOrder, a: StageAgg) -> (u64, u64) {
+    match order {
+        .DiskSpill => (a.metrics.samples[K_DISK_SPILL], a.metrics.samples[K_DISK_SPILL] - a.disk_nonzero),
+        .MemorySpill => (a.metrics.samples[K_MEMORY_SPILL], a.metrics.samples[K_MEMORY_SPILL] - a.memory_nonzero),
+        .ShuffleRead => (a.extra.shuffle_readers, 0),
+        _ => (a.extra.read_readers, 0),
+    }
+}
+
+/// Stores one stage attempt's statistics of a later order.
+priv fn settle(order: LaterOrder, mut a: StageAgg, o: OrderStats, first_task: u64) {
+    match order {
+        .DiskSpill => {
+            a.extra.disk_max = o.max()
+            a.extra.disk_median_twice = o.median_twice()
+        },
+        .MemorySpill => {
+            a.extra.memory_max = o.max()
+            a.extra.memory_median_twice = o.median_twice()
+        },
+        .ShuffleRead => {
+            a.extra.shuffle_max = o.max()
+            a.extra.shuffle_median_twice = o.median_twice()
+            a.extra.shuffle_largest_task = first_task
+        },
+        _ => a.extra.read_median_twice = o.median_twice(),
+    }
+}
+
+/// Consumes one value order, stage attempt by stage attempt, into `aggs`
+/// (data-model.md Order statistics), then deletes its runs.
+priv fn Reducer.drain_values(mut r: Reducer, order: LaterOrder, move s: KeySorter, mut aggs: Vec<StageAgg>, w: Option<std.sys.SignalWatcher>) needs { std.sys.Fs, std.sys.Signals } fails { Fatal } {
+    let stats = OrderStats.new(0, 0) catch { _ => fail overflow() }
+    let m = s.merge(open_run_bound(r.limits), mut r.scratch) catch { e => fail store_fatal(e) }
+    let failure: Option<Fatal> = .None
+    let at: u64 = 0
+    let open = false
+    let first_task: u64 = 0
+    let polled_blocks: u64 = std.u64.MAX
+    loop {
+        let step = try m.next()
+        let .Ok(next) = step else {
+            failure = .Some(Fatal { code: .InternalError, phase: .Eof, line: 0 })
+            break
+        }
+        let .Some(rec) = next else { break }
+        if m.blocks_read() != polled_blocks {
+            polled_blocks = m.blocks_read()
+            if signalled(w) {
+                failure = .Some(interrupted())
+                break
+            }
+        }
+        if !open || aggs[at].stage_id != rec.stage_id || aggs[at].attempt_id != rec.attempt_id {
+            if open { settle(order, mut aggs[at], stats, first_task) }
+            at = seek_agg(aggs, at, rec.stage_id, rec.attempt_id)
+            if at >= aggs.len() {
+                failure = .Some(Fatal { code: .InternalError, phase: .Eof, line: 0 })
+                break
+            }
+            let (n, zeros) = population(order, aggs[at])
+            let made: Option<OrderStats> = try OrderStats.new(n, zeros)
+            let .Some(o) = made else {
+                failure = .Some(overflow())
+                break
+            }
+            stats = o
+            first_task = rec.task_id
+            open = true
+        }
+        stats.feed(rec.key)
+        if order is .ReadBytes && aggs[at].durations.slowest.len() > 0 && aggs[at].durations.slowest[0].task_id == rec.task_id {
+            aggs[at].extra.slowest_read = .Some(rec.key)
+        }
+    }
+    if failure.is_none() && open { settle(order, mut aggs[at], stats, first_task) }
+    m.close(mut r.scratch)
+    if failure is .Some(f) { fail f }
+    // A spill population with no non-zero value never appears in its run.
+    if order is .DiskSpill | .MemorySpill {
+        for i in 0..aggs.len() {
+            let (n, zeros) = population(order, aggs[i])
+            if n > 0 && n == zeros {
+                let o = OrderStats.new(n, zeros) catch { _ => fail overflow() }
+                settle(order, mut aggs[i], o, 0)
+            }
+        }
+    }
+}
+
+/// The wall-time split (spec WT-01 to WT-04): the stage union from memory,
+/// and the task and job unions in one sweep over the launch order.
+priv fn Reducer.wall_time(mut r: Reducer, move launches: KeySorter, states: Vec<StageState>, untimed_tasks: u64, runtime: Option<u64>, w: Option<std.sys.SignalWatcher>) -> WallTime needs { std.sys.Fs, std.sys.Signals } fails { Fatal } {
+    let wt = WallTime { untimed_task_attempts: untimed_tasks }
+    let window: Option<(u64, u64)> = match (r.app_start, runtime) {
+        (.Some(s), .Some(d)) => .Some((s, s + d)),
+        _ => .None,
+    }
+    let stage_iv: Vec<(u64, u64)> = []
+    for st in states {
+        let timed = st.submitted is .Some(a) && st.completed is .Some(b) && b >= a
+        if !timed {
+            wt.untimed_stage_attempts += 1
+        } else if window is .Some((ws, we)) {
+            if clip(st.submitted ?? 0, st.completed ?? 0, ws, we) is .Some(iv) { stage_iv.push(iv) }
+        }
+    }
+    let job_iv: Vec<(u64, u64)> = []
+    for j in r.jobs {
+        let sub: Option<u64> = if j.start is .Some(x) { x } else { .None }
+        let comp: Option<u64> = if j.end is .Some((c, _)) { c } else { .None }
+        if sub is .Some(a) && comp is .Some(b) && b >= a {
+            if window is .Some((ws, we)) {
+                if clip(a, b, ws, we) is .Some(iv) { job_iv.push(iv) }
+            }
+        } else {
+            wt.untimed_jobs += 1
+        }
+    }
+    let sweep = JobTaskSweep.new(job_iv)
+    let m = launches.merge(open_run_bound(r.limits), mut r.scratch) catch { e => fail store_fatal(e) }
+    let failure: Option<Fatal> = .None
+    let polled_blocks: u64 = std.u64.MAX
+    loop {
+        let step = try m.next()
+        let .Ok(next) = step else {
+            failure = .Some(Fatal { code: .InternalError, phase: .Eof, line: 0 })
+            break
+        }
+        let .Some(rec) = next else { break }
+        if m.blocks_read() != polled_blocks {
+            polled_blocks = m.blocks_read()
+            if signalled(w) {
+                failure = .Some(interrupted())
+                break
+            }
+        }
+        let fed = try sweep.feed_task(rec.start(), rec.end())
+        if fed.is_err() {
+            failure = .Some(overflow())
+            break
+        }
+    }
+    m.close(mut r.scratch)
+    if failure is .Some(f) { fail f }
+    let .Some(total) = runtime else { return wt }
+    let covered = union_length(stage_iv) catch { _ => fail overflow() }
+    let (busy, both) = sweep.finish() catch { _ => fail overflow() }
+    // Every union lies inside the window, so no difference below is negative.
+    wt.stage_covered = .Some(covered)
+    wt.outside_stages = .Some(total - covered)
+    wt.busy = .Some(busy)
+    wt.idle = .Some(total - busy)
+    wt.job_without_task = .Some(both - busy)
+    wt.no_job = .Some(total - both)
+    wt
 }
 
 priv fn cmp_stage_state(a: StageState, b: StageState) -> Ordering {
@@ -227,8 +475,13 @@ pub fn Reducer.finalise(mut r: Reducer, w: Option<std.sys.SignalWatcher>) -> Ana
     let app = StageAgg { stage_id: 0, attempt_id: 0 }
     let aggs: Vec<StageAgg> = []
     let winners = Sorter.new(.Winner, r.limits.spill_buffer_records)
-    r.identity_pass(mut app, mut aggs, mut winners, false, w)?
-    r.winner_and_duration(winners, mut aggs, w)?
+    let window: Option<(u64, u64)> = match (r.app_start, runtime) {
+        (.Some(s), .Some(d)) => .Some((s, s + d)),
+        _ => .None,
+    }
+    let g = Gathered.new(r.limits, window)
+    r.identity_pass(mut app, mut aggs, mut winners, mut g, false, w)?
+    let Gathered { counters, launches, disk, memory, untimed_tasks, .. } = g
     // Stage rows: the retained stage attempts in key order, joined with their
     // aggregates. With quarantine, legacy keys are dropped.
     let states: Vec<StageState> = []
@@ -236,6 +489,15 @@ pub fn Reducer.finalise(mut r: Reducer, w: Option<std.sys.SignalWatcher>) -> Ana
         if !(r.carried && s.key.legacy) { states.push(s.clone()) }
     }
     states.sort_by { a, b => cmp_stage_state(a, b) }
+    let wall = r.wall_time(launches, states, untimed_tasks, runtime, w)?
+    r.drain_values(.DiskSpill, disk, mut aggs, w)?
+    r.drain_values(.MemorySpill, memory, mut aggs, w)?
+    let cap = r.limits.spill_buffer_records
+    let shuffle = KeySorter.new(.ShuffleRead, cap)
+    let reads = KeySorter.new(.ReadBytes, cap)
+    r.winner_and_duration(winners, mut aggs, mut shuffle, mut reads, w)?
+    r.drain_values(.ShuffleRead, shuffle, mut aggs, w)?
+    r.drain_values(.ReadBytes, reads, mut aggs, w)?
     let rows: Vec<StageRow> = []
     let findings: Vec<Finding> = []
     let at: u64 = 0
@@ -264,10 +526,12 @@ pub fn Reducer.finalise(mut r: Reducer, w: Option<std.sys.SignalWatcher>) -> Ana
             row.median_twice = aggs[at].durations.median_twice
             row.max = aggs[at].durations.max
             row.slowest = aggs[at].durations.slowest.clone()
+            row.extra = aggs[at].extra
+            row.extra.p95 = aggs[at].durations.p95
             untimed = aggs[at].durations.untimed_success
         }
         if untimed { r.tally.add_eof(.UntimedSuccess) }
-        let fs = stage_findings(row, untimed) catch { _ => fail overflow() }
+        let fs = stage_findings(row, untimed, r.limits) catch { _ => fail overflow() }
         for f in fs { findings.push(f) }
         rows.push(row)
     }
@@ -286,5 +550,8 @@ pub fn Reducer.finalise(mut r: Reducer, w: Option<std.sys.SignalWatcher>) -> Ana
         stages: rows,
         findings,
         warnings: r.tally.all_groups(),
+        wall_time: wall,
+        task_time: app.extra.task_time,
+        counters,
     }
 }

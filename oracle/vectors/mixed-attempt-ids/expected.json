@@ -12,7 +12,9 @@
     "Seven terminal attempts: success 7; executor_run_ms 15000 - 1000 = 14000; shuffle_read_bytes 800 - 100 = 700; disk 4096; samples 7.",
     "Seven winners (1000 x 6 and 8000): median is the fourth value, 1000; max 8000; fewer than eight samples, so no LONG_TASK_TAIL; DISK_SPILL measured_attempts 7.",
     "slowest_tasks: 7, then 0, 1, 2, 4.",
-    "Strict: the quarantine is detected after the last line and before unlocated codes, so --strict gives INVALID_RECORD (registry.md)."
+    "Strict: the quarantine is detected after the last line and before unlocated codes, so --strict gives INVALID_RECORD (registry.md).",
+    "Slice 003: task 3's end is quarantined, so seven terminal attempts remain: counters 7, 7 and 70, 7 samples each. Task 3 has no terminal attempt, so it is neither busy nor untimed; the others still union to [101000, 109000].",
+    "DISK_SPILL evidence over 7 measured attempts (six 0s and 4096): max 4096, median v[4] = 0; memory 0, 0, 0."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -89,7 +91,12 @@
         "attempt_id": "0",
         "evidence": {
           "disk_spill_bytes": "4096",
-          "measured_attempts": 7
+          "measured_attempts": 7,
+          "memory_spill_bytes": "0",
+          "max_task_disk_spill_bytes": "4096",
+          "median_task_disk_spill_bytes": "0",
+          "max_task_memory_spill_bytes": "0",
+          "median_task_memory_spill_bytes": "0"
         }
       }
     ],
@@ -108,7 +115,39 @@
         "line": null,
         "count": 1
       }
-    ]
+    ],
+    "result.counters.shuffle_remote_blocks_fetched": "7",
+    "result.counters.shuffle_local_blocks_fetched": "7",
+    "result.counters.shuffle_remote_bytes_read_to_disk": "70",
+    "result.counter_samples": {
+      "executor_deserialize_ms": 7,
+      "executor_deserialize_cpu_ns": 7,
+      "executor_cpu_ns": 7,
+      "result_size_bytes": 7,
+      "result_serialization_ms": 7,
+      "max_task_peak_on_heap_execution_bytes": 7,
+      "max_task_peak_off_heap_execution_bytes": 7,
+      "shuffle_remote_blocks_fetched": 7,
+      "shuffle_local_blocks_fetched": 7,
+      "shuffle_fetch_wait_ms": 7,
+      "shuffle_remote_bytes_read_to_disk": 7,
+      "shuffle_records_read": 7,
+      "shuffle_remote_requests_ms": 7,
+      "push_corrupt_merged_block_chunks": 7,
+      "push_merged_fetch_fallback_count": 7,
+      "push_merged_remote_blocks_fetched": 7,
+      "push_merged_local_blocks_fetched": 7,
+      "push_merged_remote_chunks_fetched": 7,
+      "push_merged_local_chunks_fetched": 7,
+      "push_merged_remote_bytes_read": 7,
+      "push_merged_local_bytes_read": 7,
+      "push_merged_remote_requests_ms": 7,
+      "shuffle_write_time_ns": 7,
+      "shuffle_records_written": 7,
+      "input_records_read": 7,
+      "output_bytes_written": 7,
+      "output_records_written": 7
+    }
   },
   "strict": "INVALID_RECORD"
 }

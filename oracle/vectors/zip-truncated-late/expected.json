@@ -10,7 +10,8 @@
     "No stage completion, job end or application end: stage 7 is unresolved with a null duration, job 0 is unresolved, runtime_ms is null.",
     "All eight task ends are present, so totals, durations and both findings are B's.",
     "Warnings: CORRUPT_ARCHIVE_DATA, MISSING_APPLICATION_END, UNRESOLVED_JOB, UNRESOLVED_STAGE, all unlocated.",
-    "--strict: every defect is unlocated, so the first in registry row order: MISSING_APPLICATION_END."
+    "--strict: every defect is unlocated, so the first in registry row order: MISSING_APPLICATION_END.",
+    "Slice 003 wall time: lines 1 to 19 hold no application end, so runtime_ms and the six milliseconds are null. Stage 7.0 has no completion (untimed_stage_attempts 1) and job 0 no end (untimed_jobs 1); all eight task ends are timed (untimed_task_attempts 0). Counters and task time cover the eight task ends, as in B."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -53,7 +54,18 @@
         "line": null,
         "count": 1
       }
-    ]
+    ],
+    "result.wall_time": {
+      "stage_covered_ms": null,
+      "outside_stages_ms": null,
+      "busy_ms": null,
+      "idle_ms": null,
+      "job_without_task_ms": null,
+      "no_job_ms": null,
+      "untimed_stage_attempts": 1,
+      "untimed_task_attempts": 0,
+      "untimed_jobs": 1
+    }
   },
   "strict": "MISSING_APPLICATION_END"
 }

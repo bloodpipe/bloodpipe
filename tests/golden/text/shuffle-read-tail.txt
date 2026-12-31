@@ -1,0 +1,44 @@
+Coverage: complete, 30 records, 0 ignored, 0 invalid, 0 unknown
+Source: spark, Spark version n/a, 1 segment
+Wall time: 3.50 s
+Wall time split: stages 2.00 s, outside stages 1.50 s; tasks running 1.00 s, no task running 2.50 s (in a job 1.00 s, no job 1.50 s)
+Jobs: 1 succeeded, 0 failed, 0 unresolved
+Tasks: 12 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
+
+Resource metrics:
+  executor run time: 12.00 s (12 samples)
+  JVM GC time: 0 ms (12 samples)
+  input: 0 B (12 samples)
+  shuffle read: 296.59 MiB (12 samples)
+  shuffle write: 0 B (12 samples)
+  disk spill: 0 B (12 samples)
+  memory spill: 0 B (12 samples)
+  max task peak execution memory: 0 B (12 samples)
+
+Task time (each over executor run time, overlapping): GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay 0 ms
+
+Settings:
+  spark.memory.fraction: n/a
+  spark.memory.storageFraction: n/a
+  spark.sql.shuffle.partitions: n/a
+  spark.default.parallelism: n/a
+  spark.executor.memory: n/a
+  spark.executor.cores: n/a
+  spark.executor.instances: n/a
+  spark.driver.memory: n/a
+  spark.speculation: n/a
+  spark.sql.adaptive.enabled: n/a
+  spark.dynamicAllocation.enabled: n/a
+
+Stage attempts: 1 shown of 1, longest first
+  stage 0 attempt 0: succeeded, 2.00 s
+    tasks: 12 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
+    durations: median 1.00 s, max 1.00 s (12 samples)
+    executor run time 12.00 s, shuffle read 296.59 MiB, shuffle write 0 B, disk spill 0 B, memory spill 0 B
+    task time: GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay 0 ms
+    slowest: task 0 1.00 s, task 1 1.00 s, task 2 1.00 s, task 3 1.00 s, task 4 1.00 s
+
+Findings: 1
+  stage 0 attempt 0, SHUFFLE_READ_TAIL: task 11 read 286.10 MiB of shuffle data, 300.00 times the median 976.56 KiB, across 12 winners; Spark's skew thresholds are 5 times the median and 256.00 MiB
+
+Warnings: none

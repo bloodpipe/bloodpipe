@@ -5,7 +5,8 @@ Fails if any tracked .blood file outside spikes/ uses @overflow(wrap) (except
 scala/order.blood, whose exact list of wrapping hash functions
 tests/policy/test_api_policy.py pins; 001b research R20), a
 std.sys.Net or socket API, or a process-spawning API of std.sys.Process; or if
-package.blood grants .Net, .Clock, .Tty, .Db or .Scheduler. The .Process
+package.blood grants .Net, .Clock, .Tty, .Db or .Scheduler; or if any file under
+compare/ names std.sys.Fs, std.sys.Env or std.sys.Random (slice 003). The .Process
 capability is granted only for std.sys.Signals (research R2).
 """
 
@@ -50,6 +51,17 @@ def main():
                         continue
                     if re.search(pattern, code):
                         suite.check("%s:%d uses %s" % (rel, n, what), False, line.strip())
+    # Slice 003 (T065; brief section 9): the comparison has no file system,
+    # environment or randomness: compare/ names none of those services.
+    compare = [f for f in files if f.startswith("compare/")]
+    suite.check("compare/ files are scanned", len(compare) >= 4, compare)
+    for rel in compare:
+        with open(os.path.join(harness.ROOT, rel), encoding="utf-8") as f:
+            for n, line in enumerate(f, 1):
+                code = line.split("//", 1)[0]
+                m = re.search(r"\bstd\.sys\.(Fs|Env|Random)\b", code)
+                if m:
+                    suite.check("%s:%d names std.sys.%s" % (rel, n, m.group(1)), False, line.strip())
     with open(os.path.join(harness.ROOT, "package.blood"), encoding="utf-8") as f:
         manifest = f.read()
     caps = re.search(r"caps:\s*\[([^\]]*)\]", manifest)

@@ -25,15 +25,34 @@ namespace bloodpipe
 // decision against ADR 0004 is needed. At most 76 run files were open at once,
 // within the research R9 bound of 78. Reproduce with
 // `BLOODPIPE_MEASURE_SCRATCH=1 blood test --release --show-output -k "scratch high-water"`.
+//
+// Slice 003 (T024; LIM-07, SO-24; research R21, R22), measured on 2026-12-31
+// (Apple M2, macOS, release build, under `nice`, TMPDIR on the internal SSD)
+// by the same opt-in test, extended: every task end carries a 57-byte
+// companion tail (each field at the largest LEB128 width observed for it in
+// the FX1 4.1.4 plain capture, whose 230 tails are 32 to 47 bytes, mean 44.5),
+// winners use the 88-byte record, every kept end writes a 16-byte launch
+// record and one in ten a 32-byte disk-spill record, and the winner pass
+// writes the 64-byte duration runs and both 40-byte later orders. Raw output:
+// "after insertion 2639790080 B, after identity 3700948992 B, after winner
+// 3700948992 B, final 3700948992 B, budget 4294967296 B, max open runs 114"
+// (14.31 s, peak RSS 520,011,776 bytes). The high-water mark, 3.45 GiB during
+// the identity pass, is inside the 4 GiB budget, so no decision against ADR
+// 0004 is needed; research R21 estimated about 3.8 GB. At most 114 run files
+// were open at once, within research R21's bound of 117.
 
 pub const BLOCK_RECORDS: u64 = 8192
 
-/// The most run files a merge may hold open (research R9): every task-end and
-/// every task-start run at the ceilings.
+/// The most run files a merge may hold open (research R9, R21): every
+/// task-end run and its companion tail file, and every task-start run, at the
+/// ceilings: 2 x 39 + 39 = 117 at the defaults.
 pub fn open_run_bound(limits: Limits) -> u64 {
     let cap = limits.spill_buffer_records
-    (limits.max_task_ends + cap - 1) / cap + (limits.max_task_starts + cap - 1) / cap
+    2 * ((limits.max_task_ends + cap - 1) / cap) + (limits.max_task_starts + cap - 1) / cap
 }
+
+/// Bytes of a tail file read at once during a merge (research R21).
+pub const TAIL_BLOCK_BYTES: u64 = 65_536
 
 priv fn sort_records(order: SortOrder, mut v: Vec<TaskRecord>) {
     match order {
@@ -49,11 +68,27 @@ pub struct Sorter {
     priv buf: Vec<TaskRecord>
     priv run_files: Vec<RunFile>
     priv total: u64
+    /// Encoded tails of the buffered records (identity-end order only).
+    priv tails: std.bytes.Bytes
+    /// Tail bytes held before the buffer is written; 0 when records carry no tail.
+    priv tail_cap: u64
 }
 
 pub fn Sorter.new(order: SortOrder, cap: u64) -> Sorter {
-    Sorter { order, cap, buf: Vec.with_capacity(std.num.min(cap, 65_536)), run_files: [], total: 0 }
+    Sorter { order, cap, buf: Vec.with_capacity(std.num.min(cap, 65_536)), run_files: [], total: 0, tails: std.bytes.Bytes.new(), tail_cap: 0 }
 }
+
+/// A sorter whose records each carry a tail, written to a companion file
+/// beside each run; the buffer is written when it holds `cap` records or
+/// `tail_cap` tail bytes, whichever comes first (research R21).
+pub fn Sorter.with_tails(order: SortOrder, cap: u64, tail_cap: u64) -> Sorter {
+    let s = Sorter.new(order, cap)
+    s.tail_cap = std.num.max(tail_cap, 1)
+    s
+}
+
+/// Runs written so far (tests).
+priv fn sorter_runs(s: Sorter) -> u64 { s.run_files.len() }
 
 pub fn Sorter.total(s: Sorter) -> u64 { s.total }
 
@@ -70,11 +105,27 @@ priv fn write_blocks(order: SortOrder, recs: Vec<TaskRecord>, mut w: RunWriter, 
     if blk.len() > 0 { w.write(blk.view_of(), mut sc)? }
 }
 
-/// Sorts the buffer and writes it as one run in a new owner-only file.
+/// Writes the buffered records' tails, in the records' sorted order.
+priv fn write_tails(recs: Vec<TaskRecord>, tails: std.bytes.Bytes, mut w: RunWriter, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
+    let blk = std.bytes.Bytes.with_capacity(TAIL_BLOCK_BYTES + MAX_TAIL_BYTES)
+    let all = tails.view_of()
+    for r in recs {
+        let (_, end) = decode_tail(all, r.tail_at)
+        blk.push_bytes(all[r.tail_at..end])
+        if blk.len() >= TAIL_BLOCK_BYTES {
+            w.write(blk.view_of(), mut sc)?
+            blk.clear()
+        }
+    }
+    if blk.len() > 0 { w.write(blk.view_of(), mut sc)? }
+}
+
+/// Sorts the buffer and writes it as one run in a new owner-only file, with
+/// its tail file beside it when the records carry tails.
 priv fn Sorter.spill(mut s: Sorter, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
     sort_records(s.order, mut s.buf)
-    // Charge the whole run before any byte of it is written.
-    let bytes = s.buf.len() * record_bytes(s.order)
+    // Charge the whole run and its tails before any byte of them is written.
+    let bytes = s.buf.len() * record_bytes(s.order) + s.tails.len()
     sc.charge(bytes)?
     sc.release(bytes)
     let w = sc.new_run()?
@@ -84,6 +135,27 @@ priv fn Sorter.spill(mut s: Sorter, mut sc: Scratch) needs { std.sys.Env, std.sy
         fail e
     }
     let f = sc.finish_run(move w)?
+    if s.tail_cap > 0 {
+        let made = try sc.new_run()
+        let .Ok(tw) = made else {
+            sc.remove_run(f.path, f.bytes)
+            fail StoreError.Io
+        }
+        let t = try write_tails(s.buf, s.tails, mut tw, mut sc)
+        if t is .Err(e) {
+            sc.abandon_run(move tw)
+            sc.remove_run(f.path, f.bytes)
+            fail e
+        }
+        let finished = try sc.finish_run(move tw)
+        let .Ok(tf) = finished else {
+            sc.remove_run(f.path, f.bytes)
+            fail StoreError.Io
+        }
+        f.tail_path = tf.path
+        f.tail_bytes = tf.bytes
+        s.tails.clear()
+    }
     s.run_files.push(f)
     s.buf.clear()
 }
@@ -94,12 +166,24 @@ pub fn Sorter.push(mut s: Sorter, r: TaskRecord, mut sc: Scratch) needs { std.sy
     s.total += 1
 }
 
-/// One merge input: a run file read in blocks, or a sorter's in-memory tail.
+/// Pushes a record and its tail (a sorter made by `with_tails`).
+pub fn Sorter.push_tail(mut s: Sorter, r: TaskRecord, t: Tail, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    if s.buf.len() >= s.cap || s.tails.len() >= s.tail_cap { s.spill(mut sc)? }
+    let rec = r
+    rec.tail_at = s.tails.len()
+    encode_tail(t, mut s.tails)
+    s.buf.push(rec)
+    s.total += 1
+}
+
+/// One merge input: a run file read in blocks, or a sorter's in-memory
+/// buffer, each with its records' tails when they carry them.
 priv struct MergeSource {
     order: SortOrder
     is_mem: bool
     mem: Vec<TaskRecord> = []
     mem_pos: u64 = 0
+    mem_tails: std.bytes.Bytes = std.bytes.Bytes.new()
     path: str = ""
     len: u64 = 0
     fd_index: u64 = 0
@@ -107,7 +191,15 @@ priv struct MergeSource {
     blk: std.bytes.Bytes = std.bytes.Bytes.new()
     pos: u64 = 0
     head: TaskRecord = TaskRecord {}
+    head_tail: Tail = Tail {}
     live: bool = false
+    has_tails: bool = false
+    tail_path: str = ""
+    tail_len: u64 = 0
+    tail_fd: u64 = 0
+    tail_off: u64 = 0
+    tail_blk: std.bytes.Bytes = std.bytes.Bytes.new()
+    tail_pos: u64 = 0
 }
 
 /// A k-way merge in one order. Linear: it holds the runs' descriptors, so it
@@ -119,6 +211,8 @@ pub linear struct Merger {
     priv heap: Vec<u64>
     priv blocks: u64
     priv opened: u64
+    /// The tail of the record `next` returned last.
+    priv cur_tail: Tail
 }
 
 priv fn close_fds(move fds: Vec<std.os.Fd>) needs { std.sys.Fs } {
@@ -130,30 +224,50 @@ priv fn close_fds(move fds: Vec<std.os.Fd>) needs { std.sys.Fs } {
 pub fn merge_sorters(move sorters: Vec<Sorter>, order: SortOrder, max_open: u64, mut sc: Scratch) -> Merger needs { std.sys.Fs } fails { StoreError } {
     let srcs: Vec<MergeSource> = []
     let runs: u64 = 0
-    for s in sorters { runs += s.run_files.len() }
+    for s in sorters {
+        for f in s.run_files { runs += if f.tail_path.is_empty() { 1 } else { 2 } }
+    }
     if runs > max_open { fail StoreError.Limit }
     let fds = Vec.new_linear<std.os.Fd>()
     let failed = false
     for s in move sorters {
-        let Sorter { order: so, buf, run_files, .. } = s
+        let Sorter { order: so, buf, run_files, tails, tail_cap, .. } = s
         for f in run_files {
             if !failed {
                 let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(f.path), .Read)
                 match move opened {
                     .Ok(fd) => {
-                        srcs.push(MergeSource { order: so, is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len() })
+                        let src = MergeSource { order: so, is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len() }
                         fds.push_linear(move fd)
+                        if !f.tail_path.is_empty() {
+                            src.has_tails = true
+                            src.tail_path = f.tail_path.clone()
+                            src.tail_len = f.tail_bytes
+                            let topened = try std.sys.Fs.open_os(std.path.OsPath.from_str(f.tail_path), .Read)
+                            match move topened {
+                                .Ok(tfd) => {
+                                    src.tail_fd = fds.len()
+                                    fds.push_linear(move tfd)
+                                },
+                                .Err(_) => {
+                                    failed = true
+                                    // Keep the tail file listed so close removes it.
+                                    src.tail_fd = std.u64.MAX
+                                },
+                            }
+                        }
+                        srcs.push(src)
                     },
                     .Err(_) => failed = true,
                 }
             }
         }
-        let tail = buf
-        sort_records(so, mut tail)
-        srcs.push(MergeSource { order: so, is_mem: true, mem: tail })
+        let rest = buf
+        sort_records(so, mut rest)
+        srcs.push(MergeSource { order: so, is_mem: true, mem: rest, mem_tails: tails, has_tails: tail_cap > 0 })
     }
     sc.note_open(fds.len(), 0)
-    let m = Merger { order, fds, srcs, heap: [], blocks: 0, opened: runs }
+    let m = Merger { order, fds, srcs, heap: [], blocks: 0, opened: runs, cur_tail: Tail {} }
     if failed {
         m.close(mut sc)
         fail StoreError.Io
@@ -185,12 +299,37 @@ priv fn Merger.refill(mut m: Merger, i: u64) -> bool needs { std.sys.Fs } fails 
     true
 }
 
+/// Keeps at least one whole tail buffered for source `i`, reading the next
+/// block of its tail file behind what is left.
+priv fn Merger.fill_tail(mut m: Merger, i: u64) needs { std.sys.Fs } fails { StoreError } {
+    let rem = m.srcs[i].tail_blk.len() - m.srcs[i].tail_pos
+    let off = m.srcs[i].tail_off
+    let len = m.srcs[i].tail_len
+    if rem >= MAX_TAIL_BYTES || off >= len { return }
+    let want = std.num.min(TAIL_BLOCK_BYTES, len - off)
+    let old = std.mem.replace(mut m.srcs[i].tail_blk, std.bytes.Bytes.new())
+    let blk = std.bytes.Bytes.with_capacity(rem + want)
+    blk.push_bytes(old.view_of()[m.srcs[i].tail_pos..])
+    let fi = m.srcs[i].tail_fd
+    let res = try std.sys.Fs.read_at(m.fds[fi], off, want, mut blk)
+    m.srcs[i].tail_blk = blk
+    m.srcs[i].tail_pos = 0
+    let .Ok(got) = res else { fail StoreError.Io }
+    if got != want { fail StoreError.Io }
+    m.srcs[i].tail_off = off + got
+}
+
 /// Loads the next head of source `i`, or marks it finished.
 priv fn Merger.load(mut m: Merger, i: u64) needs { std.sys.Fs } fails { StoreError } {
     if m.srcs[i].is_mem {
         let p = m.srcs[i].mem_pos
         if p < m.srcs[i].mem.len() {
-            m.srcs[i].head = m.srcs[i].mem[p]
+            let rec = m.srcs[i].mem[p]
+            m.srcs[i].head = rec
+            if m.srcs[i].has_tails {
+                let (t, _) = decode_tail(m.srcs[i].mem_tails.view_of(), rec.tail_at)
+                m.srcs[i].head_tail = t
+            }
             m.srcs[i].mem_pos = p + 1
             m.srcs[i].live = true
         } else {
@@ -208,6 +347,14 @@ priv fn Merger.load(mut m: Merger, i: u64) needs { std.sys.Fs } fails { StoreErr
     let order = m.srcs[i].order
     m.srcs[i].head = decode_record(order, m.srcs[i].blk.view_of(), pos)
     m.srcs[i].pos = pos + record_bytes(order)
+    if m.srcs[i].has_tails {
+        m.fill_tail(i)?
+        let at = m.srcs[i].tail_pos
+        if at + 4 > m.srcs[i].tail_blk.len() { fail StoreError.Io }
+        let (t, next) = decode_tail(m.srcs[i].tail_blk.view_of(), at)
+        m.srcs[i].head_tail = t
+        m.srcs[i].tail_pos = next
+    }
     m.srcs[i].live = true
 }
 
@@ -265,6 +412,7 @@ pub fn Merger.next(mut m: Merger, mut sc: Scratch) -> Option<TaskRecord> needs {
     if m.heap.is_empty() { return .None }
     let top = m.heap[0]
     let r = m.srcs[top].head
+    m.cur_tail = m.srcs[top].head_tail
     m.load(top)?
     if !m.srcs[top].live {
         let last = m.heap.len() - 1
@@ -278,6 +426,9 @@ pub fn Merger.next(mut m: Merger, mut sc: Scratch) -> Option<TaskRecord> needs {
 /// Blocks read from disk so far: callers poll for signals when it changes.
 pub fn Merger.blocks_read(m: Merger) -> u64 { m.blocks }
 
+/// The tail of the record `next` returned last (empty for records without one).
+pub fn Merger.last_tail(m: Merger) -> Tail { m.cur_tail }
+
 /// Closes every descriptor and removes the merged run files.
 pub fn Merger.close(move m: Merger, mut sc: Scratch) needs { std.sys.Fs } {
     let Merger { fds, srcs, opened, .. } = m
@@ -285,7 +436,10 @@ pub fn Merger.close(move m: Merger, mut sc: Scratch) needs { std.sys.Fs } {
     close_fds(move fds)
     sc.note_open(0, n)
     for s in srcs {
-        if !s.is_mem { sc.remove_run(s.path, s.len) }
+        if !s.is_mem {
+            sc.remove_run(s.path, s.len)
+            if s.has_tails { sc.remove_run(s.tail_path, s.tail_len) }
+        }
     }
     let _ = opened
 }
@@ -305,20 +459,21 @@ pub struct TaskStore {
 
 pub fn TaskStore.new(limits: Limits) -> TaskStore {
     TaskStore {
-        ends_s: Sorter.new(.IdentityEnd, limits.spill_buffer_records),
+        ends_s: Sorter.with_tails(.IdentityEnd, limits.spill_buffer_records, limits.spill_buffer_tail_bytes),
         starts_s: Sorter.new(.IdentityStart, limits.spill_buffer_records),
         limits,
     }
 }
 
-/// Stores one record, checking its ceiling before insertion.
-pub fn TaskStore.add(mut st: TaskStore, r: TaskRecord, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+/// Stores one record, checking its ceiling before insertion; a task end's
+/// tail goes with it (a start's is ignored).
+pub fn TaskStore.add(mut st: TaskStore, r: TaskRecord, t: Tail, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
     if r.kind == KIND_START {
         if st.starts_s.total() >= st.limits.max_task_starts { fail StoreError.Limit }
         st.starts_s.push(r, mut sc)?
     } else {
         if st.ends_s.total() >= st.limits.max_task_ends { fail StoreError.Limit }
-        st.ends_s.push(r, mut sc)?
+        st.ends_s.push_tail(r, t, mut sc)?
     }
 }
 
@@ -345,6 +500,8 @@ pub linear struct IdentityPass {
     priv key: TaskRecord
     priv start_kept: Option<TaskRecord>
     priv end_kept: Option<TaskRecord>
+    /// The kept end's tail, compared with every repeat's (research R26).
+    priv end_tail: Tail
     priv pending: Option<IdentityEvent>
 }
 
@@ -354,7 +511,7 @@ pub linear struct IdentityPass {
 pub fn TaskStore.identity(move st: TaskStore, quarantine: bool, mut sc: Scratch) -> IdentityPass needs { std.sys.Fs } fails { StoreError } {
     let TaskStore { ends_s, starts_s, limits } = st
     let m = merge_sorters([ends_s, starts_s], .IdentityEnd, open_run_bound(limits), mut sc)?
-    IdentityPass { m, quarantine, has_key: false, key: TaskRecord {}, start_kept: .None, end_kept: .None, pending: .None }
+    IdentityPass { m, quarantine, has_key: false, key: TaskRecord {}, start_kept: .None, end_kept: .None, end_tail: Tail {}, pending: .None }
 }
 
 priv fn same_identity(a: TaskRecord, b: TaskRecord) -> bool {
@@ -379,8 +536,10 @@ priv fn IdentityPass.classify(mut ip: IdentityPass, r: TaskRecord) -> IdentityEv
         ip.start_kept = .Some(r)
         return .KeptStart(r)
     }
-    if ip.end_kept is .Some(e) { return .Repeat { rec: r, same: same_projection(e, r) } }
+    let t = ip.m.last_tail()
+    if ip.end_kept is .Some(e) { return .Repeat { rec: r, same: same_projection(e, r) && ip.end_tail == t } }
     ip.end_kept = .Some(r)
+    ip.end_tail = t
     .KeptEnd(r)
 }
 
@@ -413,6 +572,10 @@ pub fn IdentityPass.next(mut ip: IdentityPass, mut sc: Scratch) -> Option<Identi
 }
 
 pub fn IdentityPass.blocks_read(ip: IdentityPass) -> u64 { ip.m.blocks_read() }
+
+/// The tail of the task end in the event `next` returned last: every event
+/// about a task end is answered before the merge moves on.
+pub fn IdentityPass.tail(ip: IdentityPass) -> Tail { ip.m.last_tail() }
 
 pub fn IdentityPass.close(move ip: IdentityPass, mut sc: Scratch) needs { std.sys.Fs } {
     let IdentityPass { m, .. } = ip

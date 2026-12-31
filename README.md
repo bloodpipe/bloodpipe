@@ -13,29 +13,28 @@ from one small native binary, with no Java and no server to keep running. It
 adds analysis the History Server lacks: findings with the counters behind them,
 a comparison of two runs, and a check that CI can fail on.
 
-> **Status: pre-release. Nothing is installable yet.** The feasibility work
-> (milestone M0) is done, and both utility gates have been run with a throwaway
-> Python prototype: the first failed and the second passed. The Blood build,
-> slice 001, is starting now. No number on this page comes from the Blood build.
+> **Status: pre-release.** There are no release binaries yet. `analyse` and
+> `diff` are complete on `main` and build from source; `api` and rolling and
+> compressed inputs are being built and reviewed on branches.
 
 The specification is [`docs/brief.md`](docs/brief.md); read its accepted
 changes at the top first. Progress is tracked in [`docs/plan.md`](docs/plan.md).
 
-## Planned commands
+## Commands
 
-None of these commands exists yet. The table shows what each will do and which
-slice of [`docs/plan.md`](docs/plan.md) delivers it:
+The table shows each command's state and the slice of
+[`docs/plan.md`](docs/plan.md) that delivers it:
 
-| Command | What it will do | Planned in |
+| Command | What it does | State |
 | --- | --- | --- |
-| `analyse` | Report where one run spent its time: wall time, job and task outcomes, resource totals, the longest stage attempts, and findings. | Slice 001 (M1). |
-| `api` | Print the History Server's `/api/v1` answer for one endpoint, the same JSON as the pinned Spark History Server 4.1.4. | Slice 001 (M1). |
-| `serve` | Answer the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. | Slice 001 (M1). |
-| `diff` | Compare two runs: directional deltas with both values, and the reasons the runs might not be comparable. | Slice 003 (M2). |
-| `check` | Give CI a verdict against limits you set explicitly, with distinct exit codes for pass, breach and inconclusive. | Slice 005 (M3). |
-| `tui` | Browse one run's stages and tasks in the terminal, read-only. | Slice 006 (M4). |
+| `analyse` | Reports where one run spent its time: wall time, job and task outcomes, resource totals, the longest stage attempts, and findings. | On `main` (slice 001a). |
+| `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same JSON as the pinned Spark History Server 4.1.4. | In review (slice 001b). |
+| `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. | Specified (slice 001c). |
+| `diff` | Compares two runs: directional deltas with both values, and the reasons the runs might not be comparable. | On `main` (slice 003). |
+| `check` | Gives CI a verdict against limits you set explicitly, with distinct exit codes for pass, breach and inconclusive. | Planned (slice 005). |
+| `tui` | Browses one run's stages and tasks in the terminal, read-only. | Planned (slice 006). |
 
-The intended usage looks like this:
+Usage looks like this:
 
 ```sh
 bloodpipe analyse ./run                       # text report
@@ -47,80 +46,61 @@ bloodpipe check ./before ./after --comparable --max-runtime-increase-pct 10
 bloodpipe tui ./run
 ```
 
-Slice 001 reads one plain event file, or a ZIP holding one, such as a History
+`analyse` reads one plain event file, or a ZIP holding one, such as a History
 Server `/logs` download. Rolling directories, Zstandard and Databricks rollover
-follow in slice 002. The exact contracts (flags, JSON v1, exit codes) are in
-brief sections 5 to 7, and the API endpoint list is in
+are being added in slice 002.
+
+The exact contracts (flags, JSON v1, exit codes) are in brief sections 5 to 7,
+and the API endpoint list is in
 [`docs/shs-compatibility.md`](docs/shs-compatibility.md).
 
-## What we have measured so far
+## Install
 
-Every figure below comes from the Python prototype in [`proto/`](proto/) or from
-the History Server itself, on 30 December 2026. None is a Bloodpipe performance
-claim.
+There are no release binaries yet, so for now you build Bloodpipe from source.
+It runs on macOS on Apple silicon (macOS 15 or later) and Linux on x86-64
+(glibc 2.34 or later), and needs a C toolchain (`clang`), which Blood uses to
+link.
 
-### Gate 2: the History Server API (passed)
+To install the pinned Blood toolchain, run:
 
-Utility gate 2 ([`docs/utility-gate-2.md`](docs/utility-gate-2.md), results in
-[`eval/results/U3.md`](eval/results/U3.md)) tested a prototype `api` mode
-against the pinned History Server 4.1.4. It passed all five criteria in scope:
+```sh
+curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.26/tools/install/install.sh \
+  | sh -s -- --version "$(curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/BLOOD_VERSION)"
+export PATH="$HOME/.blood/bin:$PATH"
+```
 
-- **Parity:** on the 18 evaluation logs the History Server can load, 12,091 of
-  12,281 responses (98.45%) were byte-identical, the other 190 were equal after
-  documented normalisations (file timestamps, durations of still-running tasks,
-  and HTML error pages), and none differed.
-- **Logs it cannot load:** on the 2 logs the History Server rejects, the
-  prototype refused with an error naming the cause and gave no answer.
-- **Accuracy:** a coding agent answered 30 of 33 runs correctly with the
-  prototype, the same as with the History Server (`jq` over the raw log scored
-  31).
-- **Cost:** median estimated tokens of tool output were 280 with the prototype
-  against 386 with the History Server, at a median of 2 tool calls each.
-- **Fabrications:** none, including on the case where a slowdown happens
-  outside every stage.
+To build and run Bloodpipe, run:
 
-These are three runs per task on one model, with tokens estimated as tool
-output bytes divided by four. The method and every per-run result are in the
-results file.
+```sh
+git clone https://github.com/haemodynamics/bloodpipe.git
+cd bloodpipe
+blood pkg fetch
+blood build
+./bloodpipe --version
+./bloodpipe analyse path/to/eventlog
+```
 
-### Gate 1: Bloodpipe's own report (failed twice)
+The result is one binary, `bloodpipe`, linked only against the system C
+library. Copy it anywhere on your `PATH`; to uninstall, delete it. Blood is
+pre-alpha, so use the exact version in [`BLOOD_VERSION`](BLOOD_VERSION): other
+versions are not tested.
 
-Utility gate 1 ([`docs/utility-gate.md`](docs/utility-gate.md)) asked whether a
-coding agent does better with a prototype of `analyse` and `diff` than with
-`jq` or the History Server REST API, on 15 tasks whose answers were fixed before
-any run. It failed:
+## Performance
 
-- **Run 1** ([`eval/results/U0.md`](eval/results/U0.md)): the prototype was less
-  accurate than the best baseline on 6 of 15 tasks, mostly because the report
-  left out speculative attempts, settings, job groups and hosts.
-- **Run 2** ([`eval/results/U0-run2.md`](eval/results/U0-run2.md)), after a
-  revised report contract: accuracy fell short on one task, and the cost stayed
-  too high, a median of 1,511 estimated tokens against 624 for the History
-  Server on the core tasks. Every agent read the help text first.
-- **Fabrications:** none in either run.
+Bloodpipe's own speed and memory have not been measured yet; they will be
+measured under brief section 14's protocol once `api` is merged, and published
+here with the method and raw data. The target, set before any measurement, is
+against the pinned Spark History Server 4.1.4 on the same logs
+([baseline](bench/results/shs-baseline.md)):
 
-What it taught us: agents already know the History Server API and ask it for
-the few fields they need, and a fixed summary costs more than a targeted query.
-So Bloodpipe now answers that API itself, and keeps `analyse`, `diff` and
-`check` for what the API does not do.
+| Log | History Server, first answer | History Server, peak memory | Bloodpipe target |
+| --- | --- | --- | --- |
+| 100,000 tasks | 6.94 s | 672 MiB | At most 0.69 s and 168 MiB. |
+| 1 million tasks | 45.1 s | 1,527 MiB | At most 4.51 s and 382 MiB. |
+| 5 million tasks | Out of heap on a 2 GiB heap | Not applicable | Completes, or a documented limit. |
 
-### The History Server baseline (the target)
-
-[`bench/results/shs-baseline.md`](bench/results/shs-baseline.md) measures the
-pinned History Server on generated logs with a 2 GiB heap. These figures are
-what the Blood build has to beat:
-
-| Log | First answer from cold | JVM peak memory |
-| --- | --- | --- |
-| 100,000 task attempts | 6.9 s | 672 MiB |
-| 1 million task attempts | 45 s | 1.5 GiB |
-| 5 million task attempts | Out of heap after about 375 s; every query returned HTTP 500 | Not applicable |
-
-Gate 2's resource criteria ask `bloodpipe api` for its first answer in a tenth
-of that time and with a quarter of that memory. These are one host on one day,
-with a heap smaller than a production server might get; the file lists every
-limit. Bloodpipe's own numbers will be published only after the Blood build,
-measured under the protocol in brief section 14.
+How Bloodpipe got here, including the earlier design that failed its utility
+test, is in [`docs/history.md`](docs/history.md).
 
 ## Where event logs come from
 

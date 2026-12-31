@@ -21,16 +21,26 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "contract"))
 import harness  # noqa: E402
 from test_registry import registry_codes  # noqa: E402
 
-# The nine committed section 6 and 12 vectors, then the twelve of T034.
+# The nine committed section 6 and 12 vectors, then the twelve of T034,
+# then slice 003's.
 US1_VECTORS = [
     "idle", "baseline-b", "candidate-c", "variant-d", "variant-m", "variant-r",
     "seven-tasks", "half-ms-median", "overlapping-jobs",
     "stage-retry", "speculative-success", "killed-no-metrics", "huge-counters",
     "many-stages", "job-end-only", "task-reasons", "speculative-counts",
     "untested-version", "legacy-attempt-ids", "mixed-attempt-ids", "settings",
+    # Slice 003's vectors (tasks.md T005; FND-01 to FND-05, WT-01 to WT-04,
+    # TT-01 to TT-03, CNT-02).
+    "shuffle-read-tail", "shuffle-read-tail-edges", "shuffle-read-tail-withheld", "spill-tails",
+    "failed-attempts-cost", "task-time", "wall-time", "wall-time-untimed", "counters-3-5",
+    "p95-twenty", "bad-getting-result-time", "conflicting-extra-counter", "read-bytes-tail",
+    "memory-spill-b", "input-bytes-b", "input-bytes-missing", "settings-b2",
+    "settings-same-meaning", "settings-512mb", "settings-512m", "settings-malformed-size",
+    "settings-bare-number",
 ]
 
-TEXT_GOLDENS = ["idle", "baseline-b", "variant-r", "variant-m", "stage-retry"]
+TEXT_GOLDENS = ["idle", "baseline-b", "variant-r", "variant-m", "stage-retry",
+                "shuffle-read-tail", "failed-attempts-cost", "wall-time-untimed"]
 
 EXIT_FOR_STATUS = {"complete": 0, "partial": 4}
 

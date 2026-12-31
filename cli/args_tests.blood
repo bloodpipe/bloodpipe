@@ -58,7 +58,7 @@ test "help and version stand alone" {
 }
 
 test "unavailable commands are refused whatever follows" {
-    for name in ["serve", "diff", "check", "tui"] {
+    for name in ["serve", "check", "tui"] {
         let args: Vec<str> = [name.clone(), "x", "--json"]
         assert parse_args(args) == .Unavailable { name: name.clone() }
     }
@@ -103,4 +103,68 @@ test "api's grammar: --help, --, PATH and ENDPOINT" {
     assert parsed(["api", "x", "/a/%zz"]) == .Api(.Run { path: "x", endpoint: "/a/%zz" })
     assert parsed(["api", "--", "-x", "/version"]) is .Api(.Run { .. })
     assert parsed(["api", "-", "/version"]) is .Api(.Run { .. })
+}
+
+// Slice 003 (tasks.md T031; CLI-14): analyse --fields accepts the new keys.
+
+test "analyse --fields accepts wall_time, task_time, counters and counter_samples in any order" {
+    // Bits 14 to 17 of RESULT_KEYS.
+    assert parsed(["analyse", "--json", "--fields", "counter_samples,wall_time,counters,task_time", "x"]) is .Run(CommandLine { view: .Fields, fields: 0x3C000, .. })
+    assert parsed(["analyse", "--json", "--fields", "wall_time,findings", "x"]) is .Run(CommandLine { fields: 0x6000, .. })
+    assert is_usage(["analyse", "--fields", "counters", "x"])
+    assert is_usage(["analyse", "--json", "--fields", "wall_time,wall_time", "x"])
+    assert is_usage(["analyse", "--json", "--fields", "wall_time.busy_ms", "x"])
+}
+
+// Slice 003 (tasks.md T043; CLI-09 to CLI-12, CLI-14): the diff command line.
+
+priv fn paths_of(args: [str]) -> Option<(str, str)> {
+    if parsed(args) is .Run(cl) && cl.command == CommandKind.Diff { .Some((cl.path, cl.path2)) } else { .None }
+}
+
+priv fn diff_usage_json(args: [str]) -> Option<bool> {
+    if parsed(args) is .Usage { json, diff, .. } && diff { .Some(json) } else { .None }
+}
+
+test "diff takes options before, between and after its two paths, baseline first" {
+    assert paths_of(["diff", "--json", "b", "c"]) == .Some(("b", "c"))
+    assert paths_of(["diff", "b", "--strict", "c"]) == .Some(("b", "c"))
+    assert paths_of(["diff", "b", "c", "--json"]) == .Some(("b", "c"))
+    assert paths_of(["diff", "--", "-b", "-c"]) == .Some(("-b", "-c"))
+    assert paths_of(["diff", "b", "--", "-c"]) == .Some(("b", "-c"))
+    assert paths_of(["diff", "-", "c"]) == .Some(("-", "c"))
+    assert parsed(["diff", "--json", "--strict", "b", "c"]) is .Run(CommandLine { command: .Diff, json: true, strict: true, view: .Full, .. })
+    assert parsed(["diff", "--summary", "b", "c"]) is .Run(CommandLine { command: .Diff, view: .Summary, .. })
+}
+
+test "diff needs exactly two paths and refuses --top, repeats and bad view combinations" {
+    assert diff_usage_json(["diff", "--json", "b"]) == .Some(true)
+    assert diff_usage_json(["diff", "b", "c", "d"]) == .Some(false)
+    assert diff_usage_json(["diff"]) == .Some(false)
+    assert diff_usage_json(["diff", "--json", "--top", "3", "b", "c"]) == .Some(true)
+    assert diff_usage_json(["diff", "--json", "--json", "b", "c"]) == .Some(true)
+    assert diff_usage_json(["diff", "--strict", "--strict", "b", "c"]) == .Some(false)
+    assert diff_usage_json(["diff", "--json", "--summary", "--fields", "deltas", "b", "c"]) == .Some(true)
+    assert diff_usage_json(["diff", "--fields", "deltas", "b", "c"]) == .Some(false)
+    assert diff_usage_json(["diff", "--json", "--bogus", "b", "c"]) == .Some(true)
+}
+
+test "diff --fields selects the six diff keys and refuses unknown, repeated, empty and nested names" {
+    assert parsed(["diff", "--json", "--fields", "reasons,comparability", "b", "c"]) is .Run(CommandLine { view: .Fields, fields: 0xC, .. })
+    assert parsed(["diff", "--json", "--fields", "deltas,baseline", "b", "c"]) is .Run(CommandLine { fields: 0x21, .. })
+    for bad in ["nope", "deltas,deltas", "", "deltas,", "deltas.runtime_ms", "runtime_ms", "wall_time"] {
+        let args: Vec<str> = ["diff", "--json", "--fields", bad.clone(), "b", "c"]
+        assert parse_args(args) is .Usage { json: true, diff: true, .. }
+    }
+}
+
+test "diff --help stands alone, and JSON mode is recognised only before --" {
+    assert parsed(["diff", "--help"]) is .Run(CommandLine { command: .DiffHelp, .. })
+    assert parsed(["diff", "-h"]) is .Run(CommandLine { command: .DiffHelp, .. })
+    assert diff_usage_json(["diff", "--help", "b"]) == .Some(false)
+    assert diff_usage_json(["diff", "b", "c", "--", "--json"]) == .Some(false)
+    assert paths_of(["diff", "b", "--", "--json"]) == .Some(("b", "--json"))
+    assert diff_usage_json(["diff", "--json", "b", "--", "c", "d"]) == .Some(true)
+    // An analyse usage error is not a diff one.
+    assert parsed(["analyse"]) is .Usage { diff: false, .. }
 }

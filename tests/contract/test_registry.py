@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """The code registry in Blood agrees with every feature's contracts/registry.md (FR-02, FR-08.6; research R14).
 
-Parses 001a's registry (errors, stderr-only, warnings, findings), 001b's and,
-when present, 001c's: their "Errors" or "Codes added" tables add codes; their
-"Additional kinds and messages for existing codes" tables add rows keyed by
-(Code, Command, Phase), which may only repeat a code defined elsewhere, only
-for the feature's own command (`api` for 001b, `serve` for 001c), each key
-once; their "Codes used as defined elsewhere" tables are references that must
-resolve. Then compares the codes with the `CodeInfo` rows of
-report/registry.blood and the command rows with its `CommandRow` rows. A
-feature whose command has no row in report/registry.blood yet (001c before it
-is implemented) is reported as pending, not compared. Other suites import
-`registry_codes()` to assert that every code Bloodpipe emits is registered.
+Parses 001a's registry (errors, stderr-only, warnings, findings), slice
+003's (comparison reasons, delta reasons, findings and the USAGE table; spec
+CMP-04, CMP-06, FND-04, CMP-11), 001b's and, when present, 001c's: their
+"Errors" or "Codes added" tables add codes; their "Additional kinds and
+messages for existing codes" tables add rows keyed by (Code, Command, Phase),
+which may only repeat a code defined elsewhere, only for the feature's own
+command (`api` for 001b, `serve` for 001c), each key once; their "Codes used
+as defined elsewhere" tables are references that must resolve. Then compares
+the codes with the `CodeInfo` rows of report/registry.blood, the USAGE
+messages with its `USAGE_MESSAGES`, and the command rows with its
+`CommandRow` rows. A feature whose command has no row in
+report/registry.blood yet (001c before it is implemented) is reported as
+pending, not compared. Other suites import `registry_codes()` to assert that
+every code Bloodpipe emits is registered.
 """
 
 import os
@@ -30,6 +33,7 @@ FEATURES = [
     ("001b", "api", os.path.join(SPECS, "001b-api", "contracts", "registry.md")),
     ("001c", "serve", os.path.join(SPECS, "001c-serve", "contracts", "registry.md")),
 ]
+REGISTRY_003_MD = os.path.join(harness.CONTRACTS_003, "registry.md")
 REGISTRY_BLOOD = os.path.join(harness.ROOT, "report", "registry.blood")
 
 
@@ -73,6 +77,75 @@ def contract(path=REGISTRY_MD):
     return rows
 
 
+def base_contract():
+    """The codes every command shares: 001a's and slice 003's."""
+    rows = contract()
+    rows.update(contract_003())
+    return rows
+
+
+def contract_003():
+    """The codes slice 003 adds: comparison reasons, delta reasons and findings."""
+    rows = {}
+    section = None
+    with open(REGISTRY_003_MD, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("## "):
+                section = line[3:].strip()
+                continue
+            if not line.startswith("|"):
+                continue
+            cells = _cells(line)
+            code = _tick(cells[0]) if cells else None
+            if code is None or not re.fullmatch(r"[A-Z][A-Z0-9_]*", code):
+                continue
+            if section == "Comparison reasons" and len(cells) == 4:
+                effect = {"Yes": "changing", "No": "reason"}[cells[1]]
+                rows[code] = (effect, 0, False, _tick(cells[3]))
+            elif section == "Delta reasons" and len(cells) == 4:
+                rows[code] = ("delta", 0, False, _tick(cells[3]))
+            elif section == "Findings" and len(cells) == 3:
+                rows[code] = ("finding", 0, False, "")
+    return rows
+
+
+def usage_contract():
+    """command -> USAGE message, from slice 003's registry.md."""
+    rows = {}
+    section = None
+    with open(REGISTRY_003_MD, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("## "):
+                section = line[3:].strip()
+                continue
+            if section == "`USAGE` message" and line.startswith("|"):
+                cells = _cells(line)
+                command = _tick(cells[0])
+                if command in ("analyse", "diff") and len(cells) == 2:
+                    rows[command] = _tick(cells[1])
+    return rows
+
+
+USAGE_ROW = re.compile(r'\("(?P<command>[a-z]+)", "(?P<message>[^"]*)"\)')
+
+
+def usage_blood():
+    """command -> USAGE message, from report/registry.blood's USAGE_MESSAGES."""
+    rows = {}
+    inside = False
+    with open(REGISTRY_BLOOD, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("pub const USAGE_MESSAGES"):
+                inside = True
+                continue
+            if inside and line.startswith("]"):
+                break
+            m = USAGE_ROW.search(line) if inside else None
+            if m:
+                rows[m.group("command")] = m.group("message")
+    return rows
+
+
 ROW = re.compile(
     r'CodeInfo \{ code: \.(?P<variant>\w+), name: "(?P<name>[A-Z0-9_]+)", '
     r'effect: \.(?P<effect>\w+), exit: (?P<exit>\d+), located: (?P<located>true|false), '
@@ -83,7 +156,8 @@ def blood():
     """code -> (effect, exit, located, message) from report/registry.blood."""
     rows = {}
     effects = {"Fatal": "fatal", "Partial": "partial", "Info": "info",
-               "StderrOnly": "stderr", "Finding": "finding"}
+               "StderrOnly": "stderr", "Finding": "finding", "Reason": "reason",
+               "ChangingReason": "changing", "DeltaReason": "delta"}
     with open(REGISTRY_BLOOD, encoding="utf-8") as f:
         for line in f:
             m = ROW.search(line)
@@ -157,7 +231,7 @@ def present_features():
 
 def registry_codes():
     """Every code in the registry files: the closed list for this build."""
-    codes = set(contract())
+    codes = set(base_contract())
     for _, _, path in present_features():
         codes |= set(contract(path))
     return codes
@@ -165,7 +239,7 @@ def registry_codes():
 
 def main():
     suite = harness.Suite("test_registry")
-    base = contract()
+    base = base_contract()
     suite.check("registry.md parsed", len(base) >= 40, "only %d codes parsed" % len(base))
     if not os.path.exists(REGISTRY_BLOOD):
         suite.check("report/registry.blood exists", False, REGISTRY_BLOOD)
@@ -182,7 +256,7 @@ def main():
     for feature, command, path in present_features():
         added = contract(path)
         for code in added:
-            suite.check("%s adds %s, not a 001a code" % (feature, code), code not in base, path)
+            suite.check("%s adds %s, not a 001a or slice 003 code" % (feature, code), code not in base, path)
         rows = command_rows(path)
         for key, value in rows:
             code, cmd, phase = key
@@ -213,6 +287,15 @@ def main():
     for code, (_, _, _, message) in got.items():
         suite.check("message of %s is printable ASCII" % code,
                     all(0x20 <= ord(c) < 0x7F for c in message) and len(message) <= 200, message)
+    usage_want = usage_contract()
+    suite.check("slice 003 USAGE table parsed", set(usage_want) == {"analyse", "diff"}, usage_want)
+    suite.equal("USAGE messages by command", usage_blood(), usage_want)
+    suite.equal("analyse USAGE is the registry row's message", usage_want.get("analyse"),
+                want.get("USAGE", (None, None, None, None))[3])
+    for code in ("WORKLOAD_UNVERIFIED", "INPUT_BYTES_CHANGED", "INPUT_UNKNOWN", "VERSION_CHANGED",
+                 "VERSION_UNKNOWN", "SOURCE_CHANGED", "SETTINGS_CHANGED", "PARTIAL_INPUT",
+                 "MISSING_METRIC", "UNTIMED_INTERVALS", "ZERO_BASELINE", "SHUFFLE_READ_TAIL"):
+        suite.check("slice 003 code %s parsed" % code, code in want, code)
     return suite.finish()
 
 

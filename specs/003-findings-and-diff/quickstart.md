@@ -43,6 +43,12 @@ Expected: the text worked example in [contracts/text-output.md](./contracts/text
 
 Expected: `same` (958 bytes).
 
+```sh
+python3 -I tests/golden/test_diffs.py
+```
+
+Expected: a pass line for every pair in `oracle/diffs/`, in tolerant and strict mode and in each view, every summary size printed, and a median of at most 1,152 bytes.
+
 ## Diff: inconclusive and strict
 
 ```sh
@@ -79,3 +85,15 @@ Expected: a pass line recording the peak resident memory of `analyse` on each of
 ## Platforms
 
 The same commands run in CI on macOS arm64 and Linux x86-64 (`.github/workflows/ci.yml`, through `tests/run.py`).
+
+## Platform checks
+
+On 31 December 2026, commit `c04ced1` on `003-diff` passed both checks on macOS 15 arm64 and Ubuntu 24.04 x86-64:
+
+| Check | Run | What it ran |
+| --- | --- | --- |
+| CI (task T067) | `52929292797` | `blood --frozen check`, `lint`, `test` and `build`, and `python3 -I tests/run.py`, all 17 suites. |
+| Quickstart walkthrough (task T068) | `52929286014` | `.github/workflows/quickstart.yml`, which walks slice 001a's quickstart and every step of this one with its stated outcome. |
+
+The walkthrough first failed on macOS in `tests/limits/test_diff_memory.py`: on macOS 15 the resident set counts pages the allocator has freed, so the test now compares the peak footprint there (`oracle/OPEN-QUESTIONS.md`, OQ-36). This guide gained the `tests/golden/test_diffs.py` command, so every suite of `tests/run.py` is shown in one of the two quickstarts.
+

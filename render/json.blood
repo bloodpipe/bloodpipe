@@ -6,7 +6,7 @@ namespace bloodpipe
 // values go out as base-10 strings, counts as bare integers; nothing passes
 // through a float. Strings escape every control byte, and DEL, as \uXXXX.
 
-pub const SCHEMA_VERSION: str = "1.0"
+pub const SCHEMA_VERSION: str = "1.1"
 
 pub struct JsonOut {
     priv b: std.bytes.Bytes
@@ -119,13 +119,17 @@ pub fn JsonOut.into_str(move o: JsonOut) -> str {
 
 /// The envelope's first four keys, in section 6 order.
 pub fn JsonOut.envelope_head(mut o: JsonOut, status: Status) {
+    o.envelope_head_for("analyse", status)
+}
+
+pub fn JsonOut.envelope_head_for(mut o: JsonOut, command: str, status: Status) {
     o.open()
     o.key("schema_version")
     o.text(SCHEMA_VERSION)
     o.key("tool_version")
     o.text(VERSION)
     o.key("command")
-    o.text("analyse")
+    o.text(command)
     o.key("status")
     o.text(status.name())
 }
@@ -158,14 +162,14 @@ pub fn error_envelope(code: Code) -> str {
 // ---------------------------------------------------------------- report body
 
 /// The top-level result keys in section 6 order (data-model.md Result).
-pub const RESULT_KEYS: [str; 14] = [
+pub const RESULT_KEYS: [str; 18] = [
     "source", "settings", "coverage", "runtime_ms", "jobs", "tasks", "metrics",
     "samples", "unmeasured_attempts", "stage_count", "stages_omitted", "stages",
-    "findings_omitted", "findings",
+    "findings_omitted", "findings", "wall_time", "task_time", "counters", "counter_samples",
 ]
 
 /// Every result key: the full view.
-pub const ALL_RESULT_KEYS: u64 = 0x3FFF
+pub const ALL_RESULT_KEYS: u64 = 0x3FFFF
 
 priv fn JsonOut.task_counts(mut o: JsonOut, c: TaskCounts) {
     o.open()
@@ -210,7 +214,61 @@ priv fn JsonOut.opt_median(mut o: JsonOut, twice: Option<Sum>) {
     }
 }
 
-priv fn JsonOut.stage_row(mut o: JsonOut, row: StageRow) {
+pub fn JsonOut.opt_sum(mut o: JsonOut, v: Option<Sum>) {
+    match v {
+        .Some(x) => o.exact_sum(x),
+        .None => o.null(),
+    }
+}
+
+/// A half value (an exact median or drag) from twice it, or null.
+pub fn JsonOut.opt_half(mut o: JsonOut, twice: Option<Sum>) {
+    match twice {
+        .Some(t) => o.text(half_ms(t)),
+        .None => o.null(),
+    }
+}
+
+/// data-model.md TaskTime from a scope's aggregate.
+pub fn JsonOut.task_time(mut o: JsonOut, t: TaskTimeAgg) fails { ArithOverflow } {
+    o.open()
+    o.key("gc_ratio")
+    o.opt_text(t.gc_ratio()?)
+    o.key("fetch_wait_ratio")
+    o.opt_text(t.fetch_wait_ratio()?)
+    o.key("shuffle_write_ratio")
+    o.opt_text(t.shuffle_write_ratio()?)
+    o.key("cpu_ratio")
+    o.opt_text(t.cpu_ratio()?)
+    o.key("scheduler_delay_ms")
+    o.opt_sum(t.scheduler_delay())
+    o.close()
+}
+
+pub fn JsonOut.wall_time(mut o: JsonOut, w: WallTime) {
+    o.open()
+    o.key("stage_covered_ms")
+    o.opt_exact(w.stage_covered)
+    o.key("outside_stages_ms")
+    o.opt_exact(w.outside_stages)
+    o.key("busy_ms")
+    o.opt_exact(w.busy)
+    o.key("idle_ms")
+    o.opt_exact(w.idle)
+    o.key("job_without_task_ms")
+    o.opt_exact(w.job_without_task)
+    o.key("no_job_ms")
+    o.opt_exact(w.no_job)
+    o.key("untimed_stage_attempts")
+    o.count(w.untimed_stage_attempts)
+    o.key("untimed_task_attempts")
+    o.count(w.untimed_task_attempts)
+    o.key("untimed_jobs")
+    o.count(w.untimed_jobs)
+    o.close()
+}
+
+priv fn JsonOut.stage_row(mut o: JsonOut, row: StageRow) fails { ArithOverflow } {
     o.open()
     o.key("stage_id")
     o.exact(row.stage_id)
@@ -251,6 +309,8 @@ priv fn JsonOut.stage_row(mut o: JsonOut, row: StageRow) {
         o.close()
     }
     o.close_array()
+    o.key("task_time")
+    o.task_time(row.extra.task_time)?
     o.close()
 }
 
@@ -265,7 +325,7 @@ priv fn JsonOut.finding(mut o: JsonOut, f: Finding) fails { ArithOverflow, std.D
     o.key("evidence")
     o.open()
     match f.evidence {
-        .LongTaskTail { duration_samples, median_twice, max, slowest_task_id } => {
+        .LongTaskTail { duration_samples, median_twice, max, slowest_task_id, p95, slowest_read, median_read_twice } => {
             o.key("duration_samples")
             o.count(duration_samples)
             o.key("median_ms")
@@ -276,18 +336,64 @@ priv fn JsonOut.finding(mut o: JsonOut, f: Finding) fails { ArithOverflow, std.D
             o.text(tail_ratio(max, median_twice)?)
             o.key("slowest_task_id")
             o.exact(slowest_task_id)
+            o.key("drag_ms")
+            o.text(half_ms(drag_twice(max, median_twice)?))
+            o.key("p95_ms")
+            o.exact(p95)
+            o.key("slowest_read_bytes")
+            o.opt_sum(slowest_read)
+            o.key("median_read_bytes")
+            o.opt_half(median_read_twice)
+            o.key("read_ratio")
+            let rr: Option<str> = match (slowest_read, median_read_twice) {
+                (.Some(v), .Some(m)) => ratio_over_median(v, m)?,
+                _ => .None,
+            }
+            o.opt_text(rr)
         },
-        .DiskSpill { bytes, measured_attempts } => {
+        .DiskSpill { bytes, measured_attempts, memory, max_disk, median_disk_twice, max_memory, median_memory_twice } => {
             o.key("disk_spill_bytes")
             o.exact_sum(bytes)
             o.key("measured_attempts")
             o.count(measured_attempts)
+            o.key("memory_spill_bytes")
+            o.opt_sum(memory)
+            o.key("max_task_disk_spill_bytes")
+            o.exact_sum(max_disk)
+            o.key("median_task_disk_spill_bytes")
+            o.text(half_ms(median_disk_twice))
+            o.key("max_task_memory_spill_bytes")
+            o.opt_sum(max_memory)
+            o.key("median_task_memory_spill_bytes")
+            o.opt_half(median_memory_twice)
         },
-        .FailedAttempts { failed_count, total_attempts } => {
+        .FailedAttempts { failed_count, total_attempts, killed_count, failed_duration, failed_run, killed_duration, killed_run } => {
             o.key("failed_count")
             o.count(failed_count)
             o.key("total_attempts")
             o.count(total_attempts)
+            o.key("killed_count")
+            o.count(killed_count)
+            o.key("failed_duration_ms")
+            o.opt_sum(failed_duration)
+            o.key("failed_executor_run_ms")
+            o.opt_sum(failed_run)
+            o.key("killed_duration_ms")
+            o.opt_sum(killed_duration)
+            o.key("killed_executor_run_ms")
+            o.opt_sum(killed_run)
+        },
+        .ShuffleReadTail { readers, median_twice, max, largest_task_id } => {
+            o.key("readers")
+            o.count(readers)
+            o.key("median_shuffle_read_bytes")
+            o.text(half_ms(median_twice))
+            o.key("max_shuffle_read_bytes")
+            o.exact_sum(max)
+            o.key("ratio")
+            o.opt_text(ratio_over_median(max, median_twice)?)
+            o.key("largest_task_id")
+            o.exact(largest_task_id)
         },
     }
     o.close()
@@ -298,7 +404,7 @@ priv fn JsonOut.finding(mut o: JsonOut, f: Finding) fails { ArithOverflow, std.D
 /// in section 6 order, with at most `top` stage rows and `max_findings` findings.
 pub fn JsonOut.result(mut o: JsonOut, a: Analysis, mask: u64, top: u64, max_findings: u64) fails { ArithOverflow, std.DivByZero } {
     o.open()
-    for k in 0..14 {
+    for k in 0..RESULT_KEYS.len() {
         if (mask >> k) & 1 == 1 {
             o.key(RESULT_KEYS[k])
             o.result_value(a, k, top, max_findings)?
@@ -308,8 +414,10 @@ pub fn JsonOut.result(mut o: JsonOut, a: Analysis, mask: u64, top: u64, max_find
 }
 
 pub fn JsonOut.result_value(mut o: JsonOut, a: Analysis, k: u64, top: u64, max_findings: u64) fails { ArithOverflow, std.DivByZero } {
-    let (shown, omitted) = capped(a.stages.len(), top)
-    let (fshown, fomitted) = capped(a.findings.len(), max_findings)
+    let (shown, kept_omitted) = capped(a.stages.len(), top)
+    let omitted = kept_omitted + a.stages_cut
+    let (fshown, kept_fomitted) = capped(a.findings.len(), max_findings)
+    let fomitted = kept_fomitted + a.findings_cut
     match k {
         0 => {
             o.open()
@@ -358,18 +466,36 @@ pub fn JsonOut.result_value(mut o: JsonOut, a: Analysis, k: u64, top: u64, max_f
         6 => o.metric_values(a.metrics),
         7 => o.metric_samples(a.metrics),
         8 => o.count(a.metrics.unmeasured),
-        9 => o.count(a.stages.len()),
+        9 => o.count(a.stages.len() + a.stages_cut),
         10 => o.count(omitted),
         11 => {
             o.open_array()
-            for i in 0..shown { o.stage_row(a.stages[i]) }
+            for i in 0..shown { o.stage_row(a.stages[i])? }
             o.close_array()
         },
         12 => o.count(fomitted),
-        _ => {
+        13 => {
             o.open_array()
             for i in 0..fshown { o.finding(a.findings[i])? }
             o.close_array()
+        },
+        14 => o.wall_time(a.wall_time),
+        15 => o.task_time(a.task_time)?,
+        16 => {
+            o.open()
+            for i in 0..N_COUNTERS_EXTRA {
+                o.key(COUNTER_KEYS[i])
+                o.opt_sum(a.counters.value(i))
+            }
+            o.close()
+        },
+        _ => {
+            o.open()
+            for i in 0..N_COUNTERS_EXTRA {
+                o.key(COUNTER_KEYS[i])
+                o.count(a.counters.samples[i])
+            }
+            o.close()
         },
     }
 }

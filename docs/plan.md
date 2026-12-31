@@ -64,3 +64,4 @@ before slice 001's plan:
 
 * Schema version: slice 003 merged first and took 1.1 (31 December 2026); slice 002 takes 1.2 (slice 002 research R16).
 * Slice 002 implement waits for: 001a reading-layer additions N6 to N13 (accepted 31 December 2026, to be implemented first), 001b and 001c accepting `specs/002-rolling-and-compressed/contracts/engine-additions.md`, and 001b merging for its phase 5.
+* Usage messages have one home: slice 003's `USAGE_MESSAGES` table, which 001b's `api` row joins after its merge (31 December 2026). The 001c build moves its `USAGE`/`serve` row there too, rather than keeping a per-command row.

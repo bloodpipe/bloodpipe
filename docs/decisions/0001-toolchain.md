@@ -72,7 +72,7 @@ The table records the toolchain, linkage, size, and reproducibility on each targ
 | C toolchain | Apple clang 21.0.0. | Ubuntu clang 18.1.3, glibc 2.39. |
 | Install | Official installer into `~/.blood`. | The installer's smoke run fails under emulation (see [Linux x86-64](#linux-x86-64)), so the same release archive was installed after checking it against `SHA256SUMS.txt`. |
 | Package lock | `Lock { deps: [] }`. | Same. |
-| Target OS | Mach-O arm64, `LC_BUILD_VERSION` minos 15.0. | ELF x86-64 PIE, needs glibc 2.34 or later (highest symbol `GLIBC_2.34`). |
+| Target OS | Mach-O arm64, `LC_BUILD_VERSION` minos 15.0. | ELF x86-64 PIE. Recorded as needing glibc 2.34 or later (highest symbol `GLIBC_2.34`); see the [correction of 31 December 2026](#correction-31-december-2026-the-linux-glibc-floor): a default build needs 2.36, and release builds keep 2.34. |
 | Native linkage | `/usr/lib/libSystem.B.dylib` only (`otool -L`). Ad-hoc, linker-signed. | `libc.so.6` and `ld-linux-x86-64.so.2` only (`ldd`, `readelf -d`). Not static. |
 | `bloodpipe` size | 202,838 bytes. | 235,864 bytes (x86-64-v3); 166,232 bytes (`generic`). |
 | Spike size | 202,943 bytes. | 248,224 bytes (x86-64-v3); 174,496 bytes (`generic`). |
@@ -173,14 +173,45 @@ the default x86-64-v3 level: root 5 of 5, `spikes/file-summary` 11 of 11,
 caused by QEMU emulation, not the compiler, so Linux builds keep the default
 CPU level.
 
+### Correction, 31 December 2026: the Linux glibc floor
+
+The 2.34 floor in the table above was measured from symbol versions only (the
+highest `GLIBC_x.y` on a dynamic symbol). That check misses the ABI markers in
+the version-needs table (`.gnu.version_r`), which the dynamic loader also
+enforces. On Linux, Blood 0.0.26 links with `-z pack-relative-relocs` by
+default, so a default build carries `DT_RELR` relocations and needs
+`GLIBC_ABI_DT_RELR`, which glibc added in 2.36. The real floor of a default
+Linux build is therefore **glibc 2.36**, not 2.34.
+
+The release workflow's dry run (run 52940682285) found this: the tarball built
+on `ubuntu-24.04` failed in a stock `ubuntu:22.04` container (glibc 2.35) with
+``version `GLIBC_ABI_DT_RELR' not found``. `readelf -V` on the same tarball
+lists `GLIBC_ABI_DT_RELR` beside `GLIBC_2.2.5` to `GLIBC_2.34`, and
+`readelf -d` shows `RELR` entries.
+
+Release builds now set `BLOOD_NO_RELR=1` on Linux, which makes Blood link
+plain relocations, so the published floor stays at **glibc 2.34**. In run
+52944826708 the Linux release build with `BLOOD_NO_RELR=1` needed only
+`GLIBC_2.2.5` to `GLIBC_2.34`, had no `RELR` entries and passed all 17
+end-to-end suites. `BLOOD_NO_RELR` is not in Blood's documentation, so
+`.github/workflows/release.yml` does not rely on it silently. The build job
+reads every glibc version in the version-needs table and fails on any above
+2.34, on any `GLIBC_ABI_*` marker, and on any `RELR` entry. Then the
+`ubuntu:22.04` job runs the same tarball that is attested and published.
+
+A Linux binary built from source with plain `blood build` on a glibc 2.36 or
+later host, such as `ubuntu-24.04`, still needs glibc 2.36 wherever it runs.
+Building from source on an older host has not been tested.
+
 ## Consequences
 
 - A compiler upgrade means changing `BLOOD_VERSION`, every
   `toolchain:` field, the installer URL and hash in CI, and running
   `blood pkg update`. That keeps upgrades deliberate.
-- macOS binaries need macOS 15 or later, and Linux binaries need glibc 2.34
-  or later. The x86-64-v3 build also needs an AVX2 CPU, unless decision 5
-  falls back to v2. Both binaries link only the system C library, so there
+- macOS binaries need macOS 15 or later. Linux release binaries need glibc
+  2.34 or later because they are built with `BLOOD_NO_RELR=1`; a default
+  Linux build needs glibc 2.36 (see the correction above). The x86-64-v3
+  build also needs an AVX2 CPU, unless decision 5 falls back to v2. Both binaries link only the system C library, so there
   are no third-party native libraries to license yet.
 - Local Linux x86-64 testing on Apple silicon cannot test v3 code. Use the
   `--engine vm`, `BLOOD_CPU=x86-64-v2`, or CI results, and do not trust

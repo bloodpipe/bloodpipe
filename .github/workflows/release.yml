@@ -180,8 +180,12 @@ jobs:
           blood --frozen lint
           blood --frozen test
 
+      # On Linux, Blood links with -z pack-relative-relocs by default, which
+      # makes the binary need GLIBC_ABI_DT_RELR, that is glibc 2.36 or later.
+      # BLOOD_NO_RELR keeps plain relocations, so the 2.34 floor holds.
       - name: Build in release mode
         run: |
+          if [ "$RUNNER_OS" = Linux ]; then export BLOOD_NO_RELR=1; fi
           rm -f bloodpipe
           blood --frozen build --release
           got=$(./bloodpipe --version)
@@ -204,9 +208,18 @@ jobs:
             readelf -d bloodpipe | grep NEEDED
             needed=$(readelf -d bloodpipe | awk '/NEEDED/ { print $NF }' | tr -d '[]')
             [ "$needed" = libc.so.6 ] || fail "needs more than libc.so.6: $needed"
-            top=$(objdump -T bloodpipe | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
-            echo "highest glibc symbol version: $top"
-            [ "$(printf '%s\n' GLIBC_2.34 "$top" | sort -V | tail -n 1)" = GLIBC_2.34 ] || fail "needs $top, above the 2.34 floor"
+            # Every glibc version the loader checks, from the version-needs
+            # table, including ABI markers such as GLIBC_ABI_DT_RELR (2.36).
+            readelf -V bloodpipe | sed -n '/.gnu.version_r/,$p'
+            needs=$(readelf -V bloodpipe | sed -n '/.gnu.version_r/,$p' | grep -o 'Name: GLIBC_[A-Z0-9_.]*' | sed 's/^Name: //' | sort -uV)
+            for v in $needs; do
+              case "$v" in
+                GLIBC_[0-9]*) [ "$(printf '%s\n' GLIBC_2.34 "$v" | sort -V | tail -n 1)" = GLIBC_2.34 ] || fail "needs $v, above the 2.34 floor" ;;
+                *) fail "needs $v, which glibc 2.34 lacks" ;;
+              esac
+            done
+            if readelf -d bloodpipe | grep -q '(RELR'; then fail "the binary uses DT_RELR relocations"; fi
+            echo "glibc versions needed: $(echo "$needs" | tr '\n' ' ')"
           fi
 
       - name: Install the test harness
@@ -325,6 +338,21 @@ jobs:
       - name: End-to-end suites on the released binary
         run: python3 -I tests/run.py
 
+      # The attest job checks this digest against SHA256SUMS, so the tarball
+      # verified here is the one attested and published.
+      - name: Record the verified tarball's digest
+        run: |
+          mkdir -p verified
+          (cd "$RUNNER_TEMP/dist" && if command -v sha256sum > /dev/null; then sha256sum "bloodpipe-$VERSION-$TARGET.tar.gz"; else shasum -a 256 "bloodpipe-$VERSION-$TARGET.tar.gz"; fi) > "verified/${{ matrix.os }}.sha256"
+          cat "verified/${{ matrix.os }}.sha256"
+
+      - name: Keep the digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-${{ matrix.os }}
+          path: verified/${{ matrix.os }}.sha256
+          if-no-files-found: error
+
   verify-glibc:
     name: Verify at the glibc floor (ubuntu:22.04, glibc 2.35)
     needs: [preflight, build]
@@ -374,6 +402,22 @@ jobs:
           "$bin" analyse fixtures/spark/3.5.10/abrupt-plain/events/local-1798568655026.inprogress > /dev/null || rc=$?
           [ "$rc" -eq 4 ] || fail "the abrupt capture exited $rc, expected 4 (partial)"
           echo "ok: the binary runs correctly on $PRETTY_NAME with $glibc"
+
+      # The binary above came from this tarball, the build job's artifact;
+      # the attest job checks this digest against SHA256SUMS, so the tarball
+      # proved at the glibc floor is the one attested and published.
+      - name: Record the verified tarball's digest
+        run: |
+          mkdir -p verified
+          (cd dist && sha256sum "bloodpipe-$VERSION-$TARGET.tar.gz") > verified/ubuntu-22.04-glibc-2.35.sha256
+          cat verified/ubuntu-22.04-glibc-2.35.sha256
+
+      - name: Keep the digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-ubuntu-22.04-glibc-2.35
+          path: verified/ubuntu-22.04-glibc-2.35.sha256
+          if-no-files-found: error
 
   homebrew:
     name: Homebrew formula (${{ matrix.os }})
@@ -440,10 +484,17 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
           brew --version
           brew tap-new --no-git bloodpipe-ci/release
+          # Recent Homebrew (7.x) refuses formulae from untrusted taps. A
+          # user's `brew install haemodynamics/tap/bloodpipe` trusts the named
+          # formula itself; the scratch tap needs it said explicitly.
+          if brew trust --help > /dev/null 2>&1; then brew trust --tap bloodpipe-ci/release; fi
           tap="$(brew --repository bloodpipe-ci/release)"
           cp "$RUNNER_TEMP/formula/bloodpipe.rb" "$tap/Formula/bloodpipe.rb"
-          brew audit --strict --formula bloodpipe-ci/release/bloodpipe
-          sed -i.orig "s#https://github.com/haemodynamics/bloodpipe/releases/download/v\#{version}/#file://$RUNNER_TEMP/dist/#" "$tap/Formula/bloodpipe.rb"
+          # Without GITHUB_ACTIONS, brew prints each problem in the log rather
+          # than as an annotation on a file outside the repository, which
+          # GitHub drops.
+          env -u GITHUB_ACTIONS brew audit --strict --formula bloodpipe-ci/release/bloodpipe
+          sed -i.orig "s#https://github.com/haemodynamics/bloodpipe/releases/download/v$VERSION/#file://$RUNNER_TEMP/dist/#" "$tap/Formula/bloodpipe.rb"
           rm "$tap/Formula/bloodpipe.rb.orig"
           grep -n 'url ' "$tap/Formula/bloodpipe.rb"
           brew install --formula bloodpipe-ci/release/bloodpipe
@@ -477,6 +528,13 @@ jobs:
           name: release-notes
           path: notes
 
+      - name: Download the verified digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: verified-*
+          merge-multiple: true
+          path: verified
+
       - name: Write SHA256SUMS
         run: |
           cd dist
@@ -484,6 +542,20 @@ jobs:
           [ "$#" -eq 2 ] || { echo "::error::expected exactly two tarballs, found: $*"; exit 1; }
           sha256sum "bloodpipe-$VERSION-aarch64-apple-darwin.tar.gz" "bloodpipe-$VERSION-x86_64-unknown-linux-gnu.tar.gz" > SHA256SUMS
           tee -a "$GITHUB_STEP_SUMMARY" < SHA256SUMS
+
+      # Every tarball about to be attested and published is byte for byte the
+      # one each verify job ran: the clean macOS and Ubuntu runners and the
+      # ubuntu:22.04 glibc floor.
+      - name: Check SHA256SUMS against the verified digests
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          for want in macos-15 ubuntu-24.04 ubuntu-22.04-glibc-2.35; do
+            f="verified/$want.sha256"
+            [ -s "$f" ] || fail "no verified digest from $want"
+            line=$(cat "$f")
+            grep -qxF -- "$line" dist/SHA256SUMS || fail "$want verified '$line', which is not in SHA256SUMS"
+            echo "ok: $want verified $line"
+          done
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -541,6 +613,11 @@ jobs:
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${pre[@]}" \
             --title "Bloodpipe $VERSION" --notes-file release/notes/notes.md \
             release/dist/bloodpipe-*.tar.gz release/dist/SHA256SUMS
+          # The uploaded files must be the attested ones before the release
+          # becomes visible.
+          mkdir check
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir check
+          (cd check && sha256sum -c SHA256SUMS && cmp SHA256SUMS ../release/dist/SHA256SUMS)
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
           gh release view "$tag" --repo "$GITHUB_REPOSITORY"
 

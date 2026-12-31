@@ -1,0 +1,248 @@
+{
+  "name": "b-vs-truncated",
+  "baseline": "baseline-b",
+  "candidate": "truncated-last",
+  "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts.",
+  "brief_states": [
+    "Slice 003 spec US4 scenario 5 (AC-06, T18): status inconclusive, exit 4, every delta keeps before and after with null absolute and percent and PARTIAL_INPUT; reasons hold only comparability codes; the candidate's warnings appear with side candidate.",
+    "Slice 003 spec US4 scenario 6: with --strict, TRUNCATED_RECORD with side candidate, exit 3 (contracts/examples/diff-strict-candidate-truncated-record.json)."
+  ],
+  "hand_derived": [
+    "Each side's result is its vector's hand-written analyse result, whose single stage row is within slice 003's five (Limits.diff_rows).",
+    "truncated-last is B plus a truncated line 23, so every figure equals B's on both sides; the candidate side is partial.",
+    "Reasons as in b-vs-c; PARTIAL_INPUT never enters reasons (CMP-06).",
+    "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides. Under PARTIAL_INPUT no metric delta is listed; the candidate side is partial with warning_counts TRUNCATED_RECORD 1; warnings_omitted 1."
+  ],
+  "expect": {
+    "schema_version": "1.1",
+    "tool_version": "0.1.0",
+    "command": "diff",
+    "status": "inconclusive",
+    "result": {
+      "baseline": {
+        "$vector": "baseline-b"
+      },
+      "candidate": {
+        "$vector": "truncated-last"
+      },
+      "comparability": "unverified",
+      "reasons": [
+        "VERSION_UNKNOWN",
+        "WORKLOAD_UNVERIFIED"
+      ],
+      "settings_changes": [],
+      "deltas": {
+        "runtime_ms": {
+          "before": "12000",
+          "after": "12000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "executor_run_ms": {
+          "before": "15000",
+          "after": "15000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "jvm_gc_ms": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "input_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "shuffle_read_bytes": {
+          "before": "800",
+          "after": "800",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "shuffle_write_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "disk_spill_bytes": {
+          "before": "4096",
+          "after": "4096",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "memory_spill_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "max_task_peak_execution_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "stage_covered_ms": {
+          "before": "9000",
+          "after": "9000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "outside_stages_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "busy_ms": {
+          "before": "8000",
+          "after": "8000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "idle_ms": {
+          "before": "4000",
+          "after": "4000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "job_without_task_ms": {
+          "before": "1000",
+          "after": "1000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "no_job_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        }
+      }
+    },
+    "warnings": [
+      {
+        "code": "TRUNCATED_RECORD",
+        "side": "candidate",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ],
+    "warnings_omitted": 0,
+    "error": null
+  },
+  "strict": {
+    "error": "TRUNCATED_RECORD",
+    "side": "candidate"
+  },
+  "views": [
+    {
+      "args": [
+        "--json",
+        "--summary"
+      ],
+      "expect": {
+        "schema_version": "1.1",
+        "tool_version": "0.1.0",
+        "command": "diff",
+        "status": "inconclusive",
+        "result": {
+          "comparability": "unverified",
+          "reasons": [
+            "VERSION_UNKNOWN",
+            "WORKLOAD_UNVERIFIED"
+          ],
+          "runtime_ms": {
+            "before": "12000",
+            "after": "12000",
+            "absolute": null,
+            "percent": null,
+            "reason": "PARTIAL_INPUT"
+          },
+          "stage_covered_ms": {
+            "before": "9000",
+            "after": "9000",
+            "absolute": null,
+            "percent": null,
+            "reason": "PARTIAL_INPUT"
+          },
+          "outside_stages_ms": {
+            "before": "3000",
+            "after": "3000",
+            "absolute": null,
+            "percent": null,
+            "reason": "PARTIAL_INPUT"
+          },
+          "deltas": {},
+          "baseline": {
+            "status": "complete",
+            "longest_stages": [
+              {
+                "stage_id": "7",
+                "attempt_id": "0",
+                "outcome": "succeeded",
+                "duration_ms": "9000",
+                "findings": [
+                  "DISK_SPILL",
+                  "LONG_TASK_TAIL"
+                ]
+              }
+            ],
+            "finding_count": 2,
+            "warning_counts": {}
+          },
+          "candidate": {
+            "status": "partial",
+            "longest_stages": [
+              {
+                "stage_id": "7",
+                "attempt_id": "0",
+                "outcome": "succeeded",
+                "duration_ms": "9000",
+                "findings": [
+                  "DISK_SPILL",
+                  "LONG_TASK_TAIL"
+                ]
+              }
+            ],
+            "finding_count": 2,
+            "warning_counts": {
+              "TRUNCATED_RECORD": 1
+            }
+          }
+        },
+        "warnings": [],
+        "warnings_omitted": 1,
+        "error": null
+      }
+    },
+    {
+      "args": [
+        "--json",
+        "--strict"
+      ],
+      "label": "--strict (contract example)",
+      "expect_file": "../../specs/003-findings-and-diff/contracts/examples/diff-strict-candidate-truncated-record.json"
+    }
+  ]
+}

@@ -1,0 +1,400 @@
+namespace bloodpipe
+
+// `diff` rendering (spec CMP-01, CMP-11, CMP-12, CLI-13, CLI-14, TXT-05,
+// TXT-06; contracts/cli.md Views; contracts/text-output.md "diff layout").
+// Every view reads the same DiffResult, so none can disagree with another.
+// Only numbers, registry codes, fixed labels, validated versions and
+// allowlisted settings are printed: never a path or member name (PRV-04).
+
+/// The `diff` result keys in full-view order (data-model.md DiffResult).
+pub const DIFF_KEYS: [str; 6] = ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas"]
+
+pub const ALL_DIFF_KEYS: u64 = 0x3F
+
+/// The metric deltas `--summary` may list: delta keys 1 to 8.
+pub const SUMMARY_METRIC_DELTAS: [u64; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
+
+priv fn JsonOut.delta(mut o: JsonOut, d: Delta) {
+    o.open()
+    o.key("before")
+    o.opt_sum(d.before)
+    o.key("after")
+    o.opt_sum(d.after)
+    o.key("absolute")
+    o.opt_text(d.absolute_text())
+    o.key("percent")
+    o.opt_text(d.percent)
+    o.key("reason")
+    match d.reason {
+        .Some(c) => o.text(c.name()),
+        .None => o.null(),
+    }
+    o.close()
+}
+
+priv fn JsonOut.side_warnings(mut o: JsonOut, ws: Vec<SideWarning>, max: u64) {
+    o.open_array()
+    let (shown, _) = capped(ws.len(), max)
+    for i in 0..shown {
+        let w = ws[i]
+        o.open()
+        o.key("code")
+        o.text(w.group.code.name())
+        o.key("side")
+        o.text(w.side.name())
+        o.key("segment")
+        o.opt_exact_count(if w.group.line.is_some() { .Some(1) } else { .None })
+        o.key("line")
+        o.opt_exact_count(w.group.line)
+        o.key("count")
+        o.count(w.group.count)
+        o.close()
+    }
+    o.close_array()
+}
+
+priv fn JsonOut.diff_value(mut o: JsonOut, d: DiffResult, k: u64, limits: Limits) fails { ArithOverflow, std.DivByZero } {
+    match k {
+        0 => o.result(d.baseline.result, ALL_RESULT_KEYS, limits.diff_rows, limits.max_findings)?,
+        1 => o.result(d.candidate.result, ALL_RESULT_KEYS, limits.diff_rows, limits.max_findings)?,
+        2 => o.text(d.comparability.name()),
+        3 => {
+            o.open_array()
+            for r in d.comparability.reasons { o.text(r.name()) }
+            o.close_array()
+        },
+        4 => {
+            o.open_array()
+            for c in d.comparability.changes {
+                o.open()
+                o.key("setting")
+                o.text(c.setting)
+                o.key("before")
+                o.text(c.before)
+                o.key("after")
+                o.text(c.after)
+                o.close()
+            }
+            o.close_array()
+        },
+        _ => {
+            o.open()
+            for i in 0..DELTA_KEYS.len() {
+                o.key(DELTA_KEYS[i])
+                o.delta(d.deltas[i])
+            }
+            o.close()
+        },
+    }
+}
+
+/// The full or fields-view `diff` envelope with LF; `mask` bit i selects DIFF_KEYS[i].
+pub fn diff_json(d: DiffResult, mask: u64, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
+    let o = JsonOut.new()
+    o.envelope_head_for("diff", d.status)
+    o.key("result")
+    o.open()
+    for k in 0..DIFF_KEYS.len() {
+        if (mask >> k) & 1 == 1 {
+            o.key(DIFF_KEYS[k])
+            o.diff_value(d, k, limits)?
+        }
+    }
+    o.close()
+    let (_, omitted) = capped(d.warnings.len(), limits.max_warning_groups)
+    o.key("warnings")
+    o.side_warnings(d.warnings, limits.max_warning_groups)
+    o.key("warnings_omitted")
+    o.count(omitted)
+    o.key("error")
+    o.null()
+    o.close()
+    let s = o.into_str()
+    s.push("\n")
+    s
+}
+
+priv fn JsonOut.side_summary(mut o: JsonOut, f: FrozenSide) {
+    o.open()
+    o.key("status")
+    o.text(f.status.name())
+    o.key("longest_stages")
+    o.open_array()
+    for r in f.summary_rows {
+        o.open()
+        o.key("stage_id")
+        o.exact(r.stage_id)
+        o.key("attempt_id")
+        o.exact(r.attempt_id)
+        o.key("outcome")
+        o.text(r.outcome.name())
+        o.key("duration_ms")
+        o.opt_exact(r.duration)
+        o.key("findings")
+        o.open_array()
+        for c in r.codes { o.text(c.name()) }
+        o.close_array()
+        o.close()
+    }
+    o.close_array()
+    o.key("finding_count")
+    o.count(f.finding_count)
+    o.key("warning_counts")
+    o.open()
+    for g in f.result.warnings {
+        o.key(g.code.name())
+        o.count(g.count)
+    }
+    o.close()
+    o.close()
+}
+
+/// Whether `--summary` lists metric delta `d`: a non-zero difference, or a
+/// MISSING_METRIC reason; none under PARTIAL_INPUT (data-model.md DiffSummaryResult).
+pub fn summary_lists(d: Delta) -> bool {
+    if d.reason == .Some(Code.MissingMetric) { return true }
+    if d.absolute is .Some(a) { return !a.is_zero() }
+    false
+}
+
+/// The `diff --summary` envelope with LF.
+pub fn diff_summary_json(d: DiffResult) -> str {
+    let o = JsonOut.new()
+    o.envelope_head_for("diff", d.status)
+    o.key("result")
+    o.open()
+    o.key("comparability")
+    o.text(d.comparability.name())
+    o.key("reasons")
+    o.open_array()
+    for r in d.comparability.reasons { o.text(r.name()) }
+    o.close_array()
+    o.key("runtime_ms")
+    o.delta(d.deltas[DK_RUNTIME])
+    o.key("stage_covered_ms")
+    o.delta(d.deltas[DK_STAGE_COVERED])
+    o.key("outside_stages_ms")
+    o.delta(d.deltas[DK_OUTSIDE_STAGES])
+    o.key("deltas")
+    o.open()
+    for k in SUMMARY_METRIC_DELTAS {
+        if summary_lists(d.deltas[k]) {
+            o.key(DELTA_KEYS[k])
+            o.delta(d.deltas[k])
+        }
+    }
+    o.close()
+    o.key("baseline")
+    o.side_summary(d.baseline)
+    o.key("candidate")
+    o.side_summary(d.candidate)
+    o.close()
+    o.key("warnings")
+    o.open_array()
+    o.close_array()
+    o.key("warnings_omitted")
+    o.count(d.warnings.len())
+    o.key("error")
+    o.null()
+    o.close()
+    let s = o.into_str()
+    s.push("\n")
+    s
+}
+
+/// A `diff` error envelope with LF: `side` is null for a usage error or an
+/// internal error outside either side (spec CMP-11).
+pub fn diff_error_envelope(code: Code, side: Option<Side>) -> str {
+    let o = JsonOut.new()
+    o.envelope_head_for("diff", .Error)
+    o.key("result")
+    o.null()
+    o.key("warnings")
+    o.open_array()
+    o.close_array()
+    o.key("warnings_omitted")
+    o.count(0)
+    o.key("error")
+    o.open()
+    o.key("code")
+    o.text(code.name())
+    o.key("message")
+    o.text(if code is .Usage { usage_message(true) } else { code.message() })
+    o.key("side")
+    match side {
+        .Some(s) => o.text(s.name()),
+        .None => o.null(),
+    }
+    o.close()
+    o.close()
+    let s = o.into_str()
+    s.push("\n")
+    s
+}
+
+// ---------------------------------------------------------------- text
+
+pub const DELTA_LABELS: [str; 15] = [
+    "wall time", "executor run time", "JVM GC time", "input", "shuffle read", "shuffle write",
+    "disk spill", "memory spill", "max task peak execution memory", "stage-covered time",
+    "outside all stages", "tasks running", "no task running", "in a job with no task", "no job",
+]
+
+/// Whether delta key `k` is a duration (else bytes).
+priv fn is_duration_key(k: u64) -> bool { k == 0 || k == 1 || k == 2 || k >= 9 }
+
+priv fn value_text(k: u64, v: Option<Sum>) -> str fails { ArithOverflow, std.DivByZero } {
+    match v {
+        .Some(x) => if is_duration_key(k) { duration_text(x)? } else { bytes_text(x)? },
+        .None => "n/a",
+    }
+}
+
+priv fn signed_text(k: u64, v: Option<Signed>) -> str fails { ArithOverflow, std.DivByZero } {
+    let .Some(s) = v else { return "n/a" }
+    let mag = value_text(k, .Some(s.magnitude()))?
+    if s.is_zero() { mag } else if s.is_negative() { "-$mag" } else { "+$mag" }
+}
+
+priv fn percent_text(p: Option<str>) -> str {
+    let .Some(t) = p else { return "n/a" }
+    if t.starts_with("-") || t == "0.00" { "$t%" } else { "+$t%" }
+}
+
+/// `<before> -> <after>, <absolute> (<percent>[, <reason>])`.
+pub fn delta_text(k: u64, d: Delta) -> str fails { ArithOverflow, std.DivByZero } {
+    let s = "${value_text(k, d.before)?} -> ${value_text(k, d.after)?}, ${signed_text(k, d.absolute)?} (${percent_text(d.percent)}"
+    if d.reason is .Some(c) { s.push(", ${c.name()}") }
+    s.push(")")
+    s
+}
+
+priv fn side_line(label: str, f: FrozenSide) -> str {
+    let c = f.result.coverage
+    "$label: ${f.status.name()}, ${c.records} records, ${c.ignored} ignored, ${c.invalid} invalid, ${c.unknown} unknown, Spark version ${f.result.spark_version.clone() ?? "n/a"}\n"
+}
+
+priv fn settings_line(d: DiffResult) -> str {
+    if d.comparability.changes.is_empty() { return "Settings changed: none\n" }
+    let parts: Vec<str> = []
+    for c in d.comparability.changes { parts.push("${c.setting} ${c.before} -> ${c.after}") }
+    "Settings changed: ${std.text.join(parts, "; ")}\n"
+}
+
+priv fn reasons_text(d: DiffResult) -> str {
+    let names: Vec<str> = []
+    for r in d.comparability.reasons { names.push(r.name()) }
+    std.text.join(names, ", ")
+}
+
+priv fn stage_section(mut s: str, label: str, f: FrozenSide) fails { ArithOverflow, std.DivByZero } {
+    let a = f.result
+    let total = a.stages.len() + a.stages_cut
+    if total == 0 {
+        s.push("$label stage attempts: none\n")
+        return
+    }
+    s.push("$label stage attempts: ${a.stages.len()} shown of $total, longest first\n")
+    for r in a.stages {
+        let d = match r.duration {
+            .Some(ms) => duration_text_u64(ms)?,
+            .None => "n/a",
+        }
+        s.push("  stage ${r.stage_id} attempt ${r.attempt_id}: ${outcome_label(r.outcome)}, $d\n")
+    }
+    if a.stages_cut > 0 { s.push("  and ${a.stages_cut} more stage attempts\n") }
+}
+
+priv fn finding_section(mut s: str, label: str, f: FrozenSide) {
+    let a = f.result
+    if f.finding_count == 0 {
+        s.push("$label findings: none\n")
+        return
+    }
+    s.push("$label findings: ${f.finding_count}\n")
+    for x in a.findings { s.push("  stage ${x.stage_id} attempt ${x.attempt_id}, ${x.code.name()}\n") }
+    if a.findings_cut > 0 { s.push("  and ${a.findings_cut} more findings\n") }
+}
+
+priv fn warning_section(mut s: str, label: str, side: Side, d: DiffResult, limits: Limits) {
+    let total: u64 = 0
+    for w in d.warnings {
+        if w.side == side { total += 1 }
+    }
+    if total == 0 {
+        s.push("$label warnings: none\n")
+        return
+    }
+    s.push("$label warnings: $total\n")
+    let shown: u64 = 0
+    let (cap, _) = capped(d.warnings.len(), limits.max_warning_groups)
+    for i in 0..cap {
+        let w = d.warnings[i]
+        if w.side == side {
+            let where_at = if w.group.line is .Some(l) { " (first at line $l)" } else { "" }
+            s.push("  ${w.group.code.name()}: ${w.group.count}$where_at\n")
+            shown += 1
+        }
+    }
+    if shown < total { s.push("  and ${total - shown} more warning groups\n") }
+}
+
+/// The full `diff` text layout (contracts/text-output.md "diff layout").
+pub fn diff_text(d: DiffResult, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
+    let s = "Comparison: ${d.status.name()}, comparability ${d.comparability.name()}\n"
+    s.push("Reasons: ${reasons_text(d)}\n")
+    s.push(settings_line(d))
+    s.push(side_line("Baseline", d.baseline))
+    s.push(side_line("Candidate", d.candidate))
+    s.push("\nChanges (candidate minus baseline):\n")
+    for k in 0..DELTA_KEYS.len() { s.push("  ${DELTA_LABELS[k]}: ${delta_text(k, d.deltas[k])?}\n") }
+    s.push("\n")
+    stage_section(mut s, "Baseline", d.baseline)?
+    stage_section(mut s, "Candidate", d.candidate)?
+    s.push("Stage IDs are local to each run and are never matched across runs.\n\n")
+    finding_section(mut s, "Baseline", d.baseline)
+    finding_section(mut s, "Candidate", d.candidate)
+    s.push("\n")
+    warning_section(mut s, "Baseline", .Baseline, d, limits)
+    warning_section(mut s, "Candidate", .Candidate, d, limits)
+    s
+}
+
+priv fn side_summary_line(label: str, f: FrozenSide) -> str fails { ArithOverflow, std.DivByZero } {
+    let rows: Vec<str> = []
+    for r in f.summary_rows {
+        let d = match r.duration {
+            .Some(ms) => duration_text_u64(ms)?,
+            .None => "n/a",
+        }
+        let t = "stage ${r.stage_id} attempt ${r.attempt_id} ${outcome_label(r.outcome)} $d"
+        if !r.codes.is_empty() {
+            let names: Vec<str> = []
+            for c in r.codes { names.push(c.name()) }
+            t.push(" (${std.text.join(names, ", ")})")
+        }
+        rows.push(t)
+    }
+    let longest = if rows.is_empty() { "none" } else { std.text.join(rows, ", ") }
+    let wc: Vec<str> = []
+    for g in f.result.warnings { wc.push("${g.code.name()} ${g.count}") }
+    let warnings = if wc.is_empty() { "none" } else { std.text.join(wc, ", ") }
+    "$label: ${f.status.name()}; longest: $longest; ${plural(f.finding_count, "finding")}; warnings $warnings\n"
+}
+
+/// The `diff --summary` text layout (contracts/text-output.md).
+pub fn diff_summary_text(d: DiffResult) -> str fails { ArithOverflow, std.DivByZero } {
+    let s = "Comparison: ${d.status.name()}, comparability ${d.comparability.name()}\n"
+    s.push("Reasons: ${reasons_text(d)}\n")
+    s.push("Wall time: ${delta_text(DK_RUNTIME, d.deltas[DK_RUNTIME])?}\n")
+    s.push("Stage-covered time: ${delta_text(DK_STAGE_COVERED, d.deltas[DK_STAGE_COVERED])?}\n")
+    s.push("Outside all stages: ${delta_text(DK_OUTSIDE_STAGES, d.deltas[DK_OUTSIDE_STAGES])?}\n")
+    let parts: Vec<str> = []
+    for k in SUMMARY_METRIC_DELTAS {
+        if summary_lists(d.deltas[k]) { parts.push("${DELTA_LABELS[k]} ${delta_text(k, d.deltas[k])?}") }
+    }
+    s.push("Metric changes: ${if parts.is_empty() { "none" } else { std.text.join(parts, "; ") }}\n")
+    s.push(side_summary_line("Baseline", d.baseline)?)
+    s.push(side_summary_line("Candidate", d.candidate)?)
+    s
+}

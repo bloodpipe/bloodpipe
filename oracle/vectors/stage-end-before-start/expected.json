@@ -7,7 +7,8 @@
   ],
   "hand_derived": [
     "Stage 7's completion is 100500, before its 101000 submission: duration_ms null, outcome still succeeded. Task durations, totals and findings are B's.",
-    "--strict gives CONTRADICTORY_ENDPOINTS."
+    "--strict gives CONTRADICTORY_ENDPOINTS.",
+    "Slice 003 WT-04: stage 7.0 completes at 100500 before its submission at 101000, so it is untimed (duration_ms null): untimed_stage_attempts 1, stage union empty, stage_covered 0, outside 12000 - 0 = 12000. Tasks and the job are unchanged, so busy 8000, idle 4000, job_without_task 1000, no_job 3000."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -21,7 +22,10 @@
         "line": null,
         "count": 1
       }
-    ]
+    ],
+    "result.wall_time.stage_covered_ms": "0",
+    "result.wall_time.outside_stages_ms": "12000",
+    "result.wall_time.untimed_stage_attempts": 1
   },
   "strict": "CONTRADICTORY_ENDPOINTS"
 }

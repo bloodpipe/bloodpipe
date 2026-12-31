@@ -1,0 +1,36 @@
+{
+  "name": "empty-vs-b",
+  "baseline": "empty",
+  "candidate": "baseline-b",
+  "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts.",
+  "brief_states": [
+    "Slice 003 spec US4 scenario 12: a baseline with NO_USABLE_EVENTS gives that error with side baseline, exit 3, and the candidate is never opened (contracts/examples/diff-baseline-no-usable-events.json)."
+  ],
+  "hand_derived": [
+    "--strict gives the same: NO_USABLE_EVENTS is fatal and empty has no earlier defect.",
+    "The extra run replaces the candidate with a path that does not exist (oracle/vectors/input-missing/absent.jsonl): the error is still the baseline's, so the candidate was never opened."
+  ],
+  "error": "NO_USABLE_EVENTS",
+  "side": "baseline",
+  "views": [
+    {
+      "args": [
+        "--json"
+      ],
+      "label": "--json (contract example)",
+      "expect_file": "../../specs/003-findings-and-diff/contracts/examples/diff-baseline-no-usable-events.json"
+    },
+    {
+      "args": [
+        "--json"
+      ],
+      "paths": [
+        "baseline",
+        "oracle/vectors/input-missing/absent.jsonl"
+      ],
+      "label": "--json (candidate missing)",
+      "error": "NO_USABLE_EVENTS",
+      "side": "baseline"
+    }
+  ]
+}

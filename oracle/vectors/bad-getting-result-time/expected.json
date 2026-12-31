@@ -1,0 +1,27 @@
+{
+  "vector": "bad-getting-result-time",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 003's spec.md and data-model.md.",
+  "brief_states": [
+    "Slice 003 data-model.md Approved keys: Task Info.Getting Result Time on a task end is a u64; a value that is not a non-negative 64-bit integer makes the record invalid (spec Edge cases)."
+  ],
+  "hand_derived": [
+    "B plus task 99's end at line 23 with Getting Result Time -5: INVALID_RECORD at line 23, records 23, invalid 1, partial; --strict gives INVALID_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "INVALID_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "INVALID_RECORD"
+}

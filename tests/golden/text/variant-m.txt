@@ -1,6 +1,7 @@
 Coverage: complete, 22 records, 0 ignored, 0 invalid, 0 unknown
 Source: spark, Spark version n/a, 1 segment
 Wall time: 12.00 s
+Wall time split: stages 9.00 s, outside stages 3.00 s; tasks running 8.00 s, no task running 4.00 s (in a job 1.00 s, no job 3.00 s)
 Jobs: 1 succeeded, 0 failed, 0 unresolved
 Tasks: 8 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
 
@@ -13,6 +14,8 @@ Resource metrics:
   disk spill: 4.00 KiB (8 samples)
   memory spill: 0 B (8 samples)
   max task peak execution memory: 0 B (8 samples)
+
+Task time (each over executor run time, overlapping): GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay 0 ms
 
 Settings:
   spark.memory.fraction: n/a
@@ -32,10 +35,11 @@ Stage attempts: 1 shown of 1, longest first
     tasks: 8 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
     durations: median 1.00 s, max 8.00 s (8 samples)
     executor run time 15.00 s, shuffle read n/a, shuffle write 0 B, disk spill 4.00 KiB, memory spill 0 B
+    task time: GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay 0 ms
     slowest: task 7 8.00 s, task 0 1.00 s, task 1 1.00 s, task 2 1.00 s, task 3 1.00 s
 
 Findings: 2
-  stage 7 attempt 0, DISK_SPILL: disk spill 4.00 KiB (4096 B) across 8 measured attempts
-  stage 7 attempt 0, LONG_TASK_TAIL: slowest task 7 took 8.00 s, 8.00 times the median 1.00 s, across 8 samples
+  stage 7 attempt 0, DISK_SPILL: disk spill 4.00 KiB (4096 B) across 8 measured attempts; largest per attempt 4.00 KiB, median 0 B; memory spill 0 B, largest 0 B, median 0 B
+  stage 7 attempt 0, LONG_TASK_TAIL: slowest task 7 took 8.00 s, 8.00 times the median 1.00 s, across 8 samples; 7.00 s above the median, p95 8.00 s; it read n/a against a median of n/a (ratio n/a)
 
 Warnings: none

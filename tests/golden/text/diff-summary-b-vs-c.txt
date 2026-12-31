@@ -1,0 +1,8 @@
+Comparison: complete, comparability unverified
+Reasons: VERSION_UNKNOWN, WORKLOAD_UNVERIFIED
+Wall time: 12.00 s -> 15.00 s, +3.00 s (+25.00%)
+Stage-covered time: 9.00 s -> 9.00 s, 0 ms (0.00%)
+Outside all stages: 3.00 s -> 6.00 s, +3.00 s (+100.00%)
+Metric changes: none
+Baseline: complete; longest: stage 7 attempt 0 succeeded 9.00 s (DISK_SPILL, LONG_TASK_TAIL); 2 findings; warnings none
+Candidate: complete; longest: stage 7 attempt 0 succeeded 9.00 s (DISK_SPILL, LONG_TASK_TAIL); 2 findings; warnings none

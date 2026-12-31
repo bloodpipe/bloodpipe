@@ -1,0 +1,38 @@
+Comparison: complete, comparability changed
+Reasons: SETTINGS_CHANGED, VERSION_UNKNOWN, WORKLOAD_UNVERIFIED
+Settings changed: spark.executor.memory 4g -> 8g
+Baseline: complete, 24 records, 0 ignored, 0 invalid, 0 unknown, Spark version n/a
+Candidate: complete, 24 records, 0 ignored, 0 invalid, 0 unknown, Spark version n/a
+
+Changes (candidate minus baseline):
+  wall time: 12.00 s -> 12.00 s, 0 ms (0.00%)
+  executor run time: 15.00 s -> 15.00 s, 0 ms (0.00%)
+  JVM GC time: 0 ms -> 0 ms, 0 ms (n/a, ZERO_BASELINE)
+  input: 0 B -> 0 B, 0 B (n/a, ZERO_BASELINE)
+  shuffle read: 800 B -> 800 B, 0 B (0.00%)
+  shuffle write: 0 B -> 0 B, 0 B (n/a, ZERO_BASELINE)
+  disk spill: 4.00 KiB -> 4.00 KiB, 0 B (0.00%)
+  memory spill: 0 B -> 0 B, 0 B (n/a, ZERO_BASELINE)
+  max task peak execution memory: 0 B -> 0 B, 0 B (n/a, ZERO_BASELINE)
+  stage-covered time: 9.00 s -> 9.00 s, 0 ms (0.00%)
+  outside all stages: 3.00 s -> 3.00 s, 0 ms (0.00%)
+  tasks running: 8.00 s -> 8.00 s, 0 ms (0.00%)
+  no task running: 4.00 s -> 4.00 s, 0 ms (0.00%)
+  in a job with no task: 1.00 s -> 1.00 s, 0 ms (0.00%)
+  no job: 3.00 s -> 3.00 s, 0 ms (0.00%)
+
+Baseline stage attempts: 1 shown of 1, longest first
+  stage 7 attempt 0: succeeded, 9.00 s
+Candidate stage attempts: 1 shown of 1, longest first
+  stage 7 attempt 0: succeeded, 9.00 s
+Stage IDs are local to each run and are never matched across runs.
+
+Baseline findings: 2
+  stage 7 attempt 0, DISK_SPILL
+  stage 7 attempt 0, LONG_TASK_TAIL
+Candidate findings: 2
+  stage 7 attempt 0, DISK_SPILL
+  stage 7 attempt 0, LONG_TASK_TAIL
+
+Baseline warnings: none
+Candidate warnings: none

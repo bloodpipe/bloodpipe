@@ -5,6 +5,11 @@ namespace bloodpipe
 // and render it into one buffer, then map the outcome to an exit status. The
 // report is written only after everything succeeded, so an error never
 // follows partial output. The scratch directory is removed on every path.
+//
+// `diff` (slice 003; contracts/cli.md "Order of work and precedence"; spec
+// CMP-08, CMP-10, LIM-05) runs the same side pipeline on the baseline,
+// freezes it and removes its scratch directory before the candidate is
+// opened, then compares the two frozen sides and renders one document.
 
 /// What one invocation writes to stdout and stderr, and the status it exits with.
 @derive(Eq, std.Show)
@@ -29,8 +34,12 @@ pub fn run(args: Vec<str>, limits: Limits) -> Outcome needs { std.sys.Env, std.s
     match parse_args(args) {
         .NoArguments => Outcome { code: 2, out: "", err: root_help() },
         .Unavailable { name } => Outcome { code: 2, out: "", err: "bloodpipe: '$name' is not available in this build.\n" },
-        .Usage { reason, json } => {
-            if json { error_outcome(.Usage, true) } else {
+        .Usage { reason, json, diff } => {
+            if diff {
+                if json { Outcome { code: 2, out: diff_error_envelope(.Usage, .None), err: "" } } else {
+                    Outcome { code: 2, out: "", err: "bloodpipe: $reason\nRun 'bloodpipe diff --help' for usage.\n" }
+                }
+            } else if json { error_outcome(.Usage, true) } else {
                 Outcome { code: 2, out: "", err: "bloodpipe: $reason\nRun 'bloodpipe analyse --help' for usage.\n" }
             }
         },
@@ -39,26 +48,104 @@ pub fn run(args: Vec<str>, limits: Limits) -> Outcome needs { std.sys.Env, std.s
             .Help => Outcome { code: 0, out: root_help(), err: "" },
             .AnalyseHelp => Outcome { code: 0, out: analyse_help(), err: "" },
             .Analyse => analyse(cl, limits),
+            .DiffHelp => Outcome { code: 0, out: diff_help(), err: "" },
+            .Diff => run_diff(cl, limits).0,
         },
+    }
+}
+
+priv fn open_watcher() -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
+    let opened = try std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])
+    match move opened {
+        .Ok(x) => .Some(x),
+        .Err(_) => .None,
+    }
+}
+
+/// Analyses one input to its frozen report, and always removes its scratch
+/// directory before returning; `log` gains the directory's events.
+priv fn run_side(path: str, strict: bool, limits: Limits, mut w: Option<std.sys.SignalWatcher>, mut log: Vec<ScratchEvent>) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
+    let made = try Reducer.new(limits)
+    let .Ok(r) = made else { fail Fatal { code: .InternalError, phase: .Source, line: 0 } }
+    let result = try side_into(path, strict, limits, mut r, mut w)
+    r.scratch.cleanup()
+    for e in move r.scratch.events() { log.push(e) }
+    match result {
+        .Ok(a) => a,
+        .Err(f) => fail f,
     }
 }
 
 /// Runs `analyse` and always removes the scratch directory.
 pub fn analyse(cl: CommandLine, limits: Limits) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
-    let made = try Reducer.new(limits)
-    let .Ok(r) = made else { return error_outcome(.InternalError, cl.json) }
-    let opened = try std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])
-    let w: Option<std.sys.SignalWatcher> = match move opened {
-        .Ok(x) => .Some(x),
-        .Err(_) => .None,
-    }
-    let result = try analyse_into(cl, limits, mut r, mut w)
-    r.scratch.cleanup()
+    let w = open_watcher()
+    let log: Vec<ScratchEvent> = []
+    let result = try run_side(cl.path, cl.strict, limits, mut w, mut log)
     close_watcher(move w)
-    match result {
-        .Ok(out) => out,
-        .Err(f) => error_outcome(f.code, cl.json),
+    let a = match result {
+        .Ok(a) => a,
+        .Err(f) => return error_outcome(f.code, cl.json),
     }
+    let rendered: Option<str> = try render(cl, a, limits)
+    let .Some(out) = rendered else { return error_outcome(.ArithmeticOverflow, cl.json) }
+    Outcome { code: exit_for_status(a.status), out, err: "" }
+}
+
+/// A `diff` error: the envelope with its side in JSON mode, else the stderr
+/// line `bloodpipe: <side>: CODE: message` (contracts/registry.md).
+pub fn diff_error_outcome(code: Code, side: Option<Side>, json: bool) -> Outcome {
+    let exit = code.error_exit()
+    if json && !(REGISTRY[code.order()].effect is .StderrOnly) { return Outcome { code: exit, out: diff_error_envelope(code, side), err: "" } }
+    let prefix = match side {
+        .Some(s) => "${s.name()}: ",
+        .None => "",
+    }
+    Outcome { code: exit, out: "", err: "bloodpipe: $prefix${code.name()}: ${code.message()}\n" }
+}
+
+/// Runs `diff`: the outcome, and every scratch-directory event of both sides
+/// in order (tests read the log; the binary ignores it).
+pub fn run_diff(cl: CommandLine, limits: Limits) -> (Outcome, Vec<ScratchEvent>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let w = open_watcher()
+    let out = diff_sides(cl, limits, mut w, { => })
+    close_watcher(move w)
+    out
+}
+
+/// Both sides in order; `between` runs after the baseline's scratch directory
+/// is removed and before the candidate is opened (tests raise signals there).
+priv fn diff_sides(cl: CommandLine, limits: Limits, mut w: Option<std.sys.SignalWatcher>, between: () -> ()) -> (Outcome, Vec<ScratchEvent>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let log: Vec<ScratchEvent> = []
+    let base = try run_side(cl.path, cl.strict, limits, mut w, mut log)
+    let b = match base {
+        .Ok(a) => freeze(a, .Baseline, limits),
+        .Err(f) => return (diff_error_outcome(f.code, side_of(f.code, .Baseline), cl.json), log),
+    }
+    between()
+    let cand = try run_side(cl.path2, cl.strict, limits, mut w, mut log)
+    let c = match cand {
+        .Ok(a) => freeze(a, .Candidate, limits),
+        .Err(f) => return (diff_error_outcome(f.code, side_of(f.code, .Candidate), cl.json), log),
+    }
+    let compared: Option<DiffResult> = try compare_sides(b, c)
+    let .Some(d) = compared else { return (diff_error_outcome(.ArithmeticOverflow, .None, cl.json), log) }
+    let rendered: Option<str> = try render_diff(cl, d, limits)
+    let .Some(out) = rendered else { return (diff_error_outcome(.ArithmeticOverflow, .None, cl.json), log) }
+    (Outcome { code: exit_for_status(d.status), out, err: "" }, log)
+}
+
+/// An interrupt belongs to no side; every other error to the side being read.
+priv fn side_of(code: Code, side: Side) -> Option<Side> { if code is .Interrupted { .None } else { .Some(side) } }
+
+priv fn render_diff(cl: CommandLine, d: DiffResult, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
+    if cl.view is .Summary {
+        return if cl.json { diff_summary_json(d) } else { diff_summary_text(d)? }
+    }
+    if cl.json {
+        let mask = if cl.view is .Fields { cl.fields } else { ALL_DIFF_KEYS }
+        return diff_json(d, mask, limits)?
+    }
+    diff_text(d, limits)?
 }
 
 priv fn source_fatal(code: Code) -> Fatal { Fatal { code, phase: .Source, line: 0 } }
@@ -95,19 +182,19 @@ priv fn read_input(path: str, limits: Limits, mut r: Reducer, mut w: Option<std.
     if end.changed { r.tally.add_eof(.InputChanged) }
 }
 
-priv fn analyse_into(cl: CommandLine, limits: Limits, mut r: Reducer, mut w: Option<std.sys.SignalWatcher>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
-    let read = try read_input(cl.path, limits, mut r, mut w)
+priv fn side_into(path: str, strict: bool, limits: Limits, mut r: Reducer, mut w: Option<std.sys.SignalWatcher>) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
+    let read = try read_input(path, limits, mut r, mut w)
     if read is .Err(f) {
-        if cl.strict && r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
+        if strict && r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
         fail f
     }
-    complete(cl, limits, mut r, w)?
+    complete(strict, mut r, w)?
 }
 
-/// Everything after the last line: strictness, finalisation and rendering.
-priv fn complete(cl: CommandLine, limits: Limits, mut r: Reducer, w: Option<std.sys.SignalWatcher>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
+/// Everything after the last line: strictness and finalisation.
+priv fn complete(strict: bool, mut r: Reducer, w: Option<std.sys.SignalWatcher>) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     if r.fatal is .Some(f) {
-        if cl.strict {
+        if strict {
             let _ = try r.task_warnings(w)
             if r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
         }
@@ -119,26 +206,23 @@ priv fn complete(cl: CommandLine, limits: Limits, mut r: Reducer, w: Option<std.
         .Err(ended) => {
             // Damage before any useful event is a damaged archive (spec IN-12).
             let f = if r.archive_damaged && ended.code is .NoUsableEvents { source_fatal(.CorruptArchive) } else { ended }
-            if cl.strict && r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
+            if strict && r.tally.strict_defect(.Some(f)) is .Some(code) { fail Fatal { code, phase: f.phase, line: f.line } }
             fail f
         },
     }
-    if cl.strict {
+    if strict {
         if r.tally.strict_defect(.None) is .Some(code) { fail Fatal { code, phase: .Eof, line: 0 } }
     }
-    let exit = exit_for_status(a.status)
-    let rendered: Option<(str, u8)> = try render(cl, a, limits)
-    let .Some((out, _)) = rendered else { fail Fatal { code: .ArithmeticOverflow, phase: .Eof, line: 0 } }
-    Outcome { code: exit, out, err: "" }
+    a
 }
 
-priv fn render(cl: CommandLine, a: Analysis, limits: Limits) -> (str, u8) fails { ArithOverflow, std.DivByZero } {
+priv fn render(cl: CommandLine, a: Analysis, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
     if cl.view is .Summary {
-        return (if cl.json { summary_json(a)? } else { summary_text(a)? }, 0)
+        return if cl.json { summary_json(a)? } else { summary_text(a)? }
     }
     if cl.json {
         let mask = if cl.view is .Fields { cl.fields } else { ALL_RESULT_KEYS }
-        return (report_json(a, mask, cl.top, limits)?, 0)
+        return report_json(a, mask, cl.top, limits)?
     }
-    (report_text(a, cl.top, limits)?, 0)
+    report_text(a, cl.top, limits)?
 }

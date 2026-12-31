@@ -7,11 +7,13 @@
   ],
   "hand_derived": [
     "B plus a job end for job 1 (JobSucceeded, 111000) at line 22: jobs.succeeded 2, no warning, status complete.",
-    "coverage.records 23."
+    "coverage.records 23.",
+    "Slice 003 WT-04: job 1 has an end (Completion Time 111000) but no start, so no Submission Time: untimed_jobs 1. It is left out of the job union, which stays job 0's [101000, 110000], so every millisecond figure is B's."
   ],
   "same_as": "baseline-b",
   "set": {
     "result.coverage.records": 23,
-    "result.jobs.succeeded": 2
+    "result.jobs.succeeded": 2,
+    "result.wall_time.untimed_jobs": 1
   }
 }

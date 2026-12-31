@@ -1,0 +1,19 @@
+{
+  "vector": "memory-spill-b",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 003's spec.md and data-model.md.",
+  "brief_states": [
+    "For diff pair zero-baseline (spec US4 scenario 3): a candidate whose memory spill total is 512."
+  ],
+  "hand_derived": [
+    "B with Memory Bytes Spilled 512 on task 7: memory_spill_bytes 512 at both scopes.",
+    "DISK_SPILL evidence: memory_spill_bytes 512; memory population seven 0s and 512: max 512, median 0."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.metrics.memory_spill_bytes": "512",
+    "result.stages.0.metrics.memory_spill_bytes": "512",
+    "result.findings.0.evidence.memory_spill_bytes": "512",
+    "result.findings.0.evidence.max_task_memory_spill_bytes": "512"
+  }
+}

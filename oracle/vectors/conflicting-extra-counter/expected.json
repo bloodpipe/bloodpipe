@@ -1,0 +1,26 @@
+{
+  "vector": "conflicting-extra-counter",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 003's spec.md and data-model.md.",
+  "brief_states": [
+    "Spec Clarifications and Edge cases: the further counters are projected, so a repeat differing only in one of them is CONFLICTING_EVENT, and the first record is kept."
+  ],
+  "hand_derived": [
+    "B plus a repeat of task 3's end at line 23 with Executor CPU Time 1 instead of 0: CONFLICTING_EVENT at line 23, records 23, partial; the first record is kept, so executor_cpu_ns stays 0 and every figure is B's. --strict gives CONFLICTING_EVENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "CONFLICTING_EVENT",
+        "side": "input",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CONFLICTING_EVENT"
+}

@@ -98,12 +98,48 @@ The damaged ZIP members put the damage at a byte-aligned full-flush boundary
 (research R16). Every conforming decoder has then emitted exactly the
 preceding bytes when it detects the damage.
 
-The diffs in `oracle/diffs/` are:
+The slice 003 vectors (`specs/003-findings-and-diff/`, task T005) test the
+new `analyse` fields; every one also carries the 1.1 fields. The vectors
+committed before slice 003 gained them by hand in task T004, each with its
+arithmetic in `hand_derived`:
 
-| File | Brief source | What it tests |
+| Folder | Source | What it tests |
 | --- | --- | --- |
-| `b-vs-c.json` | Section 12; AC-06; section 7. | +3000 ms and 25.00% runtime; zero-baseline metrics. |
-| `b-vs-m.json` | Section 12, M; section 7. | A null shuffle delta with `MISSING_METRIC`. |
+| `shuffle-read-tail` | FND-04; US3 scenario 6. | 12 winners, one reading 300,000,000 against a median of 1,000,000: `SHUFFLE_READ_TAIL`, ratio 300.00. |
+| `shuffle-read-tail-edges` | FND-04; Edge cases. | Four stage attempts: exactly 5 times the median, exactly 268,435,456 bytes and nine winners raise nothing; a median of 0 fires with a null ratio. |
+| `shuffle-read-tail-withheld` | FND-04. | An untimed success, and separately a winner without `Local Bytes Read`: no finding; partial with `UNTIMED_SUCCESS`. |
+| `spill-tails` | FND-02. | Spill on 3 of 6 attempts, one failed: tails over all six measured attempts, medians of 50.5 and 0.5 bytes. |
+| `failed-attempts-cost` | FND-03; US3 scenario 7. | Two failed and two killed attempts, one killed with `Finish Time` 0: `killed_duration_ms` null. |
+| `task-time` | TT-01 to TT-03; US3 scenario 10. | Non-zero GC, fetch wait, shuffle write, CPU, deserialize, serialization and `Getting Result Time`; a negative scheduler-delay formula and a zero duration. |
+| `wall-time` | WT-01 to WT-03. | Gaps between jobs, overlapping stage attempts and tasks, a task starting before the application, and a job with no task. |
+| `wall-time-untimed` | WT-04. | A complete log with an untimed stage attempt, task attempt and job. |
+| `counters-3-5` | CNT-02; US3 scenario 11. | Spark 3.5.10-shaped task ends without either peak: both null with 0 samples. |
+| `p95-twenty` | FND-01. | 20 winners: p95 is the 19th value; a zero read-bytes median gives a null `read_ratio`. |
+| `bad-getting-result-time` | Approved keys (addition). | A negative `Getting Result Time`: `INVALID_RECORD`. |
+| `conflicting-extra-counter` | Clarifications. | A repeat differing only in `Executor CPU Time`: `CONFLICTING_EVENT`, first kept. |
+| `read-bytes-tail` | FND-01. | A `LONG_TASK_TAIL` whose slowest task read 6 times the median bytes. |
+| `memory-spill-b`, `input-bytes-b`, `input-bytes-missing` | For the diff pairs. | B with memory spill 512 on task 7; with 1,000 input bytes per task; with `Bytes Read` removed from task 3. |
+| `settings-b2`, `settings-same-meaning`, `settings-512mb`, `settings-512m`, `settings-malformed-size`, `settings-bare-number` | CMP-07; for the diff pairs. | `settings` with one override applied to both environment updates (`generate.py` `settings(overrides=...)`), so the side stays complete. |
+
+The diffs in `oracle/diffs/` (task T007) each name two vectors, or for
+`fx1-3.5-vs-4.1` two FX1 captures, and give the whole `diff` envelope by hand,
+with each side's result referring to its vector's hand-written expectation.
+Most also give a `--summary` view:
+
+| File | Source | What it tests |
+| --- | --- | --- |
+| `b-vs-c` | Section 12; AC-06; US4 scenarios 1, 10 and 11. | +3000 ms and 25.00% runtime outside every stage; the 958-byte summary example; `--fields` and the usage errors. |
+| `c-vs-b` | US4 scenario 2. | Negative deltas, `-3000` and `-20.00`. |
+| `b-vs-b`, `b-vs-zip` | Edge cases. | A log against itself, and against a ZIP of itself: all zero. |
+| `b-vs-m` | Section 12, M; US4 scenario 4. | `MISSING_METRIC`. |
+| `b-vs-r` | Section 12, R. | Two metric deltas, so two in the summary. |
+| `zero-baseline` | US4 scenario 3. | Memory spill 0 to 512: `ZERO_BASELINE`. |
+| `b-vs-truncated`, `truncated-vs-b` | US4 scenarios 5 and 6; CMP-10. | Inconclusive with `PARTIAL_INPUT`; `--strict` gives the first defect with its side. |
+| `empty-vs-b`, `truncated-vs-two-applications`, `b-vs-missing` | US4 scenario 12; CMP-10, CMP-11. | A fatal baseline stops before the candidate; a fatal candidate wins over a partial baseline; a candidate input error. |
+| `version-changed`, `version-unknown`, `input-changed`, `input-unknown` | US4 scenarios 7 and 8. | The version and input-bytes reasons. |
+| `settings-changed`, `settings-same-meaning`, `settings-mb-vs-m`, `settings-malformed`, `settings-kind-differs`, `settings-null-one-side` | US4 scenario 14; CMP-07; OQ-26. | Settings compared by meaning. |
+| `untimed-intervals` | CMP-04; E3. | `UNTIMED_INTERVALS` on the six wall-time deltas. |
+| `fx1-3.5-vs-4.1` | V06; T007. | The FX1 plain captures: `VERSION_CHANGED` and `INPUT_BYTES_CHANGED`, hand-checked; the rest from the reducer. |
 
 ## Where the numbers come from
 

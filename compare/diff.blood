@@ -1,0 +1,42 @@
+namespace bloodpipe
+
+// The comparison of two frozen sides (brief section 7; spec CMP-01, CMP-08,
+// CMP-09, CMP-12; data-model.md DiffResult). Pure: no file system access.
+// Stage IDs are local to each run, so nothing here relates a baseline stage
+// to a candidate one: each side keeps its own rows and findings.
+
+/// One warning group of a `diff`, with its side.
+@derive(Copy, Eq, std.Show)
+pub struct SideWarning {
+    pub side: Side
+    pub group: WarningGroup
+}
+
+pub struct DiffResult {
+    /// `Complete`, or `Inconclusive` when either side is partial.
+    pub status: Status
+    pub baseline: FrozenSide
+    pub candidate: FrozenSide
+    pub comparability: Comparability
+    /// The 15 deltas in DELTA_KEYS order.
+    pub deltas: Vec<Delta>
+    /// Both sides' groups: baseline first, each in code order (data-model.md
+    /// Orderings, additions); the renderer shows the first 50.
+    pub warnings: Vec<SideWarning>
+}
+
+pub fn compare_sides(move b: FrozenSide, move c: FrozenSide) -> DiffResult fails { ArithOverflow } {
+    let partial = b.status is .Partial || c.status is .Partial
+    let deltas: Vec<Delta> = []
+    for k in 0..DELTA_KEYS.len() {
+        deltas.push(delta_of(b.delta_value(k), c.delta_value(k), partial, untimed_applies(k, b.untimed, c.untimed))?)
+    }
+    let comp = comparability(b.compare_inputs(), c.compare_inputs())
+    let warnings: Vec<SideWarning> = []
+    for g in b.result.warnings { warnings.push(SideWarning { side: .Baseline, group: g }) }
+    for g in c.result.warnings { warnings.push(SideWarning { side: .Candidate, group: g }) }
+    DiffResult {
+        status: if partial { Status.Inconclusive } else { Status.Complete },
+        baseline: b, candidate: c, comparability: comp, deltas, warnings,
+    }
+}

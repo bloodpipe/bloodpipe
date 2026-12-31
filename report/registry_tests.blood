@@ -5,11 +5,11 @@ namespace bloodpipe
 
 test "every code has an effect, an exit and a message" {
     let rows = REGISTRY
-    assert rows.len() == 45
+    assert rows.len() == 57
     for row in rows {
         assert !row.name.is_empty()
         assert row.code.name() == row.name
-        if row.effect is .Fatal | .StderrOnly | .Partial | .Info {
+        if row.effect is .Fatal | .StderrOnly | .Partial | .Info | .Reason | .ChangingReason | .DeltaReason {
             assert !row.message.is_empty()
         }
         if row.effect is .Fatal | .StderrOnly {
@@ -77,4 +77,55 @@ test "registry order puts the located warnings before the end-of-input ones" {
     assert Code.MissingApplicationStart.order() < Code.UnresolvedJob.order()
     assert Code.UnmatchedTaskStart.order() < Code.UntimedSuccess.order()
     assert Code.CorruptArchiveData.order() < Code.InputChanged.order()
+}
+
+// Slice 003 (tasks.md T015; FR-08.9, CMP-11; contracts/registry.md).
+
+test "the comparison and delta reasons and SHUFFLE_READ_TAIL are registered with their effects" {
+    assert REGISTRY[Code.ShuffleReadTail.order()].effect is .Finding
+    for c in [Code.WorkloadUnverified, Code.InputUnknown, Code.VersionUnknown] {
+        assert REGISTRY[c.order()].effect is .Reason
+    }
+    for c in [Code.InputBytesChanged, Code.VersionChanged, Code.SourceChanged, Code.SettingsChanged] {
+        assert REGISTRY[c.order()].effect is .ChangingReason
+    }
+    for c in [Code.PartialInput, Code.MissingMetric, Code.UntimedIntervals, Code.ZeroBaseline] {
+        assert REGISTRY[c.order()].effect is .DeltaReason
+        assert !c.is_partial()
+    }
+    // Delta reasons are listed in precedence order (spec CMP-04).
+    assert Code.PartialInput.order() < Code.MissingMetric.order()
+    assert Code.MissingMetric.order() < Code.UntimedIntervals.order()
+    assert Code.UntimedIntervals.order() < Code.ZeroBaseline.order()
+    assert Code.SettingsChanged.message() == "An allowlisted performance setting differs between the runs."
+    assert Code.UntimedIntervals.message() == "Untimed intervals were left out, so the figure is inexact."
+}
+
+test "the USAGE message names the command whose line was invalid" {
+    assert usage_message(false) == "The command line is not valid. Run 'bloodpipe analyse --help' for usage."
+    assert usage_message(true) == "The command line is not valid. Run 'bloodpipe diff --help' for usage."
+    assert usage_message(false) == Code.Usage.message()
+    for (_, m) in USAGE_MESSAGES {
+        let b = std.bytes.of_str(m)
+        assert b.len() <= 200
+        for c in b {
+            assert c >= 0x20 && c < 0x7F
+            assert c != '/' && c != '\\' && c != '%'
+        }
+    }
+}
+
+test "the diff outcome-to-exit mapping matches data-model.md" {
+    assert exit_for_status(.Complete) == 0
+    assert exit_for_status(.Inconclusive) == 4
+    assert Status.Inconclusive.name() == "inconclusive"
+    assert Side.Baseline.name() == "baseline"
+    assert Side.Candidate.name() == "candidate"
+    assert Side.Input.name() == "input"
+    // An error on either side keeps its own exit.
+    assert Code.TruncatedRecord.error_exit() == 3
+    assert Code.NoUsableEvents.error_exit() == 3
+    assert Code.ResourceLimit.error_exit() == 6
+    assert Code.InternalError.error_exit() == 1
+    assert Code.Usage.error_exit() == 2
 }

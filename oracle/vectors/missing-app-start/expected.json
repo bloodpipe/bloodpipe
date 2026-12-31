@@ -7,7 +7,8 @@
   ],
   "hand_derived": [
     "B without line 1: coverage.records 21.",
-    "--strict gives MISSING_APPLICATION_START."
+    "--strict gives MISSING_APPLICATION_START.",
+    "Slice 003 WT-03: there is no application start, so runtime_ms is null and the six wall-time milliseconds are null; the stage, every task and job 0 are timed, so the three untimed counts are 0."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -22,7 +23,18 @@
         "line": null,
         "count": 1
       }
-    ]
+    ],
+    "result.wall_time": {
+      "stage_covered_ms": null,
+      "outside_stages_ms": null,
+      "busy_ms": null,
+      "idle_ms": null,
+      "job_without_task_ms": null,
+      "no_job_ms": null,
+      "untimed_stage_attempts": 0,
+      "untimed_task_attempts": 0,
+      "untimed_jobs": 0
+    }
   },
   "strict": "MISSING_APPLICATION_START"
 }

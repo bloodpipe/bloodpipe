@@ -1,0 +1,94 @@
+namespace bloodpipe
+
+// Task time (tasks.md T012; spec TT-01 to TT-03; data-model.md
+// TaskTimeAggregate, TaskTime). Expected values are hand computed.
+
+/// A measured attempt with every input, launched at 1000 and finishing at
+/// 2000: run 600, GC 60, fetch wait 30, write 12,000,000 ns, CPU 300,000,000
+/// ns, deserialize 100, serialize 50, Getting Result Time 0.
+priv fn full() -> TaskTimeInput {
+    TaskTimeInput {
+        timed: true, launch: 1000, finish: 2000,
+        run: .Some(600), gc: .Some(60), fetch_wait: .Some(30), write_ns: .Some(12_000_000),
+        cpu_ns: .Some(300_000_000), deser: .Some(100), ser: .Some(50), getting_result: .Some(0),
+    }
+}
+
+test "the four ratios are separate quotients over executor run time" {
+    let a = TaskTimeAgg {}
+    a.add(full())?
+    // GC 60 / 600 = 0.10; fetch wait 30 / 600 = 0.05; write 12 ms / 600 = 0.02;
+    // CPU 300 ms / 600 = 0.50. They are never scaled to a whole.
+    assert a.gc_ratio()? == .Some("0.10")
+    assert a.fetch_wait_ratio()? == .Some("0.05")
+    assert a.shuffle_write_ratio()? == .Some("0.02")
+    assert a.cpu_ratio()? == .Some("0.50")
+}
+
+test "a ratio is null when a measured attempt lacks its numerator or run time" {
+    let a = TaskTimeAgg {}
+    a.add(full())?
+    a.add(TaskTimeInput { gc: .None, ..full() })?
+    assert a.gc_ratio()?.is_none()
+    assert a.fetch_wait_ratio()? == .Some("0.05")
+    let b = TaskTimeAgg {}
+    b.add(full())?
+    b.add(TaskTimeInput { run: .None, ..full() })?
+    assert b.gc_ratio()?.is_none()
+    assert b.cpu_ratio()?.is_none()
+}
+
+test "with no measured attempt or a zero denominator every ratio is null" {
+    let none = TaskTimeAgg {}
+    assert none.gc_ratio()?.is_none()
+    assert none.scheduler_delay().is_none()
+    let zero = TaskTimeAgg {}
+    zero.add(TaskTimeInput { run: .Some(0), ..full() })?
+    assert zero.gc_ratio()?.is_none()
+    assert zero.cpu_ratio()?.is_none()
+}
+
+test "the scheduler delay follows Spark's formula" {
+    // Getting Result Time 0: g = 0; delay = 1000 - 600 - 100 - 50 = 250.
+    assert scheduler_delay_of(full())? == .Some(Sum.of(250))
+    // Getting Result Time 1900 (positive): g = 2000 - 1900 = 100; delay 150.
+    assert scheduler_delay_of(TaskTimeInput { getting_result: .Some(1900), ..full() })? == .Some(Sum.of(150))
+    // Getting Result Time above Finish Time: g = 2000 - 2100 = -100; delay 350.
+    assert scheduler_delay_of(TaskTimeInput { getting_result: .Some(2100), ..full() })? == .Some(Sum.of(350))
+    // A negative formula is clamped to 0: run 990 gives 1000 - 990 - 150 < 0.
+    assert scheduler_delay_of(TaskTimeInput { run: .Some(990), ..full() })? == .Some(Sum.zero())
+    // Zero duration contributes 0, whatever the other inputs.
+    assert scheduler_delay_of(TaskTimeInput { launch: 2000, ..full() })? == .Some(Sum.zero())
+    // An untimed attempt, or one lacking an input, has no delay.
+    assert scheduler_delay_of(TaskTimeInput { timed: false, ..full() })?.is_none()
+    assert scheduler_delay_of(TaskTimeInput { deser: .None, ..full() })?.is_none()
+    assert scheduler_delay_of(TaskTimeInput { getting_result: .None, ..full() })?.is_none()
+}
+
+test "the summed scheduler delay is null unless every measured attempt has its inputs" {
+    let a = TaskTimeAgg {}
+    a.add(full())?
+    a.add(TaskTimeInput { getting_result: .Some(1900), ..full() })?
+    assert a.scheduler_delay() == .Some(Sum.of(400))
+    a.add(TaskTimeInput { timed: false, ..full() })?
+    assert a.scheduler_delay().is_none()
+    let b = TaskTimeAgg {}
+    b.add(full())?
+    b.add(TaskTimeInput { ser: .None, ..full() })?
+    assert b.scheduler_delay().is_none()
+}
+
+test "u64 maxima give an exact value or ArithOverflow" {
+    let big = TaskTimeInput {
+        timed: true, launch: 0, finish: std.u64.MAX,
+        run: .Some(std.u64.MAX), gc: .Some(std.u64.MAX), fetch_wait: .Some(std.u64.MAX),
+        write_ns: .Some(std.u64.MAX), cpu_ns: .Some(std.u64.MAX), deser: .Some(0), ser: .Some(0),
+        getting_result: .Some(0),
+    }
+    let a = TaskTimeAgg {}
+    a.add(big)?
+    a.add(big)?
+    assert a.gc_ratio()? == .Some("1.00")
+    assert a.cpu_ratio()? == .Some("0.00")
+    assert a.scheduler_delay() == .Some(Sum.zero())
+}

@@ -1,0 +1,19 @@
+{
+  "name": "truncated-vs-two-applications",
+  "baseline": "truncated-last",
+  "candidate": "two-applications",
+  "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts.",
+  "brief_states": [
+    "Slice 003 spec US4 scenario 12 and CMP-10: a fatal candidate wins over a partial baseline (brief section 5)."
+  ],
+  "hand_derived": [
+    "Tolerant: the baseline is partial (TRUNCATED_RECORD) and kept; the candidate ends with MULTIPLE_APPLICATIONS, so the error is the candidate's, exit 3.",
+    "--strict: the baseline's TRUNCATED_RECORD ends the run first, with side baseline."
+  ],
+  "error": "MULTIPLE_APPLICATIONS",
+  "side": "candidate",
+  "strict": {
+    "error": "TRUNCATED_RECORD",
+    "side": "baseline"
+  }
+}

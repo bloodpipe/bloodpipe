@@ -24,7 +24,7 @@ test "--help lists analyse and marks the five unavailable commands" {
         assert r.out.contains("  bloodpipe --version\n")
         assert r.out.contains("  bloodpipe --help\n")
         assert r.out.contains("  bloodpipe analyse [--json] [--top N] [--summary | --fields NAME[,NAME...]] [--strict] [--] PATH\n")
-        for name in ["api", "serve", "diff", "check", "tui"] {
+        for name in ["api", "serve", "check", "tui"] {
             assert r.out.contains("  bloodpipe $name  (not available in this build)\n")
         }
         assert r.out.contains("Exit codes:")
@@ -71,7 +71,7 @@ test "unknown commands and options exit 2 without echoing the argument" {
 
 test "commands this build lacks exit 2 with the CLI-04 message" {
     provide { std.sys.Host } {
-        for name in ["api", "serve", "diff", "check", "tui"] {
+        for name in ["api", "serve", "check", "tui"] {
             let r = call([name.clone(), "a"])
             assert r.code == 2
             assert r.out == ""

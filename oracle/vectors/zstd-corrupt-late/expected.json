@@ -1,0 +1,27 @@
+{
+  "vector": "zstd-corrupt-late",
+  "events": "events.zstd",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec COD-04 (V05): damage after useful events stops replay at the last LF before the detection point and marks the report partial with CORRUPT_STREAM_DATA at the segment, null line."
+  ],
+  "hand_derived": [
+    "A complete frame holding all of B, then a frame whose first raw block (not last) holds the first 44 bytes of a job start and whose second block has the reserved type 3. The partial text after the last LF is dropped uncounted.",
+    "All 22 lines of B are replayed, so every value is B's.",
+    "--strict gives CORRUPT_STREAM_DATA."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "warnings": [
+      {
+        "code": "CORRUPT_STREAM_DATA",
+        "side": "input",
+        "segment": 1,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CORRUPT_STREAM_DATA"
+}

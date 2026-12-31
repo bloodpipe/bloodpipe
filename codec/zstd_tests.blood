@@ -1,0 +1,140 @@
+namespace bloodpipe
+
+// Zstandard (task T026; spec COD-02, COD-07, COD-10; ADR 0003). Expected
+// values come from the 31 spike vectors' expected.tsv (the reference tool and
+// the independent frame walker, task T004) and from the synthetic vectors of
+// tests/codec/make_vectors.py (task T002), never from Bloodpipe.
+
+priv struct SpikeRow {
+    name: str
+    fault: str
+    decoded: u64
+    sha256: str
+    verified: u64
+}
+
+priv fn spike_rows() -> Vec<SpikeRow> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let text = std.sys.Fs.read_text("codec/vectors/zstd/expected.tsv")?
+    let rows: Vec<SpikeRow> = []
+    for line in text.lines() {
+        if line.is_empty() || line.starts_with("#") { continue }
+        let c = line.split("\t")
+        rows.push(SpikeRow { name: c[0].clone(), fault: c[1].clone(), decoded: std.num.parse_u64(c[3])?, sha256: c[4].clone(), verified: std.num.parse_u64(c[5])? })
+    }
+    rows
+}
+
+/// Decodes a spike vector through `ZstdStream`; answers its detailed fault,
+/// bytes and verified count.
+priv fn zstd_run(data: [u8], chunk: u64, budget: u64) -> (Option<ZstdFault>, Vec<u8>, u64) {
+    let s = ZstdStream.new(budget, 67_108_864)
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    let step = std.num.max(chunk, 1)
+    let f: Option<CodecFault> = .None
+    while at < data.len() && f.is_none() {
+        let end = std.num.min(at + step, data.len())
+        f = s.push(data[at..end], { piece => out.append_copy(piece.to_vec()) })
+        at = end
+    }
+    if f.is_none() { f = s.finish({ piece => out.append_copy(piece.to_vec()) }) }
+    let _ = f
+    (s.detail, out, s.verified)
+}
+
+priv fn fault_name(f: Option<ZstdFault>) -> str {
+    match f {
+        .None => "null",
+        .Some(x) => {
+            let full = std.text.show(x)
+            let dot = full.find(".") ?? 0
+            let tail: view str = full[dot + 1..full.len()]
+            tail.to_owned()
+        },
+    }
+}
+
+priv fn fault_allowed(f: Option<ZstdFault>, want: str) -> bool {
+    let name = fault_name(f)
+    for alt in want.split("|") {
+        if alt == name { return true }
+        // A corruption the decoder cannot see (no checksum) may decode clean.
+        if alt == "undetected" && f.is_none() { return true }
+    }
+    false
+}
+
+test "the 31 spike vectors give their recorded fault, bytes and verified prefix" {
+    provide { std.sys.Host } {
+        let rows = spike_rows()?
+        assert rows.len() == 31
+        for row in rows {
+            let data = std.sys.Fs.read("codec/vectors/zstd/${row.name}.zst")?
+            for chunk in [1u64, 7, 4096, 65_536, 1_048_576] {
+                let (f, out, verified) = zstd_run(data.view_of(), chunk, 68_719_476_736)
+                assert fault_allowed(f, row.fault)
+                if row.fault == "null" {
+                    assert out.len() == row.decoded
+                    assert sha256_hex(out.view_of()) == row.sha256
+                    assert verified == row.decoded
+                } else if !row.fault.contains("undetected") {
+                    assert verified == row.verified
+                    assert out.len() >= verified
+                }
+            }
+        }
+    }
+}
+
+test "every split from 1 to 199 bytes gives the same fault, bytes and verified count" {
+    provide { std.sys.Host } {
+        for name in ["jni-tiny", "cut-mid-frame-header", "multi-bad-checksum", "skip-mid"] {
+            let data = std.sys.Fs.read("codec/vectors/zstd/$name.zst")?
+            let want = zstd_run(data.view_of(), data.len(), 68_719_476_736)
+            for chunk in 1..200 {
+                let got = zstd_run(data.view_of(), chunk, 68_719_476_736)
+                assert got.0 == want.0 && got.1 == want.1 && got.2 == want.2
+            }
+        }
+    }
+}
+
+test "the synthetic Zstandard vectors decode to their expected class and bytes" {
+    provide { std.sys.Host } {
+        for chunk in [1u64, 2, 3, 7, 64, 199, 4096, 65_536, 1_048_576] {
+            let problems = check_vectors("zstd", chunk)?
+            assert problems == []
+        }
+    }
+}
+
+test "a window above 64 MiB and a 1 TiB declared size are refused before allocation" {
+    provide { std.sys.Host } {
+        let big = std.sys.Fs.read("codec/vectors/zstd/window-128mib.zst")?
+        let (f, out, _) = zstd_run(big.view_of(), 4096, 68_719_476_736)
+        assert f == .Some(ZstdFault.WindowTooLarge) && out.is_empty()
+        let tib = std.sys.Fs.read("codec/vectors/zstd/syn-declared-1tib.zst")?
+        let (g, out2, _) = zstd_run(tib.view_of(), 4096, 68_719_476_736)
+        assert (g == .Some(ZstdFault.WindowTooLarge) || g == .Some(ZstdFault.OutputLimit)) && out2.is_empty()
+        assert fault_disposition(.Some(zstd_codec_fault(g ?? .Io, 100))) == FaultDisposition.Refuse(.ResourceLimit)
+    }
+}
+
+test "a dictionary frame is unsupported" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("codec/vectors/zstd/syn-dictionary.zst")?
+        let (f, _, _) = zstd_run(data.view_of(), 4096, 68_719_476_736)
+        assert f == .Some(ZstdFault.NeedsDictionary)
+    }
+}
+
+test "one budget shared across two streams stops the second at the remainder" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("codec/vectors/zstd/jni-tiny.zst")?
+        let (f1, first, _) = zstd_run(data.view_of(), 4096, 50_000)
+        assert f1.is_none() && first.len() == 35_382
+        let (f2, second, _) = zstd_run(data.view_of(), 4096, 50_000 - first.len())
+        assert f2 == .Some(ZstdFault.OutputLimit)
+        assert second.len() <= 50_000 - first.len()
+    }
+}

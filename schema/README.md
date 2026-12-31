@@ -1,7 +1,17 @@
 # Published JSON schema
 
-`report-1.1.schema.json` is the JSON Schema 2020-12 for every document this
-build emits: the `analyse` and `diff` envelopes of schema version 1.1, in the
+`report-1.2.schema.json` is the JSON Schema 2020-12 for every document this
+build emits: the `analyse` and `diff` envelopes of schema version 1.2, in the
+full, `--summary` and `--fields` views, and every error variant. It is
+`report-1.1.schema.json` with slice 002's changes
+(`specs/002-rolling-and-compressed/contracts/cli.md`, spec SRC-03):
+`source.family` an enum of `spark`, `databricks_classic` and `emr`,
+`source.segments` an integer from 1 to 10,000, `source.compacted` a boolean,
+and `schema_version` 1.2. `tests/contract/test_schema.py` fails unless 1.2
+differs from 1.1 in exactly these places. Bloodpipe emits 1.2.
+
+`report-1.1.schema.json` is the JSON Schema 2020-12 for the documents of
+schema version 1.1, published by slice 003: the `analyse` and `diff` envelopes, in the
 full, `--summary` and `--fields` views, and every error variant (slice 003
 spec FR-08.8). It is `report-1.0.schema.json` with the changes of
 `specs/003-findings-and-diff/contracts/schema-1.1.md` applied: `command`
@@ -20,16 +30,22 @@ describes a 1.0 producer exactly. It is a copy of
 
 **Version number (escalation E2).** Slices 002 and 003 both add optional
 fields, and whichever merges second takes the next minor version
-(`docs/plan.md`, coordination notes). This file is 1.1 because slice 003 is
-being merged first; if slice 002 merges first with 1.1, these changes become
-1.2 and are applied on top of its schema, and only `schema_version` changes
-in the oracle's expectations.
+(`docs/plan.md`, coordination notes). Slice 003 merged first with 1.1, so
+slice 002's changes are 1.2, applied on top of 1.1; only `schema_version`
+changed in the oracle's expectations. The 1.1 fixtures stay as published and
+validate against 1.1; the test also validates each with `schema_version` 1.2
+against 1.2.
 
 ## Fixtures
 
 The documents in `fixtures/` are the 1.0 fixtures, validated against the 1.0
 schema; those in `fixtures/1.1/` are the 1.1 fixtures, validated against the
-1.1 schema. All are built from the contracts and the oracle's hand-written
+1.1 schema; those in `fixtures/1.2/` are slice 002's 1.2 error fixtures, one
+per new error code and per new partial warning code under `--strict`, plus
+`UNSUPPORTED_CODEC`, `UNSUPPORTED_INPUT` and `UNSUPPORTED_LAYOUT`, whose
+messages slice 002 changed (contracts/registry.md),
+validated against the 1.2 schema. Any other `analyse` error under 1.2 is its
+1.0 fixture with `schema_version` 1.2. All are built from the contracts and the oracle's hand-written
 expectations, never from Bloodpipe output.
 
 The 1.1 fixtures are listed in this table:
@@ -55,7 +71,7 @@ The 1.0 fixtures are listed in this table:
 | --- | --- |
 | `analyse-idle.json` | Brief section 6's idle report in compact form, with the accepted fields of 30 December 2026: `settings` all null, `tasks.speculative` 0 and `unmeasured_attempts` 0 (the oracle's hand-written `idle` expectation). |
 | `analyse-summary-baseline-b.json` | `contracts/examples/summary-baseline-b.json`. |
-| `error-<CODE>.json` | One per error code of `contracts/registry.md`, with its fixed message. |
+| `error-<CODE>.json` | One per error code of `contracts/registry.md` (and slice 002's `contracts/registry.md`), with its fixed message. |
 | `error-strict-<CODE>.json` | One per partial-marking warning code: the `--strict` rejection, with the warning's meaning as its message. |
 
 ## Version rules

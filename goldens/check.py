@@ -131,6 +131,13 @@ def stage(man):
         import make_cases  # noqa: E402  (regenerates the input; its bytes are checked below)
         if any(not os.path.exists(os.path.join(REPO, e["source"])) for e in man["staged_log_directory"]):
             make_cases.generate([man["input_id"]])
+    if man["family"] == "set":
+        # Slice 002's set inputs (tests/api/make_set_cases.py) are rebuilt from
+        # committed captures the same way; their bytes are checked below.
+        sys.path.insert(0, os.path.join(REPO, "tests", "api"))
+        import make_set_cases  # noqa: E402
+        if any(not os.path.exists(os.path.join(REPO, e["source"])) for e in man["staged_log_directory"]):
+            make_set_cases.generate({man["input_id"]})
     for e in man["staged_log_directory"]:
         src = os.path.join(REPO, e["source"])
         if not os.path.exists(src):

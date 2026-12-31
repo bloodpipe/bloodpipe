@@ -1,0 +1,12 @@
+{
+  "vector": "dbc-repeated-number",
+  "events": "logs",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec VEN-04: two parts with one Rollover Number give DUPLICATE_SEGMENT."
+  ],
+  "hand_derived": [
+    "The 10-00 and 11-00 parts both carry number 0."
+  ],
+  "error": "DUPLICATE_SEGMENT"
+}

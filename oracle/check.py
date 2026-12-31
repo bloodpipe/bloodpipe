@@ -71,7 +71,7 @@ VECTORS = os.path.join(HERE, "vectors")
 DIFFS = os.path.join(HERE, "diffs")
 CONTRACTS = os.path.join(ROOT, "specs", "001-analyse-plain-log", "contracts")
 CONTRACTS_003 = os.path.join(ROOT, "specs", "003-findings-and-diff", "contracts")
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = "1.2"
 
 
 def load(path):
@@ -187,8 +187,7 @@ def view_expectation(name, view, tolerant, folder):
     if "error" in view:
         return error_expectation(view["error"])
     if "expect_file" in view:
-        with open(os.path.join(folder, view["expect_file"]), encoding="utf-8") as f:
-            return json.load(f)
+        return load_expect_file(os.path.join(folder, view["expect_file"]))
     if view.get("same_as_tolerant"):
         return patch(copy.deepcopy(tolerant), view, name)
     raise ValueError("%s: view without an expectation" % name)
@@ -340,9 +339,30 @@ def diff_tolerant(name, spec):
     if "expect" in spec:
         return expand(copy.deepcopy(spec["expect"]), name)
     if "expect_file" in spec:
-        with open(os.path.join(DIFFS, spec["expect_file"]), encoding="utf-8") as f:
-            return json.load(f)
+        return load_expect_file(os.path.join(DIFFS, spec["expect_file"]))
     raise ValueError("%s: a pair needs expect, expect_file or error" % name)
+
+
+def example_003(path):
+    """Slice 003's published contract example as this build prints it: the
+    example declares schema 1.1, and slice 002's renumbering to 1.2 changes
+    only `schema_version` (docs/plan.md coordination notes). Answers the
+    bytes."""
+    with open(path, "rb") as f:
+        text = f.read()
+    for old in (b'"schema_version":"1.1"', b'"schema_version": "1.1"'):
+        if old in text:
+            return text.replace(old, old.replace(b"1.1", SCHEMA_VERSION.encode("ascii")), 1)
+    raise ValueError("%s: slice 003's examples are schema 1.1" % os.path.basename(path))
+
+
+def load_expect_file(path):
+    """An expectation file; slice 003's contract examples through example_003."""
+    path = os.path.normpath(path)
+    if path.startswith(CONTRACTS_003 + os.sep):
+        return json.loads(example_003(path))
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def diff_view_expectation(name, view, tolerant):
@@ -351,8 +371,7 @@ def diff_view_expectation(name, view, tolerant):
     if "error" in view:
         return diff_error_expectation(view["error"], view.get("side"))
     if "expect_file" in view:
-        with open(os.path.join(DIFFS, view["expect_file"]), encoding="utf-8") as f:
-            return json.load(f)
+        return load_expect_file(os.path.join(DIFFS, view["expect_file"]))
     if "expect" in view:
         return expand(copy.deepcopy(view["expect"]), name)
     if view.get("same_as_tolerant"):
@@ -404,9 +423,9 @@ def check_diff(name, schema=None):
         if code != run["exit"]:
             problems.append("exit: expected %d, got %d" % (run["exit"], code))
         if "expect_file" in run and document is not None:
-            with open(run["expect_file"], "rb") as f:
-                if (reduce.dumps(document) + "\n").encode("utf-8") != f.read():
-                    problems.append("stdout differs from %s byte for byte" % os.path.basename(run["expect_file"]))
+            want = example_003(run["expect_file"]) if run["expect_file"].startswith(CONTRACTS_003 + os.sep) else open(run["expect_file"], "rb").read()
+            if (reduce.dumps(document) + "\n").encode("utf-8") != want:
+                problems.append("stdout differs from %s byte for byte" % os.path.basename(run["expect_file"]))
         out.append((run["label"], problems))
     return out
 
@@ -465,8 +484,7 @@ def check_contract_examples():
     for filename in sorted(os.listdir(folder)):
         if not filename.endswith(".json") or "summary" in filename:
             continue
-        with open(os.path.join(folder, filename), "rb") as f:
-            text = f.read()
+        text = example_003(os.path.join(folder, filename))
         example = json.loads(text)
         code, side = example["error"]["code"], example["error"]["side"]
         produced = (reduce.dumps(reduce.diff_error(code, side)) + "\n").encode("utf-8")
@@ -553,11 +571,11 @@ def self_tests():
 
 
 def load_schema():
-    """The published 1.1 schema (slice 003 T061), which every expectation now targets."""
+    """The published 1.2 schema (slice 003 T061 for 1.1; slice 002 renumbered it 1.2), which every expectation now targets."""
     import jsonschema  # only with --schema; not needed for the ordinary run
-    path = os.path.join(ROOT, "schema", "report-1.1.schema.json")
+    path = os.path.join(ROOT, "schema", "report-1.2.schema.json")
     if not os.path.exists(path):
-        raise SystemExit("--schema needs schema/report-1.1.schema.json (slice 003 task T061)")
+        raise SystemExit("--schema needs schema/report-1.2.schema.json")
     return jsonschema.Draft202012Validator(load(path))
 
 

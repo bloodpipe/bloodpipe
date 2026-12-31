@@ -203,10 +203,11 @@ jobs:
           block = re.search(r"```json\n(.*?)\n```", brief[brief.index("## 6. JSON v1"):], re.S).group(1)
           want = json.loads(block)
           got = json.loads(open(sys.argv[1], encoding="utf-8").read())
-          # Schema 1.1 (slice 003) adds four result keys after `findings`;
-          # the rest is brief section 6 exactly, key order included.
+          # Schema 1.1 (slice 003) adds four result keys after `findings`, and
+          # 1.2 (slice 002) changes only the source's types, not the idle
+          # values; the rest is brief section 6 exactly, key order included.
           added = [got["result"].pop(k) for k in ("wall_time", "task_time", "counters", "counter_samples")]
-          assert got.pop("schema_version") == "1.1"
+          assert got.pop("schema_version") == "1.2"
           want.pop("schema_version")
           assert json.dumps(got) == json.dumps(want), "idle report differs from brief section 6:\n%s\n%s" % (got, want)
           print("ok: equals brief section 6 apart from schema 1.1's additions")

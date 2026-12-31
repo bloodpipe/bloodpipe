@@ -1,6 +1,7 @@
 namespace bloodpipe
 
-// Sniffing (tasks.md T066; IN-02, IN-08; research R4).
+// Sniffing (tasks.md T066; IN-02, IN-08; research R4), and slice 002's codec
+// selection by signature (task T040; 002 spec COD-01, COD-06, COD-09).
 
 priv fn sniff_all(name: str, data: [u8], member: bool) -> SniffVerdict {
     let s = Sniffer.new(name, member)
@@ -14,22 +15,56 @@ priv fn sniff_bytewise(name: str, data: [u8]) -> SniffVerdict {
     s.finish()
 }
 
-test "codec signatures are UNSUPPORTED_CODEC, also after a byte order mark" {
-    let sigs: Vec<Vec<u8>> = [[0x28, 0xB5, 0x2F, 0xFD, 1], [0x1F, 0x8B, 8], b"LZ4Block....", [0x82, 0x53, 0x4E, 0x41, 0x50, 0x50, 0x59, 0x00, 1], [0x5A, 0x56, 0]]
-    for sig in sigs {
-        assert sniff_all("log", sig.view_of(), false) == SniffVerdict.Refuse(.UnsupportedCodec)
-        let bom: Vec<u8> = [0xEF, 0xBB, 0xBF]
-        bom.append_copy(sig.clone())
-        assert sniff_all("log", bom.view_of(), false) == SniffVerdict.Refuse(.UnsupportedCodec)
-    }
+priv fn sniff_decoded(data: [u8]) -> SniffVerdict {
+    let s = Sniffer.with_mode("x", .Decoded)
+    let _ = s.feed(data)
+    s.finish()
 }
 
-test "a codec suffix on plain content conflicts, and with a matching signature is a codec" {
+test "a codec signature selects its decoder, whatever the name, unless the codec is off" {
+    let sigs: Vec<Vec<u8>> = [[0x28, 0xB5, 0x2F, 0xFD, 1], [0x50, 0x2A, 0x4D, 0x18, 0], [0x1F, 0x8B, 8], b"LZ4Block....", [0x82, 0x53, 0x4E, 0x41, 0x50, 0x50, 0x59, 0x00, 1], [0x5A, 0x56, 0]]
+    let codecs: Vec<Codec> = [.Zstd, .Zstd, .Gzip, .Lz4, .Snappy, .Lzf]
+    for k in 0..sigs.len() {
+        let want = if codec_enabled(codecs[k]) { SniffVerdict.Decode(codecs[k]) } else { SniffVerdict.Refuse(.UnsupportedCodec) }
+        assert sniff_all("log", sigs[k].view_of(), false) == want
+        assert sniff_all("log", sigs[k].view_of(), true) == want
+        assert sniff_bytewise("log", sigs[k].view_of()) == want
+    }
+    assert codec_enabled(.Zstd) && codec_enabled(.Gzip) && codec_enabled(.Plain)
+}
+
+test "a codec signature after a byte order mark is still refused" {
+    let bom: Vec<u8> = [0xEF, 0xBB, 0xBF, 0x28, 0xB5, 0x2F, 0xFD, 1]
+    assert sniff_all("log", bom.view_of(), false) == SniffVerdict.Refuse(.UnsupportedCodec)
+}
+
+test "a codec suffix on plain content or on another codec's stream conflicts" {
     let plain = std.bytes.of_str("{\"Event\":\"x\"}\n")
-    for name in ["x.zstd", "x.zst", "x.lz4", "x.lzf", "x.snappy", "x.gz"] {
+    for name in ["x.zstd", "x.zst", "x.lz4", "x.lzf", "x.snappy", "x.gz", "x.zstd.inprogress", "events_1_a.zstd.compact"] {
         assert sniff_all(name, plain.view_of(), false) == SniffVerdict.Refuse(.CodecConflict)
     }
-    assert sniff_all("x.zst", [0x28, 0xB5, 0x2F, 0xFD, 0], false) == SniffVerdict.Refuse(.UnsupportedCodec)
+    assert sniff_all("x.zst", [0x28, 0xB5, 0x2F, 0xFD, 0], false) == SniffVerdict.Decode(.Zstd)
+    assert sniff_all("x.lz4", [0x28, 0xB5, 0x2F, 0xFD, 0], false) == SniffVerdict.Refuse(.CodecConflict)
+    assert sniff_all("x.gz", [0x28, 0xB5, 0x2F, 0xFD, 0], false) == SniffVerdict.Refuse(.CodecConflict)
+    assert sniff_all("x.json", plain.view_of(), false) == SniffVerdict.Replay
+    assert sniff_all("x", [0x28, 0xB5, 0x2F, 0xFD, 0], false) == SniffVerdict.Decode(.Zstd)
+}
+
+test "an empty or signature-prefix file named for a codec is that codec, truncated" {
+    assert sniff_all("x.zstd", [], false) == SniffVerdict.Decode(.Zstd)
+    assert sniff_all("x.zstd", [0x28, 0xB5], false) == SniffVerdict.Decode(.Zstd)
+    assert sniff_all("x.gz", [0x1F], false) == SniffVerdict.Decode(.Gzip)
+    assert sniff_all("x.zstd", [0x28, 0xB6], false) == SniffVerdict.Refuse(.CodecConflict)
+    assert sniff_all("x.zstd", std.bytes.of_str("{}\n").view_of(), false) == SniffVerdict.Refuse(.CodecConflict)
+    assert sniff_all("x", [], false) == SniffVerdict.Replay
+}
+
+test "decoded content holding an archive or another codec is refused" {
+    assert sniff_decoded([0x50, 0x4B, 3, 4, 0]) == SniffVerdict.Refuse(.NestedArchive)
+    assert sniff_decoded([0x28, 0xB5, 0x2F, 0xFD, 0]) == SniffVerdict.Refuse(.UnsupportedCodec)
+    assert sniff_decoded([0x1F, 0x8B, 8]) == SniffVerdict.Refuse(.UnsupportedCodec)
+    assert sniff_decoded(std.bytes.of_str("[{}]").view_of()) == SniffVerdict.Refuse(.UnsupportedFormat)
+    assert sniff_decoded(std.bytes.of_str("{\"a\":1}\n").view_of()) == SniffVerdict.Replay
 }
 
 test "arrays and pretty-printed documents are UNSUPPORTED_FORMAT" {

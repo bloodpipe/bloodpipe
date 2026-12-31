@@ -15,7 +15,7 @@
     "Task time: ratios 0 over 2001 are 0.00; run equals duration, so the scheduler delay is 0. Counters all 0 with 2 samples."
   ],
   "expect": {
-    "schema_version": "1.1",
+    "schema_version": "1.2",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",

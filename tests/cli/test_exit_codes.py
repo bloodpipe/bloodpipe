@@ -7,10 +7,19 @@ to a run on the largest ceiling input (a smoke test; the deterministic
 interrupt test is in cli/run_tests.blood) gives exit 130 with empty stdout or
 a normal finish, and never leaves a bloodpipe-* directory; and no run exits
 101, Blood's default overflow trap.
+
+Slice 002 (T071; spec SO-13; V07): SIGINT and SIGTERM smoke runs on a
+200-segment rolling set and on a Zstandard file give the same outcomes and
+leave no scratch directory (the whole run can end before the signal lands;
+cli/run_tests.blood injects a signal mid-read, deterministically, for plain
+and Zstandard multi-segment reads); a broken pipe on a rolling
+input exits 1; and every slice 002 vector that is refused exits with its
+code's row in contracts/registry.md.
 """
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -118,7 +127,7 @@ def main():
         r = run(["diff"] + args)
         suite.equal("diff %s exits 2" % args[1:2], r.code, 2)
         suite.equal("diff %s gives the diff USAGE envelope" % args[1:2], r.out,
-                    open(os.path.join(harness.CONTRACTS_003, "examples", "diff-usage.json"), "rb").read())
+                    harness.example_003("diff-usage.json"))
     r = run(["diff", "--fields", "deltas", b, c])
     suite.check("diff --fields without --json exits 2 on stderr",
                 (r.code, r.out) == (2, b"") and r.err.endswith(b"Run 'bloodpipe diff --help' for usage.\n"), r)
@@ -152,9 +161,85 @@ def main():
         suite.check("diff interrupt smoke: a normal finish", p.returncode == 0, p.returncode)
     print("test_exit_codes: diff SIGINT smoke run exited %d" % p.returncode)
     suite.equal("no scratch directory left after diff", [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])
+    slice002(suite, codes, out, tmp, big, env)
     suite.check("no run exits 101", 101 not in codes, codes)
     shutil.rmtree(out, ignore_errors=True)
     return suite.finish()
+
+
+def registry_exits():
+    """{code: exit} from 001a's contracts/registry.md, which slice 002 extends."""
+    out = {}
+    with open(os.path.join(harness.CONTRACTS, "registry.md"), encoding="utf-8") as f:
+        for line in f:
+            m = re.match(r"\| `([A-Z_]+)` \| (\d+) \|", line)
+            if m:
+                out[m.group(1)] = int(m.group(2))
+    return out
+
+
+def interrupted(suite, codes, label, args, env, tmp, sig):
+    p = subprocess.Popen([harness.binary(), "analyse", "--json"] + args, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    time.sleep(0.05)
+    p.send_signal(sig)
+    sout, serr = p.communicate(timeout=300)
+    codes.append(p.returncode)
+    if p.returncode == 130:
+        suite.equal("%s: no stdout" % label, sout, b"")
+        suite.equal("%s: stderr" % label, serr, b"bloodpipe: INTERRUPTED: Interrupted; no report was written.\n")
+    else:
+        suite.check("%s: a normal finish" % label, p.returncode in (0, 4) and json.loads(sout)["status"] != "error",
+                    p.returncode)
+    print("test_exit_codes: %s exited %d" % (label, p.returncode))
+    suite.equal("%s: no scratch directory left" % label, [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])
+
+
+def slice002(suite, codes, out, tmp, big, env):
+    from compression import zstd
+
+    with open(big, "rb") as f:
+        data = f.read()
+    lines = data.splitlines(keepends=True)
+    rolling = os.path.join(out, "eventlog_v2_app-interrupt")
+    os.makedirs(rolling)
+    step = -(-len(lines) // 200)
+    for k in range(200):
+        with open(os.path.join(rolling, "events_%d_app-interrupt" % (k + 1)), "wb") as f:
+            f.write(b"".join(lines[k * step:(k + 1) * step]))
+    open(os.path.join(rolling, "appstatus_app-interrupt"), "wb").close()
+    packed = os.path.join(out, "stages-at.jsonl.zstd")
+    with open(packed, "wb") as f:
+        f.write(zstd.compress(data))
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        interrupted(suite, codes, "%s on a 200-segment set" % sig.name, [rolling], env, tmp, sig)
+        interrupted(suite, codes, "%s on a Zstandard file" % sig.name, [packed], env, tmp, sig)
+    read, write = os.pipe()
+    os.close(read)
+    proc = subprocess.run([harness.binary(), "analyse", "--json", harness.vector_input("rolling-b3")],
+                          stdin=subprocess.DEVNULL, stdout=write, stderr=subprocess.PIPE, env=harness.base_env())
+    os.close(write)
+    codes.append(proc.returncode)
+    suite.equal("a rolling input to a closed stdout pipe exits 1", proc.returncode, 1)
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "inputs"))
+    from test_rolling import ROLLING  # noqa: E402
+    from test_codecs import CODEC_VECTORS  # noqa: E402
+    from test_vendor import VENDOR  # noqa: E402
+    exits, seen = registry_exits(), set()
+    for name in ROLLING + CODEC_VECTORS + VENDOR:
+        want = harness.expectation(name)
+        if want["status"] != "error":
+            continue
+        code = want["error"]["code"]
+        seen.add(code)
+        r = harness.run(["analyse", "--json", "--", harness.vector_input(name)])
+        codes.append(r.code)
+        suite.equal("%s (%s) exits as its registry row" % (name, code), r.code, exits[code])
+    print("test_exit_codes: slice 002 refusals checked: %s" % ", ".join(sorted(seen)))
+    # UNSAFE_DIRECTORY_ENTRY needs a symlink or FIFO made at run time; its
+    # exit 3 is checked by tests/inputs/test_rolling.py.
+    for code in ("DUPLICATE_SEGMENT", "AMBIGUOUS_ORDER", "CORRUPT_STREAM"):
+        suite.check("slice 002's %s is triggered by a vector" % code, code in seen, sorted(seen))
 
 
 if __name__ == "__main__":

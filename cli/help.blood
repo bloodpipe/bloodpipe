@@ -23,6 +23,26 @@ pub fn root_help() -> str {
     s
 }
 
+/// Slice 002's PATH paragraph (contracts/cli.md "Help"): only the codecs
+/// this build decodes are named (spec COD-06).
+pub fn path_help() -> str {
+    let names: Vec<str> = ["plain"]
+    let codecs: Vec<(Codec, str)> = [(.Zstd, "Zstandard"), (.Gzip, "gzip"), (.Lz4, "LZ4"), (.Snappy, "Snappy"), (.Lzf, "LZF")]
+    for (c, n) in codecs {
+        if codec_enabled(c) { names.push(n.clone()) }
+    }
+    let list = ""
+    for k in 0..names.len() {
+        if k > 0 { list.push(if k + 1 == names.len() { " or " } else { ", " }) }
+        list.push(names[k])
+    }
+    let s = "PATH is one event log: a file ($list),\n"
+    s.push("a Spark rolling directory, a Databricks rollover directory, or a ZIP holding\n")
+    s.push("one of these. Give the directory of one application attempt, not a directory\n")
+    s.push("of many.\n\n")
+    s
+}
+
 /// The `analyse --help` text.
 pub fn analyse_help() -> str {
     let s = "Usage: $ANALYSE_SYNOPSIS\n\n"
@@ -35,8 +55,7 @@ pub fn analyse_help() -> str {
     s.push("  --strict          Refuse the input at its first defect instead of reporting partial.\n")
     s.push("  --                End options; a PATH that starts with '-' may follow.\n")
     s.push("  -h, --help        Show this help.\n\n")
-    s.push("Inputs: one regular local file, either a plain Spark listener JSON Lines event log or a\n")
-    s.push("ZIP archive holding one. Compressed logs, directories, standard input and URLs are refused.\n\n")
+    s.push(path_help())
     s.push(EXIT_SUMMARY)
     s.push(analyse_fields_help())
     s
@@ -49,10 +68,12 @@ pub fn api_help() -> str {
     s.push("Answers one Spark History Server REST request (Spark 4.1.4, /api/v1) from\n")
     s.push("one event log, with the bytes the History Server would send.\n")
     s.push("\n")
-    s.push("PATH      A local event log: a plain file, or a ZIP holding one.\n")
+    s.push("PATH      A local event log, as the next paragraph describes.\n")
     s.push("ENDPOINT  The request target after /api/v1 (a leading /api/v1 is also\n")
     s.push("          accepted), with an optional query string after ?.\n")
     s.push("\n")
+    // Slice 002 (contracts/cli.md "Help"; spec SHS-01): the PATH paragraph.
+    s.push(path_help())
     s.push("Endpoints: /version; /applications; /applications/APP[/ATTEMPT] and, under\n")
     s.push("it, /jobs, /jobs/ID, /stages, /stages/ID, /stages/ID/ATTEMPT,\n")
     s.push("/stages/ID/ATTEMPT/taskSummary, /stages/ID/ATTEMPT/taskList, /executors,\n")

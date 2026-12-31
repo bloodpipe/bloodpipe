@@ -1,0 +1,37 @@
+namespace bloodpipe
+
+// lz4-java's LZ4BlockOutputStream framing (task T047; spec COD-06, COD-07;
+// research R7). Expected values come from tests/codec/make_vectors.py's
+// independent encoders, through codec/vectors/expected.tsv.
+
+test "the lz4 vectors decode to their expected class and bytes at every chunk size" {
+    provide { std.sys.Host } {
+        for chunk in [1u64, 2, 3, 7, 64, 199, 4096, 65_536, 1_048_576] {
+            let problems = check_vectors("lz4", chunk)?
+            assert problems == []
+        }
+    }
+}
+
+test "the lz4 decoder decodes the FX1 oracle vector of baseline B whole" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("oracle/vectors/lz4-b/events.lz4")?
+        let plain = std.sys.Fs.read("oracle/vectors/baseline-b/events.jsonl")?
+        let (f, out, verified) = decode_all(.Lz4, data.view_of(), 4096, 68_719_476_736, 67_108_864)
+        assert f.is_none() && out == plain && verified == plain.len()
+    }
+}
+
+test "an LZ4 block declaring more than its level allows, or above the window, is a limit" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("codec/vectors/lz4/block-above-64mib.lz4")?
+        let (f, out, _) = decode_all(.Lz4, data.view_of(), 4096, 68_719_476_736, 67_108_864)
+        assert f == .Some(CodecFault.WindowTooLarge) && out.is_empty()
+        // Level 0 allows 1 KiB blocks: a header declaring 2 KiB is refused.
+        let hdr: Vec<u8> = b"LZ4Block"
+        let tail: [u8; 13] = [0x10, 0, 8, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0]
+        hdr.append_copy(tail.to_vec())
+        let (g, _, _) = decode_all(.Lz4, hdr.view_of(), 4096, 68_719_476_736, 67_108_864)
+        assert g == .Some(CodecFault.WindowTooLarge)
+    }
+}

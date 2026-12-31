@@ -1,0 +1,20 @@
+{
+  "vector": "dbc-rollover",
+  "events": "logs",
+  "oracle": "Hand calculation from slice 002's spec (VEN-01 to VEN-07) and registry.md.",
+  "brief_states": [
+    "Spec VEN-01, VEN-02, VEN-03 and VEN-04 (story 9 scenario 2): parts are ordered by Rollover Number only; the family is databricks_classic; the metadata supplies the version."
+  ],
+  "hand_derived": [
+    "Parts eventlog-...10-00.gz (number 0, gzip, B lines 1 to 11), eventlog-...11-00.gz (1, gzip, lines 12 to 19) and eventlog (2, plain, lines 20 to 22): name order differs from number order.",
+    "Each part's first line is a DBCEventLoggingListenerMetadata record with Spark Version 4.1.4, SparkContext Id 4242424242 and its Rollover Number; metadata records are used metadata and count as records (coverage.records), never as usable events.",
+    "coverage.records 25 (22 + 3 metadata); version 4.1.4 is tested, so no UNTESTED_VERSION; source.segments 3."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.family": "databricks_classic",
+    "result.source.spark_version": "4.1.4",
+    "result.source.segments": 3,
+    "result.coverage.records": 25
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "vector": "dir-single-log",
+  "events": "events.d",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec INV-12: a directory holding a single log is UNSUPPORTED_LAYOUT."
+  ],
+  "hand_derived": [
+    "events.d holds app.jsonl (all of B) and nothing else."
+  ],
+  "error": "UNSUPPORTED_LAYOUT"
+}

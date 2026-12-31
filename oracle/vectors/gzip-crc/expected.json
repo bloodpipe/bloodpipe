@@ -1,0 +1,27 @@
+{
+  "vector": "gzip-crc",
+  "events": "events.gz",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec COD-04 (V05): damage after useful events stops replay at the last LF before the detection point and marks the report partial with CORRUPT_STREAM_DATA at the segment, null line."
+  ],
+  "hand_derived": [
+    "gzip of all of B with its CRC-32 flipped: every byte is decoded before the trailer is checked.",
+    "All 22 lines of B are replayed, so every value is B's.",
+    "--strict gives CORRUPT_STREAM_DATA."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "warnings": [
+      {
+        "code": "CORRUPT_STREAM_DATA",
+        "side": "input",
+        "segment": 1,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CORRUPT_STREAM_DATA"
+}

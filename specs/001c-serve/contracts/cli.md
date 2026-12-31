@@ -7,7 +7,7 @@ bloodpipe serve [--port N] [--bind ADDR]... [--] PATH...
 bloodpipe serve --help
 ```
 
-`PATH` is one input as 001b's `api` accepts it: a plain single event file or a ZIP holding one. `serve` loads every PATH at startup and answers until it is stopped.
+`PATH` is one input as `api` accepts it: from slice 002, any form of [its PATH table](../../002-rolling-and-compressed/contracts/cli.md) (a single file, plain or compressed; a Spark rolling directory; a Databricks rollover directory, which the History Server does not list; or a ZIP holding one of these). `serve` loads every PATH at startup and answers until it is stopped.
 
 ## Arguments
 

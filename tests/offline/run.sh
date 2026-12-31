@@ -36,6 +36,24 @@ for version in ("3.5.10", "4.1.4"):
                          stdout=subprocess.PIPE, check=True).stdout
     with open(os.path.join(work, "expected", "fx1-" + version), "wb") as f:
         f.write(harness.compact(json.loads(out)))
+# Slice 002 (T070): an FX1 rolling directory, a ZIP of it and a Zstandard
+# file, each with the reducer's report.
+sys.path.insert(0, os.path.join(root, "tests", "inputs"))
+import make_sets  # noqa: E402
+spark = os.path.join(root, "fixtures", "spark", "4.1.4")
+rolling_src = os.path.join(spark, "zstd-rolling", "events")
+rolling_src = os.path.join(rolling_src, sorted(os.listdir(rolling_src))[0])
+zstd_src = os.path.join(spark, "zstd", "events")
+zstd_src = os.path.join(zstd_src, sorted(os.listdir(zstd_src))[0])
+staged = [("fx1-4.1.4-zstd-rolling", None), ("fx1-4.1.4-zstd-rolling.zip", None), ("fx1-4.1.4.zstd", None)]
+shutil.copytree(rolling_src, os.path.join(work, "inputs", staged[0][0]))
+make_sets.zip_of(rolling_src, os.path.join(work, "inputs", staged[1][0]))
+shutil.copy(zstd_src, os.path.join(work, "inputs", staged[2][0]))
+for name, _ in staged:
+    out = subprocess.run([sys.executable, "-I", os.path.join(root, "oracle", "reduce.py"), "analyse", "--",
+                          os.path.join(work, "inputs", name)], stdout=subprocess.PIPE, check=True).stdout
+    with open(os.path.join(work, "expected", name), "wb") as f:
+        f.write(harness.compact(json.loads(out)))
 # The api answers of the FX1 captures, taken with the network available from
 # the same build (the goldens suite checks them against the History Server);
 # inside the sandbox every answer must be the same bytes and exit.
@@ -70,6 +88,10 @@ with open(os.path.join(work, "diffs", "pairs"), "w") as pairs:
             dst = os.path.join(work, "inputs", "diff-%s-%d" % (name, i))
             if os.path.isfile(path):
                 shutil.copy(path, dst)
+            elif os.path.isdir(path):
+                # Slice 002: a rolling or Databricks set, recognised by the
+                # names inside it, not by its own name.
+                shutil.copytree(path, dst)
             copied.append(dst)
         with open(os.path.join(work, "expected", "diff-" + name), "wb") as f:
             f.write(harness.compact(spec["expect"]))

@@ -16,7 +16,7 @@
     "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides. executor_run_ms, shuffle_read_bytes and disk_spill_bytes are non-zero; the candidate's longest stages are 0.0 (3000 ms, FAILED_ATTEMPTS) and the untimed 1.0 (no finding); one finding."
   ],
   "expect": {
-    "schema_version": "1.1",
+    "schema_version": "1.2",
     "tool_version": "0.1.0",
     "command": "diff",
     "status": "complete",
@@ -152,7 +152,7 @@
         "--summary"
       ],
       "expect": {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "tool_version": "0.1.0",
         "command": "diff",
         "status": "complete",

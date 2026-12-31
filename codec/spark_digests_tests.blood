@@ -1,0 +1,73 @@
+namespace bloodpipe
+
+// The codec gate's first check (task T029; spec COD-02, COD-06; research R4,
+// R10): every compressed event file of every FX1 capture (and FX2 once
+// present) decodes to exactly the byte count and SHA-256 that Spark's own
+// reader recorded in the capture's MANIFEST.json, including the bytes of the
+// abruptly killed files beyond their last complete frame. Expected values
+// come from Spark, never from Bloodpipe.
+
+priv struct DigestRow {
+    path: str
+    bytes: u64
+    sha: str
+}
+
+priv fn quoted_value(line: str) -> str {
+    let parts = line.split("\"")
+    if parts.len() >= 4 { parts[3].clone() } else { "" }
+}
+
+priv fn number_value(line: str) -> u64 {
+    let parts = line.split(":")
+    let raw = parts[parts.len() - 1].trim().replace(",", "")
+    std.num.parse_u64(raw) ?? 0
+}
+
+priv fn manifest_digests(dir: str) -> Vec<DigestRow> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let rows: Vec<DigestRow> = []
+    let text = std.sys.Fs.read_text(std.path.join(dir, "MANIFEST.json"))?
+    let path = ""
+    let bytes: u64 = 0
+    for line in text.lines() {
+        let t = line.trim()
+        if t.starts_with("\"path\":") { path = quoted_value(t) }
+        if t.starts_with("\"decoded_bytes\":") { bytes = number_value(t) }
+        if t.starts_with("\"decoded_sha256\":") { rows.push(DigestRow { path: std.path.join(dir, path), bytes, sha: quoted_value(t) }) }
+    }
+    rows
+}
+
+priv fn suffix_of(path: str) -> Codec {
+    let c = codec_suffix(final_component_of(path)).codec()
+    c ?? .Plain
+}
+
+priv fn final_component_of(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+test "every FX1 compressed file decodes to Spark's own byte count and SHA-256" {
+    provide { std.sys.Host } {
+        let checked: u64 = 0
+        for version in ["3.5.10", "4.1.4"] {
+            let base = std.path.join("fixtures/spark", version)
+            for e in std.sys.Fs.list(base)? {
+                let dir = std.path.join(base, e.name)
+                if !std.sys.Fs.exists(std.path.join(dir, "MANIFEST.json"))? { continue }
+                for row in manifest_digests(dir)? {
+                    let codec = suffix_of(row.path)
+                    if codec is .Plain { continue }
+                    let data = std.sys.Fs.read(row.path)?
+                    let (f, out, _) = decode_all(codec, data.view_of(), 65_536, 68_719_476_736, 67_108_864)
+                    assert f.is_none() || f == .Some(CodecFault.Truncated)
+                    assert out.len() == row.bytes
+                    assert sha256_hex(out.view_of()) == row.sha
+                    checked += 1
+                }
+            }
+        }
+        assert checked >= 20
+    }
+}

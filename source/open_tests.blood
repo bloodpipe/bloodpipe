@@ -141,3 +141,42 @@ test "a path removed or renamed before the re-check is a change" {
         assert removed.is_ok() && changed2
     }
 }
+
+test "open_any opens a directory as a descriptor with its own snapshot (N6)" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("open")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let r = try open_any(t.path(), Limits.brief())
+        let ok = match move r {
+            .Ok(inp) => {
+                let dir = inp.is_dir()
+                let same = !inp.changed()
+                inp.close()
+                dir && same
+            },
+            .Err(_) => false,
+        }
+        assert ok
+        let f = std.path.join(t.path(), "log")
+        std.sys.write_text(f, "{}\n")?
+        let g = try open_any(f, Limits.brief())
+        let file_ok = match move g {
+            .Ok(inp) => {
+                let dir = inp.is_dir()
+                inp.close()
+                !dir
+            },
+            .Err(_) => false,
+        }
+        assert file_ok
+        let dev = try open_any("/dev/null", Limits.brief())
+        let refused = match move dev {
+            .Ok(inp) => {
+                inp.close()
+                false
+            },
+            .Err(e) => e.code == Code.UnsupportedInput,
+        }
+        assert refused
+    }
+}

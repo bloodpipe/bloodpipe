@@ -1,0 +1,12 @@
+{
+  "vector": "dbc-stray-pretty-json",
+  "events": "logs",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec VEN-04 and story 9 scenario 3: any other visible file in a rollover set is UNSUPPORTED_LAYOUT for analyse; a pretty-printed JSON file's first line is a lone brace, not an event record (implementation clarification, 31 December 2026)."
+  ],
+  "hand_derived": [
+    "dbc-rollover's parts and databricks_pricing.json written over three lines, as Sync Computing's is."
+  ],
+  "error": "UNSUPPORTED_LAYOUT"
+}

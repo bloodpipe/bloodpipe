@@ -129,8 +129,8 @@ test "a start without User is Unlisted with that field; no start is Unlisted too
         let listed = catalogue.listed()
         catalogue.close()
         assert listed == 0
-        assert outcomes[0] is .Unlisted { input_index: 0, field: .User }
-        assert outcomes[1] is .Unlisted { input_index: 1, field: .ApplicationStart }
+        assert outcomes[0] is .Unlisted { input_index: 0, cause: .Missing { field: .User } }
+        assert outcomes[1] is .Unlisted { input_index: 1, cause: .Missing { field: .ApplicationStart } }
     }
 }
 
@@ -146,7 +146,7 @@ test "outcomes follow argument order: loaded and unlisted PATHs" {
         let listed = catalogue.listed()
         catalogue.close()
         assert outcomes.len() == 2
-        assert outcomes[0] is .Unlisted { input_index: 0, field: .User }
+        assert outcomes[0] is .Unlisted { input_index: 0, cause: .Missing { field: .User } }
         assert outcomes[1] is .Loaded { input_index: 1 }
         assert listed == 1
     }
@@ -197,6 +197,59 @@ test "the scratch directory is removed after every failure" {
             assert std.sys.Fs.list(tmp)?.len() == 0
             assert ct_code([three], jobs1).is_some()
             assert std.sys.Fs.list(tmp)?.len() == 0
+        }
+    }
+}
+
+// Slice 002 (task T062; data-model.md LoadedLog; spec SHS-02, SHS-03,
+// SHS-12): a rolling set's LoadedLog, and Spark's per-file replay.
+
+priv fn ct_copy_set(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(to)?
+    for n in ["appstatus_app-synthetic-0001", "events_1_app-synthetic-0001", "events_2_app-synthetic-0001", "events_3_app-synthetic-0001"] {
+        std.sys.Fs.write(std.path.join(to, n), std.sys.Fs.read(std.path.join(from, n))?)?
+    }
+}
+
+test "a rolling set's LoadedLog holds its form, folder, files, last event file's time and status" {
+    provide { std.sys.Host } {
+        let p = "oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001"
+        let r = shs_load([p.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, outcomes } = r
+        assert outcomes.len() == 1 && outcomes[0] is .Loaded { input_index: 0 }
+        let log = catalogue.apps[0].attempts[0].log.clone()
+        catalogue.close()
+        assert log.form == InputForm.SparkRolling
+        assert log.folder_name == .Some("eventlog_v2_app-synthetic-0001") && log.name == "eventlog_v2_app-synthetic-0001"
+        let names: Vec<str> = []
+        for f in log.files { names.push(f.name.clone()) }
+        assert names == ["appstatus_app-synthetic-0001", "events_1_app-synthetic-0001", "events_2_app-synthetic-0001", "events_3_app-synthetic-0001"]
+        let st = std.sys.Fs.stat(std.path.join(p, "events_3_app-synthetic-0001"))?
+        assert log.mtime_ms == st.modified.ns / 1_000_000
+        assert !log.in_progress
+        for f in log.files { assert f.member.is_none() && f.member_crc32.is_none() }
+    }
+}
+
+test "a middle file whose last line is not JSON is skipped in progress, and the later file is replayed" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("catset")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        for in_progress in [true, false] {
+            let d = std.path.join(t.path(), if in_progress { "eventlog_v2_app-synthetic-0001" } else { "done/eventlog_v2_app-synthetic-0001" })
+            ct_copy_set("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", d)?
+            let mid = std.path.join(d, "events_2_app-synthetic-0001")
+            let b = std.sys.Fs.read(mid)?
+            for c in std.bytes.of_str("{\"Event\":\"SparkListenerTaskEnd\",\"Stage").view_of() { b.push(c) }
+            b.push('\n')
+            std.sys.Fs.write(mid, b)?
+            if in_progress {
+                std.sys.Fs.rename(std.path.join(d, "appstatus_app-synthetic-0001"), std.path.join(d, "appstatus_app-synthetic-0001.inprogress"))?
+            }
+            let (status, _) = ct_status([d], "/applications/app-synthetic-0001/jobs")
+            // In progress: maybeTruncated skips it, file 3 follows; complete:
+            // the History Server cannot build the attempt (500).
+            assert status == (if in_progress { 200 } else { 500 })
         }
     }
 }

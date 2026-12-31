@@ -223,7 +223,7 @@ priv fn stage_block(mut s: str, row: StageRow) fails { ArithOverflow, std.DivByZ
 pub fn report_text(a: Analysis, top: u64, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
     let s = coverage_line(a)
     let v = a.spark_version.clone() ?? "n/a"
-    s.push("Source: spark, Spark version $v, 1 segment\n")
+    s.push("Source: ${a.family.name()}, Spark version $v, ${plural(a.segments, "segment")}${if a.compacted { ", compacted" } else { "" }}\n")
     s.push(wall_time_line(a)?)
     s.push(wall_split_line(a)?)
     s.push(jobs_line(a))
@@ -265,10 +265,24 @@ pub fn report_text(a: Analysis, top: u64, limits: Limits) -> str fails { ArithOv
         s.push("Warnings: ${a.warnings.len()}\n")
         for i in 0..wshown {
             let g = a.warnings[i]
-            let where_at = if g.line is .Some(l) { " (first at line $l)" } else { "" }
-            s.push("  ${g.code.name()}: ${plural(g.count, "occurrence")}$where_at\n")
+            s.push("  ${g.code.name()}: ${plural(g.count, "occurrence")}${warning_where(g.line)}\n")
         }
         if womitted > 0 { s.push("  and $womitted more warning groups\n") }
     }
     s
+}
+
+/// A warning group's location in the text layouts of `analyse` and `diff`
+/// (slice 002 contracts/cli.md "Text output"): a whole-segment code shows the
+/// segment, a line in segment 1 keeps 001a's wording, and a line in a later
+/// segment names both.
+pub fn warning_where(first: Option<u64>) -> str {
+    match first {
+        .Some(loc) => {
+            let seg = location_segment(loc)
+            let line = location_line(loc)
+            if line == 0 { " (segment $seg)" } else if seg == 1 { " (first at line $line)" } else { " (first at segment $seg, line $line)" }
+        },
+        .None => "",
+    }
 }

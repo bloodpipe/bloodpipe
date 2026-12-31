@@ -1,0 +1,97 @@
+namespace bloodpipe
+
+// Shared helpers for the codec tests: decode a committed vector through
+// `Decoder` at a chosen chunk size and check it against
+// codec/vectors/expected.tsv, which tests/codec/make_vectors.py writes from
+// independent encoders (task T002). Nothing here comes from Bloodpipe.
+
+priv struct VectorRow {
+    codec: str
+    name: str
+    class: str
+    min: u64
+    max: u64
+    plain: str
+}
+
+priv fn vector_rows(codec: str) -> Vec<VectorRow> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let text = std.sys.Fs.read_text("codec/vectors/expected.tsv")?
+    let rows: Vec<VectorRow> = []
+    for line in text.lines() {
+        if line.is_empty() || line.starts_with("#") { continue }
+        let c = line.split("\t")
+        if c[0] != codec { continue }
+        rows.push(VectorRow { codec: c[0].clone(), name: c[1].clone(), class: c[2].clone(), min: std.num.parse_u64(c[3])?, max: std.num.parse_u64(c[4])?, plain: c[5].clone() })
+    }
+    rows
+}
+
+priv fn vector_ext(codec: str) -> str {
+    if codec == "zstd" { "zst" } else if codec == "gzip" { "gz" } else { codec.clone() }
+}
+
+priv fn codec_of(name: str) -> Codec {
+    if name == "zstd" { .Zstd } else if name == "gzip" { .Gzip } else if name == "lz4" { .Lz4 } else if name == "snappy" { .Snappy } else { .Lzf }
+}
+
+priv fn vector_plain(name: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if name == "empty" { return [] }
+    std.sys.Fs.read("codec/vectors/plain/$name.jsonl")?
+}
+
+/// The fault class a disposition belongs to, as expected.tsv names it.
+priv fn fault_class(f: Option<CodecFault>) -> str {
+    match fault_disposition(f) {
+        .Boundary(.Clean) => "clean",
+        .Boundary(.Truncated) => "truncated",
+        .Boundary(.Corrupt) => "corrupt",
+        .Refuse(.ResourceLimit) => "limit",
+        .Refuse(.UnsupportedCodec) => "unsupported",
+        .Refuse(_) => "refused",
+    }
+}
+
+/// Decodes `data` in `chunk`-byte pieces; answers the fault and the bytes.
+priv fn decode_all(codec: Codec, data: [u8], chunk: u64, budget: u64, window: u64) -> (Option<CodecFault>, Vec<u8>, u64) {
+    let d = Decoder.new(codec, budget, window)
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    let step = std.num.max(chunk, 1)
+    let f: Option<CodecFault> = .None
+    while at < data.len() && f.is_none() {
+        let end = std.num.min(at + step, data.len())
+        f = d.push(data[at..end], { piece => out.append_copy(piece.to_vec()) })
+        at = end
+    }
+    if f.is_none() { f = d.finish({ piece => out.append_copy(piece.to_vec()) }) }
+    (f, out, d.verified())
+}
+
+/// Every vector of `codec` at `chunk`: its class, a decoded length within
+/// its bounds, and decoded bytes that are a prefix of its plaintext.
+priv fn check_vectors(codec: str, chunk: u64) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let problems: Vec<str> = []
+    for row in vector_rows(codec)? {
+        let data = std.sys.Fs.read("codec/vectors/$codec/${row.name}.${vector_ext(codec)}")?
+        let plain = vector_plain(row.plain)?
+        let (f, out, verified) = decode_all(codec_of(codec), data.view_of(), chunk, 68_719_476_736, 67_108_864)
+        let class = fault_class(f)
+        if class != row.class { problems.push("${row.name}@$chunk: class $class, want ${row.class}") }
+        if out.len() < row.min || out.len() > row.max { problems.push("${row.name}@$chunk: decoded ${out.len()}, want ${row.min}..${row.max}") }
+        if out.len() <= plain.len() && out.view_of() != plain.view_of()[0..out.len()] { problems.push("${row.name}@$chunk: decoded bytes are not a prefix of the plaintext") }
+        if out.len() > plain.len() { problems.push("${row.name}@$chunk: decoded past the plaintext") }
+        if verified > out.len() { problems.push("${row.name}@$chunk: verified past decoded") }
+        if class == "clean" && verified != out.len() { problems.push("${row.name}@$chunk: clean but verified ${verified} of ${out.len()}") }
+    }
+    problems
+}
+
+/// Lower-case hexadecimal SHA-256.
+priv fn sha256_hex(data: [u8]) -> str {
+    let h = std.crypto.Sha256.new()
+    h.update(data)
+    let d = h.finish()
+    let b = std.bytes.Bytes.new()
+    for x in d { b.push_hex(x.to_u64(), 2, .Lower) }
+    b.to_str() ?? ""
+}

@@ -1,0 +1,14 @@
+{
+  "vector": "lz4-b",
+  "events": "events.lz4",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec COD-01, COD-02, COD-05 and COD-06, and AC-04: a supported codec, chosen by signature, gives what the plain log gives."
+  ],
+  "hand_derived": [
+    "lz4-java framing, raw blocks of 1 KiB, each with its XXHash32, and an end block.",
+    "Every value is B's."
+  ],
+  "same_as": "baseline-b",
+  "set": {}
+}

@@ -95,6 +95,14 @@ def error_envelope(code):
     return check.error_expectation(code)
 
 
+def example_003(filename):
+    """Slice 003's contract example `filename` as this build prints it: only
+    `schema_version` changes (oracle/check.py example_003)."""
+    import check  # noqa: E402
+
+    return check.example_003(os.path.join(CONTRACTS_003, "examples", filename))
+
+
 def diff(args, env=None, timeout=600, cwd=None):
     """Runs `./bloodpipe diff` with `args` (options and both paths) and
     returns a Run with stdout and stderr as bytes and the exit code."""

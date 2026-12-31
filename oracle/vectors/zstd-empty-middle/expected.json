@@ -1,0 +1,34 @@
+{
+  "vector": "zstd-empty-middle",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec clarifications: a zero-byte codec-named file that is not the last segment is CORRUPT_STREAM_DATA, and no later segment is read."
+  ],
+  "hand_derived": [
+    "Segment 1 holds lines 1 to 21; segment 2 is a zero-byte .zstd file; segment 3 holds line 22 and is not read.",
+    "missing-app-end's values with source.segments 2.",
+    "--strict gives CORRUPT_STREAM_DATA."
+  ],
+  "same_as": "missing-app-end",
+  "set": {
+    "result.source.segments": 2,
+    "warnings": [
+      {
+        "code": "CORRUPT_STREAM_DATA",
+        "side": "input",
+        "segment": 2,
+        "line": null,
+        "count": 1
+      },
+      {
+        "code": "MISSING_APPLICATION_END",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CORRUPT_STREAM_DATA"
+}

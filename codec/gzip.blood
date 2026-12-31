@@ -1,0 +1,76 @@
+namespace bloodpipe
+
+// gzip over std.compress.gzip.Decoder (task T039; spec COD-05; research R6).
+// Every member of a multi-member stream is decoded as one stream, each
+// member's CRC-32 and length checked by std. Output is drained in bounded
+// steps, so memory is the 32 KiB window plus the decoder's 64 KiB input stage
+// and one step, whatever the ratio. The fault classes are the ones
+// codec/gzip_probe_tests.blood recorded on the pinned toolchain.
+
+/// One output step: the most decoded bytes one call may stage.
+const GZIP_STEP_BYTES: u64 = 1_048_576
+
+/// Research R6's mapping. `consumed` is the stream's stored length so far.
+pub fn gzip_codec_fault(e: std.compress.gzip.Error, consumed: u64) -> CodecFault {
+    match e {
+        .Truncated => if consumed < 2 { .Empty } else { .Truncated },
+        .Corrupt | .ChecksumMismatch | .BadMagic => .Corrupt,
+        .OutputTooLarge => .OutputLimit,
+    }
+}
+
+pub struct GzipStream {
+    priv dec: std.compress.gzip.Decoder
+    priv out: Vec<u8>
+    priv consumed: u64 = 0
+    priv members_seen: u64 = 0
+    pub decoded: u64 = 0
+    pub verified: u64 = 0
+}
+
+pub fn GzipStream.new(max_out: u64) -> GzipStream {
+    GzipStream { dec: std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out }), out: [] }
+}
+
+/// Lends the staged output to `sink` and records member completions.
+priv fn GzipStream.lend(mut s: GzipStream, sink: [u8] -> () fails E) fails E {
+    let n = s.out.len()
+    if n > 0 {
+        s.decoded += n
+        sink(s.out.view_of())?
+        s.out.clear()
+    }
+    let m = s.dec.members()
+    if m != s.members_seen {
+        s.members_seen = m
+        s.verified = s.decoded
+    }
+}
+
+pub fn GzipStream.push(mut s: GzipStream, chunk: [u8], sink: [u8] -> () fails E) -> Option<CodecFault> fails E {
+    s.consumed += chunk.len()
+    let r = try s.dec.push_bounded(chunk, GZIP_STEP_BYTES, mut s.out)
+    s.lend(sink)?
+    if r is .Err(e) { return .Some(gzip_codec_fault(e, s.consumed)) }
+    loop {
+        let d = try s.dec.push_bounded([], GZIP_STEP_BYTES, mut s.out)
+        let n = s.out.len()
+        s.lend(sink)?
+        if d is .Err(e) { return .Some(gzip_codec_fault(e, s.consumed)) }
+        if n == 0 { break }
+    }
+    .None
+}
+
+pub fn GzipStream.finish(mut s: GzipStream, sink: [u8] -> () fails E) -> Option<CodecFault> fails E {
+    loop {
+        let f = try s.dec.finish_bounded(GZIP_STEP_BYTES, mut s.out)
+        let n = s.out.len()
+        s.lend(sink)?
+        if f is .Err(e) { return .Some(gzip_codec_fault(e, s.consumed)) }
+        if n == 0 { break }
+    }
+    if s.dec.is_finished() { return .None }
+    // No error, yet not finished: the stream holds no complete member.
+    .Some(if s.consumed < 2 { CodecFault.Empty } else { CodecFault.Truncated })
+}

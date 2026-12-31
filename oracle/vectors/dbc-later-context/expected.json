@@ -1,0 +1,12 @@
+{
+  "vector": "dbc-later-context",
+  "events": "eventlog",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec edge cases and VEN-06: a later metadata record with another SparkContext Id gives MULTIPLE_APPLICATIONS."
+  ],
+  "hand_derived": [
+    "Metadata (context 4242424242), B, then metadata with context 777."
+  ],
+  "error": "MULTIPLE_APPLICATIONS"
+}

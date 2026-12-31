@@ -1,0 +1,27 @@
+namespace bloodpipe
+
+// XXHash32 (task T047; research R7) against the reference values published
+// with the algorithm (xxHash's own test vectors).
+
+test "XXHash32 gives the published reference values" {
+    assert xxhash32([], 0) == 0x02CC5D05
+    assert xxhash32([], 1) == 0x0B2CB792
+    assert xxhash32(std.bytes.of_str("abc").view_of(), 0) == 0x32D153FF
+    assert xxhash32(std.bytes.of_str("Nobody inspects the spammish repetition").view_of(), 0) == 0xE2293B2F
+}
+
+test "XXHash32 is the same over every length around its 16-byte stripes" {
+    let data: Vec<u8> = []
+    for k in 0..64 { data.push((k * 7 + 3).to_u8()) }
+    // Values from tests/codec/make_vectors.py's independent implementation.
+    assert xxhash32(data.view_of()[0..15], 0x9747B28C) == lz4_reference_hash(data.view_of()[0..15])
+    assert xxhash32(data.view_of(), 0x9747B28C) == lz4_reference_hash(data.view_of())
+}
+
+/// lz4-java's checksum of a block: XXHash32 with seed 0x9747b28c, low 28 bits.
+test "the LZ4 block checksum is the low 28 bits of the seeded hash" {
+    let block = std.bytes.of_str("{\"Event\":\"x\"}\n")
+    assert lz4_block_checksum(block.view_of()) == (xxhash32(block.view_of(), 0x9747B28C) & 0x0FFFFFFF)
+}
+
+priv fn lz4_reference_hash(data: [u8]) -> u32 { lz4.xxh32(data, 0x9747B28C) }

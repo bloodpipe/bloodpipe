@@ -1,0 +1,12 @@
+{
+  "vector": "zip-set-entries",
+  "events": "events.zip",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec ARC-06: the archive-entry ceiling (10,000) stays; a larger archive gives RESOURCE_LIMIT."
+  ],
+  "hand_derived": [
+    "A folder entry, a status member and 9,999 empty event members: 10,001 entries."
+  ],
+  "error": "RESOURCE_LIMIT"
+}

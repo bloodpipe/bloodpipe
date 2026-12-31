@@ -1,1 +1,1 @@
-{"schema_version":"1.0","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"UNSUPPORTED_CODEC","message":"Compressed event logs are not supported in this version; decompress the log first."}}
+{"schema_version":"1.0","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"UNSUPPORTED_CODEC","message":"This compression format is not supported."}}

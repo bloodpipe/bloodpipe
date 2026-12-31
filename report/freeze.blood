@@ -53,7 +53,7 @@ pub fn freeze(move a: Analysis, side: Side, limits: Limits) -> FrozenSide {
 
 /// The inputs this side gives the comparability rules.
 pub fn FrozenSide.compare_inputs(f: FrozenSide) -> CompareInputs {
-    CompareInputs { input_bytes: f.result.metrics.value(K_INPUT), spark_version: f.result.spark_version.clone(), family: "spark", settings: f.result.settings }
+    CompareInputs { input_bytes: f.result.metrics.value(K_INPUT), spark_version: f.result.spark_version.clone(), family: f.result.family.name(), settings: f.result.settings }
 }
 
 /// Value of delta key `k` (compare/delta.blood DELTA_KEYS) for this side.

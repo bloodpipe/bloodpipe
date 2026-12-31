@@ -1,0 +1,12 @@
+{
+  "vector": "dbc-stray-json",
+  "events": "logs",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec VEN-04 (story 9 scenario 3): any other visible file in a rollover set is UNSUPPORTED_LAYOUT for analyse."
+  ],
+  "hand_derived": [
+    "dbc-rollover's parts and databricks_pricing.json, a JSON object with no Event."
+  ],
+  "error": "UNSUPPORTED_LAYOUT"
+}

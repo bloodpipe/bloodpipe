@@ -1,12 +1,13 @@
 {
   "vector": "input-directory",
   "events": "events.d",
-  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
   "brief_states": [
-    "Spec CLI-05: a directory is refused with UNSUPPORTED_INPUT, exit 3."
+    "Slice 002 spec INV-01 and INV-12: a directory that is neither a Spark v2 rolling set nor a Databricks rollover set is UNSUPPORTED_LAYOUT, exit 3."
   ],
   "hand_derived": [
-    "The path names the directory events.d."
+    "events.d holds one file, placeholder.txt: no events_ or appstatus_ name, and no metadata record.",
+    "Until slice 002 a directory was UNSUPPORTED_INPUT."
   ],
-  "error": "UNSUPPORTED_INPUT"
+  "error": "UNSUPPORTED_LAYOUT"
 }

@@ -1,0 +1,2 @@
+{"Event":"SparkListenerApplicationStart","App Name":"synthetic","App ID":"app-synthetic-0001","Timestamp":100000,"User":"synthetic"}
+{"Event":"SparkListenerJobStart","Job ID":0,"Submission Time":101000,"Stage Infos":[{"Stage ID":7,"Stage Attempt ID":0,"Stage Name":"synthetic stage 7","Number of Tasks":8,"RDD Info":[],"Parent IDs":[],"Details":"","Accumulables":[],"Resource Profile Id":0,"Shuffle Push Enabled":false,"Shuffle Push Mergers Count":0}],"Stage IDs":[7]}

@@ -26,7 +26,6 @@ import harness  # noqa: E402
 from test_registry import registry_codes  # noqa: E402
 
 TEXT = os.path.join(HERE, "text")
-EXAMPLES = os.path.join(harness.CONTRACTS_003, "examples")
 
 # (golden, baseline vector, candidate vector, extra args).
 TEXT_GOLDENS = [
@@ -103,8 +102,7 @@ def main():
         ("diff-strict-candidate-truncated-record.json", ["--json", "--strict", b, harness.vector_input("truncated-last")], 3),
     ]
     for filename, args, code in examples:
-        with open(os.path.join(EXAMPLES, filename), "rb") as f:
-            text = f.read()
+        text = harness.example_003(filename)
         run = harness.diff(args)
         suite.equal("example %s" % filename, run.out, text)
         suite.equal("example %s exit" % filename, run.code, code)

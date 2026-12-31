@@ -1,0 +1,27 @@
+{
+  "vector": "rolling-leading-gap",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec INV-05 and the clarification of 31 December 2026: a set without index 1 is partial with MISSING_SEGMENT at segment 1."
+  ],
+  "hand_derived": [
+    "Indices 2 (lines 1 to 11) and 3 (12 to 22).",
+    "source.segments 2; --strict gives MISSING_SEGMENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.source.segments": 2,
+    "warnings": [
+      {
+        "code": "MISSING_SEGMENT",
+        "side": "input",
+        "segment": 1,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "MISSING_SEGMENT"
+}

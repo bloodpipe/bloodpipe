@@ -1,0 +1,27 @@
+{
+  "vector": "rolling-v04",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Brief V04 and spec INV-05: a twelve-segment set missing segment 2 is partial with one MISSING_SEGMENT."
+  ],
+  "hand_derived": [
+    "Indices 1 and 3 to 12 (eleven files), two lines of B each, in order.",
+    "source.segments 11; MISSING_SEGMENT at segment 2 (the file with index 3), count 1; --strict gives MISSING_SEGMENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.source.segments": 11,
+    "warnings": [
+      {
+        "code": "MISSING_SEGMENT",
+        "side": "input",
+        "segment": 2,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "MISSING_SEGMENT"
+}

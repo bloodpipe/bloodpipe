@@ -38,6 +38,13 @@ SUITES = [
     ("determinism/run.sh", "sh"),
     ("offline/run.sh", "sh"),
     ("policy/test_source_policy.py", "python"),
+    ("inputs/test_rolling.py", "python"),
+    ("limits/test_inventory_limits.py", "python"),
+    ("limits/test_codec_limits.py", "python"),
+    ("inputs/test_codecs.py", "python"),
+    ("inputs/test_equivalence.py", "python"),
+    ("golden/test_v09.py", "python"),
+    ("inputs/test_vendor.py", "python"),
 ]
 
 # The `api` suites of slice 001b, in their fixed order (task T003). Each is

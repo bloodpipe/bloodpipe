@@ -1,0 +1,108 @@
+namespace bloodpipe
+
+// compress-lzf's chunk framing (task T048; research R9; spec COD-06): `ZV`,
+// a type byte (0 stored, with a big-endian 16-bit length; 1 compressed, with
+// big-endian 16-bit compressed and decompressed lengths), then the payload.
+// Chunks are at most 65,535 bytes by format, so memory is fixed. The LZF
+// block decoder is Bloodpipe's own: literal runs and back references, each
+// reference checked against the bytes already decoded in the chunk.
+
+pub struct LzfStream {
+    priv max_out: u64
+    priv buf: Vec<u8> = []
+    priv pos: u64 = 0
+    priv consumed: u64 = 0
+    pub decoded: u64 = 0
+    pub verified: u64 = 0
+}
+
+pub fn LzfStream.new(max_out: u64) -> LzfStream { LzfStream { max_out } }
+
+priv fn be16_at(b: [u8], at: u64) -> u64 { (b[at].to_u64() << 8) | b[at + 1].to_u64() }
+
+/// One LZF block into exactly `expected` bytes, or none when it is damaged.
+pub fn lzf_block(src: [u8], expected: u64) -> Option<Vec<u8>> {
+    let out: Vec<u8> = Vec.with_capacity(expected)
+    let i: u64 = 0
+    let n = src.len()
+    while i < n {
+        let ctrl = src[i].to_u64()
+        i += 1
+        if ctrl < 32 {
+            let len = ctrl + 1
+            if i + len > n || out.len() + len > expected { return .None }
+            out.append_copy(src[i..i + len].to_vec())
+            i += len
+        } else {
+            let len = ctrl >> 5
+            if len == 7 {
+                if i >= n { return .None }
+                len += src[i].to_u64()
+                i += 1
+            }
+            if i >= n { return .None }
+            let back = ((ctrl & 0x1F) << 8) + src[i].to_u64() + 1
+            i += 1
+            if back > out.len() || out.len() + len + 2 > expected { return .None }
+            let start = out.len() - back
+            for k in 0..len + 2 { out.push(out[start + k]) }
+        }
+    }
+    if out.len() != expected { return .None }
+    .Some(out)
+}
+
+priv fn LzfStream.drain(mut s: LzfStream, sink: [u8] -> () fails E) -> Option<CodecFault> fails E {
+    loop {
+        let avail = s.buf.len() - s.pos
+        let head = s.buf.view_of()[s.pos..s.buf.len()]
+        if avail >= 1 && head[0] != 'Z' { return .Some(.Corrupt) }
+        if avail >= 2 && head[1] != 'V' { return .Some(.Corrupt) }
+        if avail < 3 { return .None }
+        let kind = head[2]
+        if kind == 0 {
+            if avail < 5 { return .None }
+            let len = be16_at(head, 3)
+            if avail < 5 + len { return .None }
+            if s.decoded + len > s.max_out { return .Some(.OutputLimit) }
+            let piece: Vec<u8> = head[5..5 + len].to_vec()
+            s.pos += 5 + len
+            s.consumed += 5 + len
+            s.decoded += len
+            s.verified = s.decoded
+            if len > 0 { sink(piece.view_of())? }
+        } else if kind == 1 {
+            if avail < 7 { return .None }
+            let clen = be16_at(head, 3)
+            let ulen = be16_at(head, 5)
+            if avail < 7 + clen { return .None }
+            if s.decoded + ulen > s.max_out { return .Some(.OutputLimit) }
+            let decoded = lzf_block(head[7..7 + clen], ulen)
+            let .Some(plain) = decoded else { return .Some(.Corrupt) }
+            s.pos += 7 + clen
+            s.consumed += 7 + clen
+            s.decoded += ulen
+            s.verified = s.decoded
+            if ulen > 0 { sink(plain.view_of())? }
+        } else {
+            return .Some(.Corrupt)
+        }
+    }
+}
+
+pub fn LzfStream.push(mut s: LzfStream, chunk: [u8], sink: [u8] -> () fails E) -> Option<CodecFault> fails E {
+    s.buf.append_copy(chunk.to_vec())
+    let f = s.drain(sink)?
+    if s.pos > 0 {
+        let rest: Vec<u8> = s.buf.view_of()[s.pos..s.buf.len()].to_vec()
+        s.buf = rest
+        s.pos = 0
+    }
+    f
+}
+
+pub fn LzfStream.finish(mut s: LzfStream) -> Option<CodecFault> {
+    let avail = s.buf.len() - s.pos
+    if avail > 0 { return .Some(if s.consumed == 0 && avail < 2 { CodecFault.Empty } else { CodecFault.Truncated }) }
+    if s.consumed == 0 { .Some(.Empty) } else { .None }
+}

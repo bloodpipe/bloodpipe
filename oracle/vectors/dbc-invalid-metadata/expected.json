@@ -1,0 +1,12 @@
+{
+  "vector": "dbc-invalid-metadata",
+  "events": "logs",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec VEN-04 and data-model.md DatabricksMetadata: a first record missing a required key is invalid metadata: AMBIGUOUS_ORDER."
+  ],
+  "hand_derived": [
+    "The 11-00 part's metadata record has no SparkContext Id."
+  ],
+  "error": "AMBIGUOUS_ORDER"
+}

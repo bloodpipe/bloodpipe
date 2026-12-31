@@ -21,6 +21,10 @@ __pycache__/
 
 # Generated test inputs and outputs (constitution II): never committed.
 /tests/.out/
+/tests/.out/sets/
+/tests/.out/set-cases/
+/tests/.out/fuzz/
+/oracle/.out/
 /oracle/vectors/oversized-line/events.jsonl
 # The api suites' generated data (slice 001b): JVM ground truth, synthetic
 # corner cases and large generated logs. Covered by /tests/.out/ above; listed

@@ -10,7 +10,7 @@ New expansion placeholders: `<counter>` expands to the 27 keys of `result.counte
 
 | Path | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `schema_version` | string | text | `1.1` in this build. |
+| `schema_version` | string | text | `1.2` in this build. |
 | `command` | string | enum | `analyse` or `diff`. |
 | `status` | string | enum | `complete`, `partial` (analyse) or `inconclusive` (diff), or `error`. |
 | `warnings[].side` | string | enum | `input` (analyse), or `baseline` or `candidate` (diff). |

@@ -1,0 +1,16 @@
+{
+  "vector": "zip-set-root",
+  "events": "events.zip",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec ARC-01 and ARC-05: a ZIP holding a rolling set at its root gives the directory's report."
+  ],
+  "hand_derived": [
+    "The members of rolling-b3 (Deflate), at the root.",
+    "source.segments 3."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.segments": 3
+  }
+}

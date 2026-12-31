@@ -344,6 +344,32 @@ priv fn contains_bytes(hay: [u8], needle: [u8]) -> bool {
 }
 
 
+// ---------------------------------------------------------------- slice 002 (task T053; VEN-01 to VEN-03)
+
+test "Databricks metadata projects its three approved keys and skips Timestamp" {
+    let p = proj(r#"{"Event":"DBCEventLoggingListenerMetadata","Rollover Number":2,"SparkContext Id":-9223372036854775808,"Spark Version":"3.1.2","Timestamp":"not read"}"#)?
+    assert p.kind == EventKind.DbcMetadata
+    assert p.rollover == .Some(2) && p.context_id == .Some(std.i64.MIN)
+    assert p.has_version && p.version_valid
+    let q = proj(r#"{"Event":"DBCEventLoggingListenerMetadata","Rollover Number":0,"SparkContext Id":9223372036854775807}"#)?
+    assert q.context_id == .Some(std.i64.MAX) && !q.has_version
+    assert EventKind.DbcMetadata.is_metadata()
+}
+
+test "invalid Databricks metadata forms are refused" {
+    let base = r#"{"Event":"DBCEventLoggingListenerMetadata","Rollover Number":1,"#
+    assert !valid("${base}\"SparkContext Id\":-0}")
+    assert !valid("${base}\"SparkContext Id\":1.5}")
+    assert !valid("${base}\"SparkContext Id\":1e3}")
+    assert !valid("${base}\"SparkContext Id\":9223372036854775808}")
+    assert !valid("${base}\"SparkContext Id\":-9223372036854775809}")
+    assert !valid("${base}\"SparkContext Id\":\"7\"}")
+    assert !valid("${base}\"SparkContext Id\":7,\"SparkContext Id\":7}")
+    assert issue_of(r#"{"Event":"DBCEventLoggingListenerMetadata","SparkContext Id":7}"#) == .Some(ProjectIssue.Missing { key: .RolloverNumber })
+    assert issue_of(r#"{"Event":"DBCEventLoggingListenerMetadata","Rollover Number":-1,"SparkContext Id":7}"#).is_some()
+    assert valid("${base}\"SparkContext Id\":7,\"Spark Version\":\"CANARY\\u001b[31m\"}")
+}
+
 // Slice 003 (tasks.md T013; data-model.md Approved keys addition, Counters;
 // research R26): Getting Result Time is projected on task ends, and the 27
 // further counters are kept in data-model.md Counters order with presence.

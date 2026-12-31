@@ -13,7 +13,10 @@ the codes with the `CodeInfo` rows of report/registry.blood, the USAGE
 messages with its `USAGE_MESSAGES`, and the command rows with its
 `CommandRow` rows. A feature whose command has no row in
 report/registry.blood yet (001c before it is implemented) is reported as
-pending, not compared. Other suites import `registry_codes()` to assert that
+pending, not compared. Slice 002 adds rows in
+specs/002-rolling-and-compressed/contracts/registry.md (spec SRC-04): its new
+errors and warnings, and the new messages of widened codes, must appear in
+001a's file unchanged, which stays the one registry for analyse. Other suites import `registry_codes()` to assert that
 every code Bloodpipe emits is registered.
 """
 
@@ -27,6 +30,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
 import harness  # noqa: E402
 
 REGISTRY_MD = os.path.join(harness.CONTRACTS, "registry.md")
+REGISTRY_002 = os.path.join(harness.ROOT, "specs", "002-rolling-and-compressed", "contracts", "registry.md")
 SPECS = os.path.join(harness.ROOT, "specs")
 # (feature, command, file): the features that add to the registry.
 FEATURES = [
@@ -70,7 +74,7 @@ def contract(path=REGISTRY_MD):
                     rows[code] = ("fatal", int(cells[1]), False, _tick(cells[3]))
             elif section == "Warnings" and len(cells) == 4:
                 effect = {"Partial": "partial", "Info": "info"}[cells[1]]
-                located = {"Yes": True, "No": False}[cells[2]]
+                located = {"Yes": True, "No": False, "Segment": True}[cells[2]]
                 rows[code] = (effect, 4 if effect == "partial" else 0, located, _tick(cells[3]))
             elif section == "Findings" and len(cells) == 3:
                 rows[code] = ("finding", 0, False, "")
@@ -229,6 +233,34 @@ def present_features():
     return [(f, c, p) for f, c, p in FEATURES if os.path.exists(p)]
 
 
+def contract_002():
+    """Slice 002's additions: code -> (effect, exit, located, message), with
+    message None for a widened code whose message is unchanged."""
+    rows = {}
+    section = None
+    with open(REGISTRY_002, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("## "):
+                section = line[3:].strip()
+                continue
+            if not line.startswith("|"):
+                continue
+            cells = _cells(line)
+            code = _tick(cells[0]) if cells else None
+            if code is None or not re.fullmatch(r"[A-Z][A-Z0-9_]*", code):
+                continue
+            if section == "Errors" and len(cells) == 4 and cells[1].isdigit():
+                rows[code] = ("fatal", int(cells[1]), False, _tick(cells[3]))
+            elif section == "Errors" and len(cells) == 2:
+                m = re.search(r"New message: `(.*?)`|Message: `(.*?)`", cells[1])
+                rows[code] = ("widened", None, None, (m.group(1) or m.group(2)) if m else None)
+            elif section == "Warnings" and len(cells) == 4:
+                rows[code] = ({"Partial": "partial", "Info": "info"}[cells[1]],
+                              4 if cells[1] == "Partial" else 0, True, _tick(cells[3]))
+    return rows
+
+
+
 def registry_codes():
     """Every code in the registry files: the closed list for this build."""
     codes = set(base_contract())
@@ -245,6 +277,16 @@ def main():
         suite.check("report/registry.blood exists", False, REGISTRY_BLOOD)
         return suite.finish()
     got = blood()
+    added_002 = contract_002()
+    suite.check("002 registry.md parsed", len(added_002) >= 14, "only %d rows parsed" % len(added_002))
+    for code, (effect, exit_code, located, message) in sorted(added_002.items()):
+        have = base.get(code)
+        if effect == "widened":
+            suite.check("002 widened code %s is in 001a's registry" % code, have is not None, code)
+            if have is not None and message is not None:
+                suite.equal("002 message of %s" % code, have[3], message)
+        else:
+            suite.equal("002 code %s" % code, have, (effect, exit_code, located, message))
     got_rows = blood_command_rows()
     implemented = {cmd for (_, cmd, _) in got_rows}
     want = dict(base)
@@ -253,11 +295,15 @@ def main():
     for feature, command, path in present_features():
         all_codes |= set(contract(path))
     seen_keys = {}
+    # Slice 002's own (Code, Command, Phase) rows are for `api` and `serve`;
+    # a row whose message is 001b's text, widened, names no new message.
+    rows_002 = [(k, v) for k, v in command_rows(REGISTRY_002) if v[2] is not None]
+    suite.check("002 command rows parsed", any(k[0] == "CORRUPT_STREAM" for k, _ in rows_002), rows_002)
     for feature, command, path in present_features():
         added = contract(path)
         for code in added:
             suite.check("%s adds %s, not a 001a or slice 003 code" % (feature, code), code not in base, path)
-        rows = command_rows(path)
+        rows = command_rows(path) + [(k, v) for k, v in rows_002 if k[1] == command]
         for key, value in rows:
             code, cmd, phase = key
             suite.check("%s row %s is for its own command" % (feature, key), cmd == command, path)

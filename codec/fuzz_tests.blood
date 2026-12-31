@@ -1,0 +1,33 @@
+namespace bloodpipe
+
+// The decoding half of the differential fuzz (tasks T029 and T074; research
+// R10). When tests/codec/fuzz_diff.py has written cases under
+// tests/.out/fuzz/, every case is decoded at a chunk size that varies with
+// its number and its outcome written to blood.tsv, for fuzz_diff.py to
+// compare with the reference decoders. Without cases, the test only checks
+// that there is nothing to do.
+
+test "fuzz cases, when written, are decoded and their outcomes recorded" {
+    provide { std.sys.Host } {
+        let root = "tests/.out/fuzz"
+        if !std.sys.Fs.exists(root)? { return }
+        let codecs: Vec<(str, Codec)> = [("zstd", .Zstd), ("gzip", .Gzip), ("lz4", .Lz4), ("snappy", .Snappy), ("lzf", .Lzf)]
+        let sizes: [u64; 6] = [1, 7, 64, 4096, 65_536, 1_048_576]
+        for (name, codec) in codecs {
+            let dir = std.path.join(root, name)
+            if !std.sys.Fs.exists(std.path.join(dir, "reference.tsv"))? { continue }
+            let rows = std.bytes.Bytes.new()
+            let n: u64 = 0
+            loop {
+                let p = std.path.join(dir, "$n.bin")
+                if !std.sys.Fs.exists(p)? { break }
+                let data = std.sys.Fs.read(p)?
+                let (f, out, _) = decode_all(codec, data.view_of(), sizes[n % 6], 68_719_476_736, 67_108_864)
+                rows.push_str(if f.is_none() { "$n\tclean\t${sha256_hex(out.view_of())}\n" } else { "$n\trefused\t-\n" })
+                n += 1
+            }
+            std.sys.Fs.write(std.path.join(dir, "blood.tsv"), std.bytes.Bytes.into_vec(move rows))?
+        }
+        assert true
+    }
+}

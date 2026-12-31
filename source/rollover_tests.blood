@@ -1,0 +1,83 @@
+namespace bloodpipe
+
+// Databricks rollover ordering (task T054; spec VEN-04, VEN-05, LIM-06).
+// Expected values are written by hand from the spec.
+
+priv fn meta(n: u64, ctx: i64) -> str {
+    "{\"Event\":\"DBCEventLoggingListenerMetadata\",\"Rollover Number\":$n,\"SparkContext Id\":$ctx,\"Spark Version\":\"4.1.4\",\"Timestamp\":1}"
+}
+
+priv fn rec(line: str) -> FirstRecord { rollover_first_record(std.bytes.of_str(line).view_of(), Limits.brief()) }
+
+test "a first line is a part, unknowable order, or not part of the log" {
+    assert rec(meta(3, 7)) == FirstRecord.Part { number: 3, context: 7 }
+    assert rec("{\"Event\":\"SparkListenerTaskEnd\"}") == FirstRecord.Ambiguous
+    assert rec("{\"Event\":\"DBCEventLoggingListenerMetadata\",\"Rollover Number\":1}") == FirstRecord.Ambiguous
+    assert rec("") == FirstRecord.Ambiguous
+    assert rec("  ") == FirstRecord.Ambiguous
+    // VEN-04's "any other visible file": not JSON, not an object, trailing
+    // data, or no Event string. Sync Computing's databricks_pricing.json is
+    // pretty-printed, so its first line is a lone brace (story 9 scenario 3).
+    assert rec("not json") == FirstRecord.Other
+    assert rec("{") == FirstRecord.Other
+    assert rec("[1]") == FirstRecord.Other
+    assert rec("{\"Event\":\"SparkListenerTaskEnd\"} x") == FirstRecord.Other
+    assert rec("{\"price\":1}") == FirstRecord.Other
+    let small = Limits { max_line_bytes: 10 }
+    assert rollover_first_record(std.bytes.of_str(meta(0, 1)).view_of(), small) == FirstRecord.Ambiguous
+}
+
+priv fn entry(name: str) -> InventoryEntry {
+    InventoryEntry { name: name.clone(), kind: .Regular, role: .Unrelated, size: 1, mtime: std.time.Timestamp { ns: 0 }, device: 0, inode: 0, suffix: codec_suffix(name) }
+}
+
+priv fn order_of(parts: Vec<(str, FirstRecord)>) -> (InventoryReport, Vec<str>) fails { OpenError, NotFound } {
+    let entries: Vec<InventoryEntry> = []
+    let firsts: Vec<Option<FirstRecord>> = []
+    for (n, f) in parts {
+        entries.push(entry(n))
+        firsts.push(.Some(f))
+    }
+    let found = rollover_inventory(entries, firsts, Limits.brief())?
+    let .Some((report, read)) = found else { fail NotFound {} }
+    let names: Vec<str> = []
+    for k in read { names.push(entries[k].name.clone()) }
+    (report, names)
+}
+
+test "parts are ordered by Rollover Number only, in any name order" {
+    let a: Vec<(str, FirstRecord)> = [("eventlog", .Part { number: 2, context: 7 }), ("eventlog-a.gz", .Part { number: 0, context: 7 }), ("eventlog-b.gz", .Part { number: 1, context: 7 })]
+    let (r, names) = order_of(a)?
+    assert names == ["eventlog-a.gz", "eventlog-b.gz", "eventlog"]
+    assert r.form == InputForm.DatabricksRollover && r.gaps.is_empty() && r.context_ids == 1 && r.event_files == 3
+    let b: Vec<(str, FirstRecord)> = [("z", .Part { number: 1, context: 7 }), ("y", .Part { number: 2, context: 7 })]
+    let (rb, _) = order_of(b)?
+    assert rb.gaps == [Gap { ordinal: 1, leading: true }]
+    let c: Vec<(str, FirstRecord)> = [("z", .Part { number: 0, context: 7 }), ("y", .Part { number: 0, context: 8 }), ("x", .Other), ("w", .Ambiguous)]
+    let (rc, _) = order_of(c)?
+    assert rc.duplicate_index == DuplicateIndex.InReadRange && rc.context_ids == 2
+    assert rc.unrelated_entries == 1 && rc.ambiguous_order
+}
+
+test "a gap between 0 and 2^64 - 1 is computed without overflow" {
+    let parts: Vec<(str, FirstRecord)> = [("a", .Part { number: 0, context: 1 }), ("b", .Part { number: std.u64.MAX, context: 1 })]
+    let (r, _) = order_of(parts)?
+    assert r.gaps == [Gap { ordinal: 2, leading: false }]
+}
+
+test "no part means no rollover set" {
+    let entries: Vec<InventoryEntry> = [entry("x")]
+    let firsts: Vec<Option<FirstRecord>> = [.Some(.Ambiguous)]
+    assert (try rollover_inventory(entries, firsts, Limits.brief())) == .Ok(.None)
+}
+
+test "the first line is cut at LF, CR and a byte order mark removed, and bounded" {
+    let f = FirstLine.new(16)
+    f.feed([0xEF, 0xBB, 0xBF, '{', '}'])
+    f.feed(std.bytes.of_str("\r\nnext\n").view_of())
+    assert f.done && !f.over
+    assert f.line() == std.bytes.of_str("{}")
+    let g = FirstLine.new(4)
+    g.feed(std.bytes.of_str("abcdefgh").view_of())
+    assert g.done && g.over
+}

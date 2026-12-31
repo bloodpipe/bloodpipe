@@ -13,20 +13,24 @@ An error ends the run with status `error`, a null result, no warnings, and the f
 | `USAGE` | 2 | The command line is invalid and JSON mode is recognised (spec CLI-02, CLI-06, CLI-07, CLI-08). | `The command line is not valid. Run 'bloodpipe analyse --help' for usage.` |
 | `INPUT_NOT_FOUND` | 3 | The path does not exist. | `The input path does not exist.` |
 | `INPUT_UNREADABLE` | 3 | The input cannot be opened or read (permissions, I/O error). | `The input cannot be read.` |
-| `UNSUPPORTED_INPUT` | 3 | A directory, device, FIFO, socket or other non-regular file; `-`; a URL. | `The input must be one regular local file; directories, devices, standard input and URLs are not supported in this version.` |
+| `UNSUPPORTED_INPUT` | 3 | A device, FIFO, socket or other non-regular file; `-`; a URL. (Slice 002: a directory is read as a possible rolling or rollover set.) | `The input must be a regular local file or directory; devices, standard input and URLs are not supported.` |
 | `UNSUPPORTED_FORMAT` | 3 | A JSON array or a pretty-printed multi-line JSON document, given directly or as a ZIP's event member. | `The input is not a JSON Lines Spark event log.` |
-| `UNSUPPORTED_CODEC` | 3 | A Zstandard, gzip, LZ4, Snappy or LZF stream, given directly or as a ZIP's event member. | `Compressed event logs are not supported in this version; decompress the log first.` |
+| `UNSUPPORTED_CODEC` | 3 | Slice 002: a codec whose framing gate failed (LZ4, Snappy or LZF; `specs/002-rolling-and-compressed/` COD-06), a Zstandard dictionary frame, or decoded content that starts with another codec signature (COD-09). | `This compression format is not supported.` |
 | `CODEC_CONFLICT` | 3 | The file name names a codec its content does not match. | `The file name and the content disagree about compression.` |
 | `UNSUPPORTED_ARCHIVE` | 3 | A ZIP using encryption, a compression method other than Stored or Deflate, or more than one disk. | `The archive uses a ZIP feature this version does not support.` |
 | `UNSAFE_ARCHIVE_MEMBER` | 3 | A ZIP member with an unsafe name or a symbolic-link mode (spec IN-10). | `The archive holds a member with an unsafe name or type.` |
-| `NESTED_ARCHIVE` | 3 | The ZIP's event member is itself an archive. | `The archive holds another archive; nested archives are not supported.` |
+| `UNSAFE_DIRECTORY_ENTRY` | 3 | Slice 002: a directory input holds a symbolic link, a device, a FIFO, a socket or another non-regular entry, or an entry name above 1,024 bytes or not UTF-8 (002 spec INV-03). All commands. | `The input directory holds a link or a special file; only regular files are read.` |
+| `NESTED_ARCHIVE` | 3 | The ZIP's event member is itself an archive; slice 002: a decoded stream that starts with a ZIP signature (COD-09). | `The archive holds another archive; nested archives are not supported.` |
 | `AMBIGUOUS_ARCHIVE` | 3 | The ZIP holds more than one candidate event file. | `The archive holds more than one event log; download or analyse one application attempt at a time.` |
-| `UNSUPPORTED_LAYOUT` | 3 | The ZIP holds a rolling event log or an event file deeper than one folder. | `The archive layout is not supported in this version; only one plain event file is.` |
+| `UNSUPPORTED_LAYOUT` | 3 | The ZIP holds an event file deeper than one folder. Slice 002: a directory that is not a recognised set (every command); for `analyse`, a stray visible file or sub-directory in a set, or a set without exactly one status file; an `events_` name whose index is not a number up to 2^63 - 1 (every command). | `The input layout is not supported; give one event file, one rolling or rollover directory, or a ZIP holding one.` |
+| `DUPLICATE_SEGMENT` | 3 | Slice 002: two ordinary event files, or two compacted files, share an index, or two Databricks parts share a `Rollover Number` (002 spec INV-04, VEN-04). | `The rolling log holds two files with the same segment number.` |
+| `AMBIGUOUS_ORDER` | 3 | Slice 002: a Databricks part's first record is not a valid metadata record, so the parts cannot be ordered (002 spec VEN-04). | `The order of the log's parts cannot be determined from their contents.` |
 | `CORRUPT_ARCHIVE` | 3 | The ZIP's end record, central directory or local header is damaged or inconsistent; the event member's CRC or size does not match its cleanly decoded data; or its Deflate data is damaged before any useful event (a valid used event other than the metadata events of spec RP-07). The directory, header, CRC and size faults are found by the verification pass before replay; the no-useful-event case is decided by `analyse` after replaying the lines before the boundary that the reading layer reports. | `The archive is damaged.` |
-| `NO_USABLE_EVENTS` | 3 | No valid used event other than `SparkListenerLogStart` and `SparkListenerEnvironmentUpdate`, or a ZIP with no candidate event file. | `The input holds no usable Spark listener events.` |
-| `MULTIPLE_APPLICATIONS` | 3 | Two application starts with different identities. | `The input holds more than one application; analyse one application attempt at a time.` |
+| `CORRUPT_STREAM` | 3 | Slice 002: compressed data is damaged or truncated before any useful event (002 spec COD-04). | `The compressed event data is damaged.` |
+| `NO_USABLE_EVENTS` | 3 | No valid used event other than `SparkListenerLogStart`, `SparkListenerEnvironmentUpdate` and (slice 002) `DBCEventLoggingListenerMetadata`, a ZIP with no candidate event file, or (slice 002) a set with no event file. | `The input holds no usable Spark listener events.` |
+| `MULTIPLE_APPLICATIONS` | 3 | Two application starts with different identities, in any segments of one input; slice 002: Databricks parts with different `SparkContext Id` values. | `The input holds more than one application; analyse one application attempt at a time.` |
 | `AMBIGUOUS_APPLICATION` | 3 | A second, non-identical application start where either lacks an `App ID`. | `The input holds application starts that cannot be told apart.` |
-| `RESOURCE_LIMIT` | 6 | A count, volume, decoded-size, archive or storage ceiling is reached, or scratch storage runs out. | `A resource limit was reached; reduce the input or change the documented build limits.` |
+| `RESOURCE_LIMIT` | 6 | A count, volume, decoded-size, archive or storage ceiling is reached, or scratch storage runs out; slice 002: segments, directory entries, a codec window or block, and the decoded budget across segments. | `A resource limit was reached; reduce the input or change the documented build limits.` |
 | `ARITHMETIC_OVERFLOW` | 6 | A checked arithmetic operation overflowed. | `An exact counter exceeded its supported range.` |
 | `INTERNAL_ERROR` | 1 | An unexpected internal failure. | `An unexpected internal error occurred.` |
 
@@ -58,6 +62,11 @@ A warning is grouped by side and code in the report. "Partial" means one occurre
 | `INVALID_VERSION` | Info | Yes | `The Spark version is not a recognised version string.` |
 | `UNTESTED_VERSION` | Info | Yes | `The Spark version is outside the tested matrix.` |
 | `LEGACY_ATTEMPT_ID` | Info | Yes | `No record carries a stage attempt ID; every stage and task record was read as attempt 0.` |
+| `COMPACTED_SOURCE` | Partial | Segment | `The rolling log starts from a compacted file, which may have dropped events.` |
+| `MISSING_SEGMENT` | Partial | Segment | `A segment of the rolling log is missing.` |
+| `ISOLATED_SEGMENT` | Partial | Segment | `The input is one segment of a rolling log, read without the rest of its directory.` |
+| `TRUNCATED_STREAM` | Partial | Segment | `The compressed stream ends early; the last decoded data was read.` |
+| `CORRUPT_STREAM_DATA` | Partial | Segment | `The compressed data is damaged after valid records; replay stopped there.` |
 | `MISSING_APPLICATION_START` | Partial | No | `The application start is missing.` |
 | `MISSING_APPLICATION_END` | Partial | No | `The application end is missing.` |
 | `CONTRADICTORY_ENDPOINTS` | Partial | No | `An end time precedes its start time.` |
@@ -69,11 +78,11 @@ A warning is grouped by side and code in the report. "Partial" means one occurre
 | `IN_PROGRESS_INPUT` | Partial | No | `The input is marked as still being written.` |
 | `INPUT_CHANGED` | Partial | No | `The input changed or disappeared while it was being read.` |
 
-"Located" warnings carry segment 1 and the line of their first occurrence (within the ZIP's event member for a ZIP); the others are found at end of input and carry null for both. `count` is one per occurrence. For a located code, an occurrence is a record; for `LEGACY_ATTEMPT_ID`, each stage or task record read as attempt 0. For `UNRESOLVED_JOB` it is a job; for `UNRESOLVED_STAGE` and `UNTIMED_SUCCESS`, a stage attempt; for `UNMATCHED_TASK_START`, a task start; for `CONTRADICTORY_ENDPOINTS`, the application or a stage attempt. `UNTESTED_VERSION`, `MISSING_APPLICATION_START`, `MISSING_APPLICATION_END`, `CORRUPT_ARCHIVE_DATA`, `IN_PROGRESS_INPUT` and `INPUT_CHANGED` occur at most once.
+"Located" warnings carry the segment and the line of their first occurrence (within the ZIP's event member for a ZIP; from slice 002, `segment` is the one-based ordinal of the file in read order and `line` counts from 1 within it); "Segment" warnings (slice 002) carry the segment's ordinal and a null line; the others are found at end of input and carry null for both. `count` is one per occurrence. For a located code, an occurrence is a record; for `LEGACY_ATTEMPT_ID`, each stage or task record read as attempt 0. For `UNRESOLVED_JOB` it is a job; for `UNRESOLVED_STAGE` and `UNTIMED_SUCCESS`, a stage attempt; for `UNMATCHED_TASK_START`, a task start; for `CONTRADICTORY_ENDPOINTS`, the application or a stage attempt. `UNTESTED_VERSION`, `MISSING_APPLICATION_START`, `MISSING_APPLICATION_END`, `CORRUPT_ARCHIVE_DATA`, `IN_PROGRESS_INPUT` and `INPUT_CHANGED` occur at most once.
 
 A record that lacks `Stage Attempt ID` in a log where some other record carries it is quarantined as `INVALID_RECORD` at its own line (brief accepted change of 30 December 2026, after U0). Because that is known only at end of input, it is detected after the last line.
 
-Strict mode stops at the first partial-marking defect in detection order. Located defects found while reading are detected in line order; quarantined attempt-ID records and the unlocated codes are detected after the last line, quarantines first, then in the row order of this table.
+Strict mode stops at the first partial-marking defect in detection order. Slice 002's inventory facts come first, before any line: `COMPACTED_SOURCE`, then each `MISSING_SEGMENT` in segment order, then `ISOLATED_SEGMENT`. Located defects found while reading are detected in read order (segment, then line), and a codec boundary (`TRUNCATED_STREAM`, `CORRUPT_STREAM_DATA`) is detected after its segment's last complete line and before the text after it; quarantined attempt-ID records and the unlocated codes are detected after the last line, quarantines first, then in the row order of this table.
 
 ## Findings
 

@@ -1,0 +1,12 @@
+{
+  "vector": "zip-gz",
+  "events": "events.zip.gz",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec COD-09 (story 9 scenario 3's messy variant): decoded content starting with a ZIP signature is NESTED_ARCHIVE."
+  ],
+  "hand_derived": [
+    "gzip of a ZIP holding B."
+  ],
+  "error": "NESTED_ARCHIVE"
+}

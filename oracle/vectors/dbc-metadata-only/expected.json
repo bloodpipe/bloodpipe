@@ -1,0 +1,12 @@
+{
+  "vector": "dbc-metadata-only",
+  "events": "eventlog",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec VEN-01 (story 9 scenario 6): a Databricks metadata record never makes a log usable on its own."
+  ],
+  "hand_derived": [
+    "A metadata record and a SparkListenerLogStart."
+  ],
+  "error": "NO_USABLE_EVENTS"
+}

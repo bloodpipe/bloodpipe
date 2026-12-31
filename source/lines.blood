@@ -19,14 +19,17 @@ pub enum LineKind {
     Unterminated
 }
 
-/// One line's kind, its one-based physical line number (blank lines counted;
-/// segment 1 in this slice) and `start_offset` (N2): the decoded byte offset of
-/// its first byte from the start of the log, a removed byte order mark counted.
+/// One line's kind, its one-based physical line number within its segment
+/// (blank lines counted), `start_offset` (N2): the decoded byte offset of its
+/// first byte from the start of its segment, a removed byte order mark
+/// counted, and (slice 002, N9) `segment`, the one-based ordinal of its
+/// segment in read order.
 @derive(Copy, Eq, std.Show)
 pub struct LineItem {
     pub kind: LineKind
     pub line: u64
     pub start_offset: u64
+    pub segment: u64 = 1
 }
 
 /// Holds at most `max_line + 1` bytes of the current line (the extra byte is
@@ -42,6 +45,16 @@ pub struct LineReader {
     priv last_byte: u8
     priv bom_matched: u64
     priv bom_done: bool
+    priv segment: u64 = 1
+}
+
+/// A reader for segment `segment` (slice 002, INV-08): lines numbered from 1;
+/// a byte order mark is removed only at the start of the log, segment 1.
+pub fn LineReader.for_segment(max_line: u64, segment: u64) -> LineReader {
+    let r = LineReader.new(max_line)
+    r.segment = segment
+    if segment != 1 { r.bom_done = true }
+    r
 }
 
 pub fn LineReader.new(max_line: u64) -> LineReader {
@@ -63,6 +76,9 @@ pub fn LineReader.new(max_line: u64) -> LineReader {
 
 /// Bytes consumed so far, the removed byte order mark included.
 pub fn LineReader.consumed(r: LineReader) -> u64 { r.consumed }
+
+/// Complete lines reported so far (each ended by LF), blank ones included.
+pub fn LineReader.lines_done(r: LineReader) -> u64 { r.line_no - 1 }
 
 priv fn bom_byte(i: u64) -> u8 {
     if i == 0 { 0xEF } else if i == 1 { 0xBB } else { 0xBF }
@@ -116,22 +132,22 @@ priv fn LineReader.end_line(mut r: LineReader, terminated: bool, on: (LineItem, 
     if over {
         r.buf.clear()
         let length = if r.last_byte == '\r' { raw_len - 1 } else { raw_len }
-        on(LineItem { kind: .Oversized { length }, line, start_offset: offset }, [])?
+        on(LineItem { kind: .Oversized { length }, line, start_offset: offset, segment: r.segment }, [])?
         return
     }
     let body_len = if raw_len > 0 && r.buf.view_of()[raw_len - 1] == '\r' { raw_len - 1 } else { raw_len }
     if body_len > r.max_line {
         r.buf.clear()
-        on(LineItem { kind: .Oversized { length: body_len }, line, start_offset: offset }, [])?
+        on(LineItem { kind: .Oversized { length: body_len }, line, start_offset: offset, segment: r.segment }, [])?
         return
     }
     let body: view [u8] = r.buf.view_of()[0..body_len]
     if is_blank_line(body) {
-        on(LineItem { kind: .Blank, line, start_offset: offset }, [])?
+        on(LineItem { kind: .Blank, line, start_offset: offset, segment: r.segment }, [])?
     } else if terminated {
-        on(LineItem { kind: .Line, line, start_offset: offset }, body)?
+        on(LineItem { kind: .Line, line, start_offset: offset, segment: r.segment }, body)?
     } else {
-        on(LineItem { kind: .Unterminated, line, start_offset: offset }, body)?
+        on(LineItem { kind: .Unterminated, line, start_offset: offset, segment: r.segment }, body)?
     }
     r.buf.clear()
 }

@@ -1,0 +1,29 @@
+{
+  "vector": "dbc-single-part-2",
+  "events": "eventlog",
+  "oracle": "Hand calculation from slice 002's spec (VEN-01 to VEN-07) and registry.md.",
+  "brief_states": [
+    "Spec VEN-05: a single file whose first record is metadata numbered above 0 is MISSING_SEGMENT at segment 1."
+  ],
+  "hand_derived": [
+    "Metadata numbered 2, then all of B.",
+    "coverage.records 23; --strict gives MISSING_SEGMENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.family": "databricks_classic",
+    "result.source.spark_version": "4.1.4",
+    "status": "partial",
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "MISSING_SEGMENT",
+        "side": "input",
+        "segment": 1,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "MISSING_SEGMENT"
+}

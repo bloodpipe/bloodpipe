@@ -1,0 +1,252 @@
+namespace bloodpipe
+
+// The codec interface (task T018; spec COD-01, COD-08; data-model.md Codec
+// and StreamBoundary). A `Decoder` takes one segment's stored bytes in chunks
+// and lends its decoded bytes to a sink without copying them; it ends with
+// at most one `CodecFault`, which `fault_disposition` maps through research
+// R4's table to a boundary kind (`Clean`, `Truncated`, `Corrupt`) or to a
+// refusal. The decoders know nothing of segments or of Spark: whether a
+// boundary is truncation or damage for a given command is the command's
+// decision (contracts/reading-layer.md N13). Exactly one decoder is live at a
+// time, and each holds at most its window or block ceiling.
+
+/// The codec a segment's leading bytes identify (data-model.md Codec).
+@derive(Copy, Eq, std.Show)
+pub enum Codec {
+    Plain
+    Zstd
+    Gzip
+    Lz4
+    Snappy
+    Lzf
+}
+
+/// How one segment's stream ended (data-model.md StreamBoundary.kind).
+@derive(Copy, Eq, std.Show)
+pub enum BoundaryKind {
+    Clean
+    Truncated
+    Corrupt
+}
+
+/// The end of one segment's codec stream (data-model.md StreamBoundary).
+@derive(Copy, Eq, std.Show)
+pub struct StreamBoundary {
+    pub kind: BoundaryKind
+    /// The segment's one-based ordinal in read order.
+    pub segment: u64
+    /// Bytes handed to the line reader.
+    pub decoded: u64
+    /// Bytes up to the end of the last complete frame, block or chunk.
+    pub verified: u64
+}
+
+/// Why a decoder stopped, in the codec-independent terms of research R4.
+@derive(Copy, Eq, std.Show)
+pub enum CodecFault {
+    /// Zero bytes, or a proper prefix of the codec's signature.
+    Empty
+    /// The stream ends inside a header, block, frame, member or chunk.
+    Truncated
+    /// Damaged data: a failed block, a checksum or length mismatch, bad
+    /// framing, or bytes after the last frame that are not a frame.
+    Corrupt
+    /// A declared window or block above `Limits.max_codec_window_bytes`.
+    WindowTooLarge
+    /// Decoding would pass the decoded-bytes budget.
+    OutputLimit
+    /// A feature event logs never use (a Zstandard dictionary).
+    Unsupported
+    /// Reading the stored bytes failed.
+    Io
+}
+
+/// What a fault means for the reading layer.
+@derive(Copy, Eq, std.Show)
+pub enum FaultDisposition {
+    /// The segment's stream ended; the kind goes to the command.
+    Boundary(BoundaryKind)
+    /// The input is refused with this code, for every command.
+    Refuse(Code)
+}
+
+/// Research R4's table, for every codec.
+pub fn fault_disposition(f: Option<CodecFault>) -> FaultDisposition {
+    match f {
+        .None => .Boundary(.Clean),
+        .Some(.Empty) | .Some(.Truncated) => .Boundary(.Truncated),
+        .Some(.Corrupt) => .Boundary(.Corrupt),
+        .Some(.WindowTooLarge) | .Some(.OutputLimit) => .Refuse(.ResourceLimit),
+        .Some(.Unsupported) => .Refuse(.UnsupportedCodec),
+        .Some(.Io) => .Refuse(.InputUnreadable),
+    }
+}
+
+/// One segment's decoder. Only the field of its codec is set.
+pub struct Decoder {
+    priv codec: Codec
+    priv budget: u64
+    priv plain_out: u64
+    priv zstd: Option<ZstdStream>
+    priv gzip: Option<GzipStream>
+    priv lz4: Option<Lz4Stream>
+    priv snappy: Option<SnappyStream>
+    priv lzf: Option<LzfStream>
+    priv fault: Option<CodecFault>
+    priv ended: bool
+}
+
+/// A decoder for `codec` that may emit at most `budget` bytes and refuses a
+/// window or block above `window` bytes.
+pub fn Decoder.new(codec: Codec, budget: u64, window: u64) -> Decoder {
+    let d = Decoder {
+        codec, budget, plain_out: 0, zstd: .None, gzip: .None, lz4: .None, snappy: .None, lzf: .None,
+        fault: .None, ended: false,
+    }
+    match codec {
+        .Plain => {},
+        .Zstd => d.zstd = .Some(ZstdStream.new(budget, window)),
+        .Gzip => d.gzip = .Some(GzipStream.new(budget)),
+        .Lz4 => d.lz4 = .Some(Lz4Stream.new(budget, window)),
+        .Snappy => d.snappy = .Some(SnappyStream.new(budget, window)),
+        .Lzf => d.lzf = .Some(LzfStream.new(budget)),
+    }
+    d
+}
+
+pub fn Decoder.codec(d: Decoder) -> Codec { d.codec }
+
+/// The fault the stream stopped at, once it has stopped.
+pub fn Decoder.fault(d: Decoder) -> Option<CodecFault> { d.fault }
+
+/// Feeds the next stored chunk, lending each decoded piece to `sink`. Answers
+/// the fault the stream stopped at, if it stopped; after that, further chunks
+/// are ignored.
+pub fn Decoder.push(mut d: Decoder, chunk: [u8], sink: [u8] -> () fails E) -> Option<CodecFault> fails E {
+    if d.ended { return d.fault }
+    let f: Option<CodecFault> = .None
+    match d.codec {
+        .Plain => {
+            let room = if d.plain_out < d.budget { d.budget - d.plain_out } else { 0 }
+            if chunk.len() > room {
+                if room > 0 { sink(chunk[0..room])? }
+                d.plain_out += room
+                f = .Some(.OutputLimit)
+            } else {
+                d.plain_out += chunk.len()
+                if !chunk.is_empty() { sink(chunk)? }
+            }
+        },
+        .Zstd => {
+            let taken = std.mem.replace(mut d.zstd, .None)
+            let .Some(s) = taken else { return .Some(.Io) }
+            f = s.push(chunk, sink)?
+            d.zstd = .Some(s)
+        },
+        .Gzip => {
+            let taken = std.mem.replace(mut d.gzip, .None)
+            let .Some(s) = taken else { return .Some(.Io) }
+            f = s.push(chunk, sink)?
+            d.gzip = .Some(s)
+        },
+        .Lz4 => {
+            let taken = std.mem.replace(mut d.lz4, .None)
+            let .Some(s) = taken else { return .Some(.Io) }
+            f = s.push(chunk, sink)?
+            d.lz4 = .Some(s)
+        },
+        .Snappy => {
+            let taken = std.mem.replace(mut d.snappy, .None)
+            let .Some(s) = taken else { return .Some(.Io) }
+            f = s.push(chunk, sink)?
+            d.snappy = .Some(s)
+        },
+        .Lzf => {
+            let taken = std.mem.replace(mut d.lzf, .None)
+            let .Some(s) = taken else { return .Some(.Io) }
+            f = s.push(chunk, sink)?
+            d.lzf = .Some(s)
+        },
+    }
+    if f.is_some() {
+        d.fault = f
+        d.ended = true
+    }
+    f
+}
+
+/// Ends the stream at the end of its stored bytes, lending any last decoded
+/// bytes to `sink`. Answers the fault, or none for a clean end.
+pub fn Decoder.finish(mut d: Decoder, sink: [u8] -> () fails E) -> Option<CodecFault> fails E {
+    if d.ended { return d.fault }
+    d.ended = true
+    let f: Option<CodecFault> = .None
+    match d.codec {
+        .Plain => {},
+        .Zstd => {
+            let taken = std.mem.replace(mut d.zstd, .None)
+            let .Some(s) = taken else { return .Some(.Io) }
+            f = s.finish(sink)?
+            d.zstd = .Some(s)
+        },
+        .Gzip => {
+            let taken = std.mem.replace(mut d.gzip, .None)
+            let .Some(s) = taken else { return .Some(.Io) }
+            f = s.finish(sink)?
+            d.gzip = .Some(s)
+        },
+        .Lz4 => {
+            let taken = std.mem.replace(mut d.lz4, .None)
+            let .Some(s) = taken else { return .Some(.Io) }
+            f = s.finish()
+            d.lz4 = .Some(s)
+        },
+        .Snappy => {
+            let taken = std.mem.replace(mut d.snappy, .None)
+            let .Some(s) = taken else { return .Some(.Io) }
+            f = s.finish()
+            d.snappy = .Some(s)
+        },
+        .Lzf => {
+            let taken = std.mem.replace(mut d.lzf, .None)
+            let .Some(s) = taken else { return .Some(.Io) }
+            f = s.finish()
+            d.lzf = .Some(s)
+        },
+    }
+    d.fault = f
+    f
+}
+
+/// Bytes lent to the sink so far.
+pub fn Decoder.decoded(d: Decoder) -> u64 {
+    match d.codec {
+        .Plain => d.plain_out,
+        .Zstd => if d.zstd is .Some(s) { s.decoded } else { 0 },
+        .Gzip => if d.gzip is .Some(s) { s.decoded } else { 0 },
+        .Lz4 => if d.lz4 is .Some(s) { s.decoded } else { 0 },
+        .Snappy => if d.snappy is .Some(s) { s.decoded } else { 0 },
+        .Lzf => if d.lzf is .Some(s) { s.decoded } else { 0 },
+    }
+}
+
+/// Bytes lent up to the end of the last complete frame, member, block or chunk.
+pub fn Decoder.verified(d: Decoder) -> u64 {
+    match d.codec {
+        .Plain => d.plain_out,
+        .Zstd => if d.zstd is .Some(s) { s.verified } else { 0 },
+        .Gzip => if d.gzip is .Some(s) { s.verified } else { 0 },
+        .Lz4 => if d.lz4 is .Some(s) { s.verified } else { 0 },
+        .Snappy => if d.snappy is .Some(s) { s.verified } else { 0 },
+        .Lzf => if d.lzf is .Some(s) { s.verified } else { 0 },
+    }
+}
+
+/// Whether this build decodes `c`. LZ4, Snappy and LZF passed their framing
+/// gate on 31 December 2026 (spec COD-06; docs/decisions/0010-codecs.md); a
+/// codec whose gate fails is switched off here and keeps UNSUPPORTED_CODEC.
+pub fn codec_enabled(c: Codec) -> bool {
+    match c {
+        .Plain | .Zstd | .Gzip | .Lz4 | .Snappy | .Lzf => true,
+    }
+}

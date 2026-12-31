@@ -69,3 +69,34 @@ pub fn is_tested_version(v: [u8]) -> bool {
     }
     false
 }
+
+/// Slice 002 (VEN-02; the clarification of 31 December 2026): a version
+/// ending in `-amzn-` and one or more digits, the build tag Amazon EMR writes
+/// into Spark's own version string.
+pub fn is_emr_version(v: [u8]) -> bool {
+    let n = v.len()
+    let k = n
+    while k > 0 && v[k - 1] >= '0' && v[k - 1] <= '9' { k -= 1 }
+    if k == n || k < 6 { return false }
+    let tag: [u8; 6] = ['-', 'a', 'm', 'z', 'n', '-']
+    for i in 0..6 {
+        if v[k - 6 + i] != tag[i] { return false }
+    }
+    true
+}
+
+/// The source family a report carries (002 data-model.md Source.family).
+@derive(Copy, Eq, std.Show)
+pub enum Family {
+    Spark
+    DatabricksClassic
+    Emr
+}
+
+pub fn Family.name(f: Family) -> str {
+    match f {
+        .Spark => "spark",
+        .DatabricksClassic => "databricks_classic",
+        .Emr => "emr",
+    }
+}

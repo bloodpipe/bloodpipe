@@ -26,19 +26,19 @@ priv fn lt_collect(lines: [(u64, str)]) -> ListingCollector {
         if !listing_line(b.view_of()) { continue }
         let d = JDoc.parse(b.view_of()) catch {
             NotJson { .. } => {
-                c.offer(l.0, .None, .None, false)
+                c.offer(1, l.0, .None, .None, false)
                 continue
             },
             JDepth { .. } => continue,
         }
         let ev: Option<ShsEvent> = decode_event(d) catch {
             ShsStop { .. } => {
-                c.offer(l.0, .Some(d), .None, true)
+                c.offer(1, l.0, .Some(d), .None, true)
                 continue
             },
             ShsOverflow { .. } => continue,
         }
-        c.offer(l.0, .Some(d), ev, false)
+        c.offer(1, l.0, .Some(d), ev, false)
     }
     c
 }
@@ -53,12 +53,12 @@ test "only lines beginning with the four exact prefixes reach the listing" {
 
 test "lastUpdated is the modification time; the version is empty without a log start" {
     let c = lt_collect([(0, lt_start("a", 5)), (100, lt_end(9))])
-    let .Ok(i) = c.result(200, false, 77) else { assert false; return }
+    let .Ok(i) = c.result(1, 200, false, 77) else { assert false; return }
     assert i.last_updated == 77
     assert i.app_spark_version.is_empty()
     assert i.completed && i.end_time == 9 && i.duration == 4
     let c2 = lt_collect([(0, LT_LOG_START), (60, lt_start("a", 5))])
-    let .Ok(j) = c2.result(200, true, 78) else { assert false; return }
+    let .Ok(j) = c2.result(1, 200, true, 78) else { assert false; return }
     assert j.app_spark_version.eq_str("4.1.4")
     assert !j.completed && j.end_time == -1 && j.duration == 0
     assert j.last_updated == 78
@@ -66,7 +66,7 @@ test "lastUpdated is the modification time; the version is empty without a log s
 
 test "no application start is unlisted" {
     let c = lt_collect([(0, LT_LOG_START), (60, lt_end(3))])
-    assert c.result(100, false, 0) == .Err(.ApplicationStart)
+    assert c.result(1, 100, false, 0) == .Err(.ApplicationStart)
 }
 
 test "the halt and the reparse of the last MiB" {
@@ -74,12 +74,12 @@ test "the halt and the reparse of the last MiB" {
     let size = 3 * mib
     // Halted after the environment; the tail holds a second start and the end.
     let tail = lt_collect([(0, lt_start("a", 1)), (100, LT_ENV), (size - mib + 10, lt_start("b", 2)), (size - 100, lt_end(10))])
-    let .Ok(t) = tail.result(size, false, 0) else { assert false; return }
+    let .Ok(t) = tail.result(1, size, false, 0) else { assert false; return }
     assert t.app_id.eq_str("b") && t.start_time == 2 && t.end_time == 10 && t.completed
     // The end lies before the tail: the tail finds none, so the whole log is
     // parsed again without halting, and the later start wins.
     let early = lt_collect([(0, lt_start("a", 1)), (100, LT_ENV), (mib, lt_end(10)), (size - 1_000, lt_start("b", 2))])
-    let .Ok(e) = early.result(size, false, 0) else { assert false; return }
+    let .Ok(e) = early.result(1, size, false, 0) else { assert false; return }
     assert e.app_id.eq_str("b") && e.start_time == 2 && e.end_time == 10 && e.duration == 9 && e.completed
 }
 
@@ -89,14 +89,64 @@ test "a line starting exactly at size - 1 MiB is dropped; one starting a byte af
     let target = size - mib
     for case in [(target - 1, false), (target, false), (target + 1, true)] {
         let c = lt_collect([(0, lt_start("a", 1)), (100, LT_ENV), (case.0, lt_end(10))])
-        let .Ok(i) = c.result(size, false, 0) else { assert false; return }
+        let .Ok(i) = c.result(1, size, false, 0) else { assert false; return }
         // When the tail misses the end, the full reparse still finds it; only
         // the halted result's path differs, so check what the tail saw.
         assert i.completed
         let a = ls_new(true)
-        let _ = ls_run(mut a, c.events, 0, false) catch { NotJson { .. } => false }
+        let _ = ls_run(mut a, c.events, .None, false) catch { NotJson { .. } => false }
         let r = a
-        let _ = ls_run(mut r, c.events, target, false) catch { NotJson { .. } => false }
+        let _ = ls_run(mut r, c.events, .Some((1, target)), false) catch { NotJson { .. } => false }
         assert r.completed == case.1
     }
+}
+
+// Slice 002 (task T062; spec SHS-02): Spark replays each file of a rolling
+// set separately (FsHistoryProvider.parseAppEventLogs), and reparses the
+// tail of the last file only (`lastFile.getLen - 1 MiB`).
+
+priv fn lt_offer(mut c: ListingCollector, file: u64, offset: u64, text: str) {
+    let b = std.bytes.of_str(text)
+    let d = JDoc.parse(b.view_of()) catch {
+        NotJson { .. } => {
+            c.offer(file, offset, .None, .None, false)
+            return
+        },
+        JDepth { .. } => return,
+    }
+    let ev: Option<ShsEvent> = decode_event(d) catch {
+        ShsStop { .. } => return,
+        ShsOverflow { .. } => return,
+    }
+    c.offer(file, offset, .Some(d), ev, false)
+}
+
+test "a line that is not JSON is tolerated only as the last listing line of its own file, in progress" {
+    let c = ListingCollector.new()
+    lt_offer(mut c, 1, 0, LT_LOG_START)
+    lt_offer(mut c, 1, 100, lt_start("app-1", 1000))
+    lt_offer(mut c, 1, 200, r#"{"Event":"SparkListenerApplicationEnd","Timest"#)
+    lt_offer(mut c, 2, 0, LT_ENV)
+    assert c.result(2, 50, true, 0) is .Ok(_)
+    assert c.result(2, 50, false, 0) == .Err(.ApplicationStart)
+    // The same line followed by another listing line of its own file is fatal.
+    let d = ListingCollector.new()
+    lt_offer(mut d, 1, 0, lt_start("app-1", 1000))
+    lt_offer(mut d, 1, 100, r#"{"Event":"SparkListenerApplicationEnd","Timest"#)
+    lt_offer(mut d, 1, 200, LT_ENV)
+    assert d.result(1, 50, true, 0) == .Err(.ApplicationStart)
+}
+
+test "the tail reparse reads only the last file, from its stored length less 1 MiB" {
+    let c = ListingCollector.new()
+    lt_offer(mut c, 1, 0, lt_start("app-1", 1000))
+    lt_offer(mut c, 1, 50, LT_ENV)
+    // An end far into file 1: inside the last 1 MiB of its offsets, but not
+    // in the last file, so the tail reparse must not see it.
+    lt_offer(mut c, 1, 5_000_000, lt_end(7000))
+    // File 2 (2 MiB stored) holds an end before its last 1 MiB.
+    lt_offer(mut c, 2, 10, lt_end(9000))
+    let .Ok(i) = c.result(2, 2_097_152, false, 0) else { assert false; return }
+    // No end in the tail: the full reparse runs, and file 2's end is the last.
+    assert i.completed && i.end_time == 9000
 }

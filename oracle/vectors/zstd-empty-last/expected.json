@@ -1,0 +1,27 @@
+{
+  "vector": "zstd-empty-last",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec clarifications (a zero-byte file with a codec suffix): TRUNCATED_STREAM when it is the last segment read."
+  ],
+  "hand_derived": [
+    "Segment 1 holds all of B (plain); segment 2 is a zero-byte .zstd file.",
+    "source.segments 2; TRUNCATED_STREAM at segment 2; --strict gives TRUNCATED_STREAM."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.source.segments": 2,
+    "warnings": [
+      {
+        "code": "TRUNCATED_STREAM",
+        "side": "input",
+        "segment": 2,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "TRUNCATED_STREAM"
+}

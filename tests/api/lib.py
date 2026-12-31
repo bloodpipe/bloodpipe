@@ -7,6 +7,7 @@ binary and captures what it did.
 """
 
 import fnmatch
+import json
 import os
 import pty
 import termios
@@ -24,6 +25,9 @@ COMMITTED = os.path.join(GOLDENS, "shs-4.1.4")
 
 # The slice-001 inputs of the committed goldens (spec SO-07).
 SLICE_001 = ["eval-*", "fx1-*-plain", "fx1-*-abrupt-plain"]
+# Slice 002 (task T060): every FX1 capture (rolling, compressed, the gated
+# codecs, abrupt, FX2) and the synthetic set goldens of task T006.
+SLICE_002 = ["fx1-*", "set-*"]
 
 # The fixed stderr note for Jersey's own 404 (contracts/registry.md, Notes).
 JERSEY_NOTE = b"bloodpipe: note: no History Server resource matches this request (Jersey 404).\n"
@@ -213,6 +217,49 @@ def compare_goldens(cmd, ids, golden_root=COMMITTED, stage_hook=None, jobs=None,
         with concurrent.futures.ThreadPoolExecutor(jobs or max(1, (os.cpu_count() or 2) // 2)) as ex:
             outcomes.extend(ex.map(one, resp))
     return outcomes, skipped
+
+
+def shard(ids, spec):
+    """The inputs of shard `spec` ("K/N", K from 1): `ids` split into N parts
+    of about equal response counts (goldens/shs-4.1.4/index.json), largest
+    first, each to the part with the fewest so far. Every input is in exactly
+    one part, so the N shards together cover `ids`."""
+    k, n = (int(x) for x in spec.split("/"))
+    if not 1 <= k <= n:
+        raise SystemExit("shard %s: K must be 1 to N" % spec)
+    with open(os.path.join(COMMITTED, "index.json"), encoding="utf-8") as f:
+        weight = {r["input_id"]: max(1, r.get("responses", 1)) for r in json.load(f)["inputs"]}
+    loads = [0] * n
+    parts = [[] for _ in range(n)]
+    for i in sorted(ids, key=lambda i: (-weight.get(i, 1), i)):
+        j = loads.index(min(loads))
+        parts[j].append(i)
+        loads[j] += weight.get(i, 1)
+    return sorted(parts[k - 1])
+
+
+def unlisted_verdicts(cmd, ids, golden_root=COMMITTED, stage_hook=None):
+    """For each input of `ids` the History Server does not list, goldens/check.py's
+    verdict on `cmd` for /applications: "refuses", "lists nothing" or "loads
+    more" (the gate's loads-more test). Answers [(input_id, verdict, exit)]."""
+    check = _check_module()
+    out = []
+    for input_id in ids:
+        d = os.path.join(golden_root, input_id)
+        man, _, _ = check.load_golden(d)
+        if man["load"]["listed"]:
+            continue
+        logdir, err = check.stage(man)
+        if err:
+            out.append((input_id, "skipped: " + err, None))
+            continue
+        entries = man["staged_log_directory"]
+        log = os.path.join(logdir, entries[0]["name"]) if len(entries) == 1 else logdir
+        run_dir, run_log = (logdir, log) if stage_hook is None else stage_hook(man, logdir, log)
+        code, body, _ = check.run_impl(cmd, run_dir, run_log, "/applications", 600)
+        empty = body.strip() in (b"", b"[ ]", b"[]")
+        out.append((input_id, "refuses" if code != 0 else "lists nothing" if empty else "loads more", code))
+    return out
 
 
 def summarise(outcomes):

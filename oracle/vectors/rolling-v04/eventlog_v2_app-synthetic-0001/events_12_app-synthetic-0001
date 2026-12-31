@@ -1,0 +1,2 @@
+{"Event":"SparkListenerJobEnd","Job ID":0,"Completion Time":110000,"Job Result":{"Result":"JobSucceeded"}}
+{"Event":"SparkListenerApplicationEnd","Timestamp":112000}

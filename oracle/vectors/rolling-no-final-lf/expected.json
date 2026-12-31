@@ -1,0 +1,30 @@
+{
+  "vector": "rolling-no-final-lf",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec edge cases: a plain segment whose last line lacks LF and is not the last segment gives TRUNCATED_RECORD at that segment's line, and replay continues with the next segment."
+  ],
+  "hand_derived": [
+    "Segment 1 holds lines 1 to 11 and the first 40 bytes of line 12 without LF; segment 2 holds lines 12 to 22.",
+    "The partial line is segment 1, line 12: it does not parse, so TRUNCATED_RECORD; coverage.records 23 and coverage.invalid 1; every other value is B's (line 12 is read whole from segment 2).",
+    "source.segments 2; --strict gives TRUNCATED_RECORD."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.source.segments": 2,
+    "result.coverage.records": 23,
+    "result.coverage.invalid": 1,
+    "warnings": [
+      {
+        "code": "TRUNCATED_RECORD",
+        "side": "input",
+        "segment": 1,
+        "line": 12,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "TRUNCATED_RECORD"
+}

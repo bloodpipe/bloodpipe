@@ -33,6 +33,27 @@ pub enum MissingField {
     ApplicationStart
 }
 
+/// Why the History Server does not list an input (slice 002 data-model.md
+/// LoadedLog, PathOutcome.Unlisted; contracts/registry.md
+/// HISTORY_SERVER_CANNOT_LOAD causes; spec SHS-05, SHS-09).
+@derive(Copy, Eq, std.Show)
+pub enum UnlistedCause {
+    /// 001b's causes: a field the application start lacks.
+    Missing { field: MissingField }
+    /// The read files repeat an index or break after the first read index.
+    SegmentIndex
+    /// Not exactly one status file.
+    StatusFile
+    /// gzip content, which the History Server has no codec for.
+    Gzip
+    /// A Databricks rollover set.
+    Databricks
+    /// SHS-09: a compressed file without a Spark codec suffix, or a rolling
+    /// directory without the `eventlog_v2_` prefix. The History Server lists
+    /// nothing for these names, and `api` answers as it does.
+    WrittenName
+}
+
 pub fn MissingField.name(f: MissingField) -> str {
     match f {
         .AppName => "App Name",
@@ -69,6 +90,9 @@ priv const LE_BAD_JSON: u8 = 6
 @derive(Eq, std.Show)
 pub struct ListingEvent {
     pub kind: u8
+    /// The file it was read from: its segment ordinal (slice 002).
+    pub file: u64
+    /// Its decoded byte offset within that file.
     pub offset: u64
     pub id: Option<JText>
     pub name: Option<JText>
@@ -87,8 +111,8 @@ pub struct ListingCollector {
 
 pub fn ListingCollector.new() -> ListingCollector { ListingCollector { events: [], missing: .None } }
 
-priv fn le(kind: u8, offset: u64) -> ListingEvent {
-    ListingEvent { kind, offset, id: .None, name: .None, attempt: .None, user: .None, time: 0, version: .None }
+priv fn le(kind: u8, file: u64, offset: u64) -> ListingEvent {
+    ListingEvent { kind, file, offset, id: .None, name: .None, attempt: .None, user: .None, time: 0, version: .None }
 }
 
 /// Which required field of an application start line is missing or unusable.
@@ -106,9 +130,9 @@ priv fn start_missing(d: JDoc) -> MissingField {
 
 /// Offers one line to the listing. `doc` is the parsed line, or None when the
 /// line is not JSON; `ev` its decoding.
-pub fn ListingCollector.offer(mut c: ListingCollector, offset: u64, doc: Option<JDoc>, ev: Option<ShsEvent>, stopped: bool) {
+pub fn ListingCollector.offer(mut c: ListingCollector, file: u64, offset: u64, doc: Option<JDoc>, ev: Option<ShsEvent>, stopped: bool) {
     let .Some(d) = doc else {
-        c.events.push(le(LE_BAD_JSON, offset))
+        c.events.push(le(LE_BAD_JSON, file, offset))
         return
     }
     if stopped {
@@ -116,7 +140,7 @@ pub fn ListingCollector.offer(mut c: ListingCollector, offset: u64, doc: Option<
             let is_start = (d.get(0, "Event") ?? .None) is .Some(_)
             let _ = is_start
         }
-        c.events.push(le(LE_STOP, offset))
+        c.events.push(le(LE_STOP, file, offset))
         let mf = start_missing(d)
         if c.missing.is_none() { c.missing = .Some(mf) }
         return
@@ -124,7 +148,7 @@ pub fn ListingCollector.offer(mut c: ListingCollector, offset: u64, doc: Option<
     match ev {
         .Some(.AppStart { name, id, time, user, attempt, .. }) => {
             if id.is_none() && c.missing.is_none() { c.missing = .Some(.AppId) }
-            let e = le(LE_START, offset)
+            let e = le(LE_START, file, offset)
             e.id = id.clone()
             e.name = name.clone()
             e.attempt = attempt.clone()
@@ -133,16 +157,16 @@ pub fn ListingCollector.offer(mut c: ListingCollector, offset: u64, doc: Option<
             c.events.push(e)
         },
         .Some(.AppEnd { time }) => {
-            let e = le(LE_END, offset)
+            let e = le(LE_END, file, offset)
             e.time = time
             c.events.push(e)
         },
         .Some(.LogStart { version }) => {
-            let e = le(LE_LOG_START, offset)
+            let e = le(LE_LOG_START, file, offset)
             e.version = version.clone()
             c.events.push(e)
         },
-        .Some(.Env { .. }) => c.events.push(le(LE_ENV, offset)),
+        .Some(.Env { .. }) => c.events.push(le(LE_ENV, file, offset)),
         _ => {},
     }
 }
@@ -170,15 +194,24 @@ priv fn ls_new(halt: bool) -> ListingState {
 
 /// Runs the listing listener over events; returns false when it stops early
 /// (a halt or a fault), and fails when a line that is not JSON ends the parse.
-priv fn ls_run(mut s: ListingState, evs: [ListingEvent], from: u64, in_progress: bool) -> bool fails { NotJson } {
+/// `tail` is `.Some((file, from))` for the reparse of the last file's tail:
+/// only that file's events, and only those starting after `from`. Spark
+/// replays each file separately (FsHistoryProvider.parseAppEventLogs), so a
+/// line that is not JSON is tolerated when it is the last listing line of its
+/// own file and the log may be truncated.
+priv fn ls_run(mut s: ListingState, evs: [ListingEvent], tail: Option<(u64, u64)>, in_progress: bool) -> bool fails { NotJson } {
     let n = evs.len()
     for i in 0..n {
         let e = evs[i]
-        // After skipping `from` bytes Spark always drops the next line, whole
-        // or partial: only lines starting after `from` are replayed.
-        if from > 0 && e.offset <= from { continue }
+        if tail is .Some((file, from)) {
+            if e.file != file { continue }
+            // After skipping `from` bytes Spark always drops the next line,
+            // whole or partial: only lines starting after `from` are replayed.
+            if from > 0 && e.offset <= from { continue }
+        }
         if e.kind == LE_BAD_JSON {
-            if in_progress && i + 1 == n { continue }
+            let last_of_file = i + 1 == n || evs[i + 1].file != e.file
+            if in_progress && last_of_file { continue }
             fail NotJson { at: e.offset }
         }
         if e.kind == LE_STOP { return false }
@@ -215,22 +248,25 @@ priv fn ls_run(mut s: ListingState, evs: [ListingEvent], from: u64, in_progress:
 pub const REPARSE_CHUNK_BYTES: u64 = 1_048_576
 
 /// FsHistoryProvider's listing of one log, reproduced from the one pass: the
-/// halted parse, the reparse of the last 1 MiB (from the first line that
-/// starts after `size - 1 MiB`), and the full reparse when that finds no
+/// halted parse over the files in order, the reparse of the last file's last
+/// 1 MiB (from the first line that starts after `last_size - 1 MiB`, where
+/// `last_size` is the file's stored length, as Spark's `getLen`, while the
+/// skip counts decoded bytes), and the full reparse when that finds no
 /// application end. Unlisted logs give the missing field.
-pub fn ListingCollector.result(c: ListingCollector, size: u64, in_progress: bool, mtime_ms: i64) -> Result<ListingInfo, MissingField> {
+pub fn ListingCollector.result(c: ListingCollector, last_file: u64, last_size: u64, in_progress: bool, mtime_ms: i64) -> Result<ListingInfo, MissingField> {
+    let size = last_size
     let a = ls_new(true)
-    let ran = try ls_run(mut a, c.events, 0, in_progress)
+    let ran = try ls_run(mut a, c.events, .None, in_progress)
     if ran.is_err() { return .Err(.ApplicationStart) }
     let has_id = a.id.is_some()
     let result = a
     if has_id {
         let from = if size > REPARSE_CHUNK_BYTES { size - REPARSE_CHUNK_BYTES } else { 0 }
-        let tail = try ls_run(mut result, c.events, from, in_progress)
+        let tail = try ls_run(mut result, c.events, .Some((last_file, from)), in_progress)
         if tail.is_err() { return .Err(.ApplicationStart) }
         if !result.completed {
             let b = ls_new(false)
-            let full = try ls_run(mut b, c.events, 0, in_progress)
+            let full = try ls_run(mut b, c.events, .None, in_progress)
             if full.is_err() { return .Err(.ApplicationStart) }
             result = b
         }

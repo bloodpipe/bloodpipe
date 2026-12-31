@@ -40,6 +40,19 @@ priv fn api_missing_text(f: MissingField) -> str {
     Code.HistoryServerCannotLoad.message().replace("FIELD", f.name())
 }
 
+/// HISTORY_SERVER_CANNOT_LOAD's message for a cause (001b's fields and slice
+/// 002's causes). WrittenName is answered, never refused, so it has none.
+priv fn api_unlisted_text(c: UnlistedCause) -> str {
+    match c {
+        .Missing { field } => api_missing_text(field),
+        .SegmentIndex => HSCL_SEGMENT_INDEX,
+        .StatusFile => HSCL_STATUS_FILE,
+        .Gzip => HSCL_GZIP,
+        .Databricks => HSCL_DATABRICKS,
+        .WrittenName => HSCL_NO_START,
+    }
+}
+
 /// Whether a body byte would be interpreted by a terminal: C0 controls other
 /// than tab and LF, DEL, and the C1 controls (U+0080 to U+009F, `C2 80` to
 /// `C2 9F` in UTF-8).
@@ -96,14 +109,22 @@ pub fn api_main(args: [str], limits: ShsLimits) -> u8 needs { std.sys.Stdio, std
         .Err(e) => return api_err(e.code, false),
     }
     let LoadResult { catalogue, outcomes } = res
+    // Slice 002 SHS-09: an input the History Server lists nothing for under
+    // its written name is answered as it answers, from the catalogue as it
+    // is; every other cause is refused with its fixed message.
+    let written = false
     for o in outcomes {
-        if o is .Unlisted { field, .. } {
+        if o is .Unlisted { cause, .. } {
+            if cause is .WrittenName {
+                written = true
+                continue
+            }
             catalogue.close()
-            api_line("bloodpipe: ${Code.HistoryServerCannotLoad.name()}: ${api_missing_text(field)}\n")
+            api_line("bloodpipe: ${Code.HistoryServerCannotLoad.name()}: ${api_unlisted_text(cause)}\n")
             return Code.HistoryServerCannotLoad.error_exit()
         }
     }
-    if catalogue.listed() == 0 {
+    if catalogue.listed() == 0 && !written {
         catalogue.close()
         return api_err(.InternalError, false)
     }

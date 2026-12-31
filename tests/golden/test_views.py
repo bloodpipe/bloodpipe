@@ -50,6 +50,20 @@ def main():
         if b'"status":"error"' not in run.out:
             sizes.append(len(run.out))
         print("summary %s: %d bytes" % (name, len(run.out)))
+    # Slice 002 (task T036; contracts/cli.md): the text layout's source line
+    # carries the family, segment count and compaction. 001a's summary layout
+    # has no source line, so its JSON and text stay as the oracle gives them
+    # (spec.md implementation clarifications, 31 December 2026).
+    for name, want in (("rolling-b3", "Source: spark, Spark version n/a, 3 segments\n"),
+                       ("rolling-compacted", ", compacted\n"),
+                       ("dbc-rollover", "Source: databricks_classic, Spark version 4.1.4, 3 segments\n"),
+                       ("emr-version", "Source: emr, Spark version 3.0.1-amzn-0, 1 segment\n")):
+        path = harness.vector_input(name)
+        summary = harness.run(["analyse", "--summary", "--json", "--", path])
+        suite.equal("%s summary" % name, summary.out, oracle(["--summary", "--", path]))
+        run = harness.run(["analyse", "--", path])
+        line = [l + "\n" for l in run.out.decode("utf-8").split("\n") if l.startswith("Source: ")]
+        suite.check("%s text source line" % name, len(line) == 1 and line[0].endswith(want), line)
     median = statistics.median(sizes)
     print("summary median over %d non-error vector summaries: %d bytes" % (len(sizes), median))
     suite.check("median summary at most 1,024 bytes", median <= 1024, median)

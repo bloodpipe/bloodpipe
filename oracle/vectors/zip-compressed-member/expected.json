@@ -1,12 +1,14 @@
 {
   "vector": "zip-compressed-member",
   "events": "events.zip",
-  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
   "brief_states": [
-    "Spec IN-09: a compressed candidate gives UNSUPPORTED_CODEC."
+    "Slice 002 spec ARC-03: a member's decoded bytes pass through the codec its signature names.",
+    "Slice 002 spec COD-04: truncation with no useful event replayed is CORRUPT_STREAM."
   ],
   "hand_derived": [
-    "Member content starts with the Zstandard magic."
+    "The member holds the same 16 bytes as zstd-content: a Zstandard frame that ends inside its fourth block header with nothing decoded.",
+    "Until slice 002 this vector expected UNSUPPORTED_CODEC."
   ],
-  "error": "UNSUPPORTED_CODEC"
+  "error": "CORRUPT_STREAM"
 }

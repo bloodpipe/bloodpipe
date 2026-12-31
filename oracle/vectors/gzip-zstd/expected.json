@@ -1,0 +1,12 @@
+{
+  "vector": "gzip-zstd",
+  "events": "events.gz",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec COD-09: decoded content starting with a codec signature is UNSUPPORTED_CODEC."
+  ],
+  "hand_derived": [
+    "gzip of a Zstandard frame of B."
+  ],
+  "error": "UNSUPPORTED_CODEC"
+}

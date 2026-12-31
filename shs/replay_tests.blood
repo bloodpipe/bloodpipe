@@ -141,8 +141,13 @@ test "each reading-layer refusal is passed through with its code and input index
     provide { std.sys.Host } {
         let cases: Vec<(str, Code)> = [
             ("oracle/vectors/input-missing/events.jsonl", Code.InputNotFound),
-            ("oracle/vectors/input-directory/events.d", Code.UnsupportedInput),
-            ("oracle/vectors/zstd-content/events", Code.UnsupportedCodec),
+            // Slice 002 (spec INV-12, SHS-06, SHS-08): a directory that is not
+            // a set is UNSUPPORTED_LAYOUT, and a Zstandard file damaged before
+            // any event is CORRUPT_STREAM, for api as for analyse. (001a's
+            // `zstd-content`, Zstandard content named `events`, is answered
+            // as the History Server answers that name: SHS-09, below.)
+            ("oracle/vectors/input-directory/events.d", Code.UnsupportedLayout),
+            ("oracle/vectors/zstd-corrupt-early/events.zstd", Code.CorruptStream),
             ("oracle/vectors/codec-conflict/events.zst", Code.CodecConflict),
             ("oracle/vectors/zip-encrypted/events.zip", Code.UnsupportedArchive),
             ("oracle/vectors/zip-unsafe-dotdot/events.zip", Code.UnsafeArchiveMember),
@@ -153,6 +158,19 @@ test "each reading-layer refusal is passed through with its code and input index
         for c in cases {
             let e = rpt_code([c.0.clone()], ShsLimits.defaults())
             assert e is .Some(LoadError { code, input_index: .Some(0), .. }) && code == c.1
+        }
+    }
+}
+
+test "compressed content under a name without a Spark codec suffix is unlisted by its written name (SHS-09)" {
+    provide { std.sys.Host } {
+        for p in ["oracle/vectors/zstd-content/events", "oracle/vectors/zstd-unsuffixed/events", "oracle/vectors/zstd-zst/events.zst"] {
+            let r = shs_load([p.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, outcomes } = r
+            let listed = catalogue.listed()
+            catalogue.close()
+            assert listed == 0
+            assert outcomes.len() == 1 && outcomes[0] is .Unlisted { input_index: 0, cause: .WrittenName }
         }
     }
 }

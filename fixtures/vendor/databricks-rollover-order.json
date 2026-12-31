@@ -1,0 +1,10 @@
+{
+  "source": "sync-computing-logs:tests/logs/databricks-rollover.zip/databricks_example_1/",
+  "members": [
+    {"sha256": "84e4012521e6e75b08dec5ccba3a1bbe9783c812458f93e9d39c10642e333dc0", "rollover_number": 0},
+    {"sha256": "2d393a23940d59f39a363cc588ff9dd94b1529f4ec1d130593b31c2588cff4ec", "rollover_number": 1},
+    {"sha256": "b0dea666701fa977b4d2c7229f08c714057f32bd21fde8b5c8af596d3311393c", "rollover_number": 2}
+  ],
+  "approved_by": "coordinator (independent check: rollover numbers, timestamps, SparkContext Id, checksums)",
+  "approved_on": "2026-12-31"
+}

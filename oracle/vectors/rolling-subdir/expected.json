@@ -1,0 +1,12 @@
+{
+  "vector": "rolling-subdir",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec INV-02 and INV-03: for analyse, a set without exactly one status file, with a stray visible file or a sub-directory, or with an events_ name outside the index grammar is UNSUPPORTED_LAYOUT, exit 3, before any record."
+  ],
+  "hand_derived": [
+    "A sub-directory sub/ beside the set."
+  ],
+  "error": "UNSUPPORTED_LAYOUT"
+}

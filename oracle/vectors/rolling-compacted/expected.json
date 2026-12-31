@@ -1,0 +1,29 @@
+{
+  "vector": "rolling-compacted",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec INV-04 and INV-06 (V04): reading starts at the last compacted file; earlier files are neither read nor counted; COMPACTED_SOURCE at segment 1 and source.compacted true."
+  ],
+  "hand_derived": [
+    "Ordinary files 4 and 5 hold an application start of another application (they would give MULTIPLE_APPLICATIONS if read); the compacted file at 5 holds lines 1 to 11, then 6 (12 to 19) and 7 (20 to 22).",
+    "Order: 4, 5, 5.compact, 6, 7; reading starts at 5.compact; 6 follows 5, so there is no gap.",
+    "source.segments 3, source.compacted true; --strict gives COMPACTED_SOURCE."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.source.segments": 3,
+    "result.source.compacted": true,
+    "warnings": [
+      {
+        "code": "COMPACTED_SOURCE",
+        "side": "input",
+        "segment": 1,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "COMPACTED_SOURCE"
+}

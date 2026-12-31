@@ -117,13 +117,13 @@ test "lowered job and stage ceilings give RESOURCE_LIMIT on the fourth distinct 
             job_start_line(2, 1), job_end_line(1, "JobSucceeded"), app_end_line(2)]
         assert replay(ok, limits)?.fatal.is_none()
         let over = [app_start_line(1), job_start_line(0, 1), job_start_line(1, 1), job_start_line(2, 1), job_start_line(3, 1), app_end_line(2)]
-        assert replay(over, limits)?.fatal == .Some(Fatal { code: .ResourceLimit, phase: .Read, line: 5 })
+        assert replay(over, limits)?.fatal == .Some(Fatal { code: .ResourceLimit, phase: .Read, line: record_key(location(1, 5)) })
         let stages_ok = [app_start_line(1), stage_line("Submitted", 1, .Some(0), ""), stage_line("Submitted", 2, .Some(0), ""),
             stage_line("Submitted", 3, .Some(0), ""), stage_line("Completed", 3, .Some(0), ""), app_end_line(2)]
         assert replay(stages_ok, limits)?.fatal.is_none()
         let stages_over = [app_start_line(1), stage_line("Submitted", 1, .Some(0), ""), stage_line("Submitted", 2, .Some(0), ""),
             stage_line("Submitted", 3, .Some(0), ""), stage_line("Submitted", 3, .Some(1), ""), app_end_line(2)]
-        assert replay(stages_over, limits)?.fatal == .Some(Fatal { code: .ResourceLimit, phase: .Read, line: 5 })
+        assert replay(stages_over, limits)?.fatal == .Some(Fatal { code: .ResourceLimit, phase: .Read, line: record_key(location(1, 5)) })
     }
 }
 
@@ -132,7 +132,7 @@ test "provisional legacy stage keys count towards the same lowered stage ceiling
         let limits = Limits { max_stage_attempts: 3, ..Limits.brief() }
         let lines = [app_start_line(1), stage_line("Submitted", 1, .Some(0), ""), stage_line("Submitted", 1, .None, ""),
             stage_line("Submitted", 2, .None, ""), stage_line("Submitted", 3, .None, ""), app_end_line(2)]
-        assert replay(lines, limits)?.fatal == .Some(Fatal { code: .ResourceLimit, phase: .Read, line: 5 })
+        assert replay(lines, limits)?.fatal == .Some(Fatal { code: .ResourceLimit, phase: .Read, line: record_key(location(1, 5)) })
     }
 }
 
@@ -150,7 +150,7 @@ test "with no Stage Attempt ID anywhere, records are attempt 0 with one LEGACY_A
         assert exec_total(a) == "30"
         assert tally_count(got.tally, .LegacyAttemptId) == 4
         let (groups, _) = tally_groups(got.tally, 50)
-        assert groups == [WarningGroup { code: .LegacyAttemptId, line: .Some(2), count: 4 }]
+        assert groups == [WarningGroup { code: .LegacyAttemptId, line: .Some(location(1, 2)), count: 4 }]
         assert a.status == Status.Complete
     }
 }
@@ -168,7 +168,7 @@ test "with any Stage Attempt ID, records lacking it are quarantined as INVALID_R
         assert exec_total(a) == "10"
         assert a.coverage.invalid == 1
         let (groups, _) = tally_groups(got.tally, 50)
-        assert groups == [WarningGroup { code: .InvalidRecord, line: .Some(4), count: 1 }]
+        assert groups == [WarningGroup { code: .InvalidRecord, line: .Some(location(1, 4)), count: 1 }]
         assert got.tally.strict_defect(.None) == .Some(.InvalidRecord)
     }
 }
@@ -181,7 +181,7 @@ test "a second environment update is silent when equal and conflicting when it d
         assert tally_groups(same.tally, 50).0.len() == 0
         let differ = replay([app_start_line(1), env16.clone(), env32, app_end_line(2)], Limits.brief())?
         let (groups, _) = tally_groups(differ.tally, 50)
-        assert groups == [WarningGroup { code: .ConflictingEvent, line: .Some(3), count: 1 }]
+        assert groups == [WarningGroup { code: .ConflictingEvent, line: .Some(location(1, 3)), count: 1 }]
         let .Some(a) = differ.analysis else {
             assert false
             return
@@ -195,7 +195,7 @@ test "UNTESTED_VERSION is located at the log-start record" {
         let lines = [app_start_line(1), "{\"Event\":\"SparkListenerLogStart\",\"Spark Version\":\"3.4.1\"}", app_end_line(2)]
         let got = replay(lines, Limits.brief())?
         let (groups, _) = tally_groups(got.tally, 50)
-        assert groups == [WarningGroup { code: .UntestedVersion, line: .Some(2), count: 1 }]
+        assert groups == [WarningGroup { code: .UntestedVersion, line: .Some(location(1, 2)), count: 1 }]
         let tested = replay([app_start_line(1), "{\"Event\":\"SparkListenerLogStart\",\"Spark Version\":\"3.5.10\"}", app_end_line(2)], Limits.brief())?
         assert tally_groups(tested.tally, 50).0.len() == 0
     }
@@ -218,13 +218,13 @@ test "application starts: duplicates, conflicts, multiple and ambiguous applicat
         }
         assert c.runtime == .Some(4)
         let multiple = replay([start_with(a, "", 1), start_with(",\"App ID\":\"app-2\"", "", 1)], Limits.brief())?
-        assert multiple.fatal == .Some(Fatal { code: .MultipleApplications, phase: .Read, line: 2 })
+        assert multiple.fatal == .Some(Fatal { code: .MultipleApplications, phase: .Read, line: record_key(location(1, 2)) })
         let attempts = replay([start_with(a, ",\"App Attempt ID\":\"1\"", 1), start_with(a, ",\"App Attempt ID\":\"2\"", 1)], Limits.brief())?
-        assert attempts.fatal == .Some(Fatal { code: .MultipleApplications, phase: .Read, line: 2 })
+        assert attempts.fatal == .Some(Fatal { code: .MultipleApplications, phase: .Read, line: record_key(location(1, 2)) })
         let ambiguous = replay([start_with(a, "", 1), start_with("", "", 2)], Limits.brief())?
-        assert ambiguous.fatal == .Some(Fatal { code: .AmbiguousApplication, phase: .Read, line: 2 })
+        assert ambiguous.fatal == .Some(Fatal { code: .AmbiguousApplication, phase: .Read, line: record_key(location(1, 2)) })
         let first_unnamed = replay([start_with("", "", 1), start_with(a, "", 1)], Limits.brief())?
-        assert first_unnamed.fatal == .Some(Fatal { code: .AmbiguousApplication, phase: .Read, line: 2 })
+        assert first_unnamed.fatal == .Some(Fatal { code: .AmbiguousApplication, phase: .Read, line: record_key(location(1, 2)) })
     }
 }
 

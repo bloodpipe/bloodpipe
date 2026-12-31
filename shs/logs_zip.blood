@@ -34,6 +34,11 @@ pub struct ZipPlan {
     pub offset: u64
     /// Computed while streaming.
     pub crc32: u32
+    /// Slice 002 (SHS-04): a set's folder entry, which has no data.
+    pub dir: bool = false
+    /// A member of a ZIP set, located at load: read at its offsets after the
+    /// archive's snapshot is checked.
+    pub member: Option<ZipMember> = .None
 }
 
 /// The streaming state of a `/logs` answer. Linear: it may hold the member's
@@ -248,6 +253,7 @@ pub fn ZipState.fill(mut z: ZipState, cat: Catalogue, mut out: std.bytes.Bytes, 
 /// Reopens the member's input and checks it against the load's snapshot.
 priv fn ZipState.open_member(mut z: ZipState) needs { std.sys.Fs } fails { Failure } {
     let m = z.members[z.idx]
+    if m.dir { return }
     let opened = try open_input(m.path, z.limits)
     let inp = match move opened {
         .Ok(i) => i,
@@ -266,7 +272,17 @@ priv fn ZipState.open_member(mut z: ZipState) needs { std.sys.Fs } fails { Failu
     z.pending_at = 0
     z.inflate_done = false
     z.decoder = .None
-    if m.expected_crc.is_some() {
+    if m.member is .Some(zm) {
+        z.data_offset = zm.data_offset
+        z.compressed_size = zm.compressed_size
+        if zm.method == 8 {
+            let d = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: zm.uncompressed_size + 1 })
+            let header: [u8; 10] = [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 0xFF]
+            let ignored: Vec<u8> = []
+            let _ = try d.push_bounded(header, 0, mut ignored)
+            z.decoder = .Some(d)
+        }
+    } else if m.expected_crc.is_some() {
         let located = try zip_locate(inp, z.limits)
         match located {
             .Ok(zm) => {
@@ -341,6 +357,7 @@ priv fn ZipState.read_member(mut z: ZipState, mut out: std.bytes.Bytes, n: u64) 
 /// The member's end: the CRC a ZIP load verified, and the snapshot again.
 priv fn ZipState.end_member(mut z: ZipState) needs { std.sys.Fs } fails { Failure } {
     let m = z.members[z.idx]
+    if m.dir { return }
     let changed = if z.inp is .Some(i) { i.changed() } else { true }
     z.close_input()
     if changed { fail zf(.InputChanged) }
@@ -392,10 +409,26 @@ pub fn logs_answer(cat: Catalogue, rt: Route) -> Answer {
             if !same { continue }
         }
         let l = at.log
-        members.push(ZipPlan {
-            name: l.name.clone(), path: l.path.clone(), snapshot: l.snapshot, size: l.size, zip64_member: l.size >= Z32,
-            expected_crc: l.member_crc32, offset: 0, crc32: 0,
-        })
+        if l.form is .SingleFile {
+            if l.files.is_empty() { continue }
+            let f = l.files[0]
+            members.push(ZipPlan {
+                name: l.name.clone(), path: l.path.clone(), snapshot: f.snapshot, size: f.size, zip64_member: f.size >= Z32,
+                expected_crc: f.member_crc32, offset: 0, crc32: 0,
+            })
+            continue
+        }
+        // Slice 002 (SHS-04): a set is its folder entry, then every file
+        // `/logs` writes, in name order, each reopened and checked in turn.
+        let folder = l.folder_name.clone() ?? l.name.clone()
+        let none = InputSnapshot { size: 0, mtime: std.time.Timestamp { ns: 0 }, device: 0, inode: 0, in_progress: false }
+        members.push(ZipPlan { name: "${folder}/", path: "", snapshot: none, size: 0, zip64_member: false, expected_crc: .None,
+            offset: 0, crc32: 0, dir: true })
+        for f in l.files {
+            let p = if f.member.is_some() { l.path.clone() } else { std.path.join(l.path, f.name) }
+            members.push(ZipPlan { name: "${folder}/${f.name}", path: p, snapshot: f.snapshot, size: f.size,
+                zip64_member: f.size >= Z32, expected_crc: f.member_crc32, offset: 0, crc32: 0, member: f.member.clone() })
+        }
     }
     let name = std.bytes.Bytes.new()
     name.push_str("eventLogs-")

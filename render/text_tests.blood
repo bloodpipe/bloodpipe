@@ -104,3 +104,10 @@ test "finding sentences follow the contract, with n/a for nulls" {
         assert !s.contains("straggler") && !s.contains("slow host")
     }
 }
+
+test "a warning's text location names a later segment, and a whole segment without a line (slice 002)" {
+    assert warning_where(.None) == ""
+    assert warning_where(.Some(location(1, 7))) == " (first at line 7)"
+    assert warning_where(.Some(location(3, 2))) == " (first at segment 3, line 2)"
+    assert warning_where(.Some(location(2, 0))) == " (segment 2)"
+}

@@ -30,11 +30,34 @@ Two further History Server outcomes from the same captures matter for `api` in p
 
 ## Finish gate (T080)
 
-Pending: phase 5 (`api` and `serve`) waits for slice 001b to merge to main.
+[CI run 53027302218](https://github.com/haemodynamics/bloodpipe/actions/runs/53027302218), on `0de3306` (pull request #3, merged as `a055f90`), 31 December 2026:
+
+| Job | Steps | Result |
+| --- | --- | --- |
+| `Blood (ubuntu-24.04)` | `blood check`, `blood lint` and `blood test` over every CI package, `blood build`, `python3 -I oracle/check.py` (526 runs across 215 vectors and 26 diff pairs, 0 failing), `python3 -I tests/run.py` (38 suites, 0 failing). | Passed. |
+| `Blood (macos-15)` | The same. Its first attempt was assigned no runner and was cancelled; the re-run of that job alone passed (about 106 of its 120 minutes). | Passed. |
+
+Still open: T080 also asks for the scheduled job's vendor, fuzz and memory suites in CI. They run only on the weekly schedule (`cron: "17 3 * * 1"`), so this pull-request run did not include them; T080 is ticked when the first scheduled run on `main` passes. Locally, the vendor suite passed with the corpus fetched (99 of 99) and the codec fuzz ran with seeds 1 to 3 with no unsafe acceptance (`docs/decisions/0010-codecs.md`).
 
 ## Acceptance (T082)
 
-Recorded as each part completes; T082 is ticked when every part, CI's included, has passed.
+Recorded as each part completes; T082 is ticked when every part, CI's included, has passed. Everything below has passed; T082 waits only for T080's scheduled suites.
+
+### FX1, FX2 and set goldens ([CI run 53027302218](https://github.com/haemodynamics/bloodpipe/actions/runs/53027302218))
+
+`tests/api/test_goldens.py` and `tests/api/zipwrap.py` over every `fx1-*` and `set-*` golden, in CI's `goldens-002` job, six shards each, no input skipped:
+
+| Inputs | Responses | Exact | Normalised | Differing |
+| --- | --- | --- | --- | --- |
+| Plain (every FX1 capture, FX2 and every set case) | 56,327 | 56,018 (99.45%) | 309 | 0 |
+| The same, wrapped as History Server-style ZIPs with stored members | 56,327 | 56,018 (99.45%) | 309 | 0 |
+| The same, with Deflate members | 56,327 | 56,018 (99.45%) | 309 | 0 |
+
+Normalisations, each one the golden lists for that response: N1 128, N1 with N6 40, N2 57, N3 84.
+
+Refusals by cause, for the 14 set inputs the History Server does not list: `HISTORY_SERVER_CANNOT_LOAD` for 10 (its rolling segments are not numbered consecutively: the middle gaps and repeated indexes, 4; not exactly one status file, 2; no application start, the leading gaps, 2; no gzip codec, 1; Databricks rollover parts, 1), and 4 answered as the History Server answers their written names, an empty listing (SHS-09: the renamed directories, 2; Zstandard without a suffix and as `.zst`, 2).
+
+`tests/inputs/test_equivalence.py` and `tests/golden/test_v09.py` ran in `tests/run.py` on both platforms in the same run (0 failing). Codec gates: LZ4, Snappy and LZF passed (`docs/decisions/0010-codecs.md`).
 
 ### Sync Computing inputs, `goldens/check.py --local` (31 December 2026)
 

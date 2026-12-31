@@ -20,7 +20,7 @@ Task T077: `specs/002-rolling-and-compressed/quickstart.md`, run end to end on m
 
 ## Check against the History Server goldens
 
-`goldens/check.py --cmd 'bloodpipe api {log} {endpoint}' 'fx1-*'`: runs in CI. A local run was stopped after 8 inputs (every Spark 3.5.10 capture before `zstd-rolling`: plain, Zstandard, LZ4, Snappy, LZF and the three abrupt ones), with 21,600 responses, 0 differing. The same command on the `set-*` goldens: 1,197 responses (FX2 with an index repeated before its compacted file), 0 differing; of the 14 inputs the History Server does not list, `api` refuses 10 with a named cause and lists nothing for the 4 that SHS-09 answers as the History Server does.
+Every `fx1-*` golden through `api`, in [CI run 53027302218](https://github.com/haemodynamics/bloodpipe/actions/runs/53027302218) (`goldens-002` job): every FX1 capture, 0 differing; with the set goldens, 56,327 responses, 0 differing (`eval/results/002-parity.md`). Earlier, a local run was stopped after 8 inputs (every Spark 3.5.10 capture before `zstd-rolling`: plain, Zstandard, LZ4, Snappy, LZF and the three abrupt ones), with 21,600 responses, 0 differing. The same command on the `set-*` goldens: 1,197 responses (FX2 with an index repeated before its compacted file), 0 differing; of the 14 inputs the History Server does not list, `api` refuses 10 with a named cause and lists nothing for the 4 that SHS-09 answers as the History Server does.
 
 ## Check AC-04
 

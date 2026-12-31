@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """Runs every end-to-end suite in a fixed order (SO-04).
 
-Prints one line per suite and exits non-zero if any suite fails. With
-`--list`, prints the suites without running them. Expects a built
-./bloodpipe; suites marked `venv` run under the .venv that tests/setup.sh
-creates. The run itself uses no network.
+Prints one line per suite, with its wall time, and exits non-zero if any
+suite fails. With `--list`, prints the suites without running them. With
+`--shard K/N`, runs (or lists) only shard K of the N-way split in SHARDS,
+in SUITES order; CI runs each shard in its own job. `--check-shards` checks
+that every split holds every suite exactly once; every run checks this too.
+Expects a built ./bloodpipe; suites marked `venv` run under the .venv that
+tests/setup.sh creates. The run itself uses no network.
 
 Usage:
-    python3 -I tests/run.py
-    python3 -I tests/run.py --list
+    python3 -I tests/run.py [--shard K/N] [--list]
+    python3 -I tests/run.py --check-shards
 """
 
 import os
+import re
 import subprocess
 import sys
+import time
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TESTS)
@@ -67,6 +72,146 @@ API_SUITES = [
 ]
 SUITES = SUITES + API_SUITES
 
+# CI's splits of SUITES (ci.yml: three shards on macOS, two on Linux), by
+# suite wall time measured in CI, so each shard takes about the same time.
+# A suite added to SUITES must be added to one shard of every split, or every
+# run fails (tests/run_tests.py checks this too). Rebalance from the
+# `(N s)` times each CI shard prints.
+SHARDS = {
+    3: [
+        [
+            "contract/test_registry.py",
+            "golden/test_vectors.py",
+            "golden/test_captures.py",
+            "golden/test_views.py",
+            "golden/test_diffs.py",
+            "contract/test_fields.py",
+            "privacy/test_canaries.py",
+            "cli/test_exit_codes.py",
+            "contract/test_schema.py",
+            "api/test_cases.py",
+            "privacy/test_api_canaries.py",
+        ],
+        [
+            "determinism/run.sh",
+            "offline/run.sh",
+            "policy/test_source_policy.py",
+            "api/test_goldens.py",
+            "determinism/run_api.sh",
+            "policy/test_api_policy.py",
+            "policy/test_exception_boundary.py",
+        ],
+        [
+            "inputs/test_damaged.py",
+            "inputs/test_zip.py",
+            "limits/test_zip_memory.py",
+            "limits/test_diff_memory.py",
+            "limits/test_ceilings.py",
+            "inputs/test_rolling.py",
+            "limits/test_inventory_limits.py",
+            "limits/test_codec_limits.py",
+            "inputs/test_codecs.py",
+            "inputs/test_equivalence.py",
+            "golden/test_v09.py",
+            "inputs/test_vendor.py",
+            "jackson/test_pow10.py",
+            "api/test_cli.py",
+            "api/test_terminal.py",
+            "api/test_zip_input.py",
+            "api/test_logs_zip.py",
+            "api/test_streams.py",
+            "api/test_ceilings.py",
+            "api/test_oracle_sensitivity.py",
+        ],
+    ],
+    2: [
+        [
+            "contract/test_registry.py",
+            "golden/test_vectors.py",
+            "golden/test_captures.py",
+            "golden/test_views.py",
+            "golden/test_diffs.py",
+            "contract/test_fields.py",
+            "privacy/test_canaries.py",
+            "cli/test_exit_codes.py",
+            "contract/test_schema.py",
+            "policy/test_source_policy.py",
+            "api/test_cases.py",
+            "privacy/test_api_canaries.py",
+            "determinism/run_api.sh",
+            "policy/test_api_policy.py",
+            "policy/test_exception_boundary.py",
+        ],
+        [
+            "inputs/test_damaged.py",
+            "inputs/test_zip.py",
+            "limits/test_zip_memory.py",
+            "limits/test_diff_memory.py",
+            "limits/test_ceilings.py",
+            "determinism/run.sh",
+            "offline/run.sh",
+            "inputs/test_rolling.py",
+            "limits/test_inventory_limits.py",
+            "limits/test_codec_limits.py",
+            "inputs/test_codecs.py",
+            "inputs/test_equivalence.py",
+            "golden/test_v09.py",
+            "inputs/test_vendor.py",
+            "jackson/test_pow10.py",
+            "api/test_cli.py",
+            "api/test_terminal.py",
+            "api/test_goldens.py",
+            "api/test_zip_input.py",
+            "api/test_logs_zip.py",
+            "api/test_streams.py",
+            "api/test_ceilings.py",
+            "api/test_oracle_sensitivity.py",
+        ],
+    ],
+}
+
+USAGE = "usage: tests/run.py [--shard K/N] [--list] | --check-shards"
+
+
+def shard_errors(suites, shards):
+    """Every way the splits in `shards` differ from one shard per suite."""
+    paths = [p for p, _ in suites]
+    errors = []
+    for n, split in sorted(shards.items()):
+        if len(split) != n:
+            errors.append("split %d has %d shards" % (n, len(split)))
+        seen = {}
+        for k, shard in enumerate(split, 1):
+            if not shard:
+                errors.append("split %d: shard %d is empty" % (n, k))
+            for p in shard:
+                seen[p] = seen.get(p, 0) + 1
+        for p in paths:
+            if p not in seen:
+                errors.append("split %d: %s is in no shard" % (n, p))
+            elif seen[p] > 1:
+                errors.append("split %d: %s is in more than one shard" % (n, p))
+        for p in seen:
+            if p not in paths:
+                errors.append("split %d: %s is not in SUITES" % (n, p))
+    return errors
+
+
+def select(k, n):
+    """Shard k (from 1) of the n-way split, in SUITES order."""
+    chosen = set(SHARDS[n][k - 1])
+    return [(p, how) for p, how in SUITES if p in chosen]
+
+
+def parse_shard(value):
+    m = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
+    if not m:
+        return None
+    k, n = int(m.group(1)), int(m.group(2))
+    if n not in SHARDS or k > n:
+        return None
+    return k, n
+
 
 def command(path, how):
     full = os.path.join(TESTS, path)
@@ -83,27 +228,49 @@ def main(argv):
         print("tests/run.py needs Python 3.14 or later (compression.zstd); this is %d.%d"
               % sys.version_info[:2])
         return 1
-    if argv == ["--list"]:
-        for path, _ in SUITES:
+    errors = shard_errors(SUITES, SHARDS)
+    if errors:
+        for e in errors:
+            print("tests/run.py: SHARDS: %s" % e, file=sys.stderr)
+        return 1
+    if argv == ["--check-shards"]:
+        print("every split holds each of %d suites once" % len(SUITES))
+        return 0
+    listing, shard, args = False, None, list(argv)
+    while args:
+        a = args.pop(0)
+        if a == "--list" and not listing:
+            listing = True
+        elif a == "--shard" and shard is None and args:
+            shard = parse_shard(args.pop(0))
+            if shard is None:
+                print("tests/run.py: --shard takes K/N with N one of %s and 1 <= K <= N"
+                      % ", ".join(map(str, sorted(SHARDS))), file=sys.stderr)
+                return 2
+        else:
+            print(USAGE, file=sys.stderr)
+            return 2
+    suites = select(*shard) if shard else SUITES
+    if listing:
+        for path, _ in suites:
             print(path)
         return 0
-    if argv:
-        print(__doc__.strip(), file=sys.stderr)
-        return 2
     # The generated inputs too large to commit (oracle/.gitignore), such as
     # oversized-line, are written first when missing, as oracle/check.py does.
     subprocess.run([sys.executable, "-I", os.path.join(ROOT, "oracle", "vectors", "generate.py"), "--missing"],
                    cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     failed = 0
-    for path, how in SUITES:
+    for path, how in suites:
+        start = time.monotonic()
         proc = subprocess.run(command(path, how), cwd=ROOT, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT)
         ok = proc.returncode == 0
-        print("%s %s" % ("ok  " if ok else "FAIL", path))
+        print("%s %s (%d s)" % ("ok  " if ok else "FAIL", path, round(time.monotonic() - start)))
         if not ok:
             failed += 1
             sys.stdout.write(proc.stdout.decode("utf-8", "replace")[-4000:])
-    print("%d suites, %d failing" % (len(SUITES), failed))
+        sys.stdout.flush()
+    print("%s%d suites, %d failing" % ("shard %d/%d: " % shard if shard else "", len(suites), failed))
     return 1 if failed else 0
 
 

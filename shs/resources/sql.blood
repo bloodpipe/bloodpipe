@@ -1,0 +1,27 @@
+namespace bloodpipe
+
+// SQL executions (API-03, API-05): the list with `details`,
+// `planDescription`, `offset` and `length`, and one execution (SqlResource).
+
+priv fn sq_flags(rt: Route) -> RenderFlags {
+    RenderFlags { details: false, with_summaries: false, sql_details: rt.details, plan_description: rt.plan_description,
+        task_status: [], quantiles: [] }
+}
+
+pub fn sqls_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let n = s.sqls.len()
+    let from: u64 = if rt.offset < 0 { 0 } else { std.num.min(rt.offset.to_u64(), n) }
+    let to: u64 = if rt.length <= 0 { from } else { std.num.min(n, from + rt.length.to_u64()) }
+    let frames: Vec<Frame> = []
+    frames.push(Frame.mem(tk_open_array()))
+    frames.push(Frame.gen(Gen.of_list(LIST_SQLS, from, to, false)))
+    frames.push(Frame.mem(tk_close_array()))
+    Answer.resource(Producer.frames(frames, sq_flags(rt), at), .Small)
+}
+
+pub fn sql_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let .Some(rec) = s.lookup(StoreKey.ints(SK_SQL, rt.a, 0)) else { return Answer.spark_text(404, "unknown query execution id: ${rt.a}") }
+    Answer.resource(Producer.frames([Frame.rec(rec)], sq_flags(rt), at), .Small)
+}

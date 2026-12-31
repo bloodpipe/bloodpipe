@@ -1,0 +1,148 @@
+namespace bloodpipe
+
+// Request targets as Jetty and Jersey decode them, shared by `api` and `serve`
+// (data-model.md Request; contracts/engine.md `decode_target`; API-12;
+// research R11). Ported from spikes/serve/wire.blood's percent_decode,
+// path_segments and parse_query, with the optional `/api/v1` prefix added.
+// Pure: no I/O.
+
+/// One decoded query parameter, in request order. Repeated names stay separate.
+@derive(Eq, std.Show)
+pub struct Param {
+    pub name: str
+    pub value: str
+}
+
+/// A decoded request target.
+@derive(Eq, std.Show)
+pub struct Request {
+    /// Percent-decoded per segment, after the prefix; `%2F` stays inside its segment.
+    pub segments: Vec<str>
+    /// The same segments before decoding, for Jersey's template matching.
+    pub raw_segments: Vec<str>
+    /// In request order, repeats kept, `+` read as a space.
+    pub params: Vec<Param>
+    /// The target began with `/api/v1`; it is removed from `segments`.
+    pub api_prefixed: bool
+    /// The raw path as received, without the query, for `serve`'s Jetty pages.
+    pub raw_path: str
+}
+
+/// A target Jetty cannot decode: its `Bad Message 400` reason.
+@derive(Eq, std.Show)
+pub struct BadTarget {
+    pub reason: str
+}
+
+pub enum TargetOutcome {
+    Ok(Request)
+    Bad(BadTarget)
+}
+
+pub const BAD_REQUEST: str = "Bad Request"
+pub const AMBIGUOUS_EMPTY_SEGMENT: str = "Ambiguous URI empty segment"
+
+priv fn tg_hex(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return .Some(c - 'A' + 10) }
+    .None
+}
+
+/// Percent-decodes `s`; `plus_is_space` for query components (Jersey's
+/// `decodeQuery`). The result must be UTF-8.
+pub fn tg_percent_decode(s: str, plus_is_space: bool) -> str fails { BadTarget } {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let c = s.byte(i)
+        if c == '%' {
+            if i + 3 > n { fail BadTarget { reason: BAD_REQUEST } }
+            let hi = tg_hex(s.byte(i + 1))
+            let lo = tg_hex(s.byte(i + 2))
+            match (hi, lo) {
+                (.Some(h), .Some(l)) => out.push_byte(h * 16 + l),
+                _ => fail BadTarget { reason: BAD_REQUEST },
+            }
+            i += 3
+        } else if c == '+' && plus_is_space {
+            out.push_byte(' ')
+            i += 1
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => fail BadTarget { reason: BAD_REQUEST } }
+}
+
+/// The raw and decoded segments of `raw_path` after its leading `/`. An empty
+/// segment other than the last is Jetty's "Ambiguous URI empty segment"; a
+/// trailing `/` adds no segment, as Jersey matches `/applications/` like
+/// `/applications`.
+priv fn tg_segments(raw_path: str, mut raw: Vec<str>, mut decoded: Vec<str>) fails { BadTarget } {
+    if raw_path.len() <= 1 { return }
+    let rest: str = raw_path[1..].clone()
+    let parts = rest.split("/")
+    let last = parts.len() - 1
+    for i in 0..parts.len() {
+        let p = parts[i].clone()
+        if p.is_empty() {
+            if i == last { continue }
+            fail BadTarget { reason: AMBIGUOUS_EMPTY_SEGMENT }
+        }
+        decoded.push(tg_percent_decode(p, false)?)
+        raw.push(p)
+    }
+}
+
+/// Decodes `raw_query` (`a=1&a=2&b`) into parameters, in order.
+priv fn tg_query(raw_query: str) -> Vec<Param> fails { BadTarget } {
+    let out: Vec<Param> = []
+    if raw_query.is_empty() { return out }
+    for part in raw_query.split("&") {
+        if part.is_empty() { continue }
+        let eq = part.find("=") ?? part.len()
+        let name = tg_percent_decode(part[0..eq].clone(), true)?
+        let value = if eq < part.len() { tg_percent_decode(part[eq + 1..].clone(), true)? } else { "" }
+        out.push(Param { name, value })
+    }
+    out
+}
+
+/// Decodes a request target: a path starting with `/`, optionally prefixed by
+/// `/api/v1`, with an optional query string.
+pub fn decode_target(raw: str) -> TargetOutcome {
+    let q = raw.find("?") ?? raw.len()
+    let path: str = raw[0..q].clone()
+    let query: str = if q < raw.len() { raw[q + 1..].clone() } else { "" }
+    let prefixed = path == "/api/v1" || path.starts_with("/api/v1/")
+    let rest: str = if prefixed { path[7..].clone() } else { path.clone() }
+    let raw_segments: Vec<str> = []
+    let segments: Vec<str> = []
+    let decoded = try tg_segments(rest, mut raw_segments, mut segments)
+    if decoded is .Err(b) { return .Bad(b) }
+    let params = match try tg_query(query) {
+        .Ok(p) => p,
+        .Err(b) => return .Bad(b),
+    }
+    .Ok(Request { segments, raw_segments, params, api_prefixed: prefixed, raw_path: path })
+}
+
+/// Every value of the parameter `name`, in order.
+pub fn Request.values(r: Request, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in r.params {
+        if p.name == name { out.push(p.value.clone()) }
+    }
+    out
+}
+
+/// The first value of the parameter `name`, as Jersey's `@QueryParam` reads a single value.
+pub fn Request.first(r: Request, name: str) -> Option<str> {
+    for p in r.params {
+        if p.name == name { return .Some(p.value.clone()) }
+    }
+    .None
+}

@@ -5,7 +5,7 @@ namespace bloodpipe
 
 test "every code has an effect, an exit and a message" {
     let rows = REGISTRY
-    assert rows.len() == 57
+    assert rows.len() == 61
     for row in rows {
         assert !row.name.is_empty()
         assert row.code.name() == row.name
@@ -79,6 +79,26 @@ test "registry order puts the located warnings before the end-of-input ones" {
     assert Code.CorruptArchiveData.order() < Code.InputChanged.order()
 }
 
+test "command rows: fixed ASCII of at most 200 bytes without path characters, each key once" {
+    for i in 0..COMMAND_ROWS.len() {
+        let r = COMMAND_ROWS[i]
+        assert r.phase == "load" || r.phase == "answer"
+        assert r.kind == "Error" || r.kind == "Answer failure"
+        let m = std.bytes.of_str(r.message)
+        assert !m.is_empty() && m.len() <= 200
+        for c in m {
+            assert c >= 0x20 && c < 0x7F
+            assert c != '/' && c != '\\' && c != '%'
+        }
+        for j in 0..i {
+            let o = COMMAND_ROWS[j]
+            assert !(o.code == r.code && o.command == r.command && o.phase == r.phase)
+        }
+    }
+    assert command_row(.InputChanged, "api", "answer").is_some()
+    assert command_row(.InputChanged, "analyse", "load").is_none()
+}
+
 // Slice 003 (tasks.md T015; FR-08.9, CMP-11; contracts/registry.md).
 
 test "the comparison and delta reasons and SHUFFLE_READ_TAIL are registered with their effects" {
@@ -102,9 +122,12 @@ test "the comparison and delta reasons and SHUFFLE_READ_TAIL are registered with
 }
 
 test "the USAGE message names the command whose line was invalid" {
-    assert usage_message(false) == "The command line is not valid. Run 'bloodpipe analyse --help' for usage."
-    assert usage_message(true) == "The command line is not valid. Run 'bloodpipe diff --help' for usage."
-    assert usage_message(false) == Code.Usage.message()
+    assert usage_message("analyse") == "The command line is not valid. Run 'bloodpipe analyse --help' for usage."
+    assert usage_message("diff") == "The command line is not valid. Run 'bloodpipe diff --help' for usage."
+    assert usage_message("api") == "The command line is not valid. Run 'bloodpipe api --help' for usage."
+    assert usage_message("analyse") == Code.Usage.message()
+    // One home: no command row repeats a USAGE message.
+    assert command_row(.Usage, "api", "load").is_none()
     for (_, m) in USAGE_MESSAGES {
         let b = std.bytes.of_str(m)
         assert b.len() <= 200

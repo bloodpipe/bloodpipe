@@ -1,0 +1,410 @@
+namespace bloodpipe
+
+// The `/logs` producer (data-model.md ZipPlan; contracts/engine.md `/logs`;
+// API-10, API-14, API-15; research R13). One stored member per selected
+// attempt log, in the attempts' catalogue order, with general-purpose flag
+// bit 3 and a data descriptor after each member, flag bit 11 for a non-ASCII
+// name, and ZIP64 records exactly where the sizes and offsets need them. Each
+// member's input is reopened by path in the member's first step and checked
+// against the load's snapshot; its bytes are pulled in bounded steps with
+// positioned reads (and, for a Deflate member of a ZIP input, a bounded
+// inflater); at its end the CRC of a ZIP member and the snapshot are checked
+// again before the data descriptor is written. The first check that fails
+// stops the archive: nothing more is appended.
+
+priv const ZP_LOCAL: u8 = 0
+priv const ZP_DATA: u8 = 1
+priv const ZP_CENTRAL: u8 = 2
+priv const ZP_END: u8 = 3
+priv const ZP_DONE: u8 = 4
+
+priv const Z32: u64 = 0xFFFF_FFFF
+priv const Z16: u64 = 0xFFFF
+
+/// One member to write.
+@derive(Eq, std.Show)
+pub struct ZipPlan {
+    pub name: str
+    pub path: str
+    pub snapshot: InputSnapshot
+    pub size: u64
+    pub zip64_member: bool
+    pub expected_crc: Option<u32>
+    /// Set when the local header is written.
+    pub offset: u64
+    /// Computed while streaming.
+    pub crc32: u32
+}
+
+/// The streaming state of a `/logs` answer. Linear: it may hold the member's
+/// input open.
+pub linear struct ZipState {
+    priv members: Vec<ZipPlan>
+    priv limits: Limits
+    priv phase: u8
+    priv idx: u64
+    priv written: u64
+    priv pos: u64
+    priv inp: Option<OpenInput>
+    priv data_offset: u64
+    priv compressed_size: u64
+    priv compressed_at: u64
+    priv decoder: Option<std.compress.gzip.Decoder>
+    priv pending: Vec<u8>
+    priv pending_at: u64
+    priv inflate_done: bool
+    priv cd_start: u64
+    priv ci: u64
+}
+
+pub fn ZipState.none() -> ZipState { ZipState.new([], Limits {}) }
+
+pub fn ZipState.new(move members: Vec<ZipPlan>, limits: Limits) -> ZipState {
+    ZipState {
+        members, limits, phase: ZP_LOCAL, idx: 0, written: 0, pos: 0, inp: .None, data_offset: 0, compressed_size: 0,
+        compressed_at: 0, decoder: .None, pending: [], pending_at: 0, inflate_done: false, cd_start: 0, ci: 0,
+    }
+}
+
+priv fn zf(code: Code) -> Failure { Failure { code } }
+
+priv fn z_u16(mut b: std.bytes.Bytes, v: u64) {
+    b.push_byte((v & 0xFF).to_u8())
+    b.push_byte(((v >> 8) & 0xFF).to_u8())
+}
+
+priv fn z_u32(mut b: std.bytes.Bytes, v: u64) {
+    z_u16(mut b, v & 0xFFFF)
+    z_u16(mut b, (v >> 16) & 0xFFFF)
+}
+
+priv fn z_u64(mut b: std.bytes.Bytes, v: u64) {
+    z_u32(mut b, v & Z32)
+    z_u32(mut b, v >> 32)
+}
+
+priv fn z_ascii(name: str) -> bool {
+    for i in 0..name.len() {
+        if name.byte(i) >= 0x80 { return false }
+    }
+    true
+}
+
+priv fn z_flags(name: str) -> u64 { if z_ascii(name) { 0x0008 } else { 0x0808 } }
+
+/// The DOS time and date of every member: 1980-01-01 00:00:00.
+priv const Z_DOS_TIME: u64 = 0
+priv const Z_DOS_DATE: u64 = 0x0021
+
+priv fn z_local_header(mut b: std.bytes.Bytes, m: ZipPlan) {
+    z_u32(mut b, 0x0403_4B50)
+    z_u16(mut b, if m.zip64_member { 45 } else { 20 })
+    z_u16(mut b, z_flags(m.name))
+    z_u16(mut b, 0)
+    z_u16(mut b, Z_DOS_TIME)
+    z_u16(mut b, Z_DOS_DATE)
+    z_u32(mut b, 0)
+    z_u32(mut b, if m.zip64_member { Z32 } else { 0 })
+    z_u32(mut b, if m.zip64_member { Z32 } else { 0 })
+    z_u16(mut b, m.name.len())
+    z_u16(mut b, if m.zip64_member { 20 } else { 0 })
+    b.push_str(m.name)
+    if m.zip64_member {
+        z_u16(mut b, 0x0001)
+        z_u16(mut b, 16)
+        z_u64(mut b, 0)
+        z_u64(mut b, 0)
+    }
+}
+
+priv fn z_descriptor(mut b: std.bytes.Bytes, m: ZipPlan) {
+    z_u32(mut b, 0x0807_4B50)
+    z_u32(mut b, m.crc32.to_u64())
+    if m.zip64_member {
+        z_u64(mut b, m.size)
+        z_u64(mut b, m.size)
+    } else {
+        z_u32(mut b, m.size)
+        z_u32(mut b, m.size)
+    }
+}
+
+priv fn z_central(mut b: std.bytes.Bytes, m: ZipPlan) {
+    let big_offset = m.offset >= Z32
+    let extra: u64 = (if m.zip64_member { 16 } else { 0 }) + (if big_offset { 8 } else { 0 })
+    let v: u64 = if m.zip64_member || big_offset { 45 } else { 20 }
+    z_u32(mut b, 0x0201_4B50)
+    z_u16(mut b, v)
+    z_u16(mut b, v)
+    z_u16(mut b, z_flags(m.name))
+    z_u16(mut b, 0)
+    z_u16(mut b, Z_DOS_TIME)
+    z_u16(mut b, Z_DOS_DATE)
+    z_u32(mut b, m.crc32.to_u64())
+    z_u32(mut b, if m.zip64_member { Z32 } else { m.size })
+    z_u32(mut b, if m.zip64_member { Z32 } else { m.size })
+    z_u16(mut b, m.name.len())
+    z_u16(mut b, if extra > 0 { extra + 4 } else { 0 })
+    z_u16(mut b, 0)
+    z_u16(mut b, 0)
+    z_u16(mut b, 0)
+    z_u32(mut b, 0)
+    z_u32(mut b, if big_offset { Z32 } else { m.offset })
+    b.push_str(m.name)
+    if extra > 0 {
+        z_u16(mut b, 0x0001)
+        z_u16(mut b, extra)
+        if m.zip64_member {
+            z_u64(mut b, m.size)
+            z_u64(mut b, m.size)
+        }
+        if big_offset { z_u64(mut b, m.offset) }
+    }
+}
+
+priv fn z_end(mut b: std.bytes.Bytes, count: u64, cd_start: u64, cd_size: u64) {
+    let cd_end = cd_start + cd_size
+    if cd_start >= Z32 || cd_size >= Z32 || count >= Z16 {
+        z_u32(mut b, 0x0606_4B50)
+        z_u64(mut b, 44)
+        z_u16(mut b, 45)
+        z_u16(mut b, 45)
+        z_u32(mut b, 0)
+        z_u32(mut b, 0)
+        z_u64(mut b, count)
+        z_u64(mut b, count)
+        z_u64(mut b, cd_size)
+        z_u64(mut b, cd_start)
+        z_u32(mut b, 0x0706_4B50)
+        z_u32(mut b, 0)
+        z_u64(mut b, cd_end)
+        z_u32(mut b, 1)
+    }
+    z_u32(mut b, 0x0605_4B50)
+    z_u16(mut b, 0)
+    z_u16(mut b, 0)
+    z_u16(mut b, std.num.min(count, Z16))
+    z_u16(mut b, std.num.min(count, Z16))
+    z_u32(mut b, std.num.min(cd_size, Z32))
+    z_u32(mut b, std.num.min(cd_start, Z32))
+    z_u16(mut b, 0)
+}
+
+/// Appends at most `want` + 8,192 bytes of the archive; true when complete.
+pub fn ZipState.fill(mut z: ZipState, cat: Catalogue, mut out: std.bytes.Bytes, want: u64) -> bool needs { std.sys.Fs } fails { Failure } {
+    let _ = cat
+    let start = out.len()
+    while out.len() - start < want {
+        if z.phase == ZP_DONE { return true }
+        let room = want - (out.len() - start)
+        let before = out.len()
+        if z.phase == ZP_LOCAL {
+            if z.idx >= z.members.len() {
+                z.phase = ZP_CENTRAL
+                z.cd_start = z.written
+                continue
+            }
+            z.open_member()?
+            z.members[z.idx].offset = z.written
+            z_local_header(mut out, z.members[z.idx])
+            z.phase = ZP_DATA
+        } else if z.phase == ZP_DATA {
+            let size = z.members[z.idx].size
+            if z.pos < size {
+                let n = std.num.min(std.num.min(room, 65_536), size - z.pos)
+                let at = out.len()
+                z.read_member(mut out, n)?
+                let got = out.len() - at
+                if got == 0 {
+                    z.close_input()
+                    fail zf(.InputChanged)
+                }
+                z.members[z.idx].crc32 = std.hash.crc32_from(z.members[z.idx].crc32, out.view_of()[at..out.len()])
+                z.pos += got
+            } else {
+                z.end_member()?
+                z_descriptor(mut out, z.members[z.idx])
+                z.idx += 1
+                z.pos = 0
+                z.phase = ZP_LOCAL
+            }
+        } else if z.phase == ZP_CENTRAL {
+            if z.ci < z.members.len() {
+                z_central(mut out, z.members[z.ci])
+                z.ci += 1
+            } else {
+                z.phase = ZP_END
+            }
+        } else {
+            let cd_size = z.written - z.cd_start
+            z_end(mut out, z.members.len(), z.cd_start, cd_size)
+            z.phase = ZP_DONE
+        }
+        z.written += out.len() - before
+    }
+    z.phase == ZP_DONE
+}
+
+/// Reopens the member's input and checks it against the load's snapshot.
+priv fn ZipState.open_member(mut z: ZipState) needs { std.sys.Fs } fails { Failure } {
+    let m = z.members[z.idx]
+    let opened = try open_input(m.path, z.limits)
+    let inp = match move opened {
+        .Ok(i) => i,
+        .Err(e) => fail zf(if e.code == .InputUnreadable { Code.InputUnreadable } else { Code.InputChanged }),
+    }
+    let s = inp.snapshot
+    let w = m.snapshot
+    if s.device != w.device || s.inode != w.inode || s.size != w.size || s.mtime != w.mtime {
+        inp.close()
+        fail zf(.InputChanged)
+    }
+    z.data_offset = 0
+    z.compressed_size = 0
+    z.compressed_at = 0
+    z.pending = []
+    z.pending_at = 0
+    z.inflate_done = false
+    z.decoder = .None
+    if m.expected_crc.is_some() {
+        let located = try zip_locate(inp, z.limits)
+        match located {
+            .Ok(zm) => {
+                z.data_offset = zm.data_offset
+                z.compressed_size = zm.compressed_size
+                if zm.method == 8 {
+                    let d = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: zm.uncompressed_size + 1 })
+                    let header: [u8; 10] = [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 0xFF]
+                    let ignored: Vec<u8> = []
+                    let _ = try d.push_bounded(header, 0, mut ignored)
+                    z.decoder = .Some(d)
+                }
+            },
+            .Err(_) => {
+                inp.close()
+                fail zf(.InputChanged)
+            },
+        }
+    }
+    let old = std.mem.replace(mut z.inp, .Some(inp))
+    match move old {
+        .Some(i) => i.close(),
+        .None => {},
+    }
+}
+
+/// Appends up to `n` bytes of the member's decoded bytes.
+priv fn ZipState.read_member(mut z: ZipState, mut out: std.bytes.Bytes, n: u64) needs { std.sys.Fs } fails { Failure } {
+    let raw = std.bytes.Bytes.new()
+    if z.decoder.is_none() {
+        let r = if z.inp is .Some(i) { try i.read_at(z.data_offset + z.pos, n, mut raw) } else { fail zf(.InternalError) }
+        if r is .Err(e) {
+            z.close_input()
+            fail zf(if e.code == .InputChanged { Code.InputChanged } else { Code.InputUnreadable })
+        }
+        out.push_bytes(raw.view_of())
+        return
+    }
+    while z.pending_at >= z.pending.len() && !z.inflate_done {
+        z.pending.clear()
+        z.pending_at = 0
+        let fed: u64 = std.num.min(16_384, z.compressed_size - z.compressed_at)
+        raw.clear()
+        if fed > 0 {
+            let r = if z.inp is .Some(i) { try i.read_at(z.data_offset + z.compressed_at, fed, mut raw) } else { fail zf(.InternalError) }
+            match r {
+                .Ok(got) => {
+                    z.compressed_at += got
+                    if got == 0 { z.inflate_done = true }
+                },
+                .Err(_) => {
+                    z.close_input()
+                    fail zf(.InputUnreadable)
+                },
+            }
+        }
+        let taken = std.mem.replace(mut z.decoder, .None)
+        match move taken {
+            .Some(d) => {
+                let r = try d.push_bounded(raw.view_of(), 262_144, mut z.pending)
+                if r.is_err() || (fed == 0 && z.pending.is_empty()) { z.inflate_done = true }
+                z.decoder = .Some(d)
+            },
+            .None => z.inflate_done = true,
+        }
+    }
+    let k = std.num.min(n, z.pending.len() - z.pending_at)
+    out.push_bytes(z.pending.view_of()[z.pending_at..z.pending_at + k])
+    z.pending_at += k
+}
+
+/// The member's end: the CRC a ZIP load verified, and the snapshot again.
+priv fn ZipState.end_member(mut z: ZipState) needs { std.sys.Fs } fails { Failure } {
+    let m = z.members[z.idx]
+    let changed = if z.inp is .Some(i) { i.changed() } else { true }
+    z.close_input()
+    if changed { fail zf(.InputChanged) }
+    if m.expected_crc is .Some(c) && c != m.crc32 { fail zf(.InputChanged) }
+}
+
+priv fn ZipState.close_input(mut z: ZipState) needs { std.sys.Fs } {
+    let taken = std.mem.replace(mut z.inp, .None)
+    match move taken {
+        .Some(i) => i.close(),
+        .None => {},
+    }
+    z.decoder = .None
+    z.pending = []
+}
+
+/// Frees buffers and closes the input. Idempotent.
+pub fn ZipState.release(mut z: ZipState) needs { std.sys.Fs } {
+    z.close_input()
+    z.phase = ZP_DONE
+}
+
+pub fn ZipState.close(move z: ZipState) needs { std.sys.Fs } {
+    z.release()
+    let ZipState { inp, .. } = z
+    match move inp {
+        .Some(i) => i.close(),
+        .None => {},
+    }
+}
+
+// ---------------------------------------------------------------- the answer
+
+/// `/logs` (AbstractApplicationResource.getEventLogs and
+/// FsHistoryProvider.writeEventLogs): attempt selection, the fallback to
+/// attempt `1`, and the archive.
+pub fn logs_answer(cat: Catalogue, rt: Route) -> Answer {
+    let app_key = if rt.attempt is .Some(a) { "${rt.app}/${a}" } else { rt.app.clone() }
+    let .Some(ai) = find_app(cat, rt.app) else { return Answer.spark_text(404, "no such app: ${app_key}") }
+    let attempt = rt.attempt.clone()
+    if find_attempt(cat, ai, attempt.clone()).is_none() {
+        if attempt.is_some() { return Answer.spark_text(404, "no such app: ${app_key}") }
+        if find_attempt(cat, ai, .Some("1")).is_none() { return Answer.spark_text(404, "no such app: ${rt.app}/1") }
+    }
+    let members: Vec<ZipPlan> = []
+    for at in cat.apps[ai].attempts {
+        if attempt is .Some(want) {
+            let same = at.listing.attempt_id is .Some(x) && x.eq_str(want)
+            if !same { continue }
+        }
+        let l = at.log
+        members.push(ZipPlan {
+            name: l.name.clone(), path: l.path.clone(), snapshot: l.snapshot, size: l.size, zip64_member: l.size >= Z32,
+            expected_crc: l.member_crc32, offset: 0, crc32: 0,
+        })
+    }
+    let name = std.bytes.Bytes.new()
+    name.push_str("eventLogs-")
+    name.push_bytes(cat.apps[ai].id.view())
+    if attempt is .Some(a) {
+        name.push_byte('-')
+        name.push_str(a)
+    }
+    name.push_str(".zip")
+    let file_name = JText.from_wtf8(name.view_of())
+    Answer { status: 200, kind: .Logs { file_name }, working_set: .Large, body: Producer.logs(ZipState.new(members, cat.limits.base)) }
+}

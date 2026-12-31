@@ -1,0 +1,244 @@
+namespace bloodpipe
+
+// SQL metric texts as Spark 4.1.4 formats them (API-03; research R20):
+// MetricUtils.stringValue with Utils.msDurationToString, Utils.bytesToString
+// and NumberFormat, all with Locale.US. The conversions to Float and Double
+// and Java's `%.1f`, `%.2f` and NumberFormat rounding happen only in
+// `average_value`, `ms_duration_to_string` and `bytes_to_string`, the
+// functions the constitution's principle III exception names. Java's
+// Formatter and DecimalFormat round the double's shortest decimal digits,
+// HALF_UP and HALF_EVEN respectively.
+
+/// The integer and fraction digits of |x| as Java's shortest decimal.
+priv fn mf_plain(x: f64, exact_ints: bool) -> (Vec<u8>, Vec<u8>) {
+    let ints: Vec<u8> = []
+    let frac: Vec<u8> = []
+    // DecimalFormat (FloatingDecimal) develops an integral value below 2^63
+    // exactly; Formatter uses the shortest digits.
+    let ax = if x < 0.0 { 0.0 - x } else { x }
+    if exact_ints && std.f64.floor(ax) == ax && ax < 9_223_372_036_854_775_808.0 {
+        let b = std.bytes.Bytes.new()
+        b.push_u64(ax.to_u64())
+        for c in b.view_of() { ints.push(c) }
+        return (ints, frac)
+    }
+    let k = jk_java_double(x)
+    let .Finite { d, .. } = k else {
+        ints.push('0')
+        return (ints, frac)
+    }
+    let s: str = ""
+    std.text.push_u64(mut s, d.f)
+    let ds: Vec<u8> = std.bytes.of_str(s)
+    let e = d.e
+    while ds.len() > 1 && ds[ds.len() - 1] == '0' {
+        ds.truncate(ds.len() - 1)
+        e += 1
+    }
+    // The value is DIGITS × 10^e; the point sits after n + e digits.
+    let p = ds.len().to_i64() + e
+    if p > 0 {
+        for i in 0..p.to_u64() { ints.push(if i < ds.len() { ds[i] } else { '0' }) }
+        if p.to_u64() < ds.len() {
+            for i in p.to_u64()..ds.len() { frac.push(ds[i]) }
+        }
+    } else {
+        ints.push('0')
+        for _ in 0..(0 - p).to_u64() { frac.push('0') }
+        for c in ds { frac.push(c) }
+    }
+    (ints, frac)
+}
+
+/// |x| rounded to `places` fraction digits, HALF_EVEN or HALF_UP, as digits
+/// with `places` of them after the point.
+priv fn mf_round(x: f64, places: u64, half_even: bool) -> (Vec<u8>, Vec<u8>) {
+    let (ints, frac) = mf_plain(x, half_even)
+    let kept: Vec<u8> = []
+    for i in 0..places { kept.push(if i < frac.len() { frac[i] } else { '0' }) }
+    let next: u8 = if places < frac.len() { frac[places] - '0' } else { 0 }
+    let rest = places + 1 < frac.len()
+    let digits: Vec<u8> = []
+    for c in ints { digits.push(c) }
+    for c in kept { digits.push(c) }
+    let last_odd = (digits[digits.len() - 1] - '0') % 2 == 1
+    let up = if half_even { next > 5 || (next == 5 && (rest || last_odd)) } else { next >= 5 }
+    if up {
+        let j = digits.len()
+        let carry = true
+        while carry && j > 0 {
+            j -= 1
+            if digits[j] == '9' {
+                digits[j] = '0'
+            } else {
+                digits[j] += 1
+                carry = false
+            }
+        }
+        if carry {
+            let d2: Vec<u8> = ['1']
+            for c in digits { d2.push(c) }
+            digits = d2
+        }
+    }
+    let n_int = digits.len() - places
+    let ip: Vec<u8> = []
+    let started = false
+    for i in 0..n_int {
+        if digits[i] != '0' || started || i + 1 == n_int {
+            ip.push(digits[i])
+            started = true
+        }
+    }
+    let fp: Vec<u8> = []
+    for i in n_int..digits.len() { fp.push(digits[i]) }
+    (ip, fp)
+}
+
+priv fn mf_is_zero(ip: [u8], fp: [u8]) -> bool {
+    for c in ip {
+        if c != '0' { return false }
+    }
+    for c in fp {
+        if c != '0' { return false }
+    }
+    true
+}
+
+/// Java's `"%.Nf".formatLocal(Locale.US, x)`.
+pub fn java_fixed(x: f64, places: u64) -> str {
+    let (ip, fp) = mf_round(x, places, false)
+    let s: str = ""
+    if x < 0.0 && !mf_is_zero(ip, fp) { s.push("-") }
+    s.push(std.text.from_utf8_lossy(ip.view_of()))
+    if places > 0 {
+        s.push(".")
+        s.push(std.text.from_utf8_lossy(fp.view_of()))
+    }
+    s
+}
+
+/// Groups integer digits by three with commas (Locale.US).
+priv fn mf_group(ip: [u8]) -> str {
+    let s: str = ""
+    for i in 0..ip.len() {
+        if i > 0 && (ip.len() - i) % 3 == 0 { s.push(",") }
+        let b = std.bytes.Bytes.new()
+        b.push_byte(ip[i])
+        s.push(std.text.from_utf8_lossy(b.view_of()))
+    }
+    s
+}
+
+/// NumberFormat.getIntegerInstance(Locale.US).format(v).
+pub fn java_integer_format(v: i64) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_i64(v)
+    let raw = b.view_of()
+    if v < 0 {
+        let s: str = "-"
+        s.push(mf_group(raw[1..raw.len()]))
+        return s
+    }
+    mf_group(raw)
+}
+
+/// MetricUtils.toNumberFormat: NumberFormat.getNumberInstance(Locale.US)
+/// of `value.toDouble / 10`: grouping, at most three fraction digits,
+/// HALF_EVEN, trailing zeros dropped.
+pub fn average_value(value: i64) -> str {
+    let x = value.to_f64() / 10.0
+    let (ip, fp) = mf_round(x, 3, true)
+    while !fp.is_empty() && fp[fp.len() - 1] == '0' { fp.truncate(fp.len() - 1) }
+    let s: str = ""
+    if x < 0.0 && !mf_is_zero(ip, fp) { s.push("-") }
+    s.push(mf_group(ip))
+    if !fp.is_empty() {
+        s.push(".")
+        s.push(std.text.from_utf8_lossy(fp.view_of()))
+    }
+    s
+}
+
+/// Utils.msDurationToString: `%d ms`, or the duration as a Float in seconds,
+/// minutes or hours with `%.1f`, `%.1f` or `%.2f`.
+pub fn ms_duration_to_string(ms: i64) -> str {
+    if ms < 1_000 { return "${ms} ms" }
+    let f = ms.to_f32()
+    if ms < 60_000 { return "${java_fixed((f / 1000.0).to_f64(), 1)} s" }
+    if ms < 3_600_000 { return "${java_fixed((f / 60_000.0).to_f64(), 1)} m" }
+    "${java_fixed((f / 3_600_000.0).to_f64(), 2)} h"
+}
+
+priv const MF_SIZES: [i64; 7] = [1_152_921_504_606_846_976, 1_125_899_906_842_624, 1_099_511_627_776, 1_073_741_824,
+    1_048_576, 1_024, 1]
+priv const MF_SUFFIXES: [str; 7] = ["EiB", "PiB", "TiB", "GiB", "MiB", "KiB", "B"]
+
+/// Utils.bytesToString(Long): `%.1f` of size.toDouble over its unit.
+pub fn bytes_to_string(size: i64) -> str {
+    let i: u64 = 0
+    while i < MF_SIZES.len() - 1 && size < 2 * MF_SIZES[i] { i += 1 }
+    "${java_fixed(size.to_f64() / MF_SIZES[i].to_f64(), 1)} ${MF_SUFFIXES[i]}"
+}
+
+/// SQL metric types.
+pub const MT_SUM: u8 = 0
+pub const MT_SIZE: u8 = 1
+pub const MT_TIMING: u8 = 2
+pub const MT_NS_TIMING: u8 = 3
+pub const MT_AVERAGE: u8 = 4
+/// A V2 custom metric: the History Server has no class for it, so "N/A".
+pub const MT_CUSTOM: u8 = 5
+/// Any other type: stringValue throws, so the execution's metrics fail.
+pub const MT_OTHER: u8 = 6
+
+pub fn metric_type_of(t: Option<JText>) -> u8 {
+    let .Some(x) = t else { return MT_OTHER }
+    if x.eq_str("sum") { return MT_SUM }
+    if x.eq_str("size") { return MT_SIZE }
+    if x.eq_str("timing") { return MT_TIMING }
+    if x.eq_str("nsTiming") { return MT_NS_TIMING }
+    if x.eq_str("average") { return MT_AVERAGE }
+    if jt_starts_with(x.view(), "v2Custom_") { return MT_CUSTOM }
+    MT_OTHER
+}
+
+pub fn metric_needs_max(t: u8) -> bool { t != MT_SUM }
+
+priv const MF_SUFFIX: str = "(min, med, max (stageId: taskId))"
+
+priv fn mf_one(t: u8, v: i64) -> str {
+    if t == MT_SIZE { return bytes_to_string(v) }
+    if t == MT_TIMING { return ms_duration_to_string(v) }
+    ms_duration_to_string(v / 1_000_000)
+}
+
+/// MetricUtils.stringValue(type, values, maxMetrics). `max` is
+/// (value, stage, attempt, task) or None for the driver. A sum beyond 2^63 - 1
+/// is ARITHMETIC_OVERFLOW.
+pub fn metric_string_value(t: u8, values: [i64], max: Option<(i64, i64, i64, i64)>) -> str fails { ShsOverflow } {
+    let task_info = if max is .Some(m) { "(stage ${m.1}.${m.2}: task ${m.3})" } else { "(driver)" }
+    if t == MT_SUM {
+        let total: i64 = 0
+        for v in values { total = ck_add(total, v)? }
+        return java_integer_format(total)
+    }
+    if t == MT_AVERAGE {
+        let valid: Vec<i64> = []
+        for v in values {
+            if v > 0 { valid.push(v) }
+        }
+        if valid.len() <= 1 { return average_value(if valid.is_empty() { 0 } else { valid[0] }) }
+        valid.sort()
+        return "${MF_SUFFIX}:\n(${average_value(valid[0])}, ${average_value(valid[valid.len() / 2])}, ${average_value(valid[valid.len() - 1])} ${task_info})"
+    }
+    let valid: Vec<i64> = []
+    for v in values {
+        if v >= 0 { valid.push(v) }
+    }
+    if valid.len() <= 1 { return mf_one(t, if valid.is_empty() { 0 } else { valid[0] }) }
+    valid.sort()
+    let total: i64 = 0
+    for v in valid { total = ck_add(total, v)? }
+    "total ${MF_SUFFIX}\n${mf_one(t, total)} (${mf_one(t, valid[0])}, ${mf_one(t, valid[valid.len() / 2])}, ${mf_one(t, valid[valid.len() - 1])} ${task_info})"
+}

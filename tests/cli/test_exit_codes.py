@@ -49,7 +49,7 @@ def main():
     suite.check("usage error before I/O, text", r.code == 2 and not r.out and r.err.startswith(b"bloodpipe: "), r)
     r = run(["analyse", "--json", "--top", "0", missing])
     suite.check("usage error before I/O, JSON", (r.code, r.out, r.err) == (2, USAGE, b""), r)
-    for name in ("api", "serve", "check", "tui"):
+    for name in ("serve", "check", "tui"):
         r = run([name, b])
         want = ("bloodpipe: '%s' is not available in this build.\n" % name).encode()
         suite.check("%s exits 2" % name, (r.code, r.out, r.err) == (2, b"", want), r)

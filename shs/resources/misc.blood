@@ -1,0 +1,42 @@
+namespace bloodpipe
+
+// Miscellaneous processes, thread dumps and DStream streaming (API-03,
+// API-11): what the History Server answers without a live SparkContext.
+
+pub fn misc_answer(cat: Catalogue, at: AttemptRef) -> Answer needs { std.sys.Fs } {
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let frames: Vec<Frame> = []
+    frames.push(Frame.mem(tk_open_array()))
+    frames.push(Frame.gen(Gen.of_list(LIST_PROCESSES, 0, s.processes.len(), false)))
+    frames.push(Frame.mem(tk_close_array()))
+    Answer.resource(Producer.frames(frames, RenderFlags.none(), at), .Small)
+}
+
+/// SparkContext.DRIVER_IDENTIFIER, or every character a digit.
+priv fn th_valid_executor(id: str) -> bool {
+    if id == "driver" { return true }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        if c < '0' || c > '9' { return false }
+    }
+    true
+}
+
+priv const TH_INVALID: str = "Invalid executorId: neither 'driver' nor number."
+priv const TH_UNAVAILABLE: str = "Thread dumps not available through the history server."
+
+/// `executors/{id}/threads` and `threads`: 400 for an invalid executor ID,
+/// else 503.
+pub fn threads_answer(rt: Route) -> Answer {
+    let id = rt.executor_id.clone() ?? ""
+    if !th_valid_executor(id) { return Answer.spark_text(400, TH_INVALID) }
+    Answer.spark_text(503, TH_UNAVAILABLE)
+}
+
+/// Every DStream route: the History Server finds no streaming listener.
+pub fn streaming_answer(cat: Catalogue, app: u64) -> Answer {
+    let out = std.bytes.Bytes.new()
+    out.push_str("no streaming listener attached to ")
+    if cat.apps[app].name is .Some(n) { n.push_text_plain(mut out) } else { out.push_str("null") }
+    Answer.spark_text_bytes(404, out.view_of())
+}

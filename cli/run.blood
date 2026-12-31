@@ -34,6 +34,9 @@ pub fn run(args: Vec<str>, limits: Limits) -> Outcome needs { std.sys.Env, std.s
     match parse_args(args) {
         .NoArguments => Outcome { code: 2, out: "", err: root_help() },
         .Unavailable { name } => Outcome { code: 2, out: "", err: "bloodpipe: '$name' is not available in this build.\n" },
+        // `api` streams its answer: main.blood runs it with api_main; here
+        // only the outcomes that end before any I/O are given.
+        .Api(a) => api_outcome(a),
         .Usage { reason, json, diff } => {
             if diff {
                 if json { Outcome { code: 2, out: diff_error_envelope(.Usage, .None), err: "" } } else {

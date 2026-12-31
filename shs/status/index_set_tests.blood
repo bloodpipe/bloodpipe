@@ -1,0 +1,34 @@
+namespace bloodpipe
+
+// IndexSet (ADR 0009, Measurements). Oracle: std's Set over the same keys.
+
+test "IndexSet agrees with a Set on dense, sparse, negative and multi-stage keys" (seed: u64) {
+    let s = IndexSet.new()
+    let o: Set<i64> = Set.new()
+    let x = seed + 3
+    for step in 0u64..40_000 {
+        x = std.hash.mix64(x)
+        let key = if x % 5 == 0 {
+            // A huge or negative index: spilled until the bitset reaches it.
+            (x % 4_000_000_000).to_i64() - 2_000_000_000
+        } else if x % 5 == 1 {
+            // A job's key: stage in the high bits.
+            ((x % 7).to_i64() << 32) | (step % 3_000).to_i64()
+        } else {
+            (step % 20_000).to_i64()
+        }
+        assert s.insert(key) == o.insert(key)
+        assert s.len() == o.len()
+    }
+}
+
+test "dense indices cost at most two bits each; sparse ones at most their spill entry" {
+    let s = IndexSet.new()
+    for i in 0i64..1_000_000 { let _ = s.insert(i) }
+    // 1,000,000 bits, doubled at most once past them, plus the bucket.
+    assert index_set_bytes(s) <= 2 * (1_000_000 / 8) + 8 + 96
+    let t = IndexSet.new()
+    for i in 0i64..1_000 { let _ = t.insert(i * 1_000_003) }
+    // Sparse: the bitset stays within two words per member plus sixteen.
+    assert index_set_bytes(t) <= 1_000 * 40 + (2 * 1_000 + 16) * 8 + 96
+}

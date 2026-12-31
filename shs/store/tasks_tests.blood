@@ -1,0 +1,70 @@
+namespace bloodpipe
+
+// The per-stage task index (data-model.md TaskIndexEntry; API-09). Oracle:
+// hand derivation from AppStatusListener.cleanupTasks and the InMemoryStore's
+// natural-key order (research R8).
+
+priv fn tix(id: i64, completion: i64) -> TaskIndexEntry {
+    TaskIndexEntry { task_id: id, rec: RecordRef { offset: id.to_u64() * 10, length: 10 }, completion }
+}
+
+priv fn tix_ids(ti: TaskIndex, s: ShsStageKey) -> Vec<i64> {
+    let out: Vec<i64> = []
+    let v = ti.view(s)
+    for i in 0..v.n { out.push(ti.at(v, i).task_id) }
+    out
+}
+
+test "tasks: per-stage vectors are sorted by task ID at end of input; a repeated task keeps its last write" {
+    let ti = TaskIndex.new(100)
+    let s0 = ShsStageKey { id: 0, attempt: 0 }
+    let s1 = ShsStageKey { id: 1, attempt: 0 }
+    let added = try {
+        ti.add(s0, tix(7, 70))?
+        ti.add(s1, tix(3, 30))?
+        ti.add(s0, tix(2, 20))?
+        ti.add(s0, tix(5, 50))?
+        ti.add(s0, TaskIndexEntry { task_id: 2, rec: RecordRef { offset: 999, length: 1 }, completion: 21 })?
+    }
+    assert added.is_ok()
+    ti.finish()
+    assert tix_ids(ti, s0) == [2i64, 5, 7]
+    assert ti.at(ti.view(s0), 0).rec.offset == 999
+    assert tix_ids(ti, s1) == [3i64]
+    assert task_index_len(ti) == 4
+    assert ti.view(ShsStageKey { id: 9, attempt: 0 }).n == 0
+}
+
+test "tasks: retention deletes the oldest by completion time, then task ID, and only index entries" {
+    let ti = TaskIndex.new(100)
+    let s = ShsStageKey { id: 4, attempt: 1 }
+    let added = try {
+        ti.add(s, tix(10, 500))?
+        ti.add(s, tix(11, 100))?
+        ti.add(s, tix(12, 100))?
+        ti.add(s, tix(13, 300))?
+    }
+    assert added.is_ok()
+    assert ti.remove_oldest(s, 2) == 2
+    ti.finish()
+    assert tix_ids(ti, s) == [10i64, 13]
+    assert task_index_len(ti) == 2
+    ti.drop_stage(s)
+    assert task_index_len(ti) == 0
+}
+
+test "tasks: max_task_ends of 4 is RESOURCE_LIMIT on the fifth stored task" {
+    let ti = TaskIndex.new(4)
+    let s = ShsStageKey { id: 0, attempt: 0 }
+    for i in 0i64..4 {
+        let ok = try ti.add(s, tix(i, i))
+        assert ok.is_ok()
+    }
+    let fifth = try ti.add(s, tix(4, 4))
+    assert fifth is .Err(.Limit)
+    assert task_index_len(ti) == 4
+    // Retention makes room again.
+    let _ = ti.remove_oldest(s, 1)
+    let again = try ti.add(s, tix(5, 5))
+    assert again.is_ok()
+}

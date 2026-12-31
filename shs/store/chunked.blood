@@ -1,0 +1,159 @@
+namespace bloodpipe
+
+// Growable storage that never reallocates (ADR 0009, Measurements). The
+// runtime's allocator keeps freed blocks for reuse by later allocations of
+// similar size but does not return them to the OS, so a vector grown by
+// doubling holds about 2.2 times its final size at its peak: each freed block
+// is smaller than the next one and is never reused. These containers allocate
+// chunks once, at their final size, and keep them.
+
+/// The first chunk's elements; chunks double up to CV_MAX_CHUNK, then stay.
+priv const CV_FIRST: u64 = 16
+priv const CV_MAX_CHUNK: u64 = 65_536
+/// Elements held by the doubling chunks: 16 * (2^13 - 1).
+priv const CV_DOUBLING_TOTAL: u64 = 131_056
+priv const CV_DOUBLING_CHUNKS: u64 = 13
+
+/// A vector in chunks of 16, 32, ... 65,536 elements, then 65,536 each.
+pub struct ChunkVec<T> {
+    priv chunks: Vec<Vec<T>>
+    priv n: u64
+}
+
+pub fn ChunkVec.new<T>() -> ChunkVec<T> { ChunkVec { chunks: [], n: 0 } }
+
+pub fn ChunkVec.len<T>(c: ChunkVec<T>) -> u64 { c.n }
+
+/// The chunk and position of element `i`.
+priv fn cv_place(i: u64) -> (u64, u64) {
+    if i >= CV_DOUBLING_TOTAL {
+        let j = i - CV_DOUBLING_TOTAL
+        return (CV_DOUBLING_CHUNKS + j / CV_MAX_CHUNK, j % CV_MAX_CHUNK)
+    }
+    // Chunk k starts at 16 * (2^k - 1).
+    let k: u64 = 0
+    let start: u64 = 0
+    let size = CV_FIRST
+    while i >= start + size {
+        start += size
+        size = size * 2
+        k += 1
+    }
+    (k, i - start)
+}
+
+priv fn cv_chunk_size(k: u64) -> u64 {
+    if k >= CV_DOUBLING_CHUNKS { return CV_MAX_CHUNK }
+    CV_FIRST << k
+}
+
+pub fn ChunkVec.push<T>(mut c: ChunkVec<T>, move v: T) {
+    let (k, _) = cv_place(c.n)
+    if k == c.chunks.len() { c.chunks.push(Vec.with_capacity(cv_chunk_size(k))) }
+    c.chunks[k].push(v)
+    c.n += 1
+}
+
+pub fn ChunkVec.at<T: std.Copy>(c: ChunkVec<T>, i: u64) -> T {
+    let (k, j) = cv_place(i)
+    c.chunks[k][j]
+}
+
+pub fn ChunkVec.set<T>(mut c: ChunkVec<T>, i: u64, move v: T) {
+    let (k, j) = cv_place(i)
+    c.chunks[k][j] = v
+}
+
+/// Keeps the first `n` elements; whole chunks past them are freed.
+pub fn ChunkVec.truncate<T>(mut c: ChunkVec<T>, n: u64) {
+    if n >= c.n { return }
+    let (k, j) = if n == 0 { (0u64, 0u64) } else { cv_place(n - 1) }
+    let keep_chunks = if n == 0 { 0 } else { k + 1 }
+    c.chunks.truncate(keep_chunks)
+    if n > 0 { c.chunks[k].truncate(j + 1) }
+    c.n = n
+}
+
+/// Elements' capacity allocated. For the bounds tests.
+priv fn chunk_vec_capacity<T>(c: ChunkVec<T>) -> u64 {
+    let total: u64 = 0
+    for k in 0..c.chunks.len() { total += cv_chunk_size(k) }
+    total
+}
+
+/// Text in chunks of 4 KiB doubling to 1 MiB; a text longer than a sixteenth
+/// of the largest chunk size (64 KiB) gets a chunk of its own, of its exact
+/// length. Measuring "long" against the current size instead kept every
+/// text over 256 bytes in its own allocation, and the chunk size never grew:
+/// about 1.14 bytes per text byte for 1,000-byte keys (ADR 0009,
+/// Measurements). A text's place is
+/// its chunk (high 24 bits) and offset (low 40 bits).
+pub struct ChunkText {
+    priv chunks: Vec<std.bytes.Bytes>
+    priv sizes: Vec<u64>
+    priv len: u64
+    /// The chunk short texts are appended to, if any. Chunks never move, so
+    /// a place stays valid.
+    priv open: Option<u64>
+    /// Short-text chunks made so far, which set the next one's size.
+    priv grown: u64
+    /// What an empty text views.
+    priv empty: Vec<u8>
+}
+
+priv const CT_FIRST: u64 = 4_096
+priv const CT_MAX_CHUNK: u64 = 1_048_576
+priv const CT_OFFSET_BITS: u64 = 40
+
+pub fn ChunkText.new() -> ChunkText { ChunkText { chunks: [], sizes: [], len: 0, open: .None, grown: 0, empty: [] } }
+
+/// Bytes of text held. For the bounds tests.
+priv fn chunk_text_len(c: ChunkText) -> u64 { c.len }
+
+/// Bytes allocated. For the bounds tests.
+priv fn chunk_text_capacity(c: ChunkText) -> u64 {
+    let total: u64 = 0
+    for s in c.sizes { total += s }
+    total
+}
+
+priv fn ct_next_size(c: ChunkText) -> u64 {
+    if c.grown >= 8 { return CT_MAX_CHUNK }
+    CT_FIRST << c.grown
+}
+
+/// Appends `t` and gives its place.
+pub fn ChunkText.push(mut c: ChunkText, t: [u8]) -> u64 {
+    c.len += t.len()
+    let size = ct_next_size(c)
+    if t.len() > CT_MAX_CHUNK / 16 {
+        // A chunk of its own; the open chunk stays open. Texts of at most a
+        // sixteenth of the largest chunk share one, so a full 1 MiB chunk's
+        // unused tail is under a sixteenth of it, and the smaller chunks
+        // before it total under 1 MiB.
+        let own = std.bytes.Bytes.with_capacity(t.len())
+        own.push_bytes(t)
+        c.chunks.push(own)
+        c.sizes.push(t.len())
+        return (c.chunks.len() - 1) << CT_OFFSET_BITS
+    }
+    let fits = if c.open is .Some(k) { c.chunks[k].len() + t.len() <= c.sizes[k] } else { false }
+    if !fits {
+        c.chunks.push(std.bytes.Bytes.with_capacity(size))
+        c.sizes.push(size)
+        c.open = .Some(c.chunks.len() - 1)
+        c.grown += 1
+    }
+    let k = c.open ?? 0
+    let at = c.chunks[k].len()
+    c.chunks[k].push_bytes(t)
+    (k << CT_OFFSET_BITS) | at
+}
+
+/// The `n` bytes at `place`.
+pub fn ChunkText.view(c: ChunkText, place: u64, n: u64) -> [u8] from { c } {
+    if n == 0 { return c.empty.view_of() }
+    let k = place >> CT_OFFSET_BITS
+    let at = place & ((1u64 << CT_OFFSET_BITS) - 1)
+    c.chunks[k].view_of()[at..at + n]
+}

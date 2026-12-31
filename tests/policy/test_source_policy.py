@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Source policy (constitution I and III; research R2, R7).
 
-Fails if any tracked .blood file outside spikes/ uses @overflow(wrap), a
+Fails if any tracked .blood file outside spikes/ uses @overflow(wrap) (except
+scala/order.blood, whose exact list of wrapping hash functions
+tests/policy/test_api_policy.py pins; 001b research R20), a
 std.sys.Net or socket API, or a process-spawning API of std.sys.Process; or if
 package.blood grants .Net, .Clock, .Tty, .Db or .Scheduler; or if any file under
 compare/ names std.sys.Fs, std.sys.Env or std.sys.Random (slice 003). The .Process
@@ -45,6 +47,8 @@ def main():
             for n, line in enumerate(f, 1):
                 code = line.split("//", 1)[0]
                 for pattern, what in FORBIDDEN:
+                    if what == "@overflow(wrap)" and rel == "scala/order.blood":
+                        continue
                     if re.search(pattern, code):
                         suite.check("%s:%d uses %s" % (rel, n, what), False, line.strip())
     # Slice 003 (T065; brief section 9): the comparison has no file system,

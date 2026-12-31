@@ -40,6 +40,26 @@ SUITES = [
     ("policy/test_source_policy.py", "python"),
 ]
 
+# The `api` suites of slice 001b, in their fixed order (task T003). Each is
+# added here by the task that writes it.
+API_SUITES = [
+    ("jackson/test_pow10.py", "python"),
+    ("api/test_cli.py", "python"),
+    ("api/test_terminal.py", "python"),
+    ("api/test_goldens.py", "python"),
+    ("api/test_zip_input.py", "python"),
+    ("api/test_logs_zip.py", "python"),
+    ("api/test_cases.py", "python"),
+    ("api/test_streams.py", "python"),
+    ("api/test_ceilings.py", "python"),
+    ("privacy/test_api_canaries.py", "python"),
+    ("determinism/run_api.sh", "sh"),
+    ("policy/test_api_policy.py", "python"),
+    ("policy/test_exception_boundary.py", "python"),
+    ("api/test_oracle_sensitivity.py", "python"),
+]
+SUITES = SUITES + API_SUITES
+
 
 def command(path, how):
     full = os.path.join(TESTS, path)
@@ -51,6 +71,11 @@ def command(path, how):
 
 
 def main(argv):
+    # goldens/check.py, which the api suites use, needs compression.zstd.
+    if sys.version_info < (3, 14):
+        print("tests/run.py needs Python 3.14 or later (compression.zstd); this is %d.%d"
+              % sys.version_info[:2])
+        return 1
     if argv == ["--list"]:
         for path, _ in SUITES:
             print(path)

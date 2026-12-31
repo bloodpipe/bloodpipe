@@ -1,0 +1,62 @@
+namespace bloodpipe
+
+// `/applications` (task T046; API-03; N6). Oracle: ApplicationListResource
+// and the goldens' application lists for each filter (eval-4.1.4-base:
+// `status`, `limit`, `minDate`, `maxDate`, `minEndDate`, `maxEndDate`); the
+// N6 member order from ADR 0006 decision 7.
+
+priv fn ap_body(cat: Catalogue, target: str) -> (u16, str) needs { std.sys.Fs } {
+    let .Ok(r) = decode_target(target) else { return (0, "") }
+    let a = shs_answer(cat, r)
+    let s = a.status
+    let out = std.bytes.Bytes.new()
+    loop {
+        if a.body.fill(cat, mut out, 65_536) { break }
+    }
+    a.close()
+    (s, std.text.from_utf8_lossy(out.view_of()))
+}
+
+priv fn ap_count(body: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    let needle = "\"id\" :"
+    while i + needle.len() <= body.len() {
+        if body[i..i + needle.len()] == needle { n += 1 }
+        i += 1
+    }
+    n
+}
+
+test "the filters, the limit, and the epoch members last" {
+    provide { std.sys.Host } {
+        let r = shs_load(["oracle/vectors/baseline-b/events.jsonl"], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        // baseline-b: start 100000 (1970-01-01T00:01:40Z), completed.
+        // The default minDate and minEndDate (2010-01-01) leave a 1970 log out.
+        let (_, dflt) = ap_body(catalogue, "/applications")
+        let base = "/applications?minDate=1970-01-01&minEndDate=1970-01-01"
+        let (_, all) = ap_body(catalogue, base)
+        let (_, done) = ap_body(catalogue, "${base}&status=completed")
+        let (_, running) = ap_body(catalogue, "${base}&status=RUNNING")
+        let (_, none) = ap_body(catalogue, "${base}&limit=0")
+        let (_, late) = ap_body(catalogue, "/applications?minDate=1970-01-02&minEndDate=1970-01-01")
+        let (_, end_max) = ap_body(catalogue, "${base}&maxEndDate=1970-01-01T00:00:01.000GMT")
+        let (s_bad, bad) = ap_body(catalogue, "/applications?minDate=yesterday")
+        let (s_jersey, _) = ap_body(catalogue, "/applications?status=done")
+        catalogue.close()
+        assert ap_count(dflt) == 0
+        assert ap_count(all) == 1 && ap_count(done) == 1
+        assert ap_count(running) == 0 && ap_count(none) == 0
+        assert ap_count(late) == 0
+        assert ap_count(end_max) == 0
+        assert s_bad == 400 && bad == "Couldn't parse date: yesterday"
+        assert s_jersey == 404
+        // N6: the three epoch members end each attempt object, in this order.
+        let e = all.find("\"endTimeEpoch\"") ?? 0
+        let l = all.find("\"lastUpdatedEpoch\"") ?? 0
+        let s = all.find("\"startTimeEpoch\"") ?? 0
+        let v = all.find("\"appSparkVersion\"") ?? 0
+        assert v < e && e < l && l < s
+    }
+}

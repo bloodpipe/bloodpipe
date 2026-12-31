@@ -1,0 +1,100 @@
+namespace bloodpipe
+
+// `bloodpipe api` streams and exits (task T049; API-07, API-12, API-13,
+// API-14). Oracle: the spec's clarifications, specs/001b-api/contracts/cli.md
+// and specs/001b-api/contracts/registry.md.
+
+priv const AT_LOG: str = "oracle/vectors/baseline-b/events.jsonl"
+priv const AT_APP: str = "/applications/app-synthetic-0001"
+
+/// Runs api with captured streams: exit, stdout, stderr.
+priv fn at_run(args: [str], tty: bool) -> (u8, Vec<u8>, Vec<u8>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.set_tty(tty)
+        let code = api_main(args, ShsLimits.defaults())
+        (code, std.sys.Stdio.Capture.stdout_bytes(), std.sys.Stdio.Capture.stderr_bytes())
+    }
+}
+
+priv fn at_line(code: Code, phase: str) -> Vec<u8> {
+    let m = if command_row(code, "api", phase) is .Some(r) { r.message.clone() } else { code.message() }
+    std.bytes.of_str("bloodpipe: ${code.name()}: ${m}\n")
+}
+
+test "LF after every body except /logs, and the status-to-exit map" {
+    provide { std.sys.Host } {
+        let (c1, o1, e1) = at_run([AT_LOG, "/version"], false)
+        assert c1 == 0 && e1.is_empty()
+        assert o1 == std.bytes.of_str("{\n  \"spark\" : \"4.1.4\"\n}\n")
+        let (c2, o2, e2) = at_run([AT_LOG, "${AT_APP}/jobs/99"], false)
+        assert c2 == 2 && e2.is_empty()
+        assert o2 == std.bytes.of_str("unknown job: 99\n")
+        let (c3, o3, e3) = at_run([AT_LOG, "${AT_APP}/executors/driver/threads"], false)
+        assert c3 == 3 && e3.is_empty()
+        assert o3 == std.bytes.of_str("Thread dumps not available through the history server.\n")
+        let (c4, o4, _) = at_run([AT_LOG, "${AT_APP}/logs"], false)
+        assert c4 == 0
+        assert o4.len() > 4 && o4[0] == 'P' && o4[1] == 'K' && o4[o4.len() - 1] != '\n'
+    }
+}
+
+test "Jersey's 404: LF on stdout and the fixed note on stderr" {
+    provide { std.sys.Host } {
+        let (c, o, e) = at_run([AT_LOG, "${AT_APP}/stages/abc"], false)
+        assert c == 2
+        assert o == std.bytes.of_str("\n")
+        assert e == std.bytes.of_str(API_JERSEY_NOTE)
+    }
+}
+
+test "a 500 explanation on stdout with exit 3" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("api")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "events")
+        let data = std.sys.Fs.read(AT_LOG)?
+        data.push_bytes(std.bytes.of_str("not json\n"))
+        data.push_bytes(std.bytes.of_str("{\"Event\":\"SparkListenerLogStart\",\"Spark Version\":\"4.1.4\"}\n"))
+        std.sys.Fs.write(p, data)?
+        let (c, o, e) = at_run([p, "${AT_APP}/jobs"], false)
+        assert c == 3 && e.is_empty()
+        let want = std.bytes.of_str("The Spark History Server lists this application but cannot build its data: line 23 is not valid JSON")
+        assert o.len() > want.len() && o.view_of()[0..want.len()] == want.view_of()
+        assert o[o.len() - 1] == '\n'
+    }
+}
+
+test "a terminal refuses a ZIP or an ESC byte before writing anything" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("api")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let (c1, o1, e1) = at_run([AT_LOG, "${AT_APP}/logs"], true)
+        assert c1 == 2 && o1.is_empty()
+        assert e1 == at_line(.UnsafeTerminalOutput, "load")
+        let p = std.path.join(t.path(), "events")
+        let text = std.sys.Fs.read_text(AT_LOG)?
+        std.sys.Fs.write(p, std.bytes.of_str(text.replace("\"App Name\":\"synthetic\"", "\"App Name\":\"a\\u001bb\"")))?
+        let (c2, o2, e2) = at_run([p, "${AT_APP}/streaming/statistics"], true)
+        assert c2 == 2 && o2.is_empty()
+        assert e2 == at_line(.UnsafeTerminalOutput, "load")
+        let (c3, o3, _) = at_run([AT_LOG, "${AT_APP}/jobs"], true)
+        assert c3 == 0 && o3.len() > 100
+    }
+}
+
+test "a /logs input changed after load fails with INPUT_CHANGED, exit 3" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("api")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        // The load and the answer see different files only when the input
+        // changes between them; a log that is replaced while api runs is the
+        // end-to-end case of tests/api/test_streams.py. Here the engine's
+        // failure is mapped: the registry's answer-phase row and exit.
+        assert at_line(.InputChanged, "answer") == std.bytes.of_str("bloodpipe: INPUT_CHANGED: The input changed after it was loaded; the archive is incomplete.\n")
+        assert command_row(.InputChanged, "api", "answer") is .Some(CommandRow { exit: 3, .. })
+        let missing = std.path.join(t.path(), "missing")
+        let (c, o, e) = at_run([missing, "/version"], false)
+        assert c == 3 && o.is_empty()
+        assert e == at_line(.InputNotFound, "load")
+    }
+}

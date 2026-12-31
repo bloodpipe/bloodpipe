@@ -1,0 +1,95 @@
+namespace bloodpipe
+
+// SparkPlanGraph node numbering (task T041; API-03). Oracle: hand derivation
+// from SparkPlanGraph.buildSparkPlanGraphNode and SqlResource.printableMetrics
+// at Spark 4.1.4: IDs in pre-order, a WholeStageCodegen cluster taking its ID
+// before its children, InputAdapter skipped, `allNodes` listing a cluster's
+// nodes then the cluster, the answer sorted by ID descending, and a
+// ReusedExchange adding only an edge from the exchange it equals. The SQL
+// goldens of eval-4.1.4-* and fx1-4.1.4-* check real plans end to end.
+
+priv const PG_START: str = r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-1","Timestamp":100000,"User":"u"}"#
+
+priv fn pg_node(name: str, children: [str]) -> str {
+    let s = "{\"nodeName\":\"${name}\",\"simpleString\":\"${name} s\",\"children\":["
+    for i in 0..children.len() {
+        if i > 0 { s.push(",") }
+        s.push(children[i])
+    }
+    s.push("],\"metadata\":{},\"metrics\":[]}")
+    s
+}
+
+priv fn pg_answer(plan: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { std.sys.IoError } {
+    let t = std.r#test.TempDir.with_prefix("plangraph")?
+    defer std.r#test.TempDir.close_quiet(move t)
+    let p = std.path.join(t.path(), "events")
+    let b = std.bytes.Bytes.new()
+    b.push_str(PG_START)
+    b.push_byte('\n')
+    b.push_str("{\"Event\":\"org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionStart\",\"executionId\":0,\"rootExecutionId\":0,\"description\":\"d\",\"details\":\"\",\"physicalPlanDescription\":\"p\",\"sparkPlanInfo\":${plan},\"time\":100500,\"modifiedConfigs\":{}}\n")
+    b.push_str("{\"Event\":\"org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionEnd\",\"executionId\":0,\"time\":100900}\n")
+    std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move b))?
+    let r = try shs_load([p], LoadOptions { limits: ShsLimits.defaults(), watcher: .None })
+    let .Ok(x) = r else { return "" }
+    let LoadResult { catalogue, .. } = x
+    let .Ok(req) = decode_target("/applications/app-1/sql/0?details=true&planDescription=false") else {
+        catalogue.close()
+        return ""
+    }
+    let a = shs_answer(catalogue, req)
+    let body = std.bytes.Bytes.new()
+    loop {
+        if a.body.fill(catalogue, mut body, 65_536) { break }
+    }
+    a.close()
+    catalogue.close()
+    let text = std.text.from_utf8_lossy(body.view_of())
+    let at = text.find("\"nodes\" : ") ?? 0
+    text[at..text.len()].clone()
+}
+
+priv fn pg_n(id: i64, name: str, wscg: Option<i64>) -> str {
+    let s = "{\n    \"nodeId\" : ${id},\n    \"nodeName\" : \"${name}\",\n"
+    if wscg is .Some(w) { s.push("    \"wholeStageCodegenId\" : ${w},\n") }
+    s.push("    \"metrics\" : [ ]\n  }")
+    s
+}
+
+priv fn pg_e(from: i64, to: i64) -> str { "{\n    \"fromId\" : ${from},\n    \"toId\" : ${to}\n  }" }
+
+priv fn pg_list(key: str, items: [str]) -> str {
+    let s = "\"${key}\" : [ "
+    for i in 0..items.len() {
+        if i > 0 { s.push(", ") }
+        s.push(items[i])
+    }
+    s.push(" ]")
+    s
+}
+
+test "clusters take their ID before their nodes; InputAdapter takes none; nodes by ID descending" {
+    provide { std.sys.Host } {
+        let range = pg_node("Range", [])
+        let inner = pg_node("WholeStageCodegen (1)", [pg_node("HashAggregate", [range])])
+        let exchange = pg_node("Exchange", [inner])
+        let plan = pg_node("WholeStageCodegen (2)", [pg_node("HashAggregate", [pg_node("InputAdapter", [exchange])])])
+        let got = pg_answer(plan)?
+        let nodes = pg_list("nodes", [pg_n(5, "Range", .Some(1)), pg_n(4, "HashAggregate", .Some(1)),
+            pg_n(3, "WholeStageCodegen (1)", .None), pg_n(2, "Exchange", .None), pg_n(1, "HashAggregate", .Some(2)),
+            pg_n(0, "WholeStageCodegen (2)", .None)])
+        let edges = pg_list("edges", [pg_e(2, 1), pg_e(4, 2), pg_e(5, 4)])
+        assert got == "${nodes},\n  ${edges}\n}"
+    }
+}
+
+test "a ReusedExchange adds only an edge from the exchange it equals" {
+    provide { std.sys.Host } {
+        let exchange = pg_node("Exchange", [pg_node("Range", [])])
+        let plan = pg_node("SortMergeJoin", [exchange.clone(), pg_node("ReusedExchange", [exchange])])
+        let got = pg_answer(plan)?
+        let nodes = pg_list("nodes", [pg_n(2, "Range", .None), pg_n(1, "Exchange", .None), pg_n(0, "SortMergeJoin", .None)])
+        let edges = pg_list("edges", [pg_e(1, 0), pg_e(2, 1), pg_e(1, 0)])
+        assert got == "${nodes},\n  ${edges}\n}"
+    }
+}

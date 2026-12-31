@@ -1,0 +1,244 @@
+namespace bloodpipe
+
+// What FsHistoryProvider's AppListingListener derives for one attempt
+// (data-model.md ListingInfo, MissingField; API-05, API-06; research R7).
+
+/// One attempt as the application listing shows it.
+@derive(Eq, std.Show)
+pub struct ListingInfo {
+    pub app_id: JText
+    pub app_name: Option<JText>
+    pub attempt_id: Option<JText>
+    pub start_time: i64
+    /// -1 when the log has no application end.
+    pub end_time: i64
+    /// 0 when the log has no application end.
+    pub duration: i64
+    /// The log's modification time (N1).
+    pub last_updated: i64
+    pub spark_user: Option<JText>
+    pub completed: bool
+    /// Empty when the log has no log start.
+    pub app_spark_version: JText
+}
+
+/// A field the application start lacks, printed by name only.
+@derive(Copy, Eq, std.Show)
+pub enum MissingField {
+    AppName
+    AppId
+    Timestamp
+    User
+    Event
+    ApplicationStart
+}
+
+pub fn MissingField.name(f: MissingField) -> str {
+    match f {
+        .AppName => "App Name",
+        .AppId => "App ID",
+        .Timestamp => "Timestamp",
+        .User => "User",
+        .Event => "Event",
+        .ApplicationStart => "application start",
+    }
+}
+
+/// The lines the listing reads: only those that begin with these bytes
+/// (FsHistoryProvider's eventsFilter), byte for byte.
+pub const LISTING_PREFIXES: [str; 4] = ["{\"Event\":\"SparkListenerApplicationStart\"", "{\"Event\":\"SparkListenerApplicationEnd\"",
+    "{\"Event\":\"SparkListenerLogStart\"", "{\"Event\":\"SparkListenerEnvironmentUpdate\""]
+
+pub fn listing_line(b: [u8]) -> bool {
+    for p in LISTING_PREFIXES {
+        if jt_starts_with(b, p) { return true }
+    }
+    false
+}
+
+priv const LE_START: u8 = 1
+priv const LE_END: u8 = 2
+priv const LE_LOG_START: u8 = 3
+priv const LE_ENV: u8 = 4
+/// A line the listing stops at (a decoding fault).
+priv const LE_STOP: u8 = 5
+/// A line that is not JSON.
+priv const LE_BAD_JSON: u8 = 6
+
+/// One line of the listing pass, decoded.
+@derive(Eq, std.Show)
+pub struct ListingEvent {
+    pub kind: u8
+    pub offset: u64
+    pub id: Option<JText>
+    pub name: Option<JText>
+    pub attempt: Option<JText>
+    pub user: Option<JText>
+    pub time: i64
+    pub version: Option<JText>
+}
+
+/// Collects the listing lines of the one pass over a log, with their offsets.
+pub struct ListingCollector {
+    pub events: Vec<ListingEvent>
+    /// The first field an application start lacks, for the refusal's message.
+    pub missing: Option<MissingField>
+}
+
+pub fn ListingCollector.new() -> ListingCollector { ListingCollector { events: [], missing: .None } }
+
+priv fn le(kind: u8, offset: u64) -> ListingEvent {
+    ListingEvent { kind, offset, id: .None, name: .None, attempt: .None, user: .None, time: 0, version: .None }
+}
+
+/// Which required field of an application start line is missing or unusable.
+priv fn start_missing(d: JDoc) -> MissingField {
+    let root: u32 = 0
+    if d.kind(root) != JN_OBJ { return .Event }
+    for f in ["App Name", "Timestamp", "User"] {
+        let present = d.get(root, f) ?? .None
+        if present.is_none() {
+            return if f == "App Name" { MissingField.AppName } else if f == "Timestamp" { MissingField.Timestamp } else { MissingField.User }
+        }
+    }
+    .AppId
+}
+
+/// Offers one line to the listing. `doc` is the parsed line, or None when the
+/// line is not JSON; `ev` its decoding.
+pub fn ListingCollector.offer(mut c: ListingCollector, offset: u64, doc: Option<JDoc>, ev: Option<ShsEvent>, stopped: bool) {
+    let .Some(d) = doc else {
+        c.events.push(le(LE_BAD_JSON, offset))
+        return
+    }
+    if stopped {
+        if c.missing.is_none() && d.kind(0) == JN_OBJ {
+            let is_start = (d.get(0, "Event") ?? .None) is .Some(_)
+            let _ = is_start
+        }
+        c.events.push(le(LE_STOP, offset))
+        let mf = start_missing(d)
+        if c.missing.is_none() { c.missing = .Some(mf) }
+        return
+    }
+    match ev {
+        .Some(.AppStart { name, id, time, user, attempt, .. }) => {
+            if id.is_none() && c.missing.is_none() { c.missing = .Some(.AppId) }
+            let e = le(LE_START, offset)
+            e.id = id.clone()
+            e.name = name.clone()
+            e.attempt = attempt.clone()
+            e.user = user.clone()
+            e.time = time
+            c.events.push(e)
+        },
+        .Some(.AppEnd { time }) => {
+            let e = le(LE_END, offset)
+            e.time = time
+            c.events.push(e)
+        },
+        .Some(.LogStart { version }) => {
+            let e = le(LE_LOG_START, offset)
+            e.version = version.clone()
+            c.events.push(e)
+        },
+        .Some(.Env { .. }) => c.events.push(le(LE_ENV, offset)),
+        _ => {},
+    }
+}
+
+/// AppListingListener's state.
+priv struct ListingState {
+    id: Option<JText>
+    name: Option<JText>
+    attempt: Option<JText>
+    start: i64
+    end: i64
+    duration: i64
+    user: Option<JText>
+    completed: bool
+    version: JText
+    got_env: bool
+    halt_enabled: bool
+    halted: bool
+}
+
+priv fn ls_new(halt: bool) -> ListingState {
+    ListingState { id: .None, name: .None, attempt: .None, start: -1, end: -1, duration: 0, user: .None, completed: false,
+        version: JText.empty(), got_env: false, halt_enabled: halt, halted: false }
+}
+
+/// Runs the listing listener over events; returns false when it stops early
+/// (a halt or a fault), and fails when a line that is not JSON ends the parse.
+priv fn ls_run(mut s: ListingState, evs: [ListingEvent], from: u64, in_progress: bool) -> bool fails { NotJson } {
+    let n = evs.len()
+    for i in 0..n {
+        let e = evs[i]
+        // After skipping `from` bytes Spark always drops the next line, whole
+        // or partial: only lines starting after `from` are replayed.
+        if from > 0 && e.offset <= from { continue }
+        if e.kind == LE_BAD_JSON {
+            if in_progress && i + 1 == n { continue }
+            fail NotJson { at: e.offset }
+        }
+        if e.kind == LE_STOP { return false }
+        if e.kind == LE_START {
+            s.id = e.id.clone()
+            s.name = e.name.clone()
+            s.attempt = e.attempt.clone()
+            s.start = e.time
+            s.user = e.user.clone()
+            if s.halt_enabled && !s.halted && s.id.is_some() && s.got_env {
+                s.halted = true
+                return false
+            }
+        } else if e.kind == LE_END {
+            s.end = e.time
+            s.duration = e.time - s.start
+            s.completed = true
+        } else if e.kind == LE_ENV {
+            if !s.got_env {
+                s.got_env = true
+                if s.halt_enabled && !s.halted && s.id.is_some() {
+                    s.halted = true
+                    return false
+                }
+            }
+        } else if e.kind == LE_LOG_START {
+            s.version = e.version.clone() ?? JText.empty()
+        }
+    }
+    true
+}
+
+/// The listing chunk FsHistoryProvider reparses at the end of a log.
+pub const REPARSE_CHUNK_BYTES: u64 = 1_048_576
+
+/// FsHistoryProvider's listing of one log, reproduced from the one pass: the
+/// halted parse, the reparse of the last 1 MiB (from the first line that
+/// starts after `size - 1 MiB`), and the full reparse when that finds no
+/// application end. Unlisted logs give the missing field.
+pub fn ListingCollector.result(c: ListingCollector, size: u64, in_progress: bool, mtime_ms: i64) -> Result<ListingInfo, MissingField> {
+    let a = ls_new(true)
+    let ran = try ls_run(mut a, c.events, 0, in_progress)
+    if ran.is_err() { return .Err(.ApplicationStart) }
+    let has_id = a.id.is_some()
+    let result = a
+    if has_id {
+        let from = if size > REPARSE_CHUNK_BYTES { size - REPARSE_CHUNK_BYTES } else { 0 }
+        let tail = try ls_run(mut result, c.events, from, in_progress)
+        if tail.is_err() { return .Err(.ApplicationStart) }
+        if !result.completed {
+            let b = ls_new(false)
+            let full = try ls_run(mut b, c.events, 0, in_progress)
+            if full.is_err() { return .Err(.ApplicationStart) }
+            result = b
+        }
+    }
+    let .Some(id) = result.id else { return .Err(c.missing ?? .ApplicationStart) }
+    .Ok(ListingInfo {
+        app_id: id, app_name: result.name, attempt_id: result.attempt, start_time: result.start, end_time: result.end,
+        duration: result.duration, last_updated: mtime_ms, spark_user: result.user, completed: result.completed,
+        app_spark_version: result.version,
+    })
+}

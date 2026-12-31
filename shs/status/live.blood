@@ -1,0 +1,1159 @@
+namespace bloodpipe
+
+// The listener's live entities and their v1 views (data-model.md Live
+// entities; API-04, API-09), written from Spark 4.1.4's LiveEntity.scala.
+// Each view is built as the token stream of the record the History Server
+// writes at that write point: members in declared order, absent members left
+// out, Scala maps in their Scala order, and slots where the History Server
+// stores a value by reference (peak metrics) or the request decides
+// (stage details and summaries).
+
+/// Job statuses (JobExecutionStatus).
+pub const JS_RUNNING: u8 = 0
+pub const JS_SUCCEEDED: u8 = 1
+pub const JS_FAILED: u8 = 2
+pub const JS_UNKNOWN: u8 = 3
+
+pub fn job_status_name(s: u8) -> str {
+    if s == JS_RUNNING { "RUNNING" } else if s == JS_SUCCEEDED { "SUCCEEDED" } else if s == JS_FAILED { "FAILED" } else { "UNKNOWN" }
+}
+
+/// Stage statuses (v1.StageStatus).
+pub const SS_ACTIVE: u8 = 0
+pub const SS_COMPLETE: u8 = 1
+pub const SS_FAILED: u8 = 2
+pub const SS_PENDING: u8 = 3
+pub const SS_SKIPPED: u8 = 4
+
+pub fn stage_status_name(s: u8) -> str {
+    if s == SS_ACTIVE { "ACTIVE" } else if s == SS_COMPLETE { "COMPLETE" } else if s == SS_FAILED { "FAILED" }
+    else if s == SS_PENDING { "PENDING" } else { "SKIPPED" }
+}
+
+/// Task statuses (TaskInfo.status), and TaskStatus filter values.
+pub const TS_RUNNING: u8 = 0
+pub const TS_GET_RESULT: u8 = 1
+pub const TS_FAILED: u8 = 2
+pub const TS_KILLED: u8 = 3
+pub const TS_SUCCESS: u8 = 4
+pub const TS_UNKNOWN: u8 = 5
+
+pub fn task_status_name(s: u8) -> str {
+    if s == TS_RUNNING { "RUNNING" } else if s == TS_GET_RESULT { "GET RESULT" } else if s == TS_FAILED { "FAILED" }
+    else if s == TS_KILLED { "KILLED" } else if s == TS_SUCCESS { "SUCCESS" } else { "UNKNOWN" }
+}
+
+/// Checked arithmetic on input values: JVM Longs would wrap; Bloodpipe
+/// refuses with ARITHMETIC_OVERFLOW (research R20).
+pub fn ck_add(a: i64, b: i64) -> i64 fails { ShsOverflow } {
+    let r: Option<i64> = try std.i64.checked_add(a, b)
+    r ?? fail ShsOverflow { why: 10 }
+}
+
+pub fn ck_sub(a: i64, b: i64) -> i64 fails { ShsOverflow } {
+    let r: Option<i64> = try std.i64.checked_sub(a, b)
+    r ?? fail ShsOverflow { why: 11 }
+}
+
+/// `-v - 1`, Spark's negation of an unsuccessful task's metrics.
+pub fn ck_negate(v: i64) -> i64 fails { ShsOverflow } { ck_sub(ck_sub(0, v)?, 1)? }
+
+/// `abs(v + 1)`, the reading back of a negated metric.
+pub fn ck_unnegate(v: i64) -> i64 fails { ShsOverflow } {
+    let x = ck_add(v, 1)?
+    if x < 0 { ck_sub(0, x)? } else { x }
+}
+
+/// `max(0, old + delta)`, as LiveEntityHelpers.addDeltaToValue.
+pub fn ck_max0(old: i64, delta: i64) -> i64 fails { ShsOverflow } {
+    let v = ck_add(old, delta)?
+    if v < 0 { 0 } else { v }
+}
+
+// ---------------------------------------------------------------- executor metrics
+
+/// ExecutorMetrics: 23 peaks, not set until the first is above -1.
+pub fn peak_new() -> Vec<i64> {
+    let m: Vec<i64> = [-1]
+    for _ in 1u64..23 { m.push(0) }
+    m
+}
+
+pub fn peak_is_set(m: [i64]) -> bool { m[0] > -1 }
+
+/// compareAndUpdatePeakValues: true when any peak rose.
+pub fn peak_update(mut m: Vec<i64>, other: [i64]) -> bool {
+    let up = false
+    for i in 0..m.len() {
+        if other[i] > m[i] {
+            m[i] = other[i]
+            up = true
+        }
+    }
+    up
+}
+
+/// A peak record: a binary header with the 23 values (read by distributions
+/// without parsing tokens), then the ExecutorMetricsJsonSerializer's object.
+pub fn peak_record(m: [i64]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le((8 * EXEC_METRIC_NAMES.len()).to_u32())
+    for i in 0..EXEC_METRIC_NAMES.len() { tk_push_i64(mut b, m[i]) }
+    let t = TokBuf.new()
+    peak_toks(mut t, m)
+    b.push_bytes(t.view())
+    b
+}
+
+/// The number of values in an executor-stage summary's header: the 14
+/// distribution values, then 1 when the record shows peak metrics.
+pub const ES_VALUES: u64 = 15
+
+/// The ExecutorMetricsJsonSerializer's object.
+pub fn peak_toks(mut t: TokBuf, m: [i64]) {
+    t.begin_object()
+    for i in 0..EXEC_METRIC_NAMES.len() { t.field_long(EXEC_METRIC_NAMES[i], m[i]) }
+    t.end_object()
+}
+
+// ---------------------------------------------------------------- shared pieces
+
+/// A map from JsonProtocol.mapFromJson, put in the Map's iteration order.
+pub fn json_map_ordered(m: [(JText, Option<JText>)]) -> Vec<(JText, Option<JText>)> {
+    let kh: Vec<u32> = []
+    let vh: Vec<u32> = []
+    for e in m {
+        kh.push(e.0.java_hash().to_u32())
+        vh.push(if e.1 is .Some(v) { v.java_hash().to_u32() } else { 0 })
+    }
+    let order = sc_json_object_map_order(kh, vh)
+    let out: Vec<(JText, Option<JText>)> = []
+    for i in order { out.push(m[i].clone()) }
+    out
+}
+
+/// An immutable Map[String, String] built in this insertion order, then iterated.
+pub fn str_map_ordered(m: [(JText, Option<JText>)]) -> Vec<(JText, Option<JText>)> {
+    let kh: Vec<u32> = []
+    for e in m { kh.push(e.0.java_hash().to_u32()) }
+    let out: Vec<(JText, Option<JText>)> = []
+    for i in sc_immutable_map_order(kh) { out.push(m[i].clone()) }
+    out
+}
+
+/// A string map as Jackson writes a Map[String, String] (null values written as null).
+pub fn str_map_toks(mut t: TokBuf, m: [(JText, Option<JText>)]) {
+    t.begin_object()
+    for e in m {
+        t.key_text(e.0.view())
+        if e.1 is .Some(v) { t.text(v.view()) } else { t.null() }
+    }
+    t.end_object()
+}
+
+/// A Map[String, Int] built by updates in this order (killedTasksSummary), iterated.
+pub fn count_map_toks(mut t: TokBuf, m: [(JText, i64)]) {
+    let kh: Vec<u32> = []
+    for e in m { kh.push(e.0.java_hash().to_u32()) }
+    t.begin_object()
+    for i in sc_immutable_map_order(kh) {
+        t.key_text(m[i].0.view())
+        t.long(m[i].1)
+    }
+    t.end_object()
+}
+
+/// Adds one to `key` in an insertion-ordered count map.
+pub fn count_map_bump(mut m: Vec<(JText, i64)>, move key: JText) {
+    for i in 0..m.len() {
+        if m[i].0 == key {
+            m[i].1 += 1
+            return
+        }
+    }
+    m.push((key, 1))
+}
+
+priv fn acc_value_text(mut t: TokBuf, v: AccValue) {
+    match v {
+        .Long(x) => {
+            let b = std.bytes.Bytes.new()
+            b.push_i64(x)
+            t.text(b.view_of())
+        },
+        .Text(x) => t.text(x.view()),
+        _ => t.str("[]"),
+    }
+}
+
+/// newAccumulatorInfos: the non-internal, non-SQL accumulables as v1.AccumulableInfo.
+pub fn accum_infos_toks(mut t: TokBuf, accs: [Acc]) {
+    t.begin_array()
+    for a in accs {
+        if a.internal { continue }
+        if a.metadata is .Some(md) && md.eq_str("sql") { continue }
+        t.begin_object()
+        t.field_long("id", a.id)
+        t.field_opt_text("name", a.name.clone())
+        if !(a.update is .Absent) {
+            t.key("update")
+            acc_value_text(mut t, a.update)
+        }
+        if !(a.value is .Absent) {
+            t.key("value")
+            acc_value_text(mut t, a.value)
+        }
+        t.end_object()
+    }
+    t.end_array()
+}
+
+/// A mutable.HashMap[Long, AccumulableInfo]'s values in its iteration order.
+pub fn accs_hashmap_order(accs: [Acc]) -> Vec<Acc> {
+    let hs: Vec<u32> = []
+    for a in accs { hs.push(sc_long_hash(a.id)) }
+    let out: Vec<Acc> = []
+    for i in sc_mutable_hash_order(hs) { out.push(accs[i].clone()) }
+    out
+}
+
+/// StorageLevel.description.
+pub fn storage_level_description(l: StorageLevel) -> str {
+    let r = ""
+    if l.use_disk { r.push("Disk ") }
+    if l.use_memory { r.push(if l.off_heap { "Memory (off heap) " } else { "Memory " }) }
+    r.push(if l.deserialized { "Deserialized " } else { "Serialized " })
+    r.push("${l.replication}x Replicated")
+    r
+}
+
+pub fn storage_level_valid(l: StorageLevel) -> bool { (l.use_memory || l.use_disk) && l.replication > 0 }
+
+/// The 34 counters, all `v`.
+pub fn metrics_of(v: i64) -> Vec<i64> {
+    let m: Vec<i64> = []
+    for _ in 0..TM_COUNT { m.push(v) }
+    m
+}
+
+/// a + b × mult, checked.
+pub fn metrics_add(a: [i64], b: [i64], mult: i64) -> Vec<i64> fails { ShsOverflow } {
+    let out: Vec<i64> = []
+    for i in 0..a.len() {
+        let x = if mult == 1 { b[i] } else { ck_sub(0, b[i])? }
+        out.push(ck_add(a[i], x)?)
+    }
+    out
+}
+
+/// v1.TaskMetrics as a token object, from the 34 counters.
+pub fn task_metrics_toks(mut t: TokBuf, m: [i64]) {
+    t.begin_object()
+    t.field_long("executorDeserializeTime", m[TM_EXECUTOR_DESERIALIZE_TIME])
+    t.field_long("executorDeserializeCpuTime", m[TM_EXECUTOR_DESERIALIZE_CPU_TIME])
+    t.field_long("executorRunTime", m[TM_EXECUTOR_RUN_TIME])
+    t.field_long("executorCpuTime", m[TM_EXECUTOR_CPU_TIME])
+    t.field_long("resultSize", m[TM_RESULT_SIZE])
+    t.field_long("jvmGcTime", m[TM_JVM_GC_TIME])
+    t.field_long("resultSerializationTime", m[TM_RESULT_SERIALIZATION_TIME])
+    t.field_long("memoryBytesSpilled", m[TM_MEMORY_BYTES_SPILLED])
+    t.field_long("diskBytesSpilled", m[TM_DISK_BYTES_SPILLED])
+    t.field_long("peakExecutionMemory", m[TM_PEAK_EXECUTION_MEMORY])
+    t.key("inputMetrics")
+    t.begin_object()
+    t.field_long("bytesRead", m[TM_INPUT_BYTES_READ])
+    t.field_long("recordsRead", m[TM_INPUT_RECORDS_READ])
+    t.end_object()
+    t.key("outputMetrics")
+    t.begin_object()
+    t.field_long("bytesWritten", m[TM_OUTPUT_BYTES_WRITTEN])
+    t.field_long("recordsWritten", m[TM_OUTPUT_RECORDS_WRITTEN])
+    t.end_object()
+    t.key("shuffleReadMetrics")
+    t.begin_object()
+    t.field_long("remoteBlocksFetched", m[TM_SHUFFLE_REMOTE_BLOCKS_FETCHED])
+    t.field_long("localBlocksFetched", m[TM_SHUFFLE_LOCAL_BLOCKS_FETCHED])
+    t.field_long("fetchWaitTime", m[TM_SHUFFLE_FETCH_WAIT_TIME])
+    t.field_long("remoteBytesRead", m[TM_SHUFFLE_REMOTE_BYTES_READ])
+    t.field_long("remoteBytesReadToDisk", m[TM_SHUFFLE_REMOTE_BYTES_READ_TO_DISK])
+    t.field_long("localBytesRead", m[TM_SHUFFLE_LOCAL_BYTES_READ])
+    t.field_long("recordsRead", m[TM_SHUFFLE_RECORDS_READ])
+    t.field_long("remoteReqsDuration", m[TM_SHUFFLE_REMOTE_REQS_DURATION])
+    t.key("shufflePushReadMetrics")
+    t.begin_object()
+    t.field_long("corruptMergedBlockChunks", m[TM_SHUFFLE_CORRUPT_MERGED_BLOCK_CHUNKS])
+    t.field_long("mergedFetchFallbackCount", m[TM_SHUFFLE_MERGED_FETCH_FALLBACK_COUNT])
+    t.field_long("remoteMergedBlocksFetched", m[TM_SHUFFLE_MERGED_REMOTE_BLOCKS_FETCHED])
+    t.field_long("localMergedBlocksFetched", m[TM_SHUFFLE_MERGED_LOCAL_BLOCKS_FETCHED])
+    t.field_long("remoteMergedChunksFetched", m[TM_SHUFFLE_MERGED_REMOTE_CHUNKS_FETCHED])
+    t.field_long("localMergedChunksFetched", m[TM_SHUFFLE_MERGED_LOCAL_CHUNKS_FETCHED])
+    t.field_long("remoteMergedBytesRead", m[TM_SHUFFLE_MERGED_REMOTE_BYTES_READ])
+    t.field_long("localMergedBytesRead", m[TM_SHUFFLE_MERGED_LOCAL_BYTES_READ])
+    t.field_long("remoteMergedReqsDuration", m[TM_SHUFFLE_MERGED_REMOTE_REQS_DURATION])
+    t.end_object()
+    t.end_object()
+    t.key("shuffleWriteMetrics")
+    t.begin_object()
+    t.field_long("bytesWritten", m[TM_SHUFFLE_BYTES_WRITTEN])
+    t.field_long("writeTime", m[TM_SHUFFLE_WRITE_TIME])
+    t.field_long("recordsWritten", m[TM_SHUFFLE_RECORDS_WRITTEN])
+    t.end_object()
+    t.end_object()
+}
+
+// ---------------------------------------------------------------- jobs
+
+pub struct LiveJob {
+    pub jid: i64
+    pub name: Option<JText>
+    pub desc: Option<JText>
+    pub sub: Option<i64>
+    pub stage_ids: Vec<i64>
+    pub group: Option<JText>
+    pub tags: Vec<JText>
+    pub num_tasks: i64
+    pub active_tasks: i64
+    pub completed_tasks: i64
+    pub failed_tasks: i64
+    pub killed_tasks: i64
+    pub completed_indices: IndexSet
+    pub killed_summary: Vec<(JText, i64)>
+    pub skipped_tasks: i64
+    pub skipped_stages: Set<i64>
+    pub status: u8
+    pub completion: Option<i64>
+    pub completed_stages: Set<i64>
+    pub active_stages: i64
+    pub failed_stages: i64
+    pub written: bool
+}
+
+pub fn LiveJob.toks(j: LiveJob) -> TokBuf {
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_long("jobId", j.jid)
+    t.field_opt_text("name", j.name.clone())
+    t.field_opt_text("description", j.desc.clone())
+    if j.sub is .Some(x) { t.field_date("submissionTime", x) }
+    if j.completion is .Some(x) { t.field_date("completionTime", x) }
+    t.key("stageIds")
+    t.begin_array()
+    for s in j.stage_ids { t.long(s) }
+    t.end_array()
+    t.field_opt_text("jobGroup", j.group.clone())
+    t.key("jobTags")
+    t.begin_array()
+    for g in j.tags { t.text(g.view()) }
+    t.end_array()
+    t.field_str("status", job_status_name(j.status))
+    t.field_long("numTasks", j.num_tasks)
+    t.field_long("numActiveTasks", j.active_tasks)
+    t.field_long("numCompletedTasks", j.completed_tasks)
+    t.field_long("numSkippedTasks", j.skipped_tasks)
+    t.field_long("numFailedTasks", j.failed_tasks)
+    t.field_long("numKilledTasks", j.killed_tasks)
+    t.field_long("numCompletedIndices", j.completed_indices.len().to_i64())
+    t.field_long("numActiveStages", j.active_stages)
+    t.field_long("numCompletedStages", j.completed_stages.len().to_i64())
+    t.field_long("numSkippedStages", j.skipped_stages.len().to_i64())
+    t.field_long("numFailedStages", j.failed_stages)
+    t.key("killedTasksSummary")
+    count_map_toks(mut t, j.killed_summary)
+    t.end_object()
+    t
+}
+
+// ---------------------------------------------------------------- tasks
+
+pub struct LiveTask {
+    pub info: TaskInfo
+    pub sid: i64
+    pub att: i64
+    pub last_update: i64
+    pub metrics: Vec<i64>
+    pub error: Option<JText>
+}
+
+/// TaskInfo.status.
+pub fn task_info_status(i: TaskInfo) -> u8 {
+    if i.finish_time == 0 { return if i.getting_result_time != 0 { TS_GET_RESULT } else { TS_RUNNING } }
+    if i.failed { return TS_FAILED }
+    if i.killed { return TS_KILLED }
+    TS_SUCCESS
+}
+
+pub fn task_info_successful(i: TaskInfo) -> bool { i.finish_time != 0 && !i.failed && !i.killed }
+
+/// The head of a task record: every value of its TaskData except the
+/// variable tail (`accumulatorUpdates` and `errorMessage`, stored as tokens
+/// after the head). Key names are not stored: `task_head_toks` writes them at
+/// answer time (ADR 0009, Measurements: about 1.9 KB per task as tokens,
+/// under 150 bytes this way). Integers are ZigZag LEB128 varints.
+@derive(Eq, std.Show)
+pub struct TaskHeader {
+    pub status: u8
+    pub has_metrics: bool
+    pub speculative: bool
+    pub locality: u8
+    pub index: i64
+    pub attempt: i64
+    pub partition: i64
+    pub launch: i64
+    pub duration: i64
+    /// The result fetch start, or -1.
+    pub fetch: i64
+    pub scheduler_delay: i64
+    pub getting_result: i64
+    /// 1 + the attempt dictionary's index of the executor ID and the host; 0 for none.
+    pub exec: u64
+    pub host: u64
+    /// The stored counters: negated for an unsuccessful task with metrics.
+    pub m: Vec<i64>
+}
+
+/// The most bytes a head takes: three bytes, then at most 10 bytes for each
+/// of 11 varints and the 34 counters.
+pub const TASK_HEAD_MAX: u64 = 3 + 10 * (11 + TM_COUNT)
+
+pub fn tk_push_varint(mut b: std.bytes.Bytes, v: i64) {
+    let u = v.to_u64()
+    let z = ((u & 0x7FFF_FFFF_FFFF_FFFF) << 1) ^ (if v < 0 { 0xFFFF_FFFF_FFFF_FFFF } else { 0 })
+    while z >= 0x80 {
+        b.push_byte(((z & 0x7F) | 0x80).to_u8())
+        z = z >> 7
+    }
+    b.push_byte(z.to_u8())
+}
+
+/// Reads a varint at `at`; the value and the position after it. A varint
+/// that runs past `b` reads as 0 at its end (records are written by
+/// `TaskHeader.encode`, so this never happens to a stored head).
+pub fn tk_read_varint(b: [u8], at: u64) -> (i64, u64) {
+    let z: u64 = 0
+    let shift: u64 = 0
+    let i = at
+    while i < b.len() && shift < 64 {
+        let c = b[i].to_u64()
+        z = z | ((c & 0x7F) << shift)
+        i += 1
+        if c < 0x80 { break }
+        shift += 7
+    }
+    let v = (z >> 1) ^ (if z & 1 == 1 { 0xFFFF_FFFF_FFFF_FFFF } else { 0 })
+    (v.to_i64(), i)
+}
+
+/// Appends the head with its u32 length first, as `Frame.rec_with_header` skips it.
+pub fn TaskHeader.encode(h: TaskHeader, mut out: std.bytes.Bytes) {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(h.status)
+    b.push_byte((if h.has_metrics { 1u8 } else { 0 }) | (if h.speculative { 2u8 } else { 0 }))
+    b.push_byte(h.locality)
+    for v in [h.index, h.attempt, h.partition, h.launch, h.duration, h.fetch, h.scheduler_delay, h.getting_result,
+        h.exec.to_i64(), h.host.to_i64()] { tk_push_varint(mut b, v) }
+    tk_push_varint(mut b, h.m.len().to_i64())
+    for v in h.m { tk_push_varint(mut b, v) }
+    out.push_u32_le(b.len().to_u32())
+    out.push_bytes(b.view_of())
+}
+
+/// Decodes a head from its bytes (after the u32 length).
+pub fn TaskHeader.decode(b: [u8]) -> TaskHeader {
+    let f: Vec<i64> = []
+    let at: u64 = 3
+    for _ in 0..11 {
+        let r = tk_read_varint(b, at)
+        f.push(r.0)
+        at = r.1
+    }
+    let m: Vec<i64> = Vec.with_capacity(TM_COUNT)
+    for _ in 0..f[10].to_u64() {
+        let r = tk_read_varint(b, at)
+        m.push(r.0)
+        at = r.1
+    }
+    TaskHeader { status: b[0], has_metrics: b[1] & 1 == 1, speculative: b[1] & 2 == 2, locality: b[2], index: f[0],
+        attempt: f[1], partition: f[2], launch: f[3], duration: f[4], fetch: f[5], scheduler_delay: f[6],
+        getting_result: f[7], exec: f[8].to_u64(), host: f[9].to_u64(), m }
+}
+
+/// The TaskData members before `accumulatorUpdates`' value, from the head.
+pub fn task_head_toks(h: TaskHeader, task_id: i64, exec: Option<JText>, host: Option<JText>) -> TokBuf {
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_long("taskId", task_id)
+    t.field_long("index", h.index)
+    t.field_long("attempt", h.attempt)
+    t.field_long("partitionId", h.partition)
+    t.field_date("launchTime", h.launch)
+    if h.fetch > 0 { t.field_date("resultFetchStart", h.fetch) }
+    if h.duration > 0 { t.field_long("duration", h.duration) }
+    t.field_opt_text("executorId", exec.clone())
+    t.field_opt_text("host", host)
+    t.field_str("status", task_status_name(h.status))
+    t.field_str("taskLocality", locality_name(h.locality))
+    t.field_bool("speculative", h.speculative)
+    t.key("accumulatorUpdates")
+    t
+}
+
+/// The TaskData members after the tail, from the head.
+pub fn task_tail_toks(h: TaskHeader, exec: Option<JText>) -> TokBuf fails { ShsOverflow } {
+    let t = TokBuf.new()
+    if h.has_metrics {
+        let shown_ok = h.status == TS_SUCCESS
+        let real: Vec<i64> = []
+        for v in h.m { real.push(if shown_ok { v } else { ck_unnegate(v)? }) }
+        t.key("taskMetrics")
+        task_metrics_toks(mut t, real)
+    }
+    let eid = if exec is .Some(e) { e.view() } else { std.bytes.of_str("").view_of()[0..0] }
+    t.slot(SL_EXEC_LOGS, eid)
+    t.field_long("schedulerDelay", h.scheduler_delay)
+    t.field_long("gettingResultTime", h.getting_result)
+    t.end_object()
+    t
+}
+
+/// Executor IDs and host names of an attempt's tasks, each stored once.
+pub struct TextDict {
+    priv texts: Vec<JText>
+    priv ids: Map<JText, u64>
+    pub bytes: u64
+}
+
+pub fn TextDict.new() -> TextDict { TextDict { texts: [], ids: Map.new(), bytes: 0 } }
+
+/// 1 + the index of `t` (added when new), or 0 for none.
+pub fn TextDict.id(mut d: TextDict, t: Option<JText>) -> u64 {
+    let .Some(x) = t else { return 0 }
+    if d.ids.get_view(x) is .Some(i) { return i + 1 }
+    let i = d.texts.len()
+    d.bytes += x.len() + 16
+    d.texts.push(x.clone())
+    d.ids.insert(x.clone(), i)
+    i + 1
+}
+
+/// The number of `t` if it is in the dictionary, without adding it.
+pub fn TextDict.find(d: TextDict, t: JText) -> Option<u64> {
+    if d.ids.get_view(t) is .Some(i) { .Some(i + 1) } else { .None }
+}
+
+pub fn TextDict.get(d: TextDict, id: u64) -> Option<JText> {
+    if id == 0 || id > d.texts.len() { return .None }
+    .Some(d.texts[id - 1].clone())
+}
+
+/// AppStatusUtils.gettingResultTime.
+pub fn getting_result_time(launch: i64, fetch: i64, duration: i64, now: i64) -> i64 fails { ShsOverflow } {
+    if fetch > 0 {
+        if duration > 0 { return ck_sub(ck_add(launch, duration)?, fetch)? }
+        return ck_sub(now, fetch)?
+    }
+    0
+}
+
+/// AppStatusUtils.schedulerDelay.
+pub fn scheduler_delay(launch: i64, fetch: i64, duration: i64, deser: i64, ser: i64, run: i64, now: i64) -> i64 fails { ShsOverflow } {
+    let grt = getting_result_time(launch, fetch, duration, now)?
+    let v = ck_sub(ck_sub(ck_sub(ck_sub(duration, run)?, deser)?, ser)?, grt)?
+    if v < 0 { 0 } else { v }
+}
+
+/// The task's record: its head, then the tail tokens (`accumulatorUpdates`'
+/// value and `errorMessage`), as AppStatusStore.constructTaskData answers it,
+/// with `now` the log's modification time (N2). The derived values
+/// (schedulerDelay, gettingResultTime, a running task's duration) are
+/// computed here, at the write, with checked arithmetic (research R8).
+pub fn LiveTask.record(lt: LiveTask, now: i64, mut dict: TextDict, mut out: std.bytes.Bytes) -> TaskHeader fails { ShsOverflow } {
+    let i = lt.info
+    let finished = i.finish_time != 0
+    let duration = if finished { ck_sub(i.finish_time, i.launch)? } else { ck_sub(lt.last_update, i.launch)? }
+    let has = lt.metrics[0] >= 0
+    let ok = task_info_successful(i)
+    let stored: Vec<i64> = []
+    for v in lt.metrics { stored.push(if has && !ok { ck_negate(v)? } else { v }) }
+    let fetch = if i.getting_result_time != 0 { i.getting_result_time } else { -1 }
+    let status = task_info_status(i)
+    // TaskDataWrapper.toApi and AppStatusStore.constructTaskData.
+    let shown_ok = status == TS_SUCCESS
+    let real: Vec<i64> = []
+    for v in stored { real.push(if shown_ok { v } else { ck_unnegate(v)? }) }
+    let api_dur = if duration > 0 { duration } else { -1 }
+    let grt = getting_result_time(i.launch, fetch, api_dur, now)?
+    let sd: i64 = 0
+    if has && duration > 0 && (status == TS_FAILED || status == TS_KILLED || status == TS_SUCCESS) {
+        sd = scheduler_delay(i.launch, fetch, duration, real[TM_EXECUTOR_DESERIALIZE_TIME],
+            real[TM_RESULT_SERIALIZATION_TIME], real[TM_EXECUTOR_RUN_TIME], now)?
+    }
+    let h = TaskHeader { status, has_metrics: has, speculative: i.speculative, locality: i.locality, index: i.index,
+        attempt: i.attempt, partition: i.partition_id, launch: i.launch, duration, fetch, scheduler_delay: sd,
+        getting_result: grt, exec: dict.id(i.executor_id.clone()), host: dict.id(i.host.clone()), m: stored }
+    h.encode(mut out)
+    let t = TokBuf.new()
+    accum_infos_toks(mut t, i.accumulables)
+    t.field_opt_text("errorMessage", lt.error.clone())
+    out.push_bytes(t.view())
+    h
+}
+
+// ---------------------------------------------------------------- executors
+
+pub struct LiveExecutor {
+    pub id: JText
+    pub host_port: Option<JText>
+    pub host: Option<JText>
+    pub active: bool
+    pub total_cores: i64
+    pub add_time: i64
+    pub remove_time: Option<i64>
+    pub remove_reason: Option<JText>
+    pub rdd_blocks: i64
+    pub memory_used: i64
+    pub disk_used: i64
+    pub max_tasks: i64
+    pub max_memory: i64
+    pub total_tasks: i64
+    pub active_tasks: i64
+    pub completed_tasks: i64
+    pub failed_tasks: i64
+    pub total_duration: i64
+    pub total_gc: i64
+    pub total_input: i64
+    pub total_shuffle_read: i64
+    pub total_shuffle_write: i64
+    pub excluded: bool
+    pub excluded_in_stages: Vec<i64>
+    pub logs: Vec<(JText, Option<JText>)>
+    pub attrs: Vec<(JText, Option<JText>)>
+    pub resources: Vec<ResourceInfo>
+    pub total_on_heap: i64
+    pub total_off_heap: i64
+    pub used_on_heap: i64
+    pub used_off_heap: i64
+    pub rp: i64
+    pub peak: Vec<i64>
+    pub written: bool
+}
+
+pub fn LiveExecutor.new(move id: JText, add_time: i64) -> LiveExecutor {
+    LiveExecutor {
+        id, host_port: .None, host: .None, active: true, total_cores: 0, add_time, remove_time: .None,
+        remove_reason: .None, rdd_blocks: 0, memory_used: 0, disk_used: 0, max_tasks: 0, max_memory: 0, total_tasks: 0,
+        active_tasks: 0, completed_tasks: 0, failed_tasks: 0, total_duration: 0, total_gc: 0, total_input: 0,
+        total_shuffle_read: 0, total_shuffle_write: 0, excluded: false, excluded_in_stages: [], logs: [], attrs: [],
+        resources: [], total_on_heap: -1, total_off_heap: 0, used_on_heap: 0, used_off_heap: 0, rp: 0, peak: peak_new(),
+        written: false,
+    }
+}
+
+pub fn LiveExecutor.has_memory_info(e: LiveExecutor) -> bool { e.total_on_heap >= 0 }
+
+/// `hostname`: the host, or the host part of hostPort.
+pub fn LiveExecutor.hostname(e: LiveExecutor) -> JText {
+    if e.host is .Some(h) { return h.clone() }
+    let .Some(hp) = e.host_port else { return JText.empty() }
+    let b = hp.view()
+    let cut = b.len()
+    for i in 0..b.len() {
+        if b[i] == ':' { cut = i }
+    }
+    JText.from_wtf8(b[0..cut])
+}
+
+/// ResourceInformation in an immutable map from JSON order (`properties().asScala.map(...).toMap`).
+pub fn resources_toks(mut t: TokBuf, rs: [ResourceInfo]) {
+    let kh: Vec<u32> = []
+    let vh: Vec<u32> = []
+    for r in rs {
+        kh.push(r.key.java_hash().to_u32())
+        let ah: Vec<u32> = []
+        for a in r.addresses { ah.push(a.java_hash().to_u32()) }
+        vh.push(sc_seq_hash([r.name.java_hash().to_u32(), sc_seq_hash(ah)]))
+    }
+    t.begin_object()
+    for i in sc_json_object_map_order(kh, vh) {
+        t.key_text(rs[i].key.view())
+        t.begin_object()
+        t.field_text("name", rs[i].name.view())
+        t.key("addresses")
+        t.begin_array()
+        for a in rs[i].addresses { t.text(a.view()) }
+        t.end_array()
+        t.end_object()
+    }
+    t.end_object()
+}
+
+/// The executor's record: ExecutorSummary.
+pub fn LiveExecutor.toks(e: LiveExecutor) -> TokBuf {
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_text("id", e.id.view())
+    if e.host_port is .Some(hp) { t.field_text("hostPort", hp.view()) } else { t.field_opt_text("hostPort", e.host.clone()) }
+    t.field_bool("isActive", e.active)
+    t.field_long("rddBlocks", e.rdd_blocks)
+    t.field_long("memoryUsed", e.memory_used)
+    t.field_long("diskUsed", e.disk_used)
+    t.field_long("totalCores", e.total_cores)
+    t.field_long("maxTasks", e.max_tasks)
+    t.field_long("activeTasks", e.active_tasks)
+    t.field_long("failedTasks", e.failed_tasks)
+    t.field_long("completedTasks", e.completed_tasks)
+    t.field_long("totalTasks", e.total_tasks)
+    if e.id.eq_str("driver") {
+        let p = std.bytes.Bytes.new()
+        tk_push_i64(mut p, e.total_duration)
+        tk_push_i64(mut p, e.total_gc)
+        p.push_byte(if peak_is_set(e.peak) { 1 } else { 0 })
+        t.slot(SL_DRIVER, p.view_of())
+    } else {
+        t.field_long("totalDuration", e.total_duration)
+        t.field_long("totalGCTime", e.total_gc)
+    }
+    t.field_long("totalInputBytes", e.total_input)
+    t.field_long("totalShuffleRead", e.total_shuffle_read)
+    t.field_long("totalShuffleWrite", e.total_shuffle_write)
+    t.field_bool("isBlacklisted", e.excluded)
+    t.field_long("maxMemory", e.max_memory)
+    t.field_date("addTime", e.add_time)
+    if e.remove_time is .Some(r) { t.field_date("removeTime", r) }
+    t.field_opt_text("removeReason", e.remove_reason.clone())
+    t.key("executorLogs")
+    str_map_toks(mut t, e.logs)
+    if e.has_memory_info() {
+        t.key("memoryMetrics")
+        t.begin_object()
+        t.field_long("usedOnHeapStorageMemory", e.used_on_heap)
+        t.field_long("usedOffHeapStorageMemory", e.used_off_heap)
+        t.field_long("totalOnHeapStorageMemory", e.total_on_heap)
+        t.field_long("totalOffHeapStorageMemory", e.total_off_heap)
+        t.end_object()
+    }
+    t.key("blacklistedInStages")
+    t.begin_array()
+    for s in e.excluded_in_stages { t.long(s) }
+    t.end_array()
+    if peak_is_set(e.peak) {
+        t.slot(SL_REF, rd_ref_param("peakMemoryMetrics", StoreKey.text(SK_PEAK_EXEC, e.id.view())).view_of())
+    }
+    t.key("attributes")
+    str_map_toks(mut t, e.attrs)
+    t.key("resources")
+    resources_toks(mut t, e.resources)
+    t.field_long("resourceProfileId", e.rp)
+    t.field_bool("isExcluded", e.excluded)
+    t.key("excludedInStages")
+    t.begin_array()
+    for s in e.excluded_in_stages { t.long(s) }
+    t.end_array()
+    t.end_object()
+    t
+}
+
+// ---------------------------------------------------------------- stage summaries
+
+pub struct LiveExecStageSummary {
+    pub sid: i64
+    pub att: i64
+    pub eid: JText
+    pub task_time: i64
+    pub succeeded: i64
+    pub failed: i64
+    pub killed: i64
+    pub excluded: bool
+    pub metrics: Vec<i64>
+    pub peak: Vec<i64>
+    pub written: bool
+}
+
+pub fn LiveExecStageSummary.new(sid: i64, att: i64, move eid: JText) -> LiveExecStageSummary {
+    LiveExecStageSummary { sid, att, eid, task_time: 0, succeeded: 0, failed: 0, killed: 0, excluded: false,
+        metrics: metrics_of(0), peak: peak_new(), written: false }
+}
+
+pub fn LiveExecStageSummary.key(s: LiveExecStageSummary) -> StoreKey {
+    StoreKey { kind: SK_EXEC_STAGE, a: s.sid, b: s.att, t: rd_vec_of(s.eid.view()) }
+}
+
+pub fn rd_vec_of(b: [u8]) -> Vec<u8> {
+    let v: Vec<u8> = Vec.with_capacity(b.len())
+    for x in b { v.push(x) }
+    v
+}
+
+/// The summary's record: a binary header with the ES_VALUES values the
+/// executor metric distributions read, then the ExecutorStageSummary tokens.
+pub fn LiveExecStageSummary.record(s: LiveExecStageSummary) -> std.bytes.Bytes fails { ShsOverflow } {
+    let m = s.metrics
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le((8 * ES_VALUES).to_u32())
+    for v in [s.task_time, s.failed, s.succeeded, s.killed, m[TM_INPUT_BYTES_READ], m[TM_INPUT_RECORDS_READ],
+        m[TM_OUTPUT_BYTES_WRITTEN], m[TM_OUTPUT_RECORDS_WRITTEN], ck_add(m[TM_SHUFFLE_REMOTE_BYTES_READ], m[TM_SHUFFLE_LOCAL_BYTES_READ])?,
+        m[TM_SHUFFLE_RECORDS_READ], m[TM_SHUFFLE_BYTES_WRITTEN], m[TM_SHUFFLE_RECORDS_WRITTEN], m[TM_MEMORY_BYTES_SPILLED],
+        m[TM_DISK_BYTES_SPILLED], if peak_is_set(s.peak) { 1 } else { 0 }] { tk_push_i64(mut b, v) }
+    let t = s.toks()?
+    b.push_bytes(t.view())
+    b
+}
+
+pub fn LiveExecStageSummary.toks(s: LiveExecStageSummary) -> TokBuf fails { ShsOverflow } {
+    let m = s.metrics
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_long("taskTime", s.task_time)
+    t.field_long("failedTasks", s.failed)
+    t.field_long("succeededTasks", s.succeeded)
+    t.field_long("killedTasks", s.killed)
+    t.field_long("inputBytes", m[TM_INPUT_BYTES_READ])
+    t.field_long("inputRecords", m[TM_INPUT_RECORDS_READ])
+    t.field_long("outputBytes", m[TM_OUTPUT_BYTES_WRITTEN])
+    t.field_long("outputRecords", m[TM_OUTPUT_RECORDS_WRITTEN])
+    t.field_long("shuffleRead", ck_add(m[TM_SHUFFLE_REMOTE_BYTES_READ], m[TM_SHUFFLE_LOCAL_BYTES_READ])?)
+    t.field_long("shuffleReadRecords", m[TM_SHUFFLE_RECORDS_READ])
+    t.field_long("shuffleWrite", m[TM_SHUFFLE_BYTES_WRITTEN])
+    t.field_long("shuffleWriteRecords", m[TM_SHUFFLE_RECORDS_WRITTEN])
+    t.field_long("memoryBytesSpilled", m[TM_MEMORY_BYTES_SPILLED])
+    t.field_long("diskBytesSpilled", m[TM_DISK_BYTES_SPILLED])
+    t.field_bool("isBlacklistedForStage", s.excluded)
+    if peak_is_set(s.peak) {
+        let k = StoreKey { kind: SK_PEAK_EXEC_STAGE, a: s.sid, b: s.att, t: rd_vec_of(s.eid.view()) }
+        t.slot(SL_REF, rd_ref_param("peakMemoryMetrics", k).view_of())
+    }
+    t.field_bool("isExcludedForStage", s.excluded)
+    t.end_object()
+    t
+}
+
+pub struct LiveSpec {
+    pub num: i64
+    pub active: i64
+    pub completed: i64
+    pub failed: i64
+    pub killed: i64
+    pub written: bool
+}
+
+pub fn LiveSpec.toks(s: LiveSpec) -> TokBuf {
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_long("numTasks", s.num)
+    t.field_long("numActiveTasks", s.active)
+    t.field_long("numCompletedTasks", s.completed)
+    t.field_long("numFailedTasks", s.failed)
+    t.field_long("numKilledTasks", s.killed)
+    t.end_object()
+    t
+}
+
+// ---------------------------------------------------------------- stages
+
+pub struct LiveStage {
+    pub info: StageInfo
+    /// Indexes into the listener's job arena.
+    pub jobs: Vec<u64>
+    pub job_ids: Vec<i64>
+    pub status: u8
+    pub description: Option<JText>
+    pub pool: JText
+    pub active_tasks: i64
+    pub completed_tasks: i64
+    pub failed_tasks: i64
+    pub killed_tasks: i64
+    pub completed_indices: IndexSet
+    pub killed_summary: Vec<(JText, i64)>
+    pub first_launch: Option<i64>
+    pub metrics: Vec<i64>
+    pub summaries: Vec<LiveExecStageSummary>
+    pub active_per_exec: Map<JText, i64>
+    pub excluded_execs: Vec<JText>
+    pub peak: Vec<i64>
+    pub spec: Option<LiveSpec>
+    pub saved_tasks: i64
+    pub cleaning: bool
+    pub written: bool
+}
+
+pub fn LiveStage.new(move info: StageInfo) -> LiveStage {
+    LiveStage {
+        info, jobs: [], job_ids: [], status: SS_PENDING, description: .None, pool: JText.from_str("default"),
+        active_tasks: 0, completed_tasks: 0, failed_tasks: 0, killed_tasks: 0, completed_indices: IndexSet.new(),
+        killed_summary: [], first_launch: .None, metrics: metrics_of(0), summaries: [], active_per_exec: Map.new(),
+        excluded_execs: [], peak: peak_new(), spec: .None, saved_tasks: 0, cleaning: false, written: false,
+    }
+}
+
+pub fn LiveStage.key(s: LiveStage) -> ShsStageKey { ShsStageKey { id: s.info.stage_id, attempt: s.info.attempt } }
+
+/// The executor-stage summary of `eid`, created when missing.
+pub fn LiveStage.summary(mut s: LiveStage, move eid: JText) -> u64 {
+    for i in 0..s.summaries.len() {
+        if s.summaries[i].eid == eid { return i }
+    }
+    s.summaries.push(LiveExecStageSummary.new(s.info.stage_id, s.info.attempt, eid))
+    s.summaries.len() - 1
+}
+
+/// The stage's record: StageData, with slots for details, summaries and the peak.
+pub fn LiveStage.toks(s: LiveStage) -> TokBuf fails { ShsOverflow } {
+    let i = s.info
+    let m = s.metrics
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_str("status", stage_status_name(s.status))
+    t.field_long("stageId", i.stage_id)
+    t.field_long("attemptId", i.attempt)
+    t.field_long("numTasks", i.num_tasks)
+    t.field_long("numActiveTasks", s.active_tasks)
+    t.field_long("numCompleteTasks", s.completed_tasks)
+    t.field_long("numFailedTasks", s.failed_tasks)
+    t.field_long("numKilledTasks", s.killed_tasks)
+    t.field_long("numCompletedIndices", s.completed_indices.len().to_i64())
+    if i.submission is .Some(x) { t.field_date("submissionTime", x) }
+    if s.first_launch is .Some(x) { t.field_date("firstTaskLaunchedTime", x) }
+    if i.completion is .Some(x) { t.field_date("completionTime", x) }
+    t.field_opt_text("failureReason", i.failure.clone())
+    t.field_long("executorDeserializeTime", m[TM_EXECUTOR_DESERIALIZE_TIME])
+    t.field_long("executorDeserializeCpuTime", m[TM_EXECUTOR_DESERIALIZE_CPU_TIME])
+    t.field_long("executorRunTime", m[TM_EXECUTOR_RUN_TIME])
+    t.field_long("executorCpuTime", m[TM_EXECUTOR_CPU_TIME])
+    t.field_long("resultSize", m[TM_RESULT_SIZE])
+    t.field_long("jvmGcTime", m[TM_JVM_GC_TIME])
+    t.field_long("resultSerializationTime", m[TM_RESULT_SERIALIZATION_TIME])
+    t.field_long("memoryBytesSpilled", m[TM_MEMORY_BYTES_SPILLED])
+    t.field_long("diskBytesSpilled", m[TM_DISK_BYTES_SPILLED])
+    t.field_long("peakExecutionMemory", m[TM_PEAK_EXECUTION_MEMORY])
+    t.field_long("inputBytes", m[TM_INPUT_BYTES_READ])
+    t.field_long("inputRecords", m[TM_INPUT_RECORDS_READ])
+    t.field_long("outputBytes", m[TM_OUTPUT_BYTES_WRITTEN])
+    t.field_long("outputRecords", m[TM_OUTPUT_RECORDS_WRITTEN])
+    t.field_long("shuffleRemoteBlocksFetched", m[TM_SHUFFLE_REMOTE_BLOCKS_FETCHED])
+    t.field_long("shuffleLocalBlocksFetched", m[TM_SHUFFLE_LOCAL_BLOCKS_FETCHED])
+    t.field_long("shuffleFetchWaitTime", m[TM_SHUFFLE_FETCH_WAIT_TIME])
+    t.field_long("shuffleRemoteBytesRead", m[TM_SHUFFLE_REMOTE_BYTES_READ])
+    t.field_long("shuffleRemoteBytesReadToDisk", m[TM_SHUFFLE_REMOTE_BYTES_READ_TO_DISK])
+    t.field_long("shuffleLocalBytesRead", m[TM_SHUFFLE_LOCAL_BYTES_READ])
+    t.field_long("shuffleReadBytes", ck_add(m[TM_SHUFFLE_LOCAL_BYTES_READ], m[TM_SHUFFLE_REMOTE_BYTES_READ])?)
+    t.field_long("shuffleReadRecords", m[TM_SHUFFLE_RECORDS_READ])
+    t.field_long("shuffleCorruptMergedBlockChunks", m[TM_SHUFFLE_CORRUPT_MERGED_BLOCK_CHUNKS])
+    t.field_long("shuffleMergedFetchFallbackCount", m[TM_SHUFFLE_MERGED_FETCH_FALLBACK_COUNT])
+    t.field_long("shuffleMergedRemoteBlocksFetched", m[TM_SHUFFLE_MERGED_REMOTE_BLOCKS_FETCHED])
+    t.field_long("shuffleMergedLocalBlocksFetched", m[TM_SHUFFLE_MERGED_LOCAL_BLOCKS_FETCHED])
+    t.field_long("shuffleMergedRemoteChunksFetched", m[TM_SHUFFLE_MERGED_REMOTE_CHUNKS_FETCHED])
+    t.field_long("shuffleMergedLocalChunksFetched", m[TM_SHUFFLE_MERGED_LOCAL_CHUNKS_FETCHED])
+    t.field_long("shuffleMergedRemoteBytesRead", m[TM_SHUFFLE_MERGED_REMOTE_BYTES_READ])
+    t.field_long("shuffleMergedLocalBytesRead", m[TM_SHUFFLE_MERGED_LOCAL_BYTES_READ])
+    t.field_long("shuffleRemoteReqsDuration", m[TM_SHUFFLE_REMOTE_REQS_DURATION])
+    t.field_long("shuffleMergedRemoteReqsDuration", m[TM_SHUFFLE_MERGED_REMOTE_REQS_DURATION])
+    t.field_long("shuffleWriteBytes", m[TM_SHUFFLE_BYTES_WRITTEN])
+    t.field_long("shuffleWriteTime", m[TM_SHUFFLE_WRITE_TIME])
+    t.field_long("shuffleWriteRecords", m[TM_SHUFFLE_RECORDS_WRITTEN])
+    t.field_opt_text("name", i.name.clone())
+    t.field_opt_text("description", s.description.clone())
+    t.field_text("details", i.details.view())
+    t.field_text("schedulingPool", s.pool.view())
+    t.key("rddIds")
+    t.begin_array()
+    for r in i.rdds { t.long(r.id) }
+    t.end_array()
+    t.key("accumulatorUpdates")
+    accum_infos_toks(mut t, accs_hashmap_order(i.accumulables))
+    t.slot(SL_STAGE_DETAILS, rd_pair_param(i.stage_id, i.attempt).view_of())
+    t.key("killedTasksSummary")
+    count_map_toks(mut t, s.killed_summary)
+    t.field_long("resourceProfileId", i.rp_id)
+    if peak_is_set(s.peak) {
+        t.slot(SL_REF, rd_ref_param("peakExecutorMetrics", StoreKey.ints(SK_PEAK_STAGE, i.stage_id, i.attempt)).view_of())
+    }
+    t.slot(SL_STAGE_SUMMARIES, rd_pair_param(i.stage_id, i.attempt).view_of())
+    t.field_bool("isShufflePushEnabled", i.push_enabled)
+    t.field_long("shuffleMergersCount", i.mergers)
+    t.end_object()
+    t
+}
+
+// ---------------------------------------------------------------- RDDs
+
+/// One cached partition, packed (ADR 0009, Measurements): its split index
+/// (the block is `rdd_<rddId>_<split>`, RDDBlockId's name), sizes, and its
+/// executors as TextDict numbers, the first inline and any more in the RDD's
+/// `more_execs`. Removed partitions stay, marked `gone`, so the
+/// RDDPartitionSeq order and positions hold.
+@derive(Copy)
+pub struct LiveRddPartition {
+    pub split: i64
+    pub memory_used: i64
+    pub disk_used: i64
+    pub exec0: u32
+    pub n_exec: u32
+    pub gone: bool
+}
+
+pub struct LiveRddDistribution {
+    pub exec: JText
+    pub memory_used: i64
+    pub disk_used: i64
+    pub on_heap: i64
+    pub off_heap: i64
+    /// The cached API view (`lastUpdate`): tokens, or empty when stale.
+    pub last: Vec<u8>
+}
+
+pub struct LiveRdd {
+    pub info: RddInfo
+    pub level: StorageLevel
+    pub memory_used: i64
+    pub disk_used: i64
+    /// Partitions in their RDDPartitionSeq order (insertion, with removals
+    /// marked `gone`), and each live split's position: LiveRDD's `partitions`
+    /// HashMap, so a block update costs O(1). Positions of splits below
+    /// `dense.len()` are in `dense` (u32 max for none); the dense range grows
+    /// to a split only while it stays within two slots per partition plus
+    /// 1,024, and other splits' positions are in `sparse`.
+    pub partitions: ChunkVec<LiveRddPartition>
+    pub dense: Vec<u32> = []
+    pub sparse: Map<i64, u64> = Map.new()
+    /// Executors after a partition's first, by split.
+    pub more_execs: Map<i64, Vec<u32>> = Map.new()
+    pub live_parts: u64 = 0
+    /// Distributions in insertion order (their HashMap order is computed on write).
+    pub distributions: Vec<LiveRddDistribution>
+    pub written: bool
+}
+
+priv const RDD_NO_POS: u32 = 0xFFFF_FFFF
+
+/// The position of split `split`'s live partition.
+pub fn LiveRdd.partition_index(r: LiveRdd, split: i64) -> Option<u64> {
+    if split >= 0 && split.to_u64() < r.dense.len() {
+        let p = r.dense[split.to_u64()]
+        return if p == RDD_NO_POS { .None } else { .Some(p.to_u64()) }
+    }
+    if r.sparse.get_view(split) is .Some(k) { .Some(k) } else { .None }
+}
+
+priv fn LiveRdd.set_position(mut r: LiveRdd, split: i64, pos: Option<u64>) {
+    let limit = 2 * (r.live_parts + 1) + 1_024
+    if split >= 0 && split.to_u64() >= r.dense.len() && split.to_u64() < limit {
+        // Grow the dense range (doubling within the limit) and take in the
+        // sparse positions it now covers.
+        let target = std.num.min(limit, std.num.max(split.to_u64() + 1, r.dense.len() * 2))
+        while r.dense.len() < target { r.dense.push(RDD_NO_POS) }
+        let moved: Vec<(i64, u64)> = []
+        r.sparse.for_each { k, v => if k >= 0 && k.to_u64() < r.dense.len() { moved.push((k, v)) } }
+        for m in moved {
+            let _ = r.sparse.remove(m.0)
+            r.dense[m.0.to_u64()] = m.1.to_u32()
+        }
+    }
+    if split >= 0 && split.to_u64() < r.dense.len() {
+        r.dense[split.to_u64()] = if pos is .Some(p) { p.to_u32() } else { RDD_NO_POS }
+    } else if pos is .Some(p) {
+        r.sparse.insert(split, p)
+    } else {
+        let _ = r.sparse.remove(split)
+    }
+}
+
+/// Appends a live partition for `split` and gives its position.
+pub fn LiveRdd.add_partition(mut r: LiveRdd, split: i64) -> u64 {
+    let k = r.partitions.len()
+    r.partitions.push(LiveRddPartition { split, memory_used: 0, disk_used: 0, exec0: 0, n_exec: 0, gone: false })
+    r.live_parts += 1
+    r.set_position(split, .Some(k))
+    k
+}
+
+/// The executors of the partition at `k`, as TextDict numbers, in order.
+pub fn LiveRdd.partition_execs(r: LiveRdd, k: u64) -> Vec<u32> {
+    let p = r.partitions.at(k)
+    let out: Vec<u32> = []
+    if p.n_exec == 0 { return out }
+    out.push(p.exec0)
+    if p.n_exec > 1 {
+        if r.more_execs.get_view(p.split) is .Some(v) { for e in v { out.push(e) } }
+    }
+    out
+}
+
+/// Sets the executors of the partition at `k`.
+pub fn LiveRdd.set_partition_execs(mut r: LiveRdd, k: u64, execs: [u32]) {
+    let p = r.partitions.at(k)
+    p.n_exec = execs.len().to_u32()
+    p.exec0 = if execs.is_empty() { 0 } else { execs[0] }
+    r.partitions.set(k, p)
+    if execs.len() > 1 {
+        let more: Vec<u32> = []
+        for i in 1..execs.len() { more.push(execs[i]) }
+        r.more_execs.insert(p.split, more)
+    } else {
+        let _ = r.more_execs.remove(p.split)
+    }
+}
+
+/// Removes the partition at `k` (RDDPartitionSeq.removePartition).
+pub fn LiveRdd.remove_partition(mut r: LiveRdd, k: u64) {
+    let p = r.partitions.at(k)
+    if p.gone { return }
+    p.gone = true
+    p.n_exec = 0
+    r.partitions.set(k, p)
+    let _ = r.more_execs.remove(p.split)
+    r.set_position(p.split, .None)
+    r.live_parts -= 1
+}
+
+/// Drops removed partitions when they are more than half the list, keeping
+/// order, and repoints the positions. Positions change, so callers run it
+/// only between passes.
+pub fn LiveRdd.compact_partitions(mut r: LiveRdd) {
+    if r.live_parts * 2 >= r.partitions.len() { return }
+    let old = std.mem.replace(mut r.partitions, ChunkVec.new())
+    r.dense = []
+    r.sparse = Map.new()
+    r.live_parts = 0
+    for k in 0..old.len() {
+        let p = old.at(k)
+        if p.gone { continue }
+        let at = r.partitions.len()
+        r.partitions.push(p)
+        r.live_parts += 1
+        r.set_position(p.split, .Some(at))
+    }
+}
+
+pub fn LiveRdd.distribution_index(r: LiveRdd, eid: JText) -> Option<u64> {
+    for i in 0..r.distributions.len() {
+        if r.distributions[i].exec == eid { return .Some(i) }
+    }
+    .None
+}
+
+/// The partitions' record (RDDPartitionInfo values, by reference: written at
+/// the end of input).
+pub fn LiveRdd.partitions_toks(r: LiveRdd, dict: TextDict) -> TokBuf {
+    let t = TokBuf.new()
+    t.begin_array()
+    for k in 0..r.partitions.len() {
+        let p = r.partitions.at(k)
+        if p.gone { continue }
+        let lv = StorageLevel { use_disk: p.disk_used > 0, use_memory: p.memory_used > 0, off_heap: r.level.off_heap,
+            deserialized: if p.memory_used > 0 { r.level.deserialized } else { false },
+            replication: p.n_exec.to_i64() }
+        t.begin_object()
+        t.field_str("blockName", "rdd_${r.info.id}_${p.split}")
+        t.field_str("storageLevel", storage_level_description(lv))
+        t.field_long("memoryUsed", p.memory_used)
+        t.field_long("diskUsed", p.disk_used)
+        t.key("executors")
+        t.begin_array()
+        for e in r.partition_execs(k) {
+            if dict.get(e.to_u64()) is .Some(x) { t.text(x.view()) }
+        }
+        t.end_array()
+        t.end_object()
+    }
+    t.end_array()
+    t
+}

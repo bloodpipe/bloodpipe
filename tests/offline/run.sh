@@ -1,5 +1,5 @@
 #!/bin/sh
-# Offline, read-only run (constitution I; PRV-03). Copies the golden vectors
+# Offline, read-only run (constitution I; PRV-03; 001b task T086 for `api`). Copies the golden vectors
 # and the FX1 plain captures into a temporary directory, makes it read-only
 # with chmod -w, writes each expected report outside the sandbox (from the
 # oracle), then runs Bloodpipe on every copy with the network denied
@@ -36,6 +36,28 @@ for version in ("3.5.10", "4.1.4"):
                          stdout=subprocess.PIPE, check=True).stdout
     with open(os.path.join(work, "expected", "fx1-" + version), "wb") as f:
         f.write(harness.compact(json.loads(out)))
+# The api answers of the FX1 captures, taken with the network available from
+# the same build (the goldens suite checks them against the History Server);
+# inside the sandbox every answer must be the same bytes and exit.
+endpoints = ["/version", "/applications", "/applications/{a}", "/applications/{a}/jobs",
+             "/applications/{a}/stages?details=true&withSummaries=true", "/applications/{a}/stages/0/0/taskSummary",
+             "/applications/{a}/allexecutors", "/applications/{a}/environment", "/applications/{a}/sql",
+             "/applications/{a}/logs"]
+with open(os.path.join(work, "api-requests"), "w") as req:
+    for version in ("3.5.10", "4.1.4"):
+        dst = os.path.join(work, "inputs", "fx1-" + version)
+        with open(dst, "rb") as f:
+            app = next(json.loads(l)["App ID"] for l in f if l.startswith(b'{"Event":"SparkListenerApplicationStart"'))
+        for i, e in enumerate(endpoints):
+            target = e.format(a=app)
+            r = subprocess.run([os.path.join(root, "bloodpipe"), "api", dst, target], stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC",
+                                                               "TMPDIR": os.path.join(work, "tmp")})
+            name = "api-%s-%d" % (version, i)
+            with open(os.path.join(work, "expected", name), "wb") as f:
+                f.write(r.stdout + b"exit %d\n" % r.returncode)
+            req.write("%s %s %s\n" % (name, "fx1-" + version, target))
+
 # Slice 003 (T064): every oracle diff pair, on read-only copies of its inputs.
 os.makedirs(os.path.join(work, "diffs"))
 with open(os.path.join(work, "diffs", "pairs"), "w") as pairs:
@@ -79,7 +101,13 @@ for input in "$work"/inputs/*; do
   if ! cmp -s "$work/expected/$name" "$work/tmp/$name.out"; then echo "offline: $name differs" >&2; fail=1; fi
   n=$((n + 1))
 done
-echo "offline: $n reports and diffs compared with the network disabled and read-only inputs"
+while read -r name input target; do
+  TMPDIR="$work/tmp" "$bin" api "$work/inputs/$input" "$target" > "$work/tmp/$name.out" 2>/dev/null
+  echo "exit $?" >> "$work/tmp/$name.out"
+  if ! cmp -s "$work/expected/$name" "$work/tmp/$name.out"; then echo "offline: api $name differs" >&2; fail=1; fi
+  n=$((n + 1))
+done < "$work/api-requests"
+echo "offline: $n reports, diffs and api answers compared with the network disabled and read-only inputs"
 exit $fail
 SH
 

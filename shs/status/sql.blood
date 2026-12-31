@@ -1,0 +1,638 @@
+namespace bloodpipe
+
+// SQLAppStatusListener in history mode (API-04, API-05), written from Spark
+// 4.1.4's SQLAppStatusListener.scala with proto/shs_sql.py as a behavioural
+// reference. Executions are written when their job and execution end events
+// have all arrived, on forced updates, and at the final flush; per-task metric
+// values are kept per stage attempt and aggregated with MetricUtils at
+// execution end or at the flush. Per-task metric values are not held in
+// memory: each update is a 40-byte record appended to a spill sorter
+// (store/spill.blood's fixed-width runs; research R8), and an aggregation
+// merges the runs, keeps each task index's last value, and collects one
+// accumulator's values at a time. The answer's record is built at the end of
+// input from the last written snapshot and the latest plan graph, as the
+// History Server reads the two at request time.
+
+/// SQL job statuses in an execution's job map.
+priv const QJ_RUNNING: u8 = 0
+priv const QJ_SUCCEEDED: u8 = 1
+priv const QJ_FAILED: u8 = 2
+
+/// One stage attempt's task metric values (LiveStageMetrics). The values
+/// themselves are spill records tagged with `generation`.
+pub struct SqlStageMetrics {
+    pub sid: i64
+    pub att: i64
+    pub num_tasks: i64
+    /// Index into the listener's shared metric-type maps.
+    pub types: u64
+    pub task_indices: Map<i64, i64>
+    pub completed: Set<i64>
+    /// Tags this instance's spill records; a new attempt gets a new one.
+    pub generation: u64
+    /// Accumulator IDs with a recorded value, in first-update order.
+    pub accs: Vec<i64>
+    /// Accumulator ID, the largest value and its task ID.
+    pub max_task: Vec<(i64, i64, i64)>
+}
+
+/// A metric update record: generation, accumulator, task index, arrival, value.
+pub const SQ_UPDATE_BYTES: u64 = 40
+/// A collected value record: accumulator, value.
+pub const SQ_VALUE_BYTES: u64 = 16
+/// The most spill runs one SQL merge opens (research R8's descriptor bound).
+pub const SQ_FAN_IN: u64 = 32
+
+priv fn sq_i64(b: [u8], at: u64) -> i64 { tk_read_i64(b, at) }
+
+/// Generation, accumulator, task index, then arrival.
+pub fn sq_update_cmp(a: [u8], b: [u8]) -> Ordering {
+    let g = tk_read_i64(a, 0).to_u64().cmp(tk_read_i64(b, 0).to_u64())
+    if g != .Equal { return g }
+    for at in [8u64, 16] {
+        let c = sq_i64(a, at).cmp(sq_i64(b, at))
+        if c != .Equal { return c }
+    }
+    tk_read_i64(a, 24).to_u64().cmp(tk_read_i64(b, 24).to_u64())
+}
+
+/// Accumulator, then value.
+pub fn sq_value_cmp(a: [u8], b: [u8]) -> Ordering {
+    let c = sq_i64(a, 0).cmp(sq_i64(b, 0))
+    if c != .Equal { return c }
+    sq_i64(a, 8).cmp(sq_i64(b, 8))
+}
+
+priv fn sq_update_rec(generation: u64, acc: i64, idx: i64, seq: u64, value: i64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u64_le(generation)
+    tk_push_i64(mut b, acc)
+    tk_push_i64(mut b, idx)
+    b.push_u64_le(seq)
+    tk_push_i64(mut b, value)
+    b
+}
+
+/// What a written execution holds (SQLExecutionUIData).
+pub struct SqlSnapshot {
+    pub id: i64
+    pub description: Option<JText>
+    pub plan: Option<JText>
+    pub submission: i64
+    pub completion: Option<i64>
+    pub error: Option<Option<JText>>
+    pub jobs: Vec<(i64, u8)>
+    pub stages: Vec<i64>
+    pub metrics: Vec<SqlMetricDef>
+    pub metric_values: Option<Vec<(i64, JText)>>
+    pub root: i64
+    pub details: Option<JText>
+}
+
+pub struct LiveExecution {
+    pub snap: SqlSnapshot
+    pub types: u64
+    pub driver_updates: Vec<(i64, i64)>
+    pub end_events: i64
+}
+
+pub struct SqlListener {
+    priv live: Map<i64, LiveExecution>
+    priv stage_metrics: Map<i64, SqlStageMetrics>
+    priv type_maps: Vec<Map<i64, u8>>
+    pub written: Map<i64, SqlSnapshot>
+    pub graphs: Map<i64, SqlGraph>
+    priv retained: u64
+    priv resident: u64
+    priv max_resident: u64
+    priv updates: FixedSorter
+    priv seq: u64
+    priv generations: u64
+    priv spill_cap: u64
+}
+
+pub fn SqlListener.new(retained: u64, max_resident: u64, spill_cap: u64) -> SqlListener {
+    SqlListener { live: Map.new(), stage_metrics: Map.new(), type_maps: [], written: Map.new(), graphs: Map.new(),
+        retained, resident: 0, max_resident, updates: FixedSorter.new(SQ_UPDATE_BYTES, spill_cap), seq: 0, generations: 0,
+        spill_cap }
+}
+
+priv fn sq_stage(mut q: SqlListener, sid: i64, att: i64, num_tasks: i64, types: u64) -> SqlStageMetrics {
+    q.generations += 1
+    SqlStageMetrics { sid, att, num_tasks, types, task_indices: Map.new(), completed: Set.new(), generation: q.generations,
+        accs: [], max_task: [] }
+}
+
+/// Removes the spill runs that remain at the end of input.
+pub fn SqlListener.discard(mut q: SqlListener, mut sc: Scratch) needs { std.sys.Fs } { q.updates.discard(mut sc) }
+
+priv fn sq_new_exec(mut q: SqlListener, eid: i64) -> LiveExecution {
+    q.type_maps.push(Map.new())
+    LiveExecution {
+        snap: SqlSnapshot { id: eid, description: .None, plan: .None, submission: -1, completion: .None, error: .None,
+            jobs: [], stages: [], metrics: [], metric_values: .None, root: 0, details: .None },
+        types: q.type_maps.len() - 1, driver_updates: [], end_events: 0,
+    }
+}
+
+priv fn sq_add_metrics(mut q: SqlListener, mut ex: LiveExecution, ms: [SqlMetricDef]) {
+    for m in ms {
+        ex.snap.metrics.push(m.clone())
+        q.type_maps[ex.types].insert(m.accumulator_id, metric_type_of(m.metric_type.clone()))
+    }
+}
+
+priv fn sq_set_job(mut ex: LiveExecution, jid: i64, st: u8) {
+    for i in 0..ex.snap.jobs.len() {
+        if ex.snap.jobs[i].0 == jid {
+            ex.snap.jobs[i].1 = st
+            return
+        }
+    }
+    ex.snap.jobs.push((jid, st))
+}
+
+/// The execution's stages in their immutable Set order.
+priv fn sq_stage_order(stages: [i64]) -> Vec<i64> {
+    let hs: Vec<u32> = []
+    for s in stages { hs.push(s.to_i32().to_u32()) }
+    let out: Vec<i64> = []
+    for i in sc_immutable_map_order(hs) { out.push(stages[i]) }
+    out
+}
+
+priv fn sq_is_sql_stage(q: SqlListener, sid: i64) -> bool {
+    for ex in q.live.values_view() {
+        if ex.snap.stages.contains(sid) { return true }
+    }
+    false
+}
+
+/// Stores a snapshot, then applies the retention of SQL executions.
+priv fn sq_write(mut q: SqlListener, ex: LiveExecution) {
+    q.written.insert(ex.snap.id, ex.snap.clone())
+    let n = q.written.len()
+    if n > q.retained {
+        let done: Vec<(i64, i64)> = []
+        q.written.for_each { k, s =>
+            if s.completion is .Some(c) { done.push((c, k)) }
+        }
+        done.sort()
+        let drop = n - q.retained
+        for i in 0..std.num.min(drop, done.len()) {
+            let _ = q.written.remove(done[i].1)
+            let _ = q.graphs.remove(done[i].1)
+        }
+    }
+}
+
+priv fn sq_remove_stale(mut q: SqlListener, eid: i64) {
+    let active: Set<i64> = Set.new()
+    for ex in q.live.values_view() {
+        if ex.snap.id != eid {
+            for s in ex.snap.stages { let _ = active.insert(s) }
+        }
+    }
+    let keys: Vec<i64> = []
+    for k in q.stage_metrics.keys_view() { keys.push(k) }
+    for k in keys {
+        if !active.contains(k) { let _ = q.stage_metrics.remove(k) }
+    }
+}
+
+/// `update(exec, force)`: written and finished once every end event arrived.
+priv fn sq_update(mut q: SqlListener, move ex: LiveExecution, force: bool) {
+    if ex.end_events >= ex.snap.jobs.len().to_i64() + 1 {
+        sq_write(mut q, ex)
+        let id = ex.snap.id
+        let _ = q.live.remove(id)
+        sq_remove_stale(mut q, id)
+        return
+    }
+    if force { sq_write(mut q, ex) }
+    q.live.insert(ex.snap.id, ex)
+}
+
+priv fn sq_take_or_new(mut q: SqlListener, eid: i64) -> LiveExecution {
+    if q.live.remove(eid) is .Some(ex) { return ex }
+    sq_new_exec(mut q, eid)
+}
+
+/// Aggregates an execution's metric values (aggregateMetrics); an execution
+/// that already has them keeps them. Every update record is merged once: the
+/// last value per (stage attempt, accumulator, task index) of this
+/// execution's stages becomes a value record; records of stages still live go
+/// back into a new sorter; the rest are dropped. Each accumulator's values,
+/// with a zero for every task index that never reported (Spark's array of
+/// `numTasks` longs), are then collected one accumulator at a time.
+priv fn sq_aggregate(mut q: SqlListener, mut sc: Scratch, ex: LiveExecution) -> Vec<(i64, JText)> needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { ShsOverflow, StoreError } {
+    if ex.snap.metric_values is .Some(v) { return v.clone() }
+    let ids: Set<i64> = Set.new()
+    let methods: Map<i64, u8> = Map.new()
+    for m in ex.snap.metrics {
+        let _ = ids.insert(m.accumulator_id)
+        methods.insert(m.accumulator_id, metric_type_of(m.metric_type.clone()))
+    }
+    // This execution's stage attempts, in its stage Set order.
+    let gens: Map<u64, i64> = Map.new()
+    let order: Vec<i64> = []
+    let maxes: Vec<(i64, (i64, i64, i64, i64))> = []
+    for s in sq_stage_order(ex.snap.stages) {
+        let .Some(sm) = q.stage_metrics.get_view(s) else { continue }
+        gens.insert(sm.generation, sm.num_tasks)
+        for acc in sm.accs {
+            if ids.contains(acc) && !order.contains(acc) { order.push(acc) }
+        }
+        for e in sm.max_task {
+            if !ids.contains(e.0) { continue }
+            let found = false
+            for k in 0..maxes.len() {
+                if maxes[k].0 == e.0 {
+                    found = true
+                    if e.1 > maxes[k].1.0 { maxes[k].1 = (e.1, sm.sid, sm.att, e.2) }
+                }
+            }
+            if !found { maxes.push((e.0, (e.1, sm.sid, sm.att, e.2))) }
+        }
+    }
+    let live: Set<u64> = Set.new()
+    for sm in q.stage_metrics.values_view() { let _ = live.insert(sm.generation) }
+    // Pass 1: the last value per task index.
+    let kept = FixedSorter.new(SQ_UPDATE_BYTES, q.spill_cap)
+    let values = FixedSorter.new(SQ_VALUE_BYTES, q.spill_cap)
+    let reported: Map<(u64, i64), i64> = Map.new()
+    let old = std.mem.replace(mut q.updates, FixedSorter.new(SQ_UPDATE_BYTES, q.spill_cap))
+    old.compact(sq_update_cmp, SQ_FAN_IN, mut sc)?
+    let m = old.merge(sq_update_cmp, SQ_FAN_IN, mut sc)?
+    let r = try {
+        let cur = std.bytes.Bytes.new()
+        let next = std.bytes.Bytes.new()
+        let have = m.next(sq_update_cmp, mut cur)?
+        while have {
+            next.clear()
+            let more = m.next(sq_update_cmp, mut next)?
+            let c = cur.view_of()
+            // The last record of a (generation, accumulator, index) run wins.
+            let last = !more || tk_read_i64(next.view_of(), 0) != tk_read_i64(c, 0) || sq_i64(next.view_of(), 8) != sq_i64(c, 8)
+                || sq_i64(next.view_of(), 16) != sq_i64(c, 16)
+            if last {
+                let generation = tk_read_i64(c, 0).to_u64()
+                let acc = sq_i64(c, 8)
+                if gens.contains(generation) && ids.contains(acc) {
+                    let v = std.bytes.Bytes.new()
+                    tk_push_i64(mut v, acc)
+                    tk_push_i64(mut v, sq_i64(c, 32))
+                    values.push(v.view_of(), sq_value_cmp, mut sc)?
+                    let n = reported.get_view((generation, acc)) ?? 0
+                    reported.insert((generation, acc), n + 1)
+                }
+                if live.contains(generation) { kept.push(c, sq_update_cmp, mut sc)? }
+            }
+            cur = std.mem.replace(mut next, std.bytes.Bytes.new())
+            have = more
+        }
+    }
+    m.close(mut sc)
+    q.updates = kept
+    if r is .Err(e) {
+        values.discard(mut sc)
+        fail e
+    }
+    // Zeros for the indices that never reported: every stage that recorded an
+    // accumulator holds an array of numTasks longs for it.
+    let zeros: Map<i64, i64> = Map.new()
+    for acc in order {
+        let z: i64 = 0
+        for g in gens.keys_view() {
+            let got = reported.get_view((g, acc)) ?? 0
+            if got > 0 { z += std.num.max((gens.get_view(g) ?? 0) - got, 0) }
+        }
+        zeros.insert(acc, z)
+    }
+    // Driver updates: appended to their accumulator's values; one larger than
+    // the task maximum drops the maximum, so the text names the driver.
+    let driver: Map<i64, Vec<i64>> = Map.new()
+    for u in ex.driver_updates {
+        if !ids.contains(u.0) { continue }
+        if order.contains(u.0) {
+            let mi: Option<u64> = .None
+            for j in 0..maxes.len() {
+                if maxes[j].0 == u.0 { mi = .Some(j) }
+            }
+            if mi is .Some(j) && u.1 > maxes[j].1.0 { let _ = try maxes.remove(j) }
+        } else {
+            order.push(u.0)
+        }
+        let v = driver.remove(u.0) ?? []
+        v.push(u.1)
+        driver.insert(u.0, v)
+    }
+    // Pass 2: one accumulator's values at a time.
+    let texts: Map<i64, JText> = Map.new()
+    values.compact(sq_value_cmp, SQ_FAN_IN, mut sc)?
+    let vm = values.merge(sq_value_cmp, SQ_FAN_IN, mut sc)?
+    let overflow = false
+    let r2 = try {
+        let rec = std.bytes.Bytes.new()
+        let cur_acc: Option<i64> = .None
+        let vals: Vec<i64> = []
+        loop {
+            rec.clear()
+            let more = vm.next(sq_value_cmp, mut rec)?
+            let acc: Option<i64> = if more { .Some(sq_i64(rec.view_of(), 0)) } else { .None }
+            if cur_acc is .Some(a) && acc != cur_acc {
+                let done = std.mem.replace(mut vals, [])
+                let text: Option<JText> = try sq_text(a, done, zeros, driver, maxes, methods)
+                match text {
+                    .Some(x) => texts.insert(a, x),
+                    .None => overflow = true,
+                }
+            }
+            if !more { break }
+            cur_acc = acc
+            vals.push(sq_i64(rec.view_of(), 8))
+        }
+    }
+    vm.close(mut sc)
+    let _ = r2?
+    if overflow { fail ShsOverflow { why: 0 } }
+    let out: Vec<(i64, JText)> = []
+    for acc in order {
+        let t = methods.get_view(acc) ?? MT_OTHER
+        if t == MT_OTHER { continue }
+        if texts.remove(acc) is .Some(x) {
+            out.push((acc, x))
+        } else {
+            out.push((acc, sq_text(acc, [], zeros, driver, maxes, methods)?))
+        }
+    }
+    out
+}
+
+/// One accumulator's text from its task values, zeros and driver values.
+priv fn sq_text(acc: i64, move vals: Vec<i64>, zeros: Map<i64, i64>, driver: Map<i64, Vec<i64>>, maxes: [(i64, (i64, i64, i64, i64))], methods: Map<i64, u8>) -> JText fails { ShsOverflow } {
+    let t = methods.get_view(acc) ?? MT_OTHER
+    if t == MT_CUSTOM { return JText.from_str("N/A") }
+    let all = vals
+    for _ in 0..(zeros.get_view(acc) ?? 0).to_u64() { all.push(0) }
+    if driver.get_view(acc) is .Some(d) {
+        for v in d { all.push(v) }
+    }
+    let max: Option<(i64, i64, i64, i64)> = .None
+    for mx in maxes {
+        if mx.0 == acc { max = .Some(mx.1) }
+    }
+    JText.from_str(metric_string_value(t, all, max)?)
+}
+
+/// Applies one decoded event.
+pub fn SqlListener.on_event(mut q: SqlListener, mut w: ShsWriter, ev: ShsEvent) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { LoadFault } {
+    match ev {
+        .JobStart { jid, sids, props, infos, .. } => {
+            let .Some(p) = props else { return }
+            let found: Option<JText> = .None
+            for e in p {
+                if e.0.eq_str("spark.sql.execution.id") { found = e.1.clone() }
+            }
+            let .Some(raw) = found else { return }
+            let .Some(eid) = jd_strict_long(raw.view()) else { return }
+            let ex = if q.live.remove(eid) is .Some(x) {
+                x
+            } else if q.written.get_view(eid) is .Some(old) {
+                let x = sq_new_exec(mut q, eid)
+                x.snap = old.to_owned()
+                let ms = old.metrics.clone()
+                x.snap.metrics = []
+                sq_add_metrics(mut q, mut x, ms)
+                x.end_events = x.snap.jobs.len().to_i64() + 1
+                x
+            } else {
+                sq_new_exec(mut q, eid)
+            }
+            if !q.type_maps[ex.types].is_empty() {
+                for st in infos {
+                    let bytes = std.num.max(st.num_tasks, 0).to_u64() * 8
+                    q.resident += bytes
+                    if q.resident > q.max_resident { fail LoadFault.Limit }
+                    let sm = sq_stage(mut q, st.stage_id, 0, st.num_tasks, ex.types)
+                    q.stage_metrics.insert(st.stage_id, sm)
+                }
+            }
+            sq_set_job(mut ex, jid, QJ_RUNNING)
+            for s in sids {
+                if !ex.snap.stages.contains(s) { ex.snap.stages.push(s) }
+            }
+            sq_update(mut q, ex, true)
+        },
+        .StageSubmitted { info, .. } => {
+            if !sq_is_sql_stage(q, info.stage_id) { return }
+            if q.stage_metrics.remove(info.stage_id) is .Some(sm) {
+                if sm.att != info.attempt {
+                    let fresh = sq_stage(mut q, info.stage_id, info.attempt, sm.num_tasks, sm.types)
+                    q.stage_metrics.insert(info.stage_id, fresh)
+                } else {
+                    q.stage_metrics.insert(info.stage_id, sm)
+                }
+            }
+        },
+        .JobEnd { jid, ok, .. } => {
+            let keys: Vec<i64> = []
+            for k in q.live.keys_view() { keys.push(k) }
+            for k in keys {
+                let .Some(ex) = q.live.remove(k) else { continue }
+                let has = false
+                for j in ex.snap.jobs {
+                    if j.0 == jid { has = true }
+                }
+                if has {
+                    sq_set_job(mut ex, jid, if ok { QJ_SUCCEEDED } else { QJ_FAILED })
+                    ex.end_events += 1
+                    sq_update(mut q, ex, false)
+                } else {
+                    q.live.insert(k, ex)
+                }
+            }
+        },
+        .ExecMetricsUpdate { accs, .. } => {
+            for a in accs { sq_stage_update(mut q, mut w.sc, a.1, a.2, a.0, -1, a.3, false)? }
+        },
+        .TaskStart { sid, att, info } => {
+            if q.stage_metrics.remove(sid) is .Some(sm) {
+                if sm.att == att { sm.task_indices.insert(info.task_id, info.index) }
+                q.stage_metrics.insert(sid, sm)
+            }
+        },
+        .TaskEnd { sid, att, info, .. } => {
+            if !sq_is_sql_stage(q, sid) { return }
+            sq_stage_update(mut q, mut w.sc, sid, att, info.task_id, info.index, info.accumulables, task_info_successful(info))?
+        },
+        .SqlStart { eid, root, description, details, plan, graph, time } => {
+            let g = plan_graph(graph)
+            let ms = g.metrics()
+            q.graphs.insert(eid, g)
+            let ex = sq_take_or_new(mut q, eid)
+            ex.snap.root = root ?? eid
+            ex.snap.description = description.clone()
+            ex.snap.details = details.clone()
+            ex.snap.plan = plan.clone()
+            sq_add_metrics(mut q, mut ex, ms)
+            ex.snap.submission = time
+            sq_update(mut q, ex, false)
+        },
+        .SqlAdaptive { eid, plan, graph } => {
+            let g = plan_graph(graph)
+            let ms = g.metrics()
+            q.graphs.insert(eid, g)
+            let ex = sq_take_or_new(mut q, eid)
+            ex.snap.plan = plan.clone()
+            sq_add_metrics(mut q, mut ex, ms)
+            sq_update(mut q, ex, false)
+        },
+        .SqlMetricUpdates { eid, metrics } => {
+            let ex = sq_take_or_new(mut q, eid)
+            sq_add_metrics(mut q, mut ex, metrics)
+            sq_update(mut q, ex, false)
+        },
+        .SqlEnd { eid, time, error } => {
+            let .Some(ex) = q.live.remove(eid) else { return }
+            ex.snap.completion = .Some(time)
+            ex.snap.error = error.clone()
+            sq_write(mut q, ex)
+            let mv = sq_aggregate_lf(mut q, mut w.sc, ex)?
+            ex.snap.metric_values = .Some(mv)
+            sq_remove_stale(mut q, eid)
+            ex.end_events += 1
+            sq_update(mut q, ex, true)
+        },
+        .DriverAccum { eid, updates } => {
+            let .Some(ex) = q.live.remove(eid) else { return }
+            for u in updates { ex.driver_updates.push(u) }
+            sq_update(mut q, ex, false)
+        },
+        _ => {},
+    }
+}
+
+priv fn sq_aggregate_lf(mut q: SqlListener, mut sc: Scratch, ex: LiveExecution) -> Vec<(i64, JText)> needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { LoadFault } {
+    sq_aggregate(mut q, mut sc, ex) catch {
+        ShsOverflow { .. } => fail LoadFault.Overflow,
+        StoreError.Limit => fail LoadFault.Limit,
+        StoreError.Io => fail LoadFault.Io,
+    }
+}
+
+priv fn sq_stage_update(mut q: SqlListener, mut sc: Scratch, sid: i64, att: i64, tid: i64, eidx: i64, ups: [Acc], finished: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { LoadFault } {
+    let .Some(sm) = q.stage_metrics.remove(sid) else { return }
+    if sm.att != att {
+        q.stage_metrics.insert(sid, sm)
+        return
+    }
+    let idx: i64 = eidx
+    if eidx == -1 {
+        let .Some(i) = sm.task_indices.get_view(tid) else {
+            q.stage_metrics.insert(sid, sm)
+            return
+        }
+        idx = i
+    } else {
+        sm.task_indices.insert(tid, eidx)
+    }
+    if sm.completed.contains(idx) {
+        q.stage_metrics.insert(sid, sm)
+        return
+    }
+    let r = try {
+        for a in ups {
+            if a.update is .Absent { continue }
+            let .Some(t) = q.type_maps[sm.types].get_view(a.id) else { continue }
+            let value: i64 = match a.update {
+                .Long(v) => v,
+                .Text(s) => {
+                    let .Some(v) = jd_strict_long(s.view()) else { continue }
+                    v
+                },
+                _ => continue,
+            }
+            if idx < 0 || idx >= sm.num_tasks { continue }
+            q.seq += 1
+            let rec = sq_update_rec(sm.generation, a.id, idx, q.seq, value)
+            q.updates.push(rec.view_of(), sq_update_cmp, mut sc)?
+            if !sm.accs.contains(a.id) { sm.accs.push(a.id) }
+            if metric_needs_max(t) {
+                let have = false
+                for k in 0..sm.max_task.len() {
+                    if sm.max_task[k].0 == a.id {
+                        have = true
+                        if value > sm.max_task[k].1 { sm.max_task[k] = (a.id, value, tid) }
+                    }
+                }
+                if !have { sm.max_task.push((a.id, value, tid)) }
+            }
+        }
+    }
+    if finished { let _ = sm.completed.insert(idx) }
+    q.stage_metrics.insert(sid, sm)
+    if r is .Err(e) { fail lf_store(e) }
+}
+
+/// The final flush: every live execution's metrics aggregated and written.
+pub fn SqlListener.flush(mut q: SqlListener, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { LoadFault } {
+    let keys: Vec<i64> = []
+    for k in q.live.keys_view() { keys.push(k) }
+    for k in keys {
+        let .Some(ex) = q.live.remove(k) else { continue }
+        let mv = sq_aggregate_lf(mut q, mut sc, ex)?
+        ex.snap.metric_values = .Some(mv)
+        sq_write(mut q, ex)
+        q.live.insert(k, ex)
+    }
+}
+
+/// SQLExecutionUIData.executionStatus.
+priv fn sq_status(s: SqlSnapshot) -> str {
+    if s.error is .Some(e) {
+        if e is .Some(m) && m.is_empty() { return "COMPLETED" }
+        if e.is_none() { return "COMPLETED" }
+        return "FAILED"
+    }
+    if s.completion.is_none() { return "RUNNING" }
+    for j in s.jobs {
+        if j.1 == QJ_FAILED { return "FAILED" }
+    }
+    "COMPLETED"
+}
+
+/// The jobs map in its Scala iteration order.
+priv fn sq_jobs_ordered(jobs: [(i64, u8)]) -> Vec<(i64, u8)> {
+    let hs: Vec<u32> = []
+    for j in jobs { hs.push(j.0.to_i32().to_u32()) }
+    let out: Vec<(i64, u8)> = []
+    for i in sc_immutable_map_order(hs) { out.push(jobs[i]) }
+    out
+}
+
+/// The three records of one execution's answer: the ExecutionData with slots,
+/// its plan text, and its nodes and edges.
+pub fn sql_execution_toks(s: SqlSnapshot, plan_rec: RecordRef, details_rec: RecordRef, now: i64) -> TokBuf fails { ShsOverflow } {
+    let jobs = sq_jobs_ordered(s.jobs)
+    let end = s.completion ?? now
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_long("id", s.id)
+    t.field_str("status", sq_status(s))
+    t.field_opt_text("description", s.description.clone())
+    t.slot(SL_SQL_PLAN, rd_rec_param(plan_rec).view_of())
+    t.field_date("submissionTime", s.submission)
+    t.field_long("duration", ck_sub(end, s.submission)?)
+    for want in [QJ_RUNNING, QJ_SUCCEEDED, QJ_FAILED] {
+        t.key(if want == QJ_RUNNING { "runningJobIds" } else if want == QJ_SUCCEEDED { "successJobIds" } else { "failedJobIds" })
+        t.begin_array()
+        for j in jobs {
+            if j.1 == want { t.long(j.0) }
+        }
+        t.end_array()
+    }
+    t.slot(SL_SQL_DETAILS, rd_rec_param(details_rec).view_of())
+    t.end_object()
+    t
+}

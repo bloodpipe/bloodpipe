@@ -9,6 +9,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The scheduled suites of slice 001b: the JVM ground truth in pinned
+  # containers, the large-log ceilings and ZIP64 (task T007).
+  schedule:
+    - cron: "17 3 * * 1"
 
 permissions: {}
 
@@ -31,7 +35,9 @@ jobs:
   blood:
     name: Blood (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # The api suites of slice 001b take about 30 minutes on an Apple M2:
+    # the synthetic cases' 36,000 answers and the determinism run's 12,500.
+    timeout-minutes: 120
     permissions:
       contents: read
     strategy:
@@ -44,6 +50,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # goldens/check.py reads the committed goldens with compression.zstd,
+      # which Python has from 3.14; the runners' own python3 is older.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
 
       - name: Read the pinned Blood version
         run: |
@@ -130,6 +143,71 @@ jobs:
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: tests/setup.sh
 
+      # tests/run.py includes the `api` suites of slice 001b (API_SUITES).
       - name: End-to-end suites
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: python3 -I tests/run.py
+
+  scheduled:
+    name: Scheduled api suites (ubuntu-24.04)
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # goldens/check.py reads the committed goldens with compression.zstd,
+      # which Python has from 3.14; the runners' own python3 is older.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Read the pinned Blood version
+        run: |
+          ver=$(tr -d '[:space:]' < BLOOD_VERSION)
+          case "$ver" in
+            *[!0-9.]* | "") echo "::error::BLOOD_VERSION is not X.Y.Z: $ver"; exit 1 ;;
+          esac
+          echo "BLOOD_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Restore the Blood toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood
+          key: blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}-${{ env.BLOOD_INSTALLER_SHA256 }}
+
+      - name: Install Blood
+        run: |
+          installer="$RUNNER_TEMP/blood-install.sh"
+          curl -fsSL --proto '=https' --tlsv1.2 "$BLOOD_INSTALLER_URL" -o "$installer"
+          echo "$BLOOD_INSTALLER_SHA256  $installer" | sha256sum -c -
+          sh "$installer" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          blood pkg fetch
+          blood --frozen build
+
+      # The pinned images are pulled by digest; the containers themselves run
+      # with no network.
+      - name: JVM ground truth
+        run: |
+          docker pull apache/spark@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7
+          docker pull eclipse-temurin@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d
+          tests/jvm/jars.sh
+          tests/jvm/run.sh
+          python3 -I tests/jackson/test_ground_truth.py
+
+      - name: Large-log suites and the committed goldens
+        env:
+          BLOODPIPE_SCHEDULED: "1"
+        run: |
+          tests/setup.sh
+          python3 -I tests/run.py

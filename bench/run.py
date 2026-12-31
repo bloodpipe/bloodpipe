@@ -34,6 +34,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import host as hostrec  # noqa: E402
 OUT = os.path.join(HERE, ".out")
 GEN = os.path.join(OUT, "gen")
 DOCKER = os.environ.get("DOCKER") or shutil.which("docker") or "docker"
@@ -225,6 +227,21 @@ def queries(exp):
 
 
 # ------------------------------------------------------------------ host facts
+
+def pinned_path():
+    """The pinned record for this platform (HST-06); Linux runners have none (E1)."""
+    return os.path.join(HERE, "hosts", "macos-reference.json") if sys.platform == "darwin" else None
+
+
+def host_record():
+    """(record, pinned file name, match, differing fields) for this host, now."""
+    rec = hostrec.collect(free_path=OUT if os.path.isdir(OUT) else HERE)
+    path = pinned_path()
+    if not path or not os.path.exists(path):
+        return rec, None, False, ["no pinned host record"]
+    ok, diffs = hostrec.match(hostrec.load_pin(path), rec)
+    return rec, os.path.basename(path), ok, diffs
+
 
 def host_facts():
     f = {"recorded_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -888,7 +905,8 @@ def write_results(run_dir, results):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("host")
+    p = sub.add_parser("host")
+    p.add_argument("--pin", metavar="PATH", help="write this host's pinned record to PATH (HST-06)")
 
     def common(p, variant="plain"):
         p.add_argument("case")
@@ -921,7 +939,13 @@ def main():
     signal.signal(signal.SIGTERM, stop)
 
     if a.cmd == "host":
-        print(json.dumps({"host": host_facts(), "docker": docker_facts()}, indent=1))
+        if a.pin:
+            hostrec.write_pin(a.pin, hostrec.collect(free_path=OUT if os.path.isdir(OUT) else HERE))
+            print("pinned: %s; review it for private values before committing" % os.path.relpath(a.pin, REPO))
+            return
+        rec, name, ok, diffs = host_record()
+        print(json.dumps({"host": rec, "host_record": name, "host_match": ok, "host_differs": diffs}, indent=1))
+        sys.exit(0 if ok else 1)
     elif a.cmd == "validate":
         r = run_shs(a, validate_only=True)
         run = r["runs"][0] if r["runs"] else {}

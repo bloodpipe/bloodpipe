@@ -1,0 +1,92 @@
+{
+ "format": 1,
+ "spark": {
+  "version": "4.1.4",
+  "archive": "spark-4.1.4-bin-hadoop3.tgz",
+  "url": "https://archive.apache.org/dist/spark/spark-4.1.4/spark-4.1.4-bin-hadoop3.tgz",
+  "sha512_url": "https://archive.apache.org/dist/spark/spark-4.1.4/spark-4.1.4-bin-hadoop3.tgz.sha512",
+  "signature_url": "https://archive.apache.org/dist/spark/spark-4.1.4/spark-4.1.4-bin-hadoop3.tgz.asc",
+  "keys_url": "https://downloads.apache.org/spark/KEYS",
+  "sha512": "1461b6c425d290913e7be97bfec738abc843c663d177dc57e32b82874d20144ed67dcca692a57efc4e5b40d2f001ee0e9e0d2d7b088ae58f5378ecac92739076",
+  "key_fingerprint": "0DDA6A8B2D83B106C61C880C05DAA54D59DCFFFC"
+ },
+ "jdk": {
+  "linux-x64": {
+   "vendor": "Eclipse Adoptium",
+   "version": "21.0.12.1+1",
+   "archive": "OpenJDK21U-jdk_x64_linux_hotspot_21.0.12.1_1.tar.gz",
+   "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk_x64_linux_hotspot_21.0.12.1_1.tar.gz",
+   "sha256_url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk_x64_linux_hotspot_21.0.12.1_1.tar.gz.sha256.txt",
+   "sha256": "ce79869e1307ed8ee1e2baa86a412b1eb5b75d10a01006d788a6f968bcfaee94"
+  },
+  "mac-aarch64": {
+   "vendor": "Eclipse Adoptium",
+   "version": "21.0.12.1+1",
+   "archive": "OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.12.1_1.tar.gz",
+   "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.12.1_1.tar.gz",
+   "sha256_url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.12.1_1.tar.gz.sha256.txt",
+   "sha256": "3623232f33a9c3baadf304480b2535f9a3cba8a58d42ecbb438ba267315d9998"
+  }
+ },
+ "command": {
+  "mac-aarch64": [
+   "${JAVA_HOME}/bin/java",
+   "-cp",
+   "${SPARK_CONF_DIR}/:${SPARK_HOME}/jars/slf4j-api-2.0.17.jar:${SPARK_HOME}/jars/*",
+   "-Xmx2g",
+   "-XX:+IgnoreUnrecognizedVMOptions",
+   "--add-modules=jdk.incubator.vector",
+   "--add-opens=java.base/java.lang=ALL-UNNAMED",
+   "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+   "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+   "--add-opens=java.base/java.io=ALL-UNNAMED",
+   "--add-opens=java.base/java.net=ALL-UNNAMED",
+   "--add-opens=java.base/java.nio=ALL-UNNAMED",
+   "--add-opens=java.base/java.util=ALL-UNNAMED",
+   "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+   "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+   "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED",
+   "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+   "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+   "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+   "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+   "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+   "-Djdk.reflect.useDirectMethodHandle=false",
+   "-Dio.netty.tryReflectionSetAccessible=true",
+   "-Dio.netty.allocator.type=pooled",
+   "-Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE",
+   "--enable-native-access=ALL-UNNAMED",
+   "org.apache.spark.deploy.history.HistoryServer"
+  ]
+ },
+ "config": {
+  "environment": {
+   "SPARK_DAEMON_MEMORY": "2g",
+   "SPARK_LOCAL_IP": "127.0.0.1",
+   "TZ": "UTC"
+  },
+  "eval_environment": {
+   "SPARK_DAEMON_MEMORY": "4g"
+  },
+  "properties": {
+   "spark.history.fs.update.interval": "1s",
+   "spark.history.retainedApplications": "50",
+   "spark.history.fs.cleaner.enabled": "false"
+  },
+  "per_run": [
+   "spark.history.fs.logDirectory",
+   "spark.local.dir",
+   "spark.history.ui.port",
+   "spark.history.store.path (configuration disk only)",
+   "SPARK_CONF_DIR"
+  ],
+  "store": {
+   "memory": "default in-memory KV store",
+   "disk": "spark.history.store.path in a fresh directory"
+  },
+  "replay_threads": "default",
+  "gc": "default (G1)",
+  "niceness": 0
+ },
+ "references": {}
+}

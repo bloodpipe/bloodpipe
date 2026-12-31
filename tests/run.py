@@ -6,12 +6,23 @@ Prints one line per suite and exits non-zero if any suite fails. With
 ./bloodpipe; suites marked `venv` run under the .venv that tests/setup.sh
 creates. The run itself uses no network.
 
+With `--report PATH`, writes a JSON report after the run: each suite's ID
+with `pass` or `fail`, the commit, the platform and the date, and no path
+(slice 004 PUB-01; tools/compat/matrix.py reads it). With `--local`, runs
+only the suites that need local-only fixtures (the fetched corpus or
+fixtures/generated/), whose report is reviewed and committed as
+tests/report-local.json. `--suite PATH` (repeatable) runs only the named
+suites, by their listed ID or by a path.
+
 Usage:
-    python3 -I tests/run.py
-    python3 -I tests/run.py --list
+    python3 -I tests/run.py [--local] [--suite PATH]... [--report PATH]
+    python3 -I tests/run.py [--local] --list
 """
 
+import datetime
+import json
 import os
+import platform
 import subprocess
 import sys
 
@@ -40,9 +51,36 @@ SUITES = [
     ("policy/test_source_policy.py", "python"),
 ]
 
+# Slice 004's harness self-tests (bench/, eval/, fixtures/, tools/). They
+# need no binary and run offline on small inputs. Paths are relative to the
+# repository root; each is added by the task that writes it.
+HARNESS_SUITES = [
+    ("tests/contract/test_report.py", "python"),
+    ("bench/host_tests.py", "python"),
+    ("bench/idle_tests.py", "python"),
+    ("bench/shs-native/fetch_tests.py", "python"),
+]
+SUITES = SUITES + HARNESS_SUITES
+
+# Suites that need local-only fixtures (the fetched corpus, fixtures/generated/).
+# They run only under --local, on the macOS reference host (slice 004 T050).
+LOCAL_SUITES = [
+]
+
+
+def resolve(path):
+    if os.path.isabs(path):
+        return path
+    under_tests = os.path.join(TESTS, path)
+    return under_tests if os.path.exists(under_tests) else os.path.join(ROOT, path)
+
+
+def suite_id(path):
+    return os.path.basename(path) if os.path.isabs(path) else path
+
 
 def command(path, how):
-    full = os.path.join(TESTS, path)
+    full = resolve(path)
     if how == "sh":
         return ["/bin/sh", full]
     if how == "venv":
@@ -50,28 +88,96 @@ def command(path, how):
     return [sys.executable, "-I", full]
 
 
+def platform_name():
+    system = {"darwin": "macos", "linux": "linux"}.get(sys.platform, sys.platform)
+    machine = platform.machine().lower()
+    machine = {"aarch64": "arm64", "amd64": "x86_64"}.get(machine, machine)
+    return "%s-%s" % (system, machine)
+
+
+def git_commit():
+    p = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else "unknown"
+
+
+def parse(argv):
+    opts = {"list": False, "local": False, "report": None, "suites": []}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--list":
+            opts["list"] = True
+        elif a == "--local":
+            opts["local"] = True
+        elif a in ("--report", "--suite") and i + 1 < len(argv):
+            i += 1
+            if a == "--report":
+                opts["report"] = argv[i]
+            else:
+                opts["suites"].append(argv[i])
+        else:
+            return None
+        i += 1
+    return opts
+
+
+def select(opts):
+    pool = LOCAL_SUITES if opts["local"] else SUITES
+    if not opts["suites"]:
+        return list(pool)
+    known = dict(SUITES + LOCAL_SUITES)
+    chosen = []
+    for s in opts["suites"]:
+        if s in known:
+            chosen.append((s, known[s]))
+        else:
+            chosen.append((os.path.abspath(s), "sh" if s.endswith(".sh") else "python"))
+    return chosen
+
+
+def write_report(path, opts, results):
+    rep = {
+        "format": 1,
+        "commit": git_commit(),
+        "platform": platform_name(),
+        "date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+        "local": opts["local"],
+        "suites": [{"id": suite_id(p), "result": "pass" if ok else "fail"} for p, ok in results],
+    }
+    with open(path, "w") as f:
+        json.dump(rep, f, indent=1)
+        f.write("\n")
+
+
 def main(argv):
-    if argv == ["--list"]:
-        for path, _ in SUITES:
-            print(path)
-        return 0
-    if argv:
+    opts = parse(argv)
+    if opts is None:
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    suites = select(opts)
+    if opts["list"]:
+        for path, _ in suites:
+            print(suite_id(path))
+        return 0
     # The generated inputs too large to commit (oracle/.gitignore), such as
     # oversized-line, are written first when missing, as oracle/check.py does.
-    subprocess.run([sys.executable, "-I", os.path.join(ROOT, "oracle", "vectors", "generate.py"), "--missing"],
-                   cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    if not opts["suites"]:
+        subprocess.run([sys.executable, "-I", os.path.join(ROOT, "oracle", "vectors", "generate.py"), "--missing"],
+                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     failed = 0
-    for path, how in SUITES:
+    results = []
+    for path, how in suites:
         proc = subprocess.run(command(path, how), cwd=ROOT, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT)
         ok = proc.returncode == 0
-        print("%s %s" % ("ok  " if ok else "FAIL", path))
+        results.append((path, ok))
+        print("%s %s" % ("ok  " if ok else "FAIL", suite_id(path)))
         if not ok:
             failed += 1
             sys.stdout.write(proc.stdout.decode("utf-8", "replace")[-4000:])
-    print("%d suites, %d failing" % (len(SUITES), failed))
+    print("%d suites, %d failing" % (len(suites), failed))
+    if opts["report"]:
+        write_report(opts["report"], opts, results)
     return 1 if failed else 0
 
 

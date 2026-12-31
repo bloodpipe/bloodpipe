@@ -229,6 +229,14 @@
 > Published schema `$id` values keep the `github.com/bloodpipe/bloodpipe` form
 > as stable identifiers; new schemas use the new address.
 
+> **Accepted change, 31 December 2026 (owner decision on release channels,
+> section 19):** Bloodpipe is distributed through GitHub Releases (macOS arm64
+> and Linux x86-64 binaries built by CI on each version tag, with SHA-256
+> checksums and build provenance attestations), a one-line install script that
+> picks the right binary and verifies its checksum, and a Homebrew tap,
+> `haemodynamics/tap`, updated by CI on each release. Linux packages are not
+> planned.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

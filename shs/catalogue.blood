@@ -154,6 +154,14 @@ priv fn ld_term_watcher() -> Option<std.sys.SignalWatcher> needs { std.sys.Signa
 /// `load`). Replay happens here, completely. On failure the scratch directory
 /// is removed and every descriptor closed.
 pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
+    ld_load(paths, move options, { _ => })?
+}
+
+/// `shs_load`, with `after_path` called once each PATH has replayed and
+/// before the watcher is polled for the next: the hook a test uses to raise a
+/// signal exactly between two PATHs, as slice 002's `diff_sides` does
+/// between its two sides.
+priv fn ld_load(paths: [str], move options: LoadOptions, after_path: (u64) -> ()) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
     let LoadOptions { limits, watcher } = options
     // No PATH: an empty catalogue, without a scratch directory.
     if paths.is_empty() {
@@ -187,7 +195,10 @@ pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { s
         }
         let r = try replay_path(paths[i], i, limits, mut watcher, mut w)
         match r {
-            .Ok(p) => loads.push(p),
+            .Ok(p) => {
+                loads.push(p)
+                after_path(i)
+            },
             .Err(e) => {
                 let f = ld_err(e.code, .Some(i))
                 if e.code == .Interrupted && ld_poll(term) is .Some(.Sigterm) { f.signal = .Some(.Sigterm) }

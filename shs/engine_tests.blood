@@ -336,3 +336,45 @@ test "the remaining answer kinds are Small: Spark texts, Jersey's 404, the 500 e
         c2.close()
     }
 }
+
+test "a signal raised exactly between two PATHs stops the load before the second, with no scratch left" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("engine")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        // The second PATH does not exist: opening it would end the load with
+        // INPUT_NOT_FOUND, so INTERRUPTED shows the poll between the PATHs
+        // caught the signal, not the second PATH's reading layer.
+        let a = std.path.join(t.path(), "a")
+        let b = std.path.join(t.path(), "missing")
+        std.sys.Fs.write(a, std.bytes.of_str("${r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-1","Timestamp":100000,"User":"u"}"#}\n"))?
+        let tmp = std.path.join(t.path(), "tmp")
+        std.sys.Fs.create_dir(tmp)?
+        provide { std.sys.Signals.Test, std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", tmp)?) } {
+            for sig in [std.sys.Signal.Int, std.sys.Signal.Term] {
+                let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                let calls: Vec<u64> = []
+                let r = try ld_load([a.clone(), b.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .Some(w) }, { i =>
+                    calls.push(i)
+                    std.sys.Signals.Test.inject(sig)
+                })
+                let want = if sig == std.sys.Signal.Term { ShsSignal.Sigterm } else { ShsSignal.Sigint }
+                match move r {
+                    .Ok(x) => {
+                        let LoadResult { catalogue, .. } = x
+                        catalogue.close()
+                        assert false
+                    },
+                    .Err(e) => {
+                        assert e.code == .Interrupted
+                        assert e.signal == .Some(want)
+                        // The first PATH replayed whole; the second was never opened.
+                        assert e.input_index == .Some(1)
+                    },
+                }
+                assert calls == [0]
+                assert std.sys.Signals.Test.open_count() == 0
+                assert std.sys.Fs.list(tmp)?.len() == 0
+            }
+        }
+    }
+}

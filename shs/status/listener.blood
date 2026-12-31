@@ -408,12 +408,13 @@ pub fn StatusListener.on_event(mut l: StatusListener, mut w: ShsWriter, ev: ShsE
         .ExecAdded { time, id, host, cores, logs, attrs, resources, rp } => {
             let eid = id.clone() ?? JText.empty()
             let i = l.get_or_create_exec(mut w, eid, time)?
-            let cpus: f64 = l.default_cpus.to_f64()
-            if l.rp_cpus.get_view(rp) is .Some(c) && c is .Some(x) { cpus = x.to_i64().to_f64() }
+            // cpusPerTask: the profile's task CPU amount `.toInt`, else the default.
+            let cpus: i64 = l.default_cpus
+            if l.rp_cpus.get_view(rp) is .Some(c) && c is .Some(x) { cpus = x.to_i64() }
             l.execs[i].host = host.clone()
             l.execs[i].active = true
             l.execs[i].total_cores = cores
-            l.execs[i].max_tasks = if cpus != 0.0 { (cores.to_f64() / cpus).to_i64() } else { 0 }
+            l.execs[i].max_tasks = if cpus != 0 { cores / cpus } else { 0 }
             l.execs[i].logs = json_map_ordered(logs)
             l.execs[i].resources = resources.clone()
             l.execs[i].attrs = json_map_ordered(attrs)

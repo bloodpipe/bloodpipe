@@ -11,6 +11,8 @@ equal to the input. A multi-attempt archive needs two PATHs, which only
 
 Usage:
     python3 -I tests/api/test_logs_zip.py [--zip64]
+
+`--zip64` is implied when BLOODPIPE_SCHEDULED=1 (the scheduled CI job).
 """
 
 import hashlib
@@ -96,7 +98,7 @@ def main(argv):
         why = run_case(SMALL, name)
         print("%s %s%s" % ("ok  " if why is None else "FAIL", name, "" if why is None else ": " + why))
         failed += why is not None
-    if "--zip64" in argv:
+    if "--zip64" in argv or os.environ.get("BLOODPIPE_SCHEDULED") == "1":
         big = os.path.join(lib.OUT, "large", "zip64.jsonl")
         if not os.path.exists(big):
             subprocess.run([sys.executable, "-I", os.path.join(HERE, "gen_large.py"), "over-4gib", "--out", big], check=True)

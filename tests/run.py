@@ -42,6 +42,19 @@ SUITES = [
 # added here by the task that writes it.
 API_SUITES = [
     ("jackson/test_pow10.py", "python"),
+    ("api/test_cli.py", "python"),
+    ("api/test_terminal.py", "python"),
+    ("api/test_goldens.py", "python"),
+    ("api/test_zip_input.py", "python"),
+    ("api/test_logs_zip.py", "python"),
+    ("api/test_cases.py", "python"),
+    ("api/test_streams.py", "python"),
+    ("api/test_ceilings.py", "python"),
+    ("privacy/test_api_canaries.py", "python"),
+    ("determinism/run_api.sh", "sh"),
+    ("policy/test_api_policy.py", "python"),
+    ("policy/test_exception_boundary.py", "python"),
+    ("api/test_oracle_sensitivity.py", "python"),
 ]
 SUITES = SUITES + API_SUITES
 

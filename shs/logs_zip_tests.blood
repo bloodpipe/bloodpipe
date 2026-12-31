@@ -174,3 +174,30 @@ test "attempt selection and the fallback to attempt 1" {
         catalogue.close()
     }
 }
+
+test "the file name names the attempt when the request does" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("logszip")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "events")
+        let text = std.sys.Fs.read_text("oracle/vectors/baseline-b/events.jsonl")?
+        std.sys.Fs.write(p, std.bytes.of_str(text.replace("\"User\":\"synthetic\"", "\"User\":\"synthetic\",\"App Attempt ID\":\"1\"")))?
+        let r = lz_load(p) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let a = lz_logs(catalogue, "/applications/app-synthetic-0001/1/logs")
+        let named = if a.kind is .Logs { file_name } { file_name.eq_str("eventLogs-app-synthetic-0001-1.zip") } else { false }
+        let (z, f, _) = lz_drain(catalogue, a, 65_536)
+        // Without an attempt ID no attempt matches, so the History Server
+        // falls back to attempt 1: every attempt, and the name without one.
+        let b = lz_logs(catalogue, "/applications/app-synthetic-0001/logs")
+        let plain = if b.kind is .Logs { file_name } { file_name.eq_str("eventLogs-app-synthetic-0001.zip") } else { false }
+        let (z2, _, _) = lz_drain(catalogue, b, 65_536)
+        let c = lz_logs(catalogue, "/applications/app-synthetic-0001/3/logs")
+        let s3 = c.status
+        c.close()
+        catalogue.close()
+        assert named && plain && f.is_none()
+        assert z == z2
+        assert s3 == 404
+    }
+}

@@ -16,7 +16,7 @@ test "--version prints the name and version" {
     }
 }
 
-test "--help lists analyse and marks the five unavailable commands" {
+test "--help lists analyse and api and marks the four unavailable commands" {
     provide { std.sys.Host } {
         let r = call(["--help"])
         assert r.code == 0
@@ -24,7 +24,9 @@ test "--help lists analyse and marks the five unavailable commands" {
         assert r.out.contains("  bloodpipe --version\n")
         assert r.out.contains("  bloodpipe --help\n")
         assert r.out.contains("  bloodpipe analyse [--json] [--top N] [--summary | --fields NAME[,NAME...]] [--strict] [--] PATH\n")
-        for name in ["api", "serve", "diff", "check", "tui"] {
+        assert r.out.contains("  bloodpipe api [--] PATH ENDPOINT\n")
+        assert !r.out.contains("bloodpipe api  (not available")
+        for name in ["serve", "diff", "check", "tui"] {
             assert r.out.contains("  bloodpipe $name  (not available in this build)\n")
         }
         assert r.out.contains("Exit codes:")
@@ -71,11 +73,26 @@ test "unknown commands and options exit 2 without echoing the argument" {
 
 test "commands this build lacks exit 2 with the CLI-04 message" {
     provide { std.sys.Host } {
-        for name in ["api", "serve", "diff", "check", "tui"] {
+        for name in ["serve", "diff", "check", "tui"] {
             let r = call([name.clone(), "a"])
             assert r.code == 2
             assert r.out == ""
             assert r.err == "bloodpipe: '$name' is not available in this build.\n"
         }
+    }
+}
+
+test "api --help and api usage errors end before any I/O" {
+    provide { std.sys.Host } {
+        let h = call(["api", "--help"])
+        assert h.code == 0 && h.err == ""
+        assert h.out.starts_with("Usage: bloodpipe api [--] PATH ENDPOINT\n")
+        assert h.out.contains("docs/shs-compatibility.md")
+        let u = call(["api", "/nonexistent", "version"])
+        assert u.code == 2 && u.out == ""
+        assert u.err == "bloodpipe: USAGE: The command line is not valid. Run 'bloodpipe api --help' for usage.\n"
+        let b = call(["api", "/nonexistent", "//x"])
+        assert b.code == 2
+        assert b.err == "bloodpipe: USAGE: The endpoint is not a valid request target (Ambiguous URI empty segment). Run 'bloodpipe api --help' for usage.\n"
     }
 }

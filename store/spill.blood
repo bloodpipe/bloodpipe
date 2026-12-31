@@ -418,3 +418,311 @@ pub fn IdentityPass.close(move ip: IdentityPass, mut sc: Scratch) needs { std.sy
     let IdentityPass { m, .. } = ip
     m.close(mut sc)
 }
+
+// ---------------------------------------------------------------- fixed-width records
+
+// The run writer and k-way merge, generic over record width and comparator
+// (001b research R8; tasks T023, T033): records are `width` bytes, ordered by
+// a comparator the caller passes to every call that orders. analyse's
+// TaskRecord runs above keep their own layouts and code path; the History
+// Server engine's SQL metric values use this one. Runs beyond a fan-in are
+// merged in passes, so a merge never holds more descriptors than the fan-in.
+
+/// A sorter of records `width` bytes wide: an in-memory buffer of at most
+/// `cap` records, and sorted runs on disk.
+pub struct FixedSorter {
+    priv width: u64
+    priv cap: u64
+    priv buf: std.bytes.Bytes
+    priv run_files: Vec<RunFile>
+    priv total: u64
+}
+
+pub fn FixedSorter.new(width: u64, cap: u64) -> FixedSorter {
+    FixedSorter { width, cap: std.num.max(cap, 1), buf: std.bytes.Bytes.new(), run_files: [], total: 0 }
+}
+
+pub fn FixedSorter.width(s: FixedSorter) -> u64 { s.width }
+
+/// Records pushed so far.
+pub fn FixedSorter.total(s: FixedSorter) -> u64 { s.total }
+
+/// Run files written and not yet merged.
+pub fn FixedSorter.runs(s: FixedSorter) -> u64 { s.run_files.len() }
+
+/// The buffer's records in `cmp` order, as record positions.
+priv fn fx_order(buf: [u8], width: u64, cmp: ([u8], [u8]) -> Ordering) -> Vec<u64> {
+    let n = buf.len() / width
+    let order: Vec<u64> = Vec.with_capacity(n)
+    for i in 0..n { order.push(i) }
+    order.sort_by { a, b =>
+        let c = cmp(buf[a * width..(a + 1) * width], buf[b * width..(b + 1) * width])
+        if c == .Equal { a.cmp(b) } else { c }
+    }
+    order
+}
+
+/// Sorts the buffer and writes it as one run.
+priv fn FixedSorter.spill(mut s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    if s.buf.is_empty() { return }
+    let order = fx_order(s.buf.view_of(), s.width, cmp)
+    let bytes = s.buf.len()
+    sc.charge(bytes)?
+    sc.release(bytes)
+    let w = sc.new_run()?
+    let blk = std.bytes.Bytes.new()
+    let r = try {
+        for i in order {
+            blk.push_bytes(s.buf.view_of()[i * s.width..(i + 1) * s.width])
+            if blk.len() >= BLOCK_RECORDS * s.width {
+                w.write(blk.view_of(), mut sc)?
+                blk.clear()
+            }
+        }
+        if !blk.is_empty() { w.write(blk.view_of(), mut sc)? }
+    }
+    if r is .Err(e) {
+        sc.abandon_run(move w)
+        fail e
+    }
+    let f = sc.finish_run(move w)?
+    s.run_files.push(f)
+    s.buf.clear()
+}
+
+/// Adds one record of the sorter's width; a full buffer becomes a run first.
+pub fn FixedSorter.push(mut s: FixedSorter, rec: [u8], cmp: ([u8], [u8]) -> Ordering, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    if rec.len() != s.width { fail StoreError.Io }
+    if s.buf.len() / s.width >= s.cap { s.spill(cmp, mut sc)? }
+    s.buf.push_bytes(rec)
+    s.total += 1
+}
+
+/// Removes every run file and empties the sorter.
+pub fn FixedSorter.discard(mut s: FixedSorter, mut sc: Scratch) needs { std.sys.Fs } {
+    for f in s.run_files { sc.remove_run(f.path, f.len_bytes()) }
+    s.run_files = []
+    s.buf.clear()
+    s.total = 0
+}
+
+priv fn RunFile.len_bytes(f: RunFile) -> u64 { f.bytes }
+
+/// One input of a fixed-width merge: a run read in blocks, or the sorted buffer.
+priv struct FixedSource {
+    is_mem: bool
+    mem: Vec<u8> = []
+    mem_order: Vec<u64> = []
+    mem_pos: u64 = 0
+    path: str = ""
+    len: u64 = 0
+    fd_index: u64 = 0
+    off: u64 = 0
+    blk: std.bytes.Bytes = std.bytes.Bytes.new()
+    pos: u64 = 0
+    head: Vec<u8> = []
+    live: bool = false
+}
+
+/// A k-way merge of fixed-width records. Linear: it holds the runs'
+/// descriptors; closing it removes the merged run files.
+pub linear struct FixedMerger {
+    priv width: u64
+    priv fds: Vec<std.os.Fd>
+    priv srcs: Vec<FixedSource>
+    priv heap: Vec<u64>
+    priv blocks: u64
+}
+
+/// Merges runs in passes of `fan_in` until at most `fan_in` remain, so the
+/// final merge opens at most `fan_in` descriptors.
+pub fn FixedSorter.compact(mut s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, fan_in: u64, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let k = std.num.max(fan_in, 2)
+    while s.runs() > k {
+        let group: Vec<RunFile> = []
+        let rest: Vec<RunFile> = []
+        for i in 0..s.run_files.len() {
+            if i < k { group.push(s.run_files[i].clone()) } else { rest.push(s.run_files[i].clone()) }
+        }
+        let part = FixedSorter { width: s.width, cap: s.cap, buf: std.bytes.Bytes.new(), run_files: group, total: 0 }
+        let m = part.merge(cmp, k, mut sc)?
+        let opened = try sc.new_run()
+        let w = match move opened {
+            .Ok(x) => x,
+            .Err(e) => {
+                m.close(mut sc)
+                fail e
+            },
+        }
+        let r = try {
+            let blk = std.bytes.Bytes.new()
+            while m.next(cmp, mut blk)? {
+                if blk.len() >= BLOCK_RECORDS * s.width {
+                    w.write(blk.view_of(), mut sc)?
+                    blk.clear()
+                }
+            }
+            if !blk.is_empty() { w.write(blk.view_of(), mut sc)? }
+        }
+        m.close(mut sc)
+        if r is .Err(e) {
+            sc.abandon_run(move w)
+            fail e
+        }
+        let f = sc.finish_run(move w)?
+        rest.push(f)
+        s.run_files = rest
+    }
+}
+
+/// Opens a merge over every run and the buffer; refuses with Limit before
+/// opening more than `max_open` runs (compact first).
+pub fn FixedSorter.merge(move s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, max_open: u64, mut sc: Scratch) -> FixedMerger needs { std.sys.Fs } fails { StoreError } {
+    let FixedSorter { width, buf, run_files, .. } = s
+    if run_files.len() > max_open { fail StoreError.Limit }
+    let srcs: Vec<FixedSource> = []
+    let fds = Vec.new_linear<std.os.Fd>()
+    let failed = false
+    for f in run_files {
+        if !failed {
+            let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(f.path), .Read)
+            match move opened {
+                .Ok(fd) => {
+                    srcs.push(FixedSource { is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len() })
+                    fds.push_linear(move fd)
+                },
+                .Err(_) => failed = true,
+            }
+        }
+    }
+    let order = fx_order(buf.view_of(), width, cmp)
+    srcs.push(FixedSource { is_mem: true, mem: std.bytes.Bytes.into_vec(move buf), mem_order: order })
+    sc.note_open(fds.len(), 0)
+    let m = FixedMerger { width, fds, srcs, heap: [], blocks: 0 }
+    if failed {
+        m.close(mut sc)
+        fail StoreError.Io
+    }
+    let r = try m.fx_prime(cmp)
+    if r.is_err() {
+        m.close(mut sc)
+        fail StoreError.Io
+    }
+    m
+}
+
+priv fn FixedMerger.fx_load(mut m: FixedMerger, i: u64) needs { std.sys.Fs } fails { StoreError } {
+    let w = m.width
+    if m.srcs[i].is_mem {
+        let p = m.srcs[i].mem_pos
+        if p < m.srcs[i].mem_order.len() {
+            let at = m.srcs[i].mem_order[p] * w
+            let h: Vec<u8> = Vec.with_capacity(w)
+            for b in m.srcs[i].mem.view_of()[at..at + w] { h.push(b) }
+            m.srcs[i].head = h
+            m.srcs[i].mem_pos = p + 1
+            m.srcs[i].live = true
+        } else {
+            m.srcs[i].live = false
+        }
+        return
+    }
+    if m.srcs[i].pos >= m.srcs[i].blk.len() {
+        let off = m.srcs[i].off
+        let len = m.srcs[i].len
+        if off >= len {
+            m.srcs[i].live = false
+            return
+        }
+        let want = std.num.min(BLOCK_RECORDS * w, len - off)
+        let blk = std.mem.replace(mut m.srcs[i].blk, std.bytes.Bytes.new())
+        blk.clear()
+        let res = try std.sys.Fs.read_at(m.fds[m.srcs[i].fd_index], off, want, mut blk)
+        m.srcs[i].blk = blk
+        let .Ok(got) = res else { fail StoreError.Io }
+        if got != want { fail StoreError.Io }
+        m.srcs[i].off = off + got
+        m.srcs[i].pos = 0
+        m.blocks += 1
+    }
+    let pos = m.srcs[i].pos
+    let h: Vec<u8> = Vec.with_capacity(w)
+    for b in m.srcs[i].blk.view_of()[pos..pos + w] { h.push(b) }
+    m.srcs[i].head = h
+    m.srcs[i].pos = pos + w
+    m.srcs[i].live = true
+}
+
+priv fn FixedMerger.fx_less(m: FixedMerger, a: u64, b: u64, cmp: ([u8], [u8]) -> Ordering) -> bool {
+    let c = cmp(m.srcs[a].head.view_of(), m.srcs[b].head.view_of())
+    if c == .Less { return true }
+    if c == .Greater { return false }
+    a < b
+}
+
+priv fn FixedMerger.fx_sift_down(mut m: FixedMerger, at: u64, cmp: ([u8], [u8]) -> Ordering) {
+    let i = at
+    let n = m.heap.len()
+    loop {
+        let l = 2 * i + 1
+        let r = l + 1
+        let best = i
+        if l < n && m.fx_less(m.heap[l], m.heap[best], cmp) { best = l }
+        if r < n && m.fx_less(m.heap[r], m.heap[best], cmp) { best = r }
+        if best == i { break }
+        let t = m.heap[i]
+        m.heap[i] = m.heap[best]
+        m.heap[best] = t
+        i = best
+    }
+}
+
+priv fn FixedMerger.fx_prime(mut m: FixedMerger, cmp: ([u8], [u8]) -> Ordering) needs { std.sys.Fs } fails { StoreError } {
+    for i in 0..m.srcs.len() {
+        m.fx_load(i)?
+        if m.srcs[i].live {
+            m.heap.push(i)
+            let j = m.heap.len() - 1
+            while j > 0 {
+                let parent = (j - 1) / 2
+                if m.fx_less(m.heap[j], m.heap[parent], cmp) {
+                    let t = m.heap[j]
+                    m.heap[j] = m.heap[parent]
+                    m.heap[parent] = t
+                    j = parent
+                } else {
+                    break
+                }
+            }
+        }
+    }
+}
+
+/// Appends the next record in `cmp` order to `out`; false at the end.
+pub fn FixedMerger.next(mut m: FixedMerger, cmp: ([u8], [u8]) -> Ordering, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { StoreError } {
+    if m.heap.is_empty() { return false }
+    let top = m.heap[0]
+    out.push_bytes(m.srcs[top].head.view_of())
+    m.fx_load(top)?
+    if !m.srcs[top].live {
+        let last = m.heap.len() - 1
+        m.heap[0] = m.heap[last]
+        m.heap.truncate(last)
+    }
+    if !m.heap.is_empty() { m.fx_sift_down(0, cmp) }
+    true
+}
+
+/// Blocks read from disk so far.
+pub fn FixedMerger.blocks_read(m: FixedMerger) -> u64 { m.blocks }
+
+/// Closes every descriptor and removes the merged run files.
+pub fn FixedMerger.close(move m: FixedMerger, mut sc: Scratch) needs { std.sys.Fs } {
+    let FixedMerger { fds, srcs, .. } = m
+    let n = fds.len()
+    close_fds(move fds)
+    sc.note_open(0, n)
+    for s in srcs {
+        if !s.is_mem { sc.remove_run(s.path, s.len) }
+    }
+}

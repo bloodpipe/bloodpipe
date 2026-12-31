@@ -185,6 +185,17 @@ pub fn task_summary_value(h: TaskHeader, source: u8, now: i64) -> i64 fails { Sh
     ck_add(h.m[TM_SHUFFLE_LOCAL_BLOCKS_FETCHED], h.m[TM_SHUFFLE_REMOTE_BLOCKS_FETCHED])?
 }
 
+/// `math.min((q * count).toLong, count - 1)` for a non-empty sample: Java's
+/// saturating double-to-long conversion, NaN as 0. A negative index throws in
+/// the History Server; Bloodpipe clamps it to 0.
+pub fn quantile_index(q: f64, count: u64) -> u64 {
+    let raw = q * count.to_f64()
+    let i: i64 = if raw.is_nan() { 0 } else if raw >= 9.2e18 { std.i64.MAX } else if raw <= -9.2e18 { std.i64.MIN } else { raw.to_i64() }
+    let c = count.to_i64() - 1
+    let idx = if i < c { i } else { c }
+    if idx < 0 { 0 } else { idx.to_u64() }
+}
+
 /// A sample value as the History Server writes it: Java's `(double)` cast.
 pub fn distribution_value(v: i64) -> f64 { v.to_f64() }
 
@@ -202,10 +213,7 @@ pub fn task_summary_toks(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, qu
     if count == 0 { return .None }
     let indices: Vec<u64> = []
     for q in quantiles {
-        let raw = q * count.to_f64()
-        let i: i64 = if raw.is_nan() { 0 } else if raw >= 9.2e18 { std.i64.MAX } else if raw <= -9.2e18 { std.i64.MIN } else { raw.to_i64() }
-        let c = count.to_i64() - 1
-        indices.push(if i < c { if i < 0 { 0 } else { i.to_u64() } } else { c.to_u64() })
+        indices.push(quantile_index(q, count))
     }
     // One pass over the headers per group of sources, each source's sample
     // held as n values, so a group stays within `budget`.

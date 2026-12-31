@@ -48,7 +48,7 @@ priv struct ReplayState {
 }
 
 /// Replays one PATH into `w`, with its own attempt store.
-pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option<std.sys.SignalWatcher>, mut w: ShsWriter) -> PathLoad needs { std.sys.Fs, std.sys.Signals } fails { PathFault } {
+pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option<std.sys.SignalWatcher>, mut w: ShsWriter) -> PathLoad needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { PathFault } {
     let input = reading_open(path, limits.base, std.mem.replace(mut watcher, .None)) catch { e =>
         fail pf(e.code)
     }
@@ -66,7 +66,7 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
     let crc = input_member_crc32(input)
     let in_progress = is_in_progress_name(name)
     let st = ReplayState {
-        status: StatusListener.new(mtime), sql: SqlListener.new(limits.retained_sql_executions, limits.max_resident_text_bytes),
+        status: StatusListener.new(mtime), sql: SqlListener.new(limits.retained_sql_executions, limits.max_resident_text_bytes, limits.base.spill_buffer_records),
         listing: ListingCollector.new(), stopped: false, pending_bad: .None, cannot_build: .None, fault: .None,
     }
     let read = try input.lines({ item, bytes => rp_line(mut st, mut w, item, bytes) })
@@ -86,13 +86,15 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
         return PathLoad { log, listing, build: .CannotBuild { explanation: .NotJson { line } } }
     }
     st.status.flush(mut w) catch { e => fail pf_load(e) }
-    st.sql.flush() catch { e => fail pf_load(e) }
+    st.sql.flush(mut w.sc) catch { e => fail pf_load(e) }
     let store = finish_store(mut st.status, mut st.sql, mut w) catch { e => fail pf_load(e) }
+    // The SQL spill runs end with the load (research R8).
+    st.sql.discard(mut w.sc)
     PathLoad { log, listing, build: .Built { store } }
 }
 
 /// One line of the pass.
-priv fn rp_line(mut st: ReplayState, mut w: ShsWriter, item: LineItem, bytes: [u8]) needs { std.sys.Fs } {
+priv fn rp_line(mut st: ReplayState, mut w: ShsWriter, item: LineItem, bytes: [u8]) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
     if st.fault.is_some() { return }
     if item.kind is .Oversized { .. } {
         st.fault = .Some(pf(.ResourceLimit))
@@ -137,7 +139,7 @@ priv fn rp_line(mut st: ReplayState, mut w: ShsWriter, item: LineItem, bytes: [u
             let .Some(e) = ev else { return }
             let r = try {
                 st.status.on_event(mut w, e)?
-                st.sql.on_event(e)?
+                st.sql.on_event(mut w, e)?
             }
             if r is .Err(f) { st.fault = .Some(pf_load(f)) }
         },

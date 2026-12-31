@@ -80,6 +80,6 @@ Exit 5 (policy breach) belongs to `check` (slice 005). Exit 101, Blood's default
 
 ## Help text
 
-The root help lists, in this order: `bloodpipe --version`, `bloodpipe --help`, the `analyse` synopsis, then `api`, `serve`, `diff`, `check` and `tui` with "(not available in this build)", then the exit-code summary.
+The root help lists, in this order: `bloodpipe --version`, `bloodpipe --help`, the `analyse` synopsis, the `api` synopsis (since slice 001b, `specs/001b-api/contracts/cli.md`), then `serve`, `diff`, `check` and `tui` with "(not available in this build)", then the exit-code summary.
 
 `analyse --help` is self-describing (accepted change of 30 December 2026, after U0). It gives, in this order: the synopsis; one line per option; the inputs accepted (a plain file or a ZIP holding one); the exit codes; then the heading `JSON fields (path, type, unit, meaning):` followed by every row of [fields.md](./fields.md), in its order, one per line as `PATH  TYPE  UNIT  MEANING` with two spaces between columns, so an agent can choose `--fields` or a `jq` path without reading a whole report. It mentions no path from the user's system and no environment value. `tests/contract/test_fields.py` checks it against `fields.md` and the schema.

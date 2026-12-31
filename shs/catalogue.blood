@@ -106,16 +106,10 @@ pub enum ShsSignal {
     Sigterm
 }
 
-/// Engine-only codes, until the registry rows of this feature land (T031).
-pub const LE_NONE: u8 = 0
-pub const LE_DUPLICATE_ATTEMPT: u8 = 1
-pub const LE_AMBIGUOUS_LOG_NAME: u8 = 2
-
 /// Why a load failed (data-model.md LoadError).
 @derive(Copy, Eq, std.Show)
 pub struct LoadError {
     pub code: Code
-    pub own: u8
     pub input_index: Option<u64>
     pub signal: Option<ShsSignal>
 }
@@ -132,7 +126,7 @@ pub linear struct LoadResult {
 }
 
 priv fn ld_err(code: Code, index: Option<u64>) -> LoadError {
-    LoadError { code, own: LE_NONE, input_index: index, signal: if code == .Interrupted { .Some(.Sigint) } else { .None } }
+    LoadError { code, input_index: index, signal: if code == .Interrupted { .Some(.Sigint) } else { .None } }
 }
 
 /// The signal a watcher holds, if any.
@@ -188,7 +182,7 @@ pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { s
     let fault: Option<LoadError> = .None
     for i in 0..paths.len() {
         if ld_poll(watcher) is .Some(sig) {
-            fault = .Some(LoadError { code: .Interrupted, own: LE_NONE, input_index: .Some(i), signal: .Some(sig) })
+            fault = .Some(LoadError { code: .Interrupted, input_index: .Some(i), signal: .Some(sig) })
             break
         }
         let r = try replay_path(paths[i], i, limits, mut watcher, mut w)
@@ -258,10 +252,10 @@ priv fn ct_merge(move loads: Vec<PathLoad>) -> (Vec<ApplicationEntry>, Vec<PathO
                 }
                 for a in apps[k].attempts {
                     if a.listing.attempt_id == info.attempt_id {
-                        fail LoadError { code: .UnsupportedInput, own: LE_DUPLICATE_ATTEMPT, input_index: .Some(index), signal: .None }
+                        fail LoadError { code: .DuplicateAttempt, input_index: .Some(index), signal: .None }
                     }
                     if a.log.name == log.name {
-                        fail LoadError { code: .UnsupportedInput, own: LE_AMBIGUOUS_LOG_NAME, input_index: .Some(index), signal: .None }
+                        fail LoadError { code: .AmbiguousLogName, input_index: .Some(index), signal: .None }
                     }
                 }
                 if log.mtime_ms < names_from[k] {

@@ -73,10 +73,10 @@ test "the same attempt twice is DUPLICATE_ATTEMPT; equal log names are AMBIGUOUS
         let p1 = ct_write(d1, "log1", [ct_start("1"), CT_END])?
         let p2 = ct_write(d2, "log2", [ct_start("1"), CT_END])?
         let e = ct_code([p1.clone(), p2], ShsLimits.defaults())
-        assert e == .Some(LoadError { code: .UnsupportedInput, own: LE_DUPLICATE_ATTEMPT, input_index: .Some(1), signal: .None })
+        assert e == .Some(LoadError { code: .DuplicateAttempt, input_index: .Some(1), signal: .None })
         let p3 = ct_write(d2, "log1", [ct_start("2"), CT_END])?
         let e2 = ct_code([p1.clone(), p3.clone()], ShsLimits.defaults())
-        assert e2 == .Some(LoadError { code: .UnsupportedInput, own: LE_AMBIGUOUS_LOG_NAME, input_index: .Some(1), signal: .None })
+        assert e2 == .Some(LoadError { code: .AmbiguousLogName, input_index: .Some(1), signal: .None })
         // Two attempts of one application with different names load and merge.
         let p4 = ct_write(d2, "log4", [ct_start("2"), CT_END])?
         let r = shs_load([p1, p4], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }

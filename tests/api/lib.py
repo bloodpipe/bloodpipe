@@ -9,6 +9,7 @@ binary and captures what it did.
 import fnmatch
 import os
 import pty
+import termios
 import select
 import subprocess
 import sys
@@ -83,6 +84,12 @@ def api_tty(args, env=None, timeout=600):
     Returns a Run whose `out` holds the bytes the terminal received.
     """
     master, slave = pty.openpty()
+    # Raw output: no LF-to-CRLF translation, which on macOS can repeat a CR
+    # when a large write fills the terminal's buffer. The slave is still a
+    # terminal, so isatty holds for `api`.
+    attrs = termios.tcgetattr(slave)
+    attrs[1] &= ~termios.OPOST
+    termios.tcsetattr(slave, termios.TCSANOW, attrs)
     proc = subprocess.Popen(
         [binary(), "api"] + list(args),
         stdin=subprocess.DEVNULL,
@@ -115,8 +122,7 @@ def api_tty(args, env=None, timeout=600):
     err = proc.stderr.read()
     code = proc.wait()
     os.close(master)
-    # A terminal in its default mode turns LF into CR LF on output.
-    return Run(bytes(got).replace(b"\r\n", b"\n"), err, code)
+    return Run(bytes(got), err, code)
 
 
 def golden_ids(patterns=None):

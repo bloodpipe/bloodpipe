@@ -52,12 +52,7 @@ pub fn quantiles_value(sorted: [f64], quantiles: [f64]) -> Vec<f64> {
             out.push(0.0)
             continue
         }
-        let raw = q * count.to_f64()
-        let i: i64 = if raw.is_nan() { 0 } else if raw >= 9.2e18 { std.i64.MAX } else if raw <= -9.2e18 { std.i64.MIN } else { raw.to_i64() }
-        let c = count.to_i64() - 1
-        let idx = if i < c { i } else { c }
-        // A negative index throws in the History Server; Bloodpipe clamps it.
-        out.push(sorted[if idx < 0 { 0 } else { idx.to_u64() }])
+        out.push(sorted[quantile_index(q, count)])
     }
     out
 }

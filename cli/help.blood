@@ -13,6 +13,7 @@ pub fn root_help() -> str {
     s.push("  bloodpipe --version\n")
     s.push("  bloodpipe --help\n")
     s.push("  $ANALYSE_SYNOPSIS\n")
+    s.push("  $API_SYNOPSIS\n")
     for name in UNAVAILABLE_COMMANDS {
         s.push("  bloodpipe $name  (not available in this build)\n")
     }
@@ -37,5 +38,38 @@ pub fn analyse_help() -> str {
     s.push("ZIP archive holding one. Compressed logs, directories, standard input and URLs are refused.\n\n")
     s.push(EXIT_SUMMARY)
     s.push(analyse_fields_help())
+    s
+}
+
+/// The body of `api --help`.
+pub fn api_help() -> str {
+    let s = "Usage: $API_SYNOPSIS\n"
+    s.push("\n")
+    s.push("Answers one Spark History Server REST request (Spark 4.1.4, /api/v1) from\n")
+    s.push("one event log, with the bytes the History Server would send.\n")
+    s.push("\n")
+    s.push("PATH      A local event log: a plain file, or a ZIP holding one.\n")
+    s.push("ENDPOINT  The request target after /api/v1 (a leading /api/v1 is also\n")
+    s.push("          accepted), with an optional query string after ?.\n")
+    s.push("\n")
+    s.push("Endpoints: /version; /applications; /applications/APP[/ATTEMPT] and, under\n")
+    s.push("it, /jobs, /jobs/ID, /stages, /stages/ID, /stages/ID/ATTEMPT,\n")
+    s.push("/stages/ID/ATTEMPT/taskSummary, /stages/ID/ATTEMPT/taskList, /executors,\n")
+    s.push("/allexecutors, /executors/ID/threads, /threads, /allmiscellaneousprocess,\n")
+    s.push("/storage/rdd, /storage/rdd/ID, /environment, /sql, /sql/ID, /logs and\n")
+    s.push("/streaming/... . See docs/shs-compatibility.md for the parameters and for\n")
+    s.push("every difference from the History Server.\n")
+    s.push("\n")
+    s.push("Standard output holds the answer's body only, then a newline (none after\n")
+    s.push("/logs, which is a ZIP). A terminal never receives a ZIP or terminal\n")
+    s.push("control bytes; redirect to a file or a pipe instead.\n")
+    s.push("\n")
+    s.push("Exit codes: 0 a 2xx answer; 1 output failure or internal error; 2 a 400\n")
+    s.push("or 404 answer or a usage error; 3 a 500 or 503 answer or an input the\n")
+    s.push("History Server cannot load; 6 a resource limit or arithmetic overflow;\n")
+    s.push("130 interrupted.\n")
+    s.push("\n")
+    s.push("Standard error holds only fixed lines: 'bloodpipe: CODE: message', and\n")
+    s.push("'bloodpipe: note: ...' for a request no History Server resource matches.\n")
     s
 }

@@ -41,9 +41,44 @@ pub enum Parsed {
     Usage { reason: str, json: bool }
     /// A command this build lacks (CLI-04).
     Unavailable { name: str }
+    /// `bloodpipe api ...` (specs/001b-api/contracts/cli.md).
+    Api(ApiArgs)
 }
 
-pub const UNAVAILABLE_COMMANDS: [str; 5] = ["api", "serve", "diff", "check", "tui"]
+pub const UNAVAILABLE_COMMANDS: [str; 4] = ["serve", "diff", "check", "tui"]
+
+/// The `api` synopsis.
+pub const API_SYNOPSIS: str = "bloodpipe api [--] PATH ENDPOINT"
+
+/// `api`'s command line, decided before any I/O (specs/001b-api/contracts/cli.md).
+/// The ENDPOINT is decoded by cli/api.blood, the only cli module that uses
+/// the engine (001b research R21, boundary test T061).
+@derive(Eq, std.Show)
+pub enum ApiArgs {
+    Help
+    Usage
+    Run { path: str, endpoint: str }
+}
+
+/// Parses the arguments after `api`: `--help` before `--`, `--` once, then
+/// PATH and ENDPOINT; ENDPOINT starts with `/`.
+pub fn parse_api_args(args: [str]) -> ApiArgs {
+    let pos: Vec<str> = []
+    let options = true
+    for a in args {
+        if options && a == "--" {
+            options = false
+            continue
+        }
+        if options && a == "--help" { return .Help }
+        if options && a.starts_with("-") && a.len() > 1 { return .Usage }
+        pos.push(a.clone())
+    }
+    if pos.len() != 2 { return .Usage }
+    let endpoint = pos[1].clone()
+    if !endpoint.starts_with("/") { return .Usage }
+    .Run { path: pos[0].clone(), endpoint }
+}
 
 priv fn usage(reason: str, json: bool) -> Parsed { .Usage { reason: reason.clone(), json } }
 
@@ -101,6 +136,11 @@ pub fn parse_args(args: Vec<str>) -> Parsed {
     }
     for name in UNAVAILABLE_COMMANDS {
         if first == name { return .Unavailable { name: first } }
+    }
+    if first == "api" {
+        let rest: Vec<str> = []
+        for i in 1..args.len() { rest.push(args[i].clone()) }
+        return .Api(parse_api_args(rest.view_of()))
     }
     if first != "analyse" {
         if first.starts_with("-") { return usage("unknown option", false) }

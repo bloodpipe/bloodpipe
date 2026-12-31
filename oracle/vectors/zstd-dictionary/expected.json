@@ -1,0 +1,12 @@
+{
+  "vector": "zstd-dictionary",
+  "events": "events.zstd",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec COD-02: a dictionary frame is UNSUPPORTED_CODEC."
+  ],
+  "hand_derived": [
+    "The frame header carries dictionary ID 7."
+  ],
+  "error": "UNSUPPORTED_CODEC"
+}

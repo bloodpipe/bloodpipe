@@ -1,0 +1,46 @@
+namespace bloodpipe
+
+// SQLAppStatusListener with spilled metric values (task T042; API-04, API-05;
+// research R8). Oracle: the fx1-4.1.4-plain History Server goldens, which
+// tests/api/test_goldens.py compares with the default spill buffer; here the
+// same SQL answers must come out byte for byte when every buffer of 4 records
+// spills, and no spill run may outlive the load.
+
+priv const SQ_FX1: str = "fixtures/spark/4.1.4/plain/events/local-1798569272368"
+priv const SQ_APP: str = "/applications/local-1798569272368"
+
+priv fn sq_bodies(limits: ShsLimits, targets: [str]) -> Vec<Vec<u8>> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let r = try shs_load([SQ_FX1], LoadOptions { limits, watcher: .None })
+    let .Ok(x) = r else { return [] }
+    let LoadResult { catalogue, .. } = x
+    let out: Vec<Vec<u8>> = []
+    for t in targets {
+        let .Ok(req) = decode_target(t) else { continue }
+        let a = shs_answer(catalogue, req)
+        let b = std.bytes.Bytes.new()
+        loop {
+            if a.body.fill(catalogue, mut b, 65_536) { break }
+        }
+        a.close()
+        out.push(std.bytes.Bytes.into_vec(move b))
+    }
+    catalogue.close()
+    out
+}
+
+test "metric values spilled at 4 records give the same SQL answers" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("sql")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            let targets: Vec<str> = ["${SQ_APP}/sql", "${SQ_APP}/sql?details=false", "${SQ_APP}/sql/0", "${SQ_APP}/sql/3"]
+            let wide = sq_bodies(ShsLimits.defaults(), targets.view_of())
+            let small = ShsLimits { base: Limits { spill_buffer_records: 4, ..Limits.brief() }, ..ShsLimits.defaults() }
+            let narrow = sq_bodies(small, targets.view_of())
+            assert wide.len() == 4
+            assert narrow == wide
+            assert wide[0].len() > 1_000
+            assert scratch_dirs(t.path())? == 0
+        }
+    }
+}

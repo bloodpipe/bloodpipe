@@ -1,14 +1,14 @@
 {
   "vector": "zip-macos",
   "events": "events.zip",
-  "oracle": "Hand calculation from spec IN-13.",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
   "brief_states": [
-    "Spec IN-13: a ZIP holding one plain event file gives a report byte-identical to the file read directly."
+    "Slice 002 spec INV-02 and ARC-01: a ZIP folder holding a file named appstatus_ is a Spark v2 rolling set, and the status member takes its role.",
+    "Slice 002 spec INV-03: for analyse, any other visible member of a set is UNSUPPORTED_LAYOUT."
   ],
   "hand_derived": [
-    "B in logs/, with logs/.DS_Store, __MACOSX/ AppleDouble members, directory entries and an appstatus_ sidecar, all ignored.",
-    "Every value is B's."
+    "logs/ holds appstatus_application_1_0001, so it is a set; logs/application_1_0001 is then an unrelated visible member. logs/.DS_Store, the __MACOSX/ members and the directory entries stay ignored.",
+    "Until slice 002 the appstatus_ member was ignored and this vector expected B; vector zip-macos-set keeps that coverage for a real rolling set."
   ],
-  "same_as": "baseline-b",
-  "set": {}
+  "error": "UNSUPPORTED_LAYOUT"
 }

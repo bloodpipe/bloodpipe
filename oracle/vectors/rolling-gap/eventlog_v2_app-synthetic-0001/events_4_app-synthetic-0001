@@ -1,0 +1,3 @@
+{"Event":"SparkListenerStageCompleted","Stage Info":{"Stage ID":7,"Stage Attempt ID":0,"Stage Name":"synthetic stage 7","Number of Tasks":8,"RDD Info":[],"Parent IDs":[],"Details":"","Submission Time":101000,"Completion Time":110000,"Accumulables":[],"Resource Profile Id":0,"Shuffle Push Enabled":false,"Shuffle Push Mergers Count":0}}
+{"Event":"SparkListenerJobEnd","Job ID":0,"Completion Time":110000,"Job Result":{"Result":"JobSucceeded"}}
+{"Event":"SparkListenerApplicationEnd","Timestamp":112000}

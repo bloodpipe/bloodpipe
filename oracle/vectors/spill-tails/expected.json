@@ -16,7 +16,7 @@
     "Task time 0.00 and 0 (run equals duration for every attempt). Counters 0 with 6 samples. coverage.records 18."
   ],
   "expect": {
-    "schema_version": "1.1",
+    "schema_version": "1.2",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",

@@ -1,0 +1,12 @@
+{
+  "vector": "dir-two-sets",
+  "events": "events.d",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec INV-12: a directory holding several applications' sets is UNSUPPORTED_LAYOUT."
+  ],
+  "hand_derived": [
+    "events.d holds only the sub-directories eventlog_v2_a/ and eventlog_v2_b/."
+  ],
+  "error": "UNSUPPORTED_LAYOUT"
+}

@@ -1,0 +1,106 @@
+namespace bloodpipe
+
+// RunningTasks (ADR 0009, Measurements). Oracle: std's Map over the same
+// operations, and the table's own array sizes for its bytes per entry.
+
+priv fn rn_slot(i: u64) -> TaskSlot {
+    TaskSlot { rec: RecordRef { offset: i * 7, length: (i % 5 + 1).to_u32() }, sid: (i % 3).to_i64(), att: (i % 2).to_i64(), has_metrics: i % 4 == 0 }
+}
+
+test "inserts, replacements and removals agree with a Map through growth and collisions" (seed: u64) {
+    let t = RunningTasks.new()
+    let m: Map<i64, TaskSlot> = Map.new()
+    let x = seed + 1
+    for step in 0u64..20_000 {
+        x = std.hash.mix64(x)
+        // IDs from a small range, negatives included, so runs collide and wrap.
+        let id = (x % 4_001).to_i64() - 2_000
+        if x % 3 == 0 {
+            let got = t.remove(id)
+            let want = m.remove(id)
+            assert got == want
+        } else {
+            let s = rn_slot(step)
+            t.insert(id, s)?
+            m.insert(id, s)
+        }
+        assert running_len(t) == m.len()
+    }
+    for id in -2_000i64..2_001 {
+        let want: Option<TaskSlot> = if m.get_view(id) is .Some(x) { .Some(x) } else { .None }
+        assert running_get(t, id) == want
+        assert t.contains(id) == m.contains(id)
+    }
+    let seen: u64 = 0
+    for sh in 0..t.shard_count() {
+        for i in 0..t.shard_slots(sh) {
+            if t.at_in(sh, i) is .Some(e) {
+                assert m.get_view(e.0) is .Some(x) && x == e.1
+                seen += 1
+            }
+        }
+    }
+    assert seen == m.len()
+}
+
+test "a running task costs at most 64 bytes of table" {
+    let t = RunningTasks.new()
+    for n in [1u64, 1_000, 49_152, 49_153, 100_000] {
+        while running_len(t) < n { t.insert(running_len(t).to_i64(), rn_slot(running_len(t)))? }
+        // Three 8-byte arrays per shard, each doubling at three quarters
+        // full: 32 to 64 bytes per task, plus 64 shards of 4 slots and one
+        // stage key per stage attempt.
+        assert running_held_bytes(t) <= 64 * n + 64 * 4 * 24 + 6 * 48
+    }
+}
+
+test "a record of length 0 is refused" {
+    let t = RunningTasks.new()
+    let r = try t.insert(1, TaskSlot { rec: RecordRef { offset: 0, length: 0 }, sid: 0, att: 0, has_metrics: false })
+    assert r.is_err() && running_len(t) == 0
+}
+
+test "TaskIndex.finish sorts in place: at most 24 bytes allocated per entry, and adding allocates no more than the entries" {
+    let n: u64 = 200_000
+    let ti = TaskIndex.new(100_000_000)
+    let stage = ShsStageKey { id: 0, attempt: 0 }
+    let added = std.perf.heap_bytes()
+    // Task IDs in reverse, and task 7 written twice: its later write keeps.
+    let i = n
+    while i > 0 {
+        i -= 1
+        ti.add(stage, TaskIndexEntry { task_id: i.to_i64(), rec: RecordRef { offset: (n - i) * 100, length: 10 }, completion: 0 })?
+    }
+    ti.add(stage, TaskIndexEntry { task_id: 7, rec: RecordRef { offset: n * 100 + 5, length: 11 }, completion: 1 })?
+    // 32 bytes per entry, the open chunk's tail, and the chunk headers: no
+    // reallocation as the list grows.
+    assert std.perf.heap_bytes() - added <= 32 * n + 32 * 65_536 + 65_536
+    let before = std.perf.heap_bytes()
+    ti.finish()
+    let used = std.perf.heap_bytes() - before
+    // The map order's hashes, and sc_immutable_map_order_u32's improved
+    // hashes, two index arrays and output, which becomes the map order: 4
+    // bytes each, 20 per entry. The heap sort allocates nothing and the
+    // entries are never copied.
+    assert used <= 24 * n
+    let v = ti.view(stage)
+    assert v.n == n
+    for k in 0..n { assert ti.at(v, k).task_id == k.to_i64() }
+    assert ti.at(v, 7).rec.length == 11 && ti.at(v, 7).completion == 1
+}
+
+test "a released shard frees its arrays and reads as empty" {
+    let t = RunningTasks.new()
+    for i in 0u64..10_000 { t.insert(i.to_i64(), rn_slot(i))? }
+    let before = running_held_bytes(t)
+    let gone: u64 = 0
+    for sh in 0..t.shard_count() {
+        for i in 0..t.shard_slots(sh) {
+            if t.at_in(sh, i).is_some() { gone += 1 }
+        }
+        t.release_shard(sh)
+        assert t.shard_slots(sh) == 0
+    }
+    assert gone == 10_000 && running_len(t) == 0
+    assert running_held_bytes(t) < before / 100
+}

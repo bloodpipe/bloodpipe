@@ -1,0 +1,67 @@
+namespace bloodpipe
+
+// The codec interface and its fault table (task T017; spec COD-03, COD-04,
+// SHS-06; research R4 and its gzip, LZ4, Snappy and LZF equivalents). Every
+// fault a decoder reports maps to exactly one boundary kind or refusal, as
+// the decoder found it: `Segment.last` never reclassifies it here, because
+// that is the command's decision (data-model.md StreamBoundary).
+
+test "the fault table maps every fault to one boundary kind or refusal" {
+    assert fault_disposition(.None) == FaultDisposition.Boundary(.Clean)
+    assert fault_disposition(.Some(.Empty)) == FaultDisposition.Boundary(.Truncated)
+    assert fault_disposition(.Some(.Truncated)) == FaultDisposition.Boundary(.Truncated)
+    assert fault_disposition(.Some(.Corrupt)) == FaultDisposition.Boundary(.Corrupt)
+    assert fault_disposition(.Some(.WindowTooLarge)) == FaultDisposition.Refuse(.ResourceLimit)
+    assert fault_disposition(.Some(.OutputLimit)) == FaultDisposition.Refuse(.ResourceLimit)
+    assert fault_disposition(.Some(.Unsupported)) == FaultDisposition.Refuse(.UnsupportedCodec)
+    assert fault_disposition(.Some(.Io)) == FaultDisposition.Refuse(.InputUnreadable)
+}
+
+test "Zstandard's faults follow research R4's table" {
+    assert zstd_codec_fault(.Empty, 0) == CodecFault.Empty
+    assert zstd_codec_fault(.NotZstd, 3) == CodecFault.Empty
+    assert zstd_codec_fault(.NotZstd, 9) == CodecFault.Corrupt
+    for f in [ZstdFault.TruncatedFrameHeader, ZstdFault.TruncatedBlock, ZstdFault.MissingFrameEnd, ZstdFault.MissingChecksum, ZstdFault.TruncatedSkippable] {
+        assert zstd_codec_fault(f, 100) == CodecFault.Truncated
+    }
+    for f in [ZstdFault.Corrupt, ZstdFault.ChecksumMismatch, ZstdFault.TrailingGarbage] {
+        assert zstd_codec_fault(f, 100) == CodecFault.Corrupt
+    }
+    assert zstd_codec_fault(.WindowTooLarge, 100) == CodecFault.WindowTooLarge
+    assert zstd_codec_fault(.OutputLimit, 100) == CodecFault.OutputLimit
+    assert zstd_codec_fault(.NeedsDictionary, 100) == CodecFault.Unsupported
+    assert zstd_codec_fault(.Io, 100) == CodecFault.Io
+}
+
+test "gzip's errors follow research R6's table, as the probes recorded them" {
+    assert gzip_codec_fault(.Truncated, 0) == CodecFault.Empty
+    assert gzip_codec_fault(.Truncated, 10) == CodecFault.Truncated
+    assert gzip_codec_fault(.Corrupt, 10) == CodecFault.Corrupt
+    assert gzip_codec_fault(.ChecksumMismatch, 10) == CodecFault.Corrupt
+    assert gzip_codec_fault(.BadMagic, 1) == CodecFault.Corrupt
+    assert gzip_codec_fault(.OutputTooLarge, 10) == CodecFault.OutputLimit
+}
+
+test "a plain stream passes every byte through and ends clean" {
+    let d = Decoder.new(.Plain, 1_000, 64)
+    let got = std.bytes.Bytes.new()
+    let f1 = d.push(std.bytes.of_str("abc"), { piece => got.push_bytes(piece) })
+    let f2 = d.push(std.bytes.of_str("de\n"), { piece => got.push_bytes(piece) })
+    let end = d.finish({ piece => got.push_bytes(piece) })
+    assert f1.is_none() && f2.is_none() && end.is_none()
+    assert (got.to_str() ?? "") == "abcde\n"
+    assert d.decoded() == 6 && d.verified() == 6
+}
+
+test "a plain stream past the decoded budget is an output limit" {
+    let d = Decoder.new(.Plain, 4, 64)
+    let got = std.bytes.Bytes.new()
+    let f = d.push(std.bytes.of_str("abcdef"), { piece => got.push_bytes(piece) })
+    assert f == .Some(CodecFault.OutputLimit)
+    assert got.len() <= 4
+}
+
+test "a boundary carries its segment and both byte counts" {
+    let b = StreamBoundary { kind: .Truncated, segment: 3, decoded: 10, verified: 4 }
+    assert b.kind == BoundaryKind.Truncated && b.segment == 3 && b.decoded >= b.verified
+}

@@ -1,0 +1,507 @@
+namespace bloodpipe
+
+// Jersey's matching of the v1 resources and its parameter conversion
+// (data-model.md Route; contracts/engine.md `match_path`; API-12; research
+// R11), written from Spark 4.1.4's ApiRootResource, OneApplicationResource,
+// StagesResource, SqlResource and ApplicationListResource. A path no resource
+// matches, or a parameter Jersey cannot convert (an enum value, an Int), is
+// Jersey's own 404, decided from the request alone before any application is
+// looked up. Date and quantile parameters are Spark's own 400s.
+
+/// Route kinds.
+pub const RT_VERSION: u8 = 1
+pub const RT_APPLICATIONS: u8 = 2
+pub const RT_APPLICATION: u8 = 3
+pub const RT_ATTEMPT: u8 = 4
+pub const RT_JOBS: u8 = 10
+pub const RT_JOB: u8 = 11
+pub const RT_STAGES: u8 = 12
+pub const RT_STAGE: u8 = 13
+pub const RT_STAGE_ATTEMPT: u8 = 14
+pub const RT_TASK_SUMMARY: u8 = 15
+pub const RT_TASK_LIST: u8 = 16
+pub const RT_EXECUTORS: u8 = 17
+pub const RT_ALL_EXECUTORS: u8 = 18
+pub const RT_EXECUTOR_THREADS: u8 = 19
+pub const RT_THREADS: u8 = 20
+pub const RT_MISC: u8 = 21
+pub const RT_RDDS: u8 = 22
+pub const RT_RDD: u8 = 23
+pub const RT_ENVIRONMENT: u8 = 24
+pub const RT_SQLS: u8 = 25
+pub const RT_SQL: u8 = 26
+pub const RT_LOGS: u8 = 27
+pub const RT_STREAMING: u8 = 28
+pub const RT_TASK_TABLE: u8 = 29
+
+/// Task sort orders (TaskSorting).
+pub const SORT_ID: u8 = 0
+pub const SORT_INCREASING_RUNTIME: u8 = 1
+pub const SORT_DECREASING_RUNTIME: u8 = 2
+
+/// A matched, converted request.
+@derive(Eq, std.Show)
+pub struct Route {
+    pub kind: u8
+    pub app: str
+    pub attempt: Option<str>
+    pub a: i64
+    pub b: i64
+    /// Enum filters as codes (application, job, stage or task statuses).
+    pub statuses: Vec<u8>
+    pub task_status: Vec<u8>
+    pub details: bool
+    pub with_summaries: bool
+    pub plan_description: bool
+    pub quantiles: str
+    pub offset: i64
+    pub length: i64
+    pub sort_by: u8
+    pub limit: Option<i64>
+    pub dates: Vec<str>
+    pub executor_id: Option<str>
+}
+
+/// The outcome of routing.
+pub enum Routed {
+    Ok(Route)
+    /// Jersey's own 404: no resource matched, or a parameter did not convert.
+    JerseyNotFound
+    /// Spark's 404 with the request URI: OneApplicationResource's attempt
+    /// locator, reached a second time.
+    UriNotFound
+    /// Internal: the path did not match any method of the resource class.
+    PathMiss
+}
+
+/// Whether the segments name a v1 resource (contracts/engine.md `match_path`).
+pub enum PathMatch {
+    Matched
+    Unmatched
+}
+
+priv fn rt_new(kind: u8) -> Route {
+    Route { kind, app: "", attempt: .None, a: 0, b: 0, statuses: [], task_status: [], details: false,
+        with_summaries: false, plan_description: true, quantiles: "", offset: 0, length: 20, sort_by: SORT_ID, limit: .None,
+        dates: [], executor_id: .None }
+}
+
+/// Jersey's Integer conversion of a parameter: Integer.valueOf.
+pub fn rt_int(s: str) -> Option<i64> {
+    let v = jd_strict_long(std.bytes.of_str(s).view_of())?
+    if v < -2_147_483_648 || v > 2_147_483_647 { return .None }
+    .Some(v)
+}
+
+/// A `\d+` path template.
+priv fn rt_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return false }
+    }
+    true
+}
+
+/// Jersey's Boolean conversion: "true", ignoring case, else false.
+priv fn rt_bool(r: Request, name: str, dflt: bool) -> bool {
+    let .Some(v) = r.first(name) else { return dflt }
+    rt_ascii_lower(v) == "true"
+}
+
+/// Enum conversion with EnumUtil.parseIgnoreCase; None when it does not convert.
+priv fn rt_enum(v: str, names: [str]) -> Option<u8> {
+    let u = rt_ascii_upper(v)
+    for i in 0..names.len() {
+        if u == names[i] { return .Some(i.to_u8()) }
+    }
+    .None
+}
+
+priv const APP_STATUSES: [str; 2] = ["COMPLETED", "RUNNING"]
+priv const JOB_STATUSES: [str; 4] = ["RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN"]
+priv const STAGE_STATUSES: [str; 5] = ["ACTIVE", "COMPLETE", "FAILED", "PENDING", "SKIPPED"]
+priv const TASK_STATUSES: [str; 5] = ["RUNNING", "KILLED", "FAILED", "SUCCESS", "UNKNOWN"]
+
+/// Every value of `name` converted to its enum; None when one does not convert.
+priv fn rt_enums(r: Request, name: str, names: [str]) -> Option<Vec<u8>> {
+    let out: Vec<u8> = []
+    for v in r.values(name) { out.push(rt_enum(v, names)?) }
+    .Some(out)
+}
+
+/// Job statuses as JS_* codes.
+priv fn rt_job_statuses(r: Request) -> Option<Vec<u8>> {
+    let out: Vec<u8> = []
+    for c in rt_enums(r, "status", JOB_STATUSES)? {
+        out.push(if c == 0 { JS_RUNNING } else if c == 1 { JS_SUCCEEDED } else if c == 2 { JS_FAILED } else { JS_UNKNOWN })
+    }
+    .Some(out)
+}
+
+/// Stage statuses as SS_* codes.
+priv fn rt_stage_statuses(r: Request) -> Option<Vec<u8>> {
+    let out: Vec<u8> = []
+    for c in rt_enums(r, "status", STAGE_STATUSES)? {
+        out.push(if c == 0 { SS_ACTIVE } else if c == 1 { SS_COMPLETE } else if c == 2 { SS_FAILED } else if c == 3 { SS_PENDING } else { SS_SKIPPED })
+    }
+    .Some(out)
+}
+
+/// TaskStatus values as TS_* codes.
+priv fn rt_task_statuses(r: Request, name: str) -> Option<Vec<u8>> {
+    let out: Vec<u8> = []
+    for c in rt_enums(r, name, TASK_STATUSES)? {
+        out.push(if c == 0 { TS_RUNNING } else if c == 1 { TS_KILLED } else if c == 2 { TS_FAILED } else if c == 3 { TS_SUCCESS } else { TS_UNKNOWN })
+    }
+    .Some(out)
+}
+
+/// An optional Int query parameter with a default; None when it does not convert.
+priv fn rt_int_param(r: Request, name: str, dflt: i64) -> Option<i64> {
+    let .Some(v) = r.first(name) else { return .Some(dflt) }
+    rt_int(v)
+}
+
+/// The application-scoped resources under OneApplicationResource.
+priv const SUBRESOURCES: [str; 11] = ["jobs", "executors", "threads", "allexecutors", "allmiscellaneousprocess", "stages",
+    "storage", "environment", "logs", "sql", "streaming"]
+
+priv fn rt_is_sub(s: str) -> bool {
+    for x in SUBRESOURCES {
+        if s == x { return true }
+    }
+    false
+}
+
+/// Matches and converts a decoded request.
+pub fn route_request(r: Request) -> Routed {
+    let seg = r.segments
+    let n = seg.len()
+    if n == 1 && seg[0] == "version" { return .Ok(rt_new(RT_VERSION)) }
+    if n == 0 || seg[0] != "applications" { return .JerseyNotFound }
+    if n == 1 {
+        let rt = rt_new(RT_APPLICATIONS)
+        let .Some(st) = rt_enums(r, "status", APP_STATUSES) else { return .JerseyNotFound }
+        rt.statuses = st
+        if r.first("limit") is .Some(l) {
+            let .Some(v) = rt_int(l) else { return .JerseyNotFound }
+            rt.limit = .Some(v)
+        }
+        for p in [("minDate", "2010-01-01"), ("maxDate", "3000-01-01"), ("minEndDate", "2010-01-01"), ("maxEndDate", "3000-01-01")] {
+            rt.dates.push(r.first(p.0) ?? p.1.clone())
+        }
+        return .Ok(rt)
+    }
+    let app = seg[1].clone()
+    if n == 2 {
+        let rt = rt_new(RT_APPLICATION)
+        rt.app = app
+        return .Ok(rt)
+    }
+    // A resource of the application, or else its `{attemptId}` locator.
+    let first = route_sub(r, seg.view_of()[2..n])
+    match move first {
+        .PathMiss => {},
+        .Ok(x) => {
+            x.app = app
+            return .Ok(x)
+        },
+        other => return other,
+    }
+    let attempt = seg[2].clone()
+    if n == 3 {
+        let rt = rt_new(RT_ATTEMPT)
+        rt.app = app
+        rt.attempt = .Some(attempt)
+        return .Ok(rt)
+    }
+    let second = route_sub(r, seg.view_of()[3..n])
+    match move second {
+        .PathMiss => .UriNotFound,
+        .Ok(x) => {
+            x.app = app
+            x.attempt = .Some(attempt)
+            .Ok(x)
+        },
+        other => other,
+    }
+}
+
+priv fn route_sub(r: Request, s: [str]) -> Routed {
+    let n = s.len()
+    let head = s[0]
+    if !rt_is_sub(head) { return .PathMiss }
+    if head == "jobs" {
+        if n == 1 {
+            let rt = rt_new(RT_JOBS)
+            let .Some(st) = rt_job_statuses(r) else { return .JerseyNotFound }
+            rt.statuses = st
+            return .Ok(rt)
+        }
+        if n == 2 && rt_digits(s[1]) {
+            let .Some(id) = rt_int(s[1]) else { return .JerseyNotFound }
+            let rt = rt_new(RT_JOB)
+            rt.a = id
+            return .Ok(rt)
+        }
+        return .PathMiss
+    }
+    if head == "executors" {
+        if n == 1 { return .Ok(rt_new(RT_EXECUTORS)) }
+        if n == 3 && s[2] == "threads" {
+            let rt = rt_new(RT_EXECUTOR_THREADS)
+            rt.executor_id = .Some(s[1].clone())
+            return .Ok(rt)
+        }
+        return .PathMiss
+    }
+    if head == "threads" && n == 1 {
+        let rt = rt_new(RT_THREADS)
+        rt.executor_id = r.first("executorId")
+        return .Ok(rt)
+    }
+    if head == "allexecutors" && n == 1 { return .Ok(rt_new(RT_ALL_EXECUTORS)) }
+    if head == "allmiscellaneousprocess" && n == 1 { return .Ok(rt_new(RT_MISC)) }
+    if head == "environment" && n == 1 { return .Ok(rt_new(RT_ENVIRONMENT)) }
+    if head == "logs" && n == 1 { return .Ok(rt_new(RT_LOGS)) }
+    if head == "storage" {
+        if n == 2 && s[1] == "rdd" { return .Ok(rt_new(RT_RDDS)) }
+        if n == 3 && s[1] == "rdd" && rt_digits(s[2]) {
+            let .Some(id) = rt_int(s[2]) else { return .JerseyNotFound }
+            let rt = rt_new(RT_RDD)
+            rt.a = id
+            return .Ok(rt)
+        }
+        return .PathMiss
+    }
+    if head == "sql" {
+        let rt = rt_new(if n == 1 { RT_SQLS } else { RT_SQL })
+        if n == 2 {
+            if !rt_digits(s[1]) { return .JerseyNotFound }
+            let .Some(id) = jd_strict_long(std.bytes.of_str(s[1]).view_of()) else { return .JerseyNotFound }
+            rt.a = id
+        } else if n > 2 {
+            return .JerseyNotFound
+        }
+        rt.details = rt_bool(r, "details", true)
+        rt.plan_description = rt_bool(r, "planDescription", true)
+        if n == 1 {
+            let .Some(o) = rt_int_param(r, "offset", 0) else { return .JerseyNotFound }
+            let .Some(l) = rt_int_param(r, "length", 20) else { return .JerseyNotFound }
+            rt.offset = o
+            rt.length = l
+        }
+        return .Ok(rt)
+    }
+    if head == "streaming" {
+        let ok = (n == 2 && (s[1] == "statistics" || s[1] == "receivers" || s[1] == "batches"))
+            || (n == 3 && s[1] == "receivers" && rt_digits(s[2]))
+            || (n == 3 && s[1] == "batches" && rt_digits(s[2]))
+            || (n == 4 && s[1] == "batches" && rt_digits(s[2]) && s[3] == "operations")
+            || (n == 5 && s[1] == "batches" && rt_digits(s[2]) && s[3] == "operations" && rt_digits(s[4]))
+        if ok { return .Ok(rt_new(RT_STREAMING)) }
+        return .JerseyNotFound
+    }
+    if head == "stages" { return route_stages(r, s) }
+    .PathMiss
+}
+
+priv fn route_stages(r: Request, s: [str]) -> Routed {
+    let n = s.len()
+    let .Some(ts) = rt_task_statuses(r, "taskStatus") else { return .JerseyNotFound }
+    if n == 1 {
+        let rt = rt_new(RT_STAGES)
+        let .Some(st) = rt_stage_statuses(r) else { return .JerseyNotFound }
+        rt.statuses = st
+        rt.details = rt_bool(r, "details", false)
+        rt.with_summaries = rt_bool(r, "withSummaries", false)
+        rt.quantiles = r.first("quantiles") ?? "0.0,0.25,0.5,0.75,1.0"
+        rt.task_status = ts
+        return .Ok(rt)
+    }
+    if !rt_digits(s[1]) { return .JerseyNotFound }
+    let .Some(sid) = rt_int(s[1]) else { return .JerseyNotFound }
+    if n == 2 {
+        let rt = rt_new(RT_STAGE)
+        rt.a = sid
+        rt.details = rt_bool(r, "details", true)
+        rt.with_summaries = rt_bool(r, "withSummaries", false)
+        rt.quantiles = r.first("quantiles") ?? "0.0,0.25,0.5,0.75,1.0"
+        rt.task_status = ts
+        return .Ok(rt)
+    }
+    if !rt_digits(s[2]) { return .JerseyNotFound }
+    let .Some(att) = rt_int(s[2]) else { return .JerseyNotFound }
+    if n == 3 {
+        let rt = rt_new(RT_STAGE_ATTEMPT)
+        rt.a = sid
+        rt.b = att
+        rt.details = rt_bool(r, "details", true)
+        rt.with_summaries = rt_bool(r, "withSummaries", false)
+        rt.quantiles = r.first("quantiles") ?? "0.0,0.25,0.5,0.75,1.0"
+        rt.task_status = ts
+        return .Ok(rt)
+    }
+    if n != 4 { return .JerseyNotFound }
+    if s[3] == "taskSummary" {
+        let rt = rt_new(RT_TASK_SUMMARY)
+        rt.a = sid
+        rt.b = att
+        rt.quantiles = r.first("quantiles") ?? "0.05,0.25,0.5,0.75,0.95"
+        return .Ok(rt)
+    }
+    if s[3] == "taskList" {
+        let rt = rt_new(RT_TASK_LIST)
+        rt.a = sid
+        rt.b = att
+        let .Some(o) = rt_int_param(r, "offset", 0) else { return .JerseyNotFound }
+        let .Some(l) = rt_int_param(r, "length", 20) else { return .JerseyNotFound }
+        rt.offset = o
+        rt.length = l
+        let sort = r.first("sortBy") ?? "ID"
+        let low = rt_ascii_lower(sort)
+        if low == "runtime" {
+            rt.sort_by = SORT_INCREASING_RUNTIME
+        } else if low == "-runtime" {
+            rt.sort_by = SORT_DECREASING_RUNTIME
+        } else {
+            let .Some(c) = rt_enum(sort, ["ID", "INCREASING_RUNTIME", "DECREASING_RUNTIME"]) else { return .JerseyNotFound }
+            rt.sort_by = c
+        }
+        let .Some(st) = rt_task_statuses(r, "status") else { return .JerseyNotFound }
+        rt.task_status = st
+        return .Ok(rt)
+    }
+    if s[3] == "taskTable" { return .Ok(rt_new(RT_TASK_TABLE)) }
+    .JerseyNotFound
+}
+
+/// Whether the request's path names a resource, before parameters convert.
+pub fn match_path(r: Request) -> PathMatch {
+    let stripped = Request { segments: r.segments.clone(), raw_segments: r.raw_segments.clone(), params: [], api_prefixed: r.api_prefixed, raw_path: r.raw_path.clone() }
+    match route_request(stripped) {
+        .JerseyNotFound | .PathMiss => .Unmatched,
+        _ => .Matched,
+    }
+}
+
+// ---------------------------------------------------------------- parameters Spark parses
+
+/// SimpleDateParam: "yyyy-MM-dd'T'HH:mm:ss.SSSz" (here with a GMT, UTC or
+/// GMT±hh:mm zone), else "yyyy-MM-dd" in GMT; anything else is Spark's 400
+/// `Couldn't parse date: X`.
+pub fn simple_date_param(v: str) -> Option<i64> {
+    let b = std.bytes.of_str(v)
+    let p = DateScan { b: b, i: 0 }
+    let y = p.num()?
+    p.lit('-')?
+    let mo = p.num()?
+    p.lit('-')?
+    let d = p.num()?
+    let day_ms = sdp_days(y, mo, d) * 86_400_000
+    if p.i < p.b.len() && p.b[p.i] == 'T' {
+        if sdp_time(mut p) is .Some(t) { return .Some(day_ms + t) }
+    }
+    // The day format parses a prefix and ignores the rest.
+    .Some(day_ms)
+}
+
+/// The time part `'T'HH:mm:ss.SSSz`, in milliseconds after midnight GMT.
+priv fn sdp_time(mut p: DateScan) -> Option<i64> {
+    p.lit('T')?
+    let h = p.num()?
+    p.lit(':')?
+    let mi = p.num()?
+    p.lit(':')?
+    let s = p.num()?
+    p.lit('.')?
+    let ms = p.num()?
+    let off = p.zone()?
+    .Some(h * 3_600_000 + mi * 60_000 + s * 1_000 + ms - off)
+}
+
+priv fn rt_ascii_lower(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        b.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    std.text.from_utf8_lossy(b.view_of())
+}
+
+priv fn rt_ascii_upper(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        b.push_byte(if c >= 'a' && c <= 'z' { c - 32 } else { c })
+    }
+    std.text.from_utf8_lossy(b.view_of())
+}
+
+priv struct DateScan {
+    b: Vec<u8>
+    i: u64
+}
+
+priv fn DateScan.num(mut p: DateScan) -> Option<i64> {
+    let start = p.i
+    let v: i64 = 0
+    while p.i < p.b.len() && p.b[p.i] >= '0' && p.b[p.i] <= '9' && p.i - start < 9 {
+        v = v * 10 + (p.b[p.i] - '0').to_i64()
+        p.i += 1
+    }
+    if p.i == start { return .None }
+    .Some(v)
+}
+
+priv fn DateScan.lit(mut p: DateScan, c: u8) -> Option<()> {
+    if p.i < p.b.len() && p.b[p.i] == c {
+        p.i += 1
+        return .Some(())
+    }
+    .None
+}
+
+/// A time zone: GMT, UTC, or GMT±hh:mm; the offset in milliseconds.
+priv fn DateScan.zone(mut p: DateScan) -> Option<i64> {
+    let rest = p.b.view_of()[p.i..p.b.len()]
+    if jt_starts_with(rest, "GMT") || jt_starts_with(rest, "UTC") {
+        p.i += 3
+        if p.i < p.b.len() && (p.b[p.i] == '+' || p.b[p.i] == '-') {
+            let sign: i64 = if p.b[p.i] == '-' { -1 } else { 1 }
+            p.i += 1
+            let h = p.num()?
+            let m: i64 = if p.lit(':').is_some() { p.num()? } else { 0 }
+            return .Some(sign * (h * 3_600_000 + m * 60_000))
+        }
+        return .Some(0)
+    }
+    .None
+}
+
+/// Days from 1970-01-01 to a Gregorian date, months and days rolling over as
+/// a lenient calendar rolls them.
+priv fn sdp_days(y: i64, m: i64, d: i64) -> i64 {
+    let yy = y + (m - 1) / 12
+    let mm = (m - 1) % 12 + 1
+    let y2 = if mm <= 2 { yy - 1 } else { yy }
+    let era = (if y2 >= 0 { y2 } else { y2 - 399 }) / 400
+    let yoe = y2 - era * 400
+    let mp = (mm + 9) % 12
+    let doy = (153 * mp + 2) / 5
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146_097 + doe - 719_468 + d - 1
+}
+
+/// StagesResource.parseQuantileString: a comma list of doubles, or Spark's 400.
+pub fn parse_quantiles(s: str) -> Result<Vec<f64>, str> {
+    let out: Vec<f64> = []
+    for part in s.split(",") {
+        let t = part.trim()
+        let v: Option<f64> = try std.num.parse_f64(t)
+        let .Some(x) = v else { return .Err("Bad value for parameter \"quantiles\".  Expected a double, got \"${part}\"") }
+        out.push(x)
+    }
+    .Ok(out)
+}

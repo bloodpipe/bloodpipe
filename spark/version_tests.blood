@@ -58,3 +58,13 @@ priv fn raises_untested(v: Option<str>) -> bool {
         .None => false,
     }
 }
+
+test "the EMR family needs an -amzn- tag followed by digits (VEN-02)" {
+    assert is_emr_version(std.bytes.of_str("3.0.1-amzn-0").view_of())
+    assert is_emr_version(std.bytes.of_str("3.5.1-amzn-12").view_of())
+    assert !is_emr_version(std.bytes.of_str("2.4.4").view_of())
+    assert !is_emr_version(std.bytes.of_str("3.0.1-amzn-").view_of())
+    assert !is_emr_version(std.bytes.of_str("3.0.1-amzn-0a").view_of())
+    assert !is_emr_version(std.bytes.of_str("amzn-1").view_of())
+    assert Family.DatabricksClassic.name() == "databricks_classic"
+}

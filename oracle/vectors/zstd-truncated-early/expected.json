@@ -1,0 +1,12 @@
+{
+  "vector": "zstd-truncated-early",
+  "events": "events.zstd",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec COD-04: truncation or damage with no useful event replayed before it is CORRUPT_STREAM, exit 3."
+  ],
+  "hand_derived": [
+    "One raw block, not marked last, holding the first 30 bytes of line 1; the stream then ends."
+  ],
+  "error": "CORRUPT_STREAM"
+}

@@ -56,7 +56,7 @@ test "warnings of both sides are grouped by side, baseline first, and capped at 
     // 30 groups a side (codes repeat, which a real tally never does, but
     // the cap counts groups whatever they hold).
     for i in 0..30 {
-        bw.push(WarningGroup { code: .InvalidRecord, line: .Some(i + 1), count: 1 })
+        bw.push(WarningGroup { code: .InvalidRecord, line: .Some(location(1, i + 1)), count: 1 })
         cw.push(WarningGroup { code: .DuplicateEvent, line: .None, count: 2 })
     }
     let d = compare_sides(freeze(side_analysis(0, 0, move bw), .Baseline, Limits.brief()), freeze(side_analysis(0, 0, move cw), .Candidate, Limits.brief()))?

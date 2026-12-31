@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture the pinned History Server's answers for every golden input.
 
-Usage: capture.py [--image 4.1.4|3.5.10] [--family fx1|eval|fetched] [--skip-done] [--list] [ID-or-glob ...]
+Usage: capture.py [--image 4.1.4|3.5.10] [--family fx1|eval|fetched|synthetic|set] [--skip-done] [--list] [ID-or-glob ...]
 
 For each input (goldens/golden_inputs.py), one fresh History Server container
 serves only that input's log directory: FX1's image digest for the version,
@@ -523,7 +523,6 @@ def write_index():
     whose golden directory is absent on this machine (for example a local golden captured elsewhere) keeps its
     entry, so a partial checkout never drops inputs from the committed index."""
     out = []
-    present = set()
     for root in (COMMITTED, LOCAL):
         if not os.path.isdir(root):
             continue
@@ -543,10 +542,14 @@ def write_index():
                 "normalisations": rec["normalisations"]["applies"],
                 "not_loaded_because": error_kind(rec) if not L["loaded"] else [],
             })
-            present.add(rec["input_id"])
-    old = os.path.join(COMMITTED, "index.json")
-    if os.path.exists(old):
-        out += [r for r in json.load(open(old, encoding="utf-8"))["inputs"] if r["input_id"] not in present]
+    # Keep the records of inputs captured on another machine, whose goldens
+    # are not here (goldens/.local/ is never committed), so a partial capture
+    # never drops them; a record found here replaces its earlier version.
+    path = os.path.join(COMMITTED, "index.json")
+    if os.path.exists(path):
+        seen = {r["input_id"] for r in out}
+        with open(path, encoding="utf-8") as f:
+            out += [r for r in json.load(f)["inputs"] if r["input_id"] not in seen]
     out.sort(key=lambda r: r["input_id"])
     idx = {"server": {"spark_version": SHS_VERSION, "image": IMAGE},
            "note": "Every input's load outcome. Local inputs' goldens are under goldens/.local/ and are never committed; "

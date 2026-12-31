@@ -1,0 +1,12 @@
+{
+  "vector": "dbc-no-metadata",
+  "events": "logs",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec VEN-04 (story 9 scenario 4): a part whose first line is an event record without a valid metadata record makes order unknowable: AMBIGUOUS_ORDER."
+  ],
+  "hand_derived": [
+    "The 11-00 part starts with a task end."
+  ],
+  "error": "AMBIGUOUS_ORDER"
+}

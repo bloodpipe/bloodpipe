@@ -21,6 +21,8 @@ The directory is organised as follows:
 | `capture/` | `capture.sh`, the container script, the PySpark job, the manifest writer, `scan.py`, and `reproduce.py` with its self-test. | Yes. |
 | `spark/<version>/<case>/` | One captured application: `MANIFEST.json`, `events/` as Spark wrote it, and `expected/`. | Yes. |
 | `spark/3.5.10/shs-zip/` | History Server `/logs` ZIP downloads (slice 001a T060): `single.zip` for the 3.5.10 `plain` capture, and `attempt-1.zip` and `two-attempts.zip` for a two-attempt copy of it, with a `MANIFEST.json` of their SHA-256 and member layout. Synthetic, derived only from the FX1 capture; rebuild with `capture/shs-zip.sh`, which runs the pinned image's History Server with no network but loopback. | Yes. |
+| `spark/4.1.4/zstd-rolling-compacted/` | FX2 (slice 002 T005): the 4.1.4 `zstd-rolling` capture after the pinned History Server's own compactor ran over it with `spark.history.fs.eventLog.rolling.maxFilesToRetain=2`, leaving `events_5_<app>.zstd.compact` and segments 6 and 7. `MANIFEST.json` records the image digest, the settings, every file's SHA-256 and Spark's decoded digests. Synthetic, derived only from the FX1 capture; rebuild with `capture/compact.sh`, which runs one container with no network, 3 GiB of memory and only the staging directory mounted. | Yes. |
+| `vendor/databricks-rollover-order.json` | The approved order of the Sync Computing Databricks rollover members (slice 002 T007; spec VEN-07): SHA-256 and rollover number only, no content. | Yes. |
 | `generated/<version>/<case>/` | Captures larger than 6 MiB, with the same layout. | No; regenerate with `capture.sh`. |
 | `.work/` | Staging area for `capture.sh`, including driver logs, and `reproduce.py`'s recaptures under `.work/reproduce/<version>/<case>/`. | No. |
 | `reproduction.json` | The outcome of the last recapture of each case (`reproduce.py`): digests and outcomes only. | Yes. |
@@ -62,6 +64,7 @@ The cases are:
 | `zstd-rolling` | Zstandard. | Yes. | Spark 4.1 defaults; several segments. |
 | `plain-rolling` | None. | Yes. | At least three segments. |
 | `abrupt-plain`, `abrupt-zstd`, `abrupt-zstd-rolling` | As named. | As named. | Driver JVM killed with `SIGKILL` mid-job. |
+| `zstd-rolling-compacted` (4.1.4 only) | Zstandard. | Yes, compacted. | FX2: `zstd-rolling` after the History Server's compactor (`capture/compact.sh`, not `capture.sh`). |
 | `zstd-l21` | Zstandard at `spark.io.compression.zstd.level=21`. | No. | 4.1.4 only, workload scale 24, always written to `generated/` and never committed; not part of `all` (slice 004 REF-05). |
 
 Rolling uses the smallest size each version accepts:

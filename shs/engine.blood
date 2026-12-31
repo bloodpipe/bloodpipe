@@ -1,0 +1,70 @@
+namespace bloodpipe
+
+// The engine's facade (contracts/engine.md; API-12, API-16): `decode_target`
+// and `match_path` (shs/target.blood, shs/route.blood), `shs_load`
+// (shs/catalogue.blood), and `shs_answer`, which dispatches a matched request
+// to its resource in the order the History Server checks: Jersey's matching
+// and conversions first, then parameters Spark parses before it looks the
+// application up, then the application and attempt (BaseAppResource.withUI),
+// then an attempt the History Server lists but cannot build (500), then the
+// resource itself.
+
+/// The answer to one decoded request. Never fails; bounded work.
+pub fn shs_answer(cat: Catalogue, r: Request) -> Answer needs { std.sys.Fs } {
+    // Jersey matches the path before it converts any parameter.
+    if match_path(r) is .Unmatched { return Answer.jersey_not_found() }
+    let routed = route_request(r)
+    let rt = match move routed {
+        .Ok(x) => x,
+        .JerseyNotFound | .PathMiss => return Answer.jersey_not_found(),
+        .UriNotFound => return Answer.spark_text(404, en_request_uri(r)),
+    }
+    let k = rt.kind
+    if k == RT_VERSION { return version_answer() }
+    if k == RT_APPLICATIONS { return applications_answer(cat, rt) }
+    if k == RT_APPLICATION { return application_answer(cat, rt) }
+    if k == RT_ATTEMPT { return attempt_answer(cat, rt) }
+    if k == RT_TASK_TABLE { return Answer.jersey_not_found() }
+    if k == RT_LOGS { return logs_answer(cat, rt) }
+    // StagesResource.stageList parses `quantiles` before it looks the
+    // application up; `threads` checks its executor ID first.
+    if k == RT_STAGES {
+        if parse_quantiles(rt.quantiles) is .Err(msg) { return Answer.spark_text(400, msg) }
+    }
+    if k == RT_THREADS {
+        let a = threads_answer(rt)
+        if a.status == 400 { return a }
+        a.close()
+    }
+    // BaseAppResource.withUI: the application and attempt, else `no such app`.
+    let app_key = if rt.attempt is .Some(a) { "${rt.app}/${a}" } else { rt.app.clone() }
+    let .Some(ai) = find_app(cat, rt.app) else { return Answer.spark_text(404, "no such app: ${app_key}") }
+    let .Some(ti) = find_attempt(cat, ai, rt.attempt.clone()) else { return Answer.spark_text(404, "no such app: ${app_key}") }
+    if cat.apps[ai].attempts[ti].build is .CannotBuild { explanation } { return Answer.server_error(explanation) }
+    let at = AttemptRef { app: ai, attempt: ti }
+    if k == RT_JOBS { return jobs_answer(cat, at, rt) }
+    if k == RT_JOB { return job_answer(cat, at, rt) }
+    if k == RT_STAGES { return stages_answer(cat, at, rt) }
+    if k == RT_STAGE { return stage_answer(cat, at, rt) }
+    if k == RT_STAGE_ATTEMPT { return stage_attempt_answer(cat, at, rt) }
+    if k == RT_TASK_SUMMARY { return task_summary_answer(cat, at, rt) }
+    if k == RT_TASK_LIST { return task_list_answer(cat, at, rt) }
+    if k == RT_EXECUTORS { return executors_answer(cat, at, true) }
+    if k == RT_ALL_EXECUTORS { return executors_answer(cat, at, false) }
+    if k == RT_EXECUTOR_THREADS || k == RT_THREADS { return threads_answer(rt) }
+    if k == RT_MISC { return misc_answer(cat, at) }
+    if k == RT_RDDS { return rdds_answer(cat, at) }
+    if k == RT_RDD { return rdd_answer(cat, at, rt) }
+    if k == RT_ENVIRONMENT { return environment_answer(cat, at, app_key) }
+    if k == RT_SQLS { return sqls_answer(cat, at, rt) }
+    if k == RT_SQL { return sql_answer(cat, at, rt) }
+    if k == RT_STREAMING { return streaming_answer(cat, ai) }
+    Answer.jersey_not_found()
+}
+
+/// HttpServletRequest.getRequestURI: the path as requested, without the query.
+priv fn en_request_uri(r: Request) -> str {
+    let p = r.raw_path.clone()
+    if r.api_prefixed { return p }
+    "/api/v1${p}"
+}

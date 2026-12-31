@@ -1,0 +1,130 @@
+namespace bloodpipe
+
+// `/version`, `/applications` with its filters, one application and one
+// attempt (API-03, API-05), from ApplicationListResource and
+// OneApplicationResource; attempt objects end with `endTimeEpoch`,
+// `lastUpdatedEpoch`, `startTimeEpoch` in that fixed order (ADR 0006
+// decision 7; N6).
+
+/// One ApplicationAttemptInfo.
+pub fn attempt_info_toks(mut t: TokBuf, l: ListingInfo) {
+    t.begin_object()
+    t.field_opt_text("attemptId", l.attempt_id.clone())
+    t.field_date("startTime", l.start_time)
+    t.field_date("endTime", l.end_time)
+    t.field_date("lastUpdated", l.last_updated)
+    t.field_long("duration", l.duration)
+    t.field_opt_text("sparkUser", l.spark_user.clone())
+    t.field_bool("completed", l.completed)
+    t.field_text("appSparkVersion", l.app_spark_version.view())
+    t.field_long("endTimeEpoch", l.end_time)
+    t.field_long("lastUpdatedEpoch", l.last_updated)
+    t.field_long("startTimeEpoch", l.start_time)
+    t.end_object()
+}
+
+/// One ApplicationInfo.
+pub fn application_info_toks(mut t: TokBuf, a: ApplicationEntry) {
+    t.begin_object()
+    t.field_text("id", a.id.view())
+    t.field_opt_text("name", a.name.clone())
+    t.key("attempts")
+    t.begin_array()
+    for at in a.attempts { attempt_info_toks(mut t, at.listing) }
+    t.end_array()
+    t.end_object()
+}
+
+pub fn version_answer() -> Answer {
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_str("spark", "4.1.4")
+    t.end_object()
+    Answer.resource(Producer.json(t.into_vec(), RenderFlags.none()), .Small)
+}
+
+/// The application list, newest end time first, filtered and limited.
+pub fn applications_answer(cat: Catalogue, rt: Route) -> Answer {
+    let dates: Vec<i64> = []
+    for d in rt.dates {
+        let .Some(ms) = simple_date_param(d) else { return Answer.spark_text(400, "Couldn't parse date: ${d}") }
+        dates.push(ms)
+    }
+    let include_completed = rt.statuses.is_empty() || rt.statuses.contains(0)
+    let include_running = rt.statuses.is_empty() || rt.statuses.contains(1)
+    let order: Vec<u64> = []
+    for i in 0..cat.apps.len() { order.push(i) }
+    order.sort_by { a, b =>
+        let ea = cat.apps[a].attempts[0].listing.end_time
+        let eb = cat.apps[b].attempts[0].listing.end_time
+        if ea != eb { return eb.cmp(ea) }
+        cat.apps[b].id.compare_java(cat.apps[a].id)
+    }
+    let limit = rt.limit ?? 2_147_483_647
+    let t = TokBuf.new()
+    t.begin_array()
+    let shown: i64 = 0
+    for i in order {
+        if shown >= limit { break }
+        let app = cat.apps[i]
+        let running = app.attempts.is_empty() || !app.attempts[0].listing.completed
+        if !((!running && include_completed) || (running && include_running)) { continue }
+        let any = false
+        for at in app.attempts {
+            let l = at.listing
+            let start_ok = l.start_time >= dates[0] && l.start_time <= dates[1]
+            let end_ok_running = running && dates[3] > l.last_updated
+            let end_ok_done = !running && l.end_time >= dates[2] && l.end_time <= dates[3]
+            if start_ok && (end_ok_running || end_ok_done) { any = true }
+        }
+        if !any { continue }
+        application_info_toks(mut t, app)
+        shown += 1
+    }
+    t.end_array()
+    Answer.resource(Producer.json(t.into_vec(), RenderFlags.none()), .Small)
+}
+
+/// The application whose ID is `id`.
+pub fn find_app(cat: Catalogue, id: str) -> Option<u64> {
+    for i in 0..cat.apps.len() {
+        if cat.apps[i].id.eq_str(id) { return .Some(i) }
+    }
+    .None
+}
+
+/// The attempt the History Server's withSparkUI loads: the one whose attempt
+/// ID equals `attempt` (none for none).
+pub fn find_attempt(cat: Catalogue, app: u64, attempt: Option<str>) -> Option<u64> {
+    let atts = cat.apps[app].attempts
+    for j in 0..atts.len() {
+        let id = atts[j].listing.attempt_id
+        let same = match attempt {
+            .None => id.is_none(),
+            .Some(a) => id is .Some(x) && x.eq_str(a),
+        }
+        if same { return .Some(j) }
+    }
+    .None
+}
+
+pub fn application_answer(cat: Catalogue, rt: Route) -> Answer {
+    let .Some(i) = find_app(cat, rt.app) else { return Answer.spark_text(404, "unknown app: ${rt.app}") }
+    let t = TokBuf.new()
+    application_info_toks(mut t, cat.apps[i])
+    Answer.resource(Producer.json(t.into_vec(), RenderFlags.none()), .Small)
+}
+
+pub fn attempt_answer(cat: Catalogue, rt: Route) -> Answer {
+    let att = rt.attempt.clone() ?? ""
+    let found: Option<(u64, u64)> = .None
+    if find_app(cat, rt.app) is .Some(i) {
+        for j in 0..cat.apps[i].attempts.len() {
+            if cat.apps[i].attempts[j].listing.attempt_id is .Some(x) && x.eq_str(att) { found = .Some((i, j)) }
+        }
+    }
+    let .Some(p) = found else { return Answer.spark_text(404, "unknown app ${rt.app}, attempt ${att}") }
+    let t = TokBuf.new()
+    attempt_info_toks(mut t, cat.apps[p.0].attempts[p.1].listing)
+    Answer.resource(Producer.json(t.into_vec(), RenderFlags.none()), .Small)
+}

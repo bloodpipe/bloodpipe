@@ -1,0 +1,604 @@
+namespace bloodpipe
+
+// The engine's answer to one request (data-model.md Answer, AnswerKind,
+// Producer, Failure, Explanation; contracts/engine.md; API-12, API-14,
+// API-16). Every body is a producer: a short error text, an empty body and a
+// JSON document alike. A JSON producer renders token streams (from records in
+// the catalogue's record log, from memory, or from generators that walk a
+// list the catalogue fixed at load) through JWriter, one bounded unit at a
+// time: each unit appends at most JK_PENDING_MAX bytes, so `fill` appends at
+// most `budget` + 8,192 bytes. A producer reads the catalogue only through
+// positioned reads with its own cursors and never polls a signal watcher.
+
+/// Which History Server layer would have answered.
+pub enum AnswerKind {
+    /// A Jersey resource: Jackson's pretty-printed JSON, status 200.
+    Resource
+    /// The `/logs` ZIP; `file_name` is for serve's Content-Disposition.
+    Logs { file_name: JText }
+    /// A Spark `text/plain` error with Spark's exact message (400, 404, 503).
+    SparkText
+    /// Jersey's own 404: no resource matched or a parameter did not convert.
+    JerseyNotFound
+    /// A 500: the History Server lists the application but cannot build it.
+    ServerError { explanation: Explanation }
+}
+
+/// A producer's memory class, fixed when the answer is created.
+@derive(Copy, Eq, std.Show)
+pub enum WorkingSet {
+    Small
+    Large
+}
+
+/// Why a producer stopped part way: INPUT_CHANGED or INPUT_UNREADABLE (a
+/// `/logs` producer only) or INTERNAL_ERROR.
+@derive(Copy, Eq, std.Show)
+pub struct Failure {
+    pub code: Code
+}
+
+/// The fixed explanations of contracts/registry.md for status 500.
+@derive(Copy, Eq, std.Show)
+pub enum Explanation {
+    /// A line other than the last is not JSON, or the last line is not JSON in
+    /// a log not marked in progress.
+    NotJson { line: u64 }
+}
+
+pub fn Explanation.text(e: Explanation) -> str {
+    match e {
+        .NotJson { line } => "The Spark History Server lists this application but cannot build its data: line ${line} is not valid JSON, and the log is not marked as in progress.",
+    }
+}
+
+/// Request parameters that change what a stored document renders.
+@derive(Eq, std.Show)
+pub struct RenderFlags {
+    /// Stage `details`: the tasks, executor summaries and speculation summary.
+    pub details: bool
+    /// Stage `withSummaries`: the task and executor metric distributions.
+    pub with_summaries: bool
+    /// SQL `details`: nodes and edges.
+    pub sql_details: bool
+    /// SQL `planDescription`.
+    pub plan_description: bool
+    /// Stage `taskStatus` filter, as task status codes; empty for every status.
+    pub task_status: Vec<u8>
+    /// Quantiles for summaries, sorted.
+    pub quantiles: Vec<f64>
+}
+
+pub fn RenderFlags.none() -> RenderFlags {
+    RenderFlags { details: false, with_summaries: false, sql_details: true, plan_description: true, task_status: [], quantiles: [] }
+}
+
+/// Which attempt's store a producer reads.
+@derive(Copy, Eq, std.Show)
+pub struct AttemptRef {
+    pub app: u64
+    pub attempt: u64
+}
+
+/// Generator kinds.
+pub const GEN_REFS: u8 = 1
+pub const GEN_KEYED: u8 = 2
+pub const GEN_LISTED: u8 = 3
+pub const GEN_TASKS: u8 = 4
+pub const GEN_TASK_MAP: u8 = 5
+pub const GEN_EXEC_SUMMARIES: u8 = 6
+
+/// Lists of AttemptStore that a GEN_LISTED generator walks.
+pub const LIST_JOBS: u8 = 1
+pub const LIST_STAGES: u8 = 2
+pub const LIST_EXECUTORS: u8 = 3
+pub const LIST_RDDS: u8 = 4
+pub const LIST_PROCESSES: u8 = 5
+pub const LIST_PROFILES: u8 = 6
+pub const LIST_SQLS: u8 = 7
+
+/// A generator: walks a list and pushes the frames of its next element.
+pub struct Gen {
+    pub kind: u8
+    /// GEN_REFS and GEN_KEYED: the records, and the map keys.
+    pub refs: Vec<RecordRef>
+    pub keys: Vec<Vec<u8>>
+    /// GEN_LISTED: the list, and positions in it to walk.
+    pub list: u8
+    /// GEN_TASKS, GEN_TASK_MAP, GEN_EXEC_SUMMARIES: the stage attempt.
+    pub stage: ShsStageKey
+    /// Positions to walk (task index positions, or list positions).
+    pub pos: Vec<u32>
+    pub i: u64
+    pub end: u64
+    /// GEN_LISTED walking backwards: the first position of the range.
+    pub start: u64
+    pub reverse: bool
+    /// A filter applied while walking (GF_*) and its statuses, so a Small
+    /// answer holds no position list (contracts/engine.md Working set).
+    pub filter: u8 = 0
+    pub statuses: Vec<u8> = []
+    /// GEN_TASKS: `offset` and `length`, counted over the kept entries.
+    pub skip: u64 = 0
+    pub take: u64 = 0xFFFF_FFFF_FFFF_FFFF
+    pub seen: u64 = 0
+}
+
+/// Generator filters.
+pub const GF_NONE: u8 = 0
+/// The entry's flag is one of `statuses` (or `statuses` is empty).
+pub const GF_FLAG: u8 = 1
+/// An active executor other than the fallback block manager.
+pub const GF_EXEC_ACTIVE: u8 = 2
+/// Any executor other than the fallback block manager.
+pub const GF_EXEC_ANY: u8 = 3
+/// A cached RDD.
+pub const GF_RDD_CACHED: u8 = 4
+/// GEN_TASKS: the task's status is one of `statuses` (read from its header).
+pub const GF_TASK_STATUS: u8 = 5
+/// GEN_TASK_MAP: the stage's immutable-map order fixed at load.
+pub const GF_MAP_ORDER: u8 = 6
+
+pub fn Gen.of_refs(move refs: Vec<RecordRef>) -> Gen {
+    let n = refs.len()
+    Gen { kind: GEN_REFS, refs, keys: [], list: 0, stage: ShsStageKey { id: 0, attempt: 0 }, pos: [], i: 0, end: n, start: 0, reverse: false }
+}
+
+pub fn Gen.of_keyed(move keys: Vec<Vec<u8>>, move refs: Vec<RecordRef>) -> Gen {
+    let n = refs.len()
+    Gen { kind: GEN_KEYED, refs, keys, list: 0, stage: ShsStageKey { id: 0, attempt: 0 }, pos: [], i: 0, end: n, start: 0, reverse: false }
+}
+
+/// A list fixed at load, from position `from` to `to` (exclusive), or backwards.
+pub fn Gen.of_list(list: u8, from: u64, to: u64, reverse: bool) -> Gen {
+    Gen { kind: GEN_LISTED, refs: [], keys: [], list, stage: ShsStageKey { id: 0, attempt: 0 }, pos: [], i: from, end: to, start: from, reverse }
+}
+
+/// Positions of a list fixed at load, in the given order.
+pub fn Gen.of_positions(list: u8, move pos: Vec<u32>) -> Gen {
+    let n = pos.len()
+    Gen { kind: GEN_LISTED, refs: [], keys: [], list, stage: ShsStageKey { id: 0, attempt: 0 }, pos, i: 0, end: n, start: 0, reverse: false }
+}
+
+/// A list fixed at load, walked forwards or backwards, keeping the entries
+/// `filter` keeps.
+pub fn Gen.walk(list: u8, n: u64, reverse: bool, filter: u8, move statuses: Vec<u8>) -> Gen {
+    Gen { kind: GEN_LISTED, refs: [], keys: [], list, stage: ShsStageKey { id: 0, attempt: 0 }, pos: [], i: 0, end: n, start: 0,
+        reverse, filter, statuses }
+}
+
+/// A stage attempt's tasks in task-ID order, filtered by status, then
+/// `skip` and at most `take` of them.
+pub fn Gen.walk_tasks(stage: ShsStageKey, n: u64, move statuses: Vec<u8>, skip: u64, take: u64) -> Gen {
+    let filter = if statuses.is_empty() { GF_NONE } else { GF_TASK_STATUS }
+    Gen { kind: GEN_TASKS, refs: [], keys: [], list: 0, stage, pos: [], i: 0, end: n, start: 0, reverse: false, filter, statuses,
+        skip, take }
+}
+
+/// A stage attempt's whole `tasks` map, in the order fixed at load.
+pub fn Gen.map_order(stage: ShsStageKey, n: u64) -> Gen {
+    Gen { kind: GEN_TASK_MAP, refs: [], keys: [], list: 0, stage, pos: [], i: 0, end: n, start: 0, reverse: false, filter: GF_MAP_ORDER }
+}
+
+pub fn Gen.of_tasks(kind: u8, stage: ShsStageKey, move pos: Vec<u32>) -> Gen {
+    let n = pos.len()
+    Gen { kind, refs: [], keys: [], list: 0, stage, pos, i: 0, end: n, start: 0, reverse: false }
+}
+
+pub fn Gen.of_exec_summaries(stage: ShsStageKey, n: u64) -> Gen {
+    Gen { kind: GEN_EXEC_SUMMARIES, refs: [], keys: [], list: 0, stage, pos: [], i: 0, end: n, start: 0, reverse: false }
+}
+
+/// Frame kinds.
+priv const FR_MEM: u8 = 1
+priv const FR_REC: u8 = 2
+priv const FR_GEN: u8 = 3
+
+/// One source of tokens on the renderer's stack: tokens in memory, a record
+/// (skipping a u32-length binary header when `header` is set), or a generator.
+pub struct Frame {
+    priv kind: u8
+    priv toks: Vec<u8>
+    priv pos: u64
+    priv cur: RecordCursor
+    priv header: bool
+    priv gen: Gen
+}
+
+priv fn fr_no_gen() -> Gen { Gen.of_refs([]) }
+
+pub fn Frame.mem(move toks: Vec<u8>) -> Frame {
+    Frame { kind: FR_MEM, toks, pos: 0, cur: RecordCursor.new(RecordRef { offset: 0, length: 0 }), header: false, gen: fr_no_gen() }
+}
+
+pub fn Frame.rec(rec: RecordRef) -> Frame {
+    Frame { kind: FR_REC, toks: [], pos: 0, cur: RecordCursor.new(rec), header: false, gen: fr_no_gen() }
+}
+
+pub fn Frame.rec_with_header(rec: RecordRef) -> Frame {
+    Frame { kind: FR_REC, toks: [], pos: 0, cur: RecordCursor.new(rec), header: true, gen: fr_no_gen() }
+}
+
+pub fn Frame.gen(move g: Gen) -> Frame {
+    Frame { kind: FR_GEN, toks: [], pos: 0, cur: RecordCursor.new(RecordRef { offset: 0, length: 0 }), header: false, gen: g }
+}
+
+priv fn Frame.at_end(f: Frame) -> bool {
+    if f.kind == FR_MEM { return f.pos >= f.toks.len() }
+    f.cur.at_end()
+}
+
+priv fn Frame.u8(mut f: Frame, cat: Catalogue) -> u8 needs { std.sys.Fs } fails { StoreError } {
+    if f.kind == FR_MEM {
+        if f.pos >= f.toks.len() { fail StoreError.Io }
+        let v = f.toks[f.pos]
+        f.pos += 1
+        return v
+    }
+    f.cur.u8(cat.log_reader()?)?
+}
+
+priv fn Frame.u32(mut f: Frame, cat: Catalogue) -> u32 needs { std.sys.Fs } fails { StoreError } {
+    if f.kind == FR_MEM {
+        if f.pos + 4 > f.toks.len() { fail StoreError.Io }
+        let v = tk_read_u32(f.toks.view_of(), f.pos)
+        f.pos += 4
+        return v
+    }
+    f.cur.u32(cat.log_reader()?)?
+}
+
+priv fn Frame.u64(mut f: Frame, cat: Catalogue) -> u64 needs { std.sys.Fs } fails { StoreError } {
+    if f.kind == FR_MEM {
+        if f.pos + 8 > f.toks.len() { fail StoreError.Io }
+        let v = tk_read_i64(f.toks.view_of(), f.pos).to_u64()
+        f.pos += 8
+        return v
+    }
+    f.cur.u64(cat.log_reader()?)?
+}
+
+/// Reads `n` bytes into `into` (appending).
+priv fn Frame.bytes(mut f: Frame, cat: Catalogue, n: u64, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
+    if f.kind == FR_MEM {
+        if f.pos + n > f.toks.len() { fail StoreError.Io }
+        into.push_bytes(f.toks.view_of()[f.pos..f.pos + n])
+        f.pos += n
+        return
+    }
+    let left = n
+    let log = cat.log_reader()?
+    while left > 0 {
+        f.cur.ensure(log, 1)?
+        let chunk = f.cur.avail(left)
+        let k = chunk.len()
+        into.push_bytes(chunk)
+        f.cur.pos += k
+        left -= k
+    }
+}
+
+/// Escapes up to `max` bytes of a text payload into `out`; returns how many it took.
+priv fn Frame.feed(mut f: Frame, cat: Catalogue, mut esc: JEscaper, mut out: std.bytes.Bytes, max: u64) -> u64 needs { std.sys.Fs } fails { StoreError } {
+    if f.kind == FR_MEM {
+        let n = std.num.min(max, f.toks.len() - f.pos)
+        esc.feed(mut out, f.toks.view_of()[f.pos..f.pos + n])
+        f.pos += n
+        return n
+    }
+    f.cur.ensure(cat.log_reader()?, 1)?
+    let chunk = f.cur.avail(max)
+    let n = chunk.len()
+    esc.feed(mut out, chunk)
+    f.cur.pos += n
+    n
+}
+
+/// Text payloads at most this long are written whole in one unit.
+priv const AN_WHOLE_TEXT: u64 = 1_352
+
+/// The renderer of a JSON producer.
+pub struct Renderer {
+    priv w: JWriter
+    priv frames: Vec<Frame>
+    priv text_left: u64
+    priv text_key: bool
+    priv esc: JEscaper
+    priv scratch: std.bytes.Bytes
+    pub flags: RenderFlags
+    pub attempt: AttemptRef
+}
+
+/// Producer kinds.
+priv const PR_EMPTY: u8 = 0
+priv const PR_FIXED: u8 = 1
+priv const PR_JSON: u8 = 2
+priv const PR_LOGS: u8 = 3
+
+/// An answer body, produced in bounded steps. Linear: a `/logs` producer may
+/// hold its input open, so every producer is closed with `close`.
+pub linear struct Producer {
+    priv kind: u8
+    priv text: Vec<u8>
+    priv at: u64
+    priv r: Renderer
+    priv zip: ZipState
+    priv done: bool
+    priv failed: Option<Failure>
+}
+
+/// Bytes of buffers a producer holds now, by length (contracts/engine.md
+/// Working set): its fixed text, each pending frame's tokens, read block and
+/// generator lists, the renderer's scratch and escaper carry, and the
+/// archive's decoded bytes, staged input and Deflate window. Lengths, not
+/// capacities: std exposes no Vec capacity. For shs/engine_tests.blood, which
+/// checks the contract's bounds; no command needs it yet.
+priv fn producer_held_bytes(p: Producer) -> u64 {
+    let n = p.text.len() + p.r.scratch.len() + p.r.esc.carry.len()
+    let z = p.zip
+    n += z.pending.len()
+    if z.decoder is .Some(d) { n += d.staged_input() + 32_768 }
+    for f in p.r.frames {
+        n += f.toks.len() + f.cur.buf.len()
+        let g = f.gen
+        n += g.refs.len() * 16 + g.pos.len() * 4 + g.statuses.len()
+        for key in g.keys { n += key.len() + 24 }
+    }
+    n
+}
+
+/// Descriptors a producer holds now: only a `/logs` producer, while it
+/// streams a member. For shs/engine_tests.blood.
+priv fn producer_open_descriptors(p: Producer) -> u64 { if p.zip.inp.is_some() { 1 } else { 0 } }
+
+priv fn an_renderer(move frames: Vec<Frame>, move flags: RenderFlags, attempt: AttemptRef) -> Renderer {
+    // The stack's top is its last frame: the first frame to render goes last.
+    let stack: Vec<Frame> = Vec.with_capacity(frames.len())
+    let all = frames
+    while (try all.pop()).ok() is .Some(f) { stack.push(f) }
+    Renderer {
+        w: JWriter.new(), frames: stack, text_left: 0, text_key: false, esc: JEscaper.new(),
+        scratch: std.bytes.Bytes.new(), flags, attempt,
+    }
+}
+
+priv fn an_producer(kind: u8, move text: Vec<u8>, move r: Renderer) -> Producer {
+    Producer { kind, text, at: 0, r, zip: ZipState.none(), done: false, failed: .None }
+}
+
+pub fn Producer.empty() -> Producer { an_producer(PR_EMPTY, [], an_renderer([], RenderFlags.none(), AttemptRef { app: 0, attempt: 0 })) }
+
+pub fn Producer.fixed(text: [u8]) -> Producer {
+    let v: Vec<u8> = Vec.with_capacity(text.len())
+    for b in text { v.push(b) }
+    an_producer(PR_FIXED, v, an_renderer([], RenderFlags.none(), AttemptRef { app: 0, attempt: 0 }))
+}
+
+/// A JSON document from an in-memory token stream.
+pub fn Producer.json(move toks: Vec<u8>, move flags: RenderFlags) -> Producer {
+    an_producer(PR_JSON, [], an_renderer([Frame.mem(move toks)], move flags, AttemptRef { app: 0, attempt: 0 }))
+}
+
+/// A JSON document made of `frames`, rendered first to last, over one attempt's store.
+pub fn Producer.frames(move frames: Vec<Frame>, move flags: RenderFlags, attempt: AttemptRef) -> Producer {
+    an_producer(PR_JSON, [], an_renderer(move frames, move flags, attempt))
+}
+
+/// The `/logs` ZIP producer.
+pub fn Producer.logs(move z: ZipState) -> Producer {
+    let r = an_renderer([], RenderFlags.none(), AttemptRef { app: 0, attempt: 0 })
+    Producer { kind: PR_LOGS, text: [], at: 0, r, zip: z, done: false, failed: .None }
+}
+
+/// Puts a record on top of a JSON producer's stack: rendered next.
+priv fn producer_push_record(mut p: Producer, rec: RecordRef) { p.r.frames.push(Frame.rec(rec)) }
+
+pub fn Producer.failure(p: Producer) -> Option<Failure> { p.failed }
+
+/// Whether the body is complete or failed.
+pub fn Producer.is_done(p: Producer) -> bool { p.done }
+
+/// Frees the producer's buffers and closes its descriptor. Idempotent.
+pub fn Producer.release(mut p: Producer) needs { std.sys.Fs } {
+    p.text = []
+    p.r.frames = []
+    p.zip.release()
+    p.done = true
+}
+
+/// Releases the producer and gives it up.
+pub fn Producer.close(move p: Producer) needs { std.sys.Fs } {
+    p.release()
+    let Producer { zip, .. } = p
+    zip.close()
+}
+
+/// Appends at most `budget` + 8,192 bytes of the body, and at least one byte
+/// unless the body is empty, complete or failed. Returns true when the body is
+/// complete or the producer has failed.
+pub fn Producer.fill(mut p: Producer, cat: Catalogue, mut out: std.bytes.Bytes, budget: u64) -> bool needs { std.sys.Fs } {
+    if p.done { return true }
+    let want = std.num.max(budget, 1)
+    let start = out.len()
+    let finished = false
+    if p.kind == PR_EMPTY {
+        finished = true
+    } else if p.kind == PR_FIXED {
+        let n = std.num.min(want, p.text.len() - p.at)
+        out.push_bytes(p.text.view_of()[p.at..p.at + n])
+        p.at += n
+        finished = p.at >= p.text.len()
+    } else if p.kind == PR_JSON {
+        let result = try {
+            let more = true
+            while more && out.len() - start < want { more = p.r.step(cat, mut out)? }
+            !more
+        }
+        match result {
+            .Ok(fin) => finished = fin,
+            .Err(_) => {
+                p.failed = .Some(Failure { code: .InternalError })
+                finished = true
+            },
+        }
+    } else {
+        let r = try p.zip.fill(cat, mut out, want)
+        match r {
+            .Ok(fin) => finished = fin,
+            .Err(f) => {
+                p.failed = .Some(f)
+                finished = true
+            },
+        }
+    }
+    if finished {
+        p.done = true
+        p.r.frames = []
+        if p.kind == PR_LOGS { p.zip.release() }
+    }
+    finished
+}
+
+/// Renders one bounded unit. Returns false once every frame is done.
+priv fn Renderer.step(mut r: Renderer, cat: Catalogue, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { StoreError } {
+    if r.text_left > 0 {
+        let f = r.frames.pop() catch { _ => fail StoreError.Io }
+        let n = try f.feed(cat, mut r.esc, mut out, std.num.min(r.text_left, AN_WHOLE_TEXT))
+        r.frames.push(f)
+        let took = n?
+        if took == 0 { fail StoreError.Io }
+        r.text_left -= took
+        if r.text_left == 0 {
+            if r.esc.pending() { fail StoreError.Io }
+            if r.text_key { r.w.key_end(mut out) } else { r.w.text_end(mut out) }
+        }
+        return true
+    }
+    if r.frames.is_empty() { return false }
+    let f = r.frames.pop() catch { _ => fail StoreError.Io }
+    if f.kind == FR_GEN {
+        let next: Vec<Frame> = []
+        let more = try gen_next(mut f.gen, cat, r.attempt, r.flags, mut next)
+        if more is .Ok(true) { r.frames.push(f) }
+        let _ = more?
+        while (try next.pop()).ok() is .Some(x) { r.frames.push(x) }
+        return true
+    }
+    if f.kind == FR_REC && f.header {
+        let hl = try f.cur.u32(cat.log_reader()?)
+        f.header = false
+        if hl is .Ok(n) { f.cur.pos += n.to_u64() }
+        if hl.is_err() {
+            r.frames.push(f)
+            fail StoreError.Io
+        }
+    }
+    if f.at_end() { return true }
+    let extra: Vec<Frame> = []
+    let res = try r.token(mut f, cat, mut out, mut extra)
+    r.frames.push(f)
+    res?
+    while (try extra.pop()).ok() is .Some(x) { r.frames.push(x) }
+    true
+}
+
+/// Handles one token of frame `f`; frames a slot resolves to go into `extra`,
+/// first to render last.
+priv fn Renderer.token(mut r: Renderer, mut f: Frame, cat: Catalogue, mut out: std.bytes.Bytes, mut extra: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
+    let tag = f.u8(cat)?
+    if tag == TK_OBJ {
+        r.w.begin_object(mut out)
+    } else if tag == TK_END_OBJ {
+        r.w.end_object(mut out)
+    } else if tag == TK_ARR {
+        r.w.begin_array(mut out)
+    } else if tag == TK_END_ARR {
+        r.w.end_array(mut out)
+    } else if tag == TK_KEY || tag == TK_TEXT {
+        let n = f.u32(cat)?.to_u64()
+        if n <= AN_WHOLE_TEXT {
+            r.scratch.clear()
+            f.bytes(cat, n, mut r.scratch)?
+            if tag == TK_KEY { r.w.key_text(mut out, r.scratch.view_of()) } else { r.w.text(mut out, r.scratch.view_of()) }
+        } else {
+            if tag == TK_KEY { r.w.key_begin(mut out) } else { r.w.text_begin(mut out) }
+            r.text_left = n
+            r.text_key = tag == TK_KEY
+        }
+    } else if tag == TK_LONG {
+        r.w.long(mut out, f.u64(cat)?.to_i64())
+    } else if tag == TK_DOUBLE {
+        r.w.double(mut out, std.f64.from_bits(f.u64(cat)?))
+    } else if tag == TK_DATE {
+        r.w.date(mut out, f.u64(cat)?.to_i64())
+    } else if tag == TK_TRUE {
+        r.w.bool(mut out, true)
+    } else if tag == TK_FALSE {
+        r.w.bool(mut out, false)
+    } else if tag == TK_NULL {
+        r.w.null(mut out)
+    } else if tag == TK_SLOT {
+        let kind = f.u8(cat)?
+        let n = f.u32(cat)?.to_u64()
+        let param = std.bytes.Bytes.new()
+        f.bytes(cat, n, mut param)?
+        slot_resolve(kind, param.view_of(), cat, r.attempt, r.flags, mut extra)?
+    } else {
+        fail StoreError.Io
+    }
+}
+
+/// One answer: status, kind, working set and body (contracts/engine.md).
+pub linear struct Answer {
+    pub status: u16
+    pub kind: AnswerKind
+    pub working_set: WorkingSet
+    pub body: Producer
+}
+
+/// A Jersey resource's JSON.
+pub fn Answer.resource(move body: Producer, ws: WorkingSet) -> Answer {
+    Answer { status: 200, kind: .Resource, working_set: ws, body }
+}
+
+/// A Spark `text/plain` error with its exact message.
+pub fn Answer.spark_text(status: u16, msg: str) -> Answer {
+    Answer { status, kind: .SparkText, working_set: .Small, body: Producer.fixed(std.bytes.of_str(msg)) }
+}
+
+/// A Spark `text/plain` error whose message holds input text (WTF-8 written
+/// as Java's UTF-8 encoder writes it).
+pub fn Answer.spark_text_bytes(status: u16, msg: [u8]) -> Answer {
+    let out = std.bytes.Bytes.new()
+    jt_push_plain(mut out, msg)
+    Answer { status, kind: .SparkText, working_set: .Small, body: Producer.fixed(out.view_of()) }
+}
+
+/// An answer whose producer fails at once with INTERNAL_ERROR: an internal
+/// defect found while the answer was being prepared.
+pub fn Answer.internal_error() -> Answer {
+    let p = Producer.empty()
+    p.failed = .Some(Failure { code: .InternalError })
+    p.done = true
+    Answer { status: 200, kind: .Resource, working_set: .Small, body: p }
+}
+
+/// The answer when the store cannot be read while an answer is prepared.
+pub fn Answer.store_failed(e: StoreError) -> Answer {
+    let _ = e
+    Answer.internal_error()
+}
+
+pub fn Answer.jersey_not_found() -> Answer {
+    Answer { status: 404, kind: .JerseyNotFound, working_set: .Small, body: Producer.empty() }
+}
+
+pub fn Answer.server_error(e: Explanation) -> Answer {
+    Answer { status: 500, kind: .ServerError { explanation: e }, working_set: .Small, body: Producer.empty() }
+}
+
+/// Gives the answer up, closing its producer.
+pub fn Answer.close(move a: Answer) needs { std.sys.Fs } {
+    let Answer { body, .. } = a
+    body.close()
+}

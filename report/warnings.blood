@@ -6,11 +6,36 @@ namespace bloodpipe
 // needs to find the first partial-marking defect in detection order
 // (contracts/registry.md; oracle OQ-15).
 
+/// Bits of a location that hold the line; the segment ordinal sits above
+/// them (slice 002, INV-08). A segment is at most 10,000 (14 bits) and a
+/// line number below 2^49 (a 64 GiB segment holds fewer than 2^37 lines), so
+/// one u64 orders locations by segment, then line, and a single-segment
+/// input keeps segment 1 everywhere. For --strict, a location's detection
+/// key is twice it; a codec boundary detected after line L of a segment has
+/// the odd key between L's and L + 1's (`boundary_key`).
+pub const LINE_BITS: u64 = 49
+
+/// A location: segment ordinal and one-based line within it, or line 0 for
+/// a code that concerns the whole segment.
+pub fn location(segment: u64, line: u64) -> u64 { (segment << LINE_BITS) | line }
+
+pub fn location_segment(loc: u64) -> u64 { loc >> LINE_BITS }
+
+pub fn location_line(loc: u64) -> u64 { loc & ((1 << LINE_BITS) - 1) }
+
+/// The detection key of a record at `loc`.
+pub fn record_key(loc: u64) -> u64 { loc << 1 }
+
+/// The detection key of a codec boundary after line `lines` of `segment`.
+pub fn boundary_key(segment: u64, lines: u64) -> u64 { (location(segment, lines) << 1) | 1 }
+
 /// When a defect is detected.
 @derive(Copy, Eq, std.Show)
 pub enum Phase {
     /// Before any record (opening, sniffing, archive checks).
     Source
+    /// Slice 002's inventory facts, known before the first line.
+    Inventory
     /// At a record, while reading: located at its line.
     Read
     /// A quarantined legacy record, decided after the last line.
@@ -27,7 +52,8 @@ pub struct Fatal {
     pub line: u64
 }
 
-/// One warning group; the side is always "input" and the segment 1 when located.
+/// One warning group; the side is always "input". `line` is the first
+/// occurrence's location (see `location`), or none when found at end of input.
 @derive(Copy, Eq, std.Show)
 pub struct WarningGroup {
     pub code: Code
@@ -35,24 +61,26 @@ pub struct WarningGroup {
     pub count: u64
 }
 
-const N_CODES: u64 = 57
+const N_CODES: u64 = 70
 const NO_LINE: u64 = std.u64.MAX
 
 pub struct Tally {
-    priv count: [u64; 57]
-    priv first: [u64; 57]
-    priv first_read: [u64; 57]
-    priv first_quarantine: [u64; 57]
-    priv at_eof: [bool; 57]
+    priv count: [u64; 70]
+    priv first: [u64; 70]
+    priv first_read: [u64; 70]
+    priv first_quarantine: [u64; 70]
+    priv at_eof: [bool; 70]
+    priv inventory: [bool; 70]
 }
 
 pub fn Tally.new() -> Tally {
     Tally {
-        count: [0; 57],
-        first: [NO_LINE; 57],
-        first_read: [NO_LINE; 57],
-        first_quarantine: [NO_LINE; 57],
-        at_eof: [false; 57],
+        count: [0; 70],
+        first: [NO_LINE; 70],
+        first_read: [NO_LINE; 70],
+        first_quarantine: [NO_LINE; 70],
+        at_eof: [false; 70],
+        inventory: [false; 70],
     }
 }
 
@@ -62,13 +90,34 @@ pub fn Tally.add_count(mut t: Tally, code: Code, phase: Phase, line: u64, n: u64
     let i = code.order()
     t.count[i] += n
     if line < t.first[i] { t.first[i] = line }
-    if phase is .Read && line < t.first_read[i] { t.first_read[i] = line }
+    if phase is .Read && record_key(line) < t.first_read[i] { t.first_read[i] = record_key(line) }
     if phase is .Quarantine && line < t.first_quarantine[i] { t.first_quarantine[i] = line }
 }
 
 /// One occurrence of a located code at `line`.
 pub fn Tally.add(mut t: Tally, code: Code, phase: Phase, line: u64) {
     t.add_count(code, phase, line, 1)
+}
+
+/// One occurrence shown at `shown` but detected, for --strict, at the key `order`:
+/// a codec boundary is shown at its segment with a null line and detected
+/// after the segment's last complete line (slice 002, SRC-02 and the
+/// registry's detection order).
+pub fn Tally.add_at(mut t: Tally, code: Code, shown: u64, order: u64) {
+    let i = code.order()
+    t.count[i] += 1
+    if shown < t.first[i] { t.first[i] = shown }
+    if order < t.first_read[i] { t.first_read[i] = order }
+}
+
+/// One inventory fact at a segment, detected before any line (slice 002,
+/// R20): COMPACTED_SOURCE, MISSING_SEGMENT, ISOLATED_SEGMENT.
+pub fn Tally.add_inventory(mut t: Tally, code: Code, segment: u64) {
+    let i = code.order()
+    t.count[i] += 1
+    let shown = location(segment, 0)
+    if shown < t.first[i] { t.first[i] = shown }
+    t.inventory[i] = true
 }
 
 /// One occurrence of a code found at end of input, without a location.
@@ -86,6 +135,7 @@ pub fn Tally.absorb(mut t: Tally, other: Tally) {
         if other.first_read[i] < t.first_read[i] { t.first_read[i] = other.first_read[i] }
         if other.first_quarantine[i] < t.first_quarantine[i] { t.first_quarantine[i] = other.first_quarantine[i] }
         if other.at_eof[i] { t.at_eof[i] = true }
+        if other.inventory[i] { t.inventory[i] = true }
     }
 }
 
@@ -148,6 +198,11 @@ priv fn Tally.first_read_defect(t: Tally) -> Option<(u64, Code)> {
 /// registry order.
 pub fn Tally.strict_defect(t: Tally, fatal: Option<Fatal>) -> Option<Code> {
     if fatal is .Some(f) && f.phase is .Source { return .Some(f.code) }
+    // Slice 002's inventory facts, in registry order: COMPACTED_SOURCE, then
+    // MISSING_SEGMENT, then ISOLATED_SEGMENT.
+    for i in 0..N_CODES {
+        if REGISTRY[i].effect is .Partial && t.inventory[i] { return .Some(REGISTRY[i].code) }
+    }
     let read = t.first_read_defect()
     if fatal is .Some(f) && f.phase is .Read {
         if read is .Some((line, code)) && line < f.line { return .Some(code) }

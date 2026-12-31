@@ -1,0 +1,185 @@
+namespace bloodpipe
+
+// Java's Double.toString as specified since JDK 19, and as Jackson 2.21 writes
+// a double (ADR 0006 decision 2; ported from spikes/shsjson/jdouble.blood). The decimal is chosen with the Schubfach method (R. Giulietti, "The
+// Schubfach way to render doubles", 2020), written here from the paper and the
+// Javadoc specification, using integer arithmetic only:
+//
+// * Among the decimals that round to the double, take those of minimal length.
+//   When that length is 1, take those of length 1 or 2 instead. Pick the one
+//   closest to the double, and on a tie the one with an even last digit.
+// * Write it plainly when 10^-3 <= |x| < 10^7, otherwise as d.dddE[-]n, with at
+//   least one digit after the point in both forms.
+
+priv const JK_Q_MIN: i64 = -1074
+priv const JK_C_MIN: u64 = 4_503_599_627_370_496
+priv const JK_C_TINY: u64 = 3
+priv const JK_MASK_63: u64 = 0x7fff_ffff_ffff_ffff
+priv const JK_T_MASK: u64 = 0x000f_ffff_ffff_ffff
+
+/// A finite double as a decimal: f * 10^e, f > 0.
+@derive(Copy, Eq, std.Show)
+pub struct JavaDecimal {
+    pub f: u64
+    pub e: i64
+}
+
+/// What a double is, as Double.toString sees it.
+@derive(Copy, Eq, std.Show)
+pub enum JavaDoubleKind {
+    NaN
+    Infinite { negative: bool }
+    Zero { negative: bool }
+    Finite { negative: bool, d: JavaDecimal }
+}
+
+priv fn jk_flog10_pow2(q: i64) -> i64 { (q * 661_971_961_083) >> 41 }
+
+priv fn jk_flog10_three_quarters_pow2(q: i64) -> i64 { (q * 661_971_961_083 - 274_743_187_321) >> 41 }
+
+priv fn jk_flog2_pow10(e: i64) -> i64 { (e * 913_124_641_741) >> 38 }
+
+/// Round to odd of (g1 * 2^63 + g0) * cp / 2^127: the floor, with the lowest
+/// bit set when anything was discarded.
+priv fn jk_rop(g1: u64, g0: u64, cp: u64) -> u64 {
+    let x1 = std.u64.mul_hi(g0, cp)
+    let y0 = std.u64.wrapping_mul(g1, cp)
+    let y1 = std.u64.mul_hi(g1, cp)
+    let z = (y0 >> 1) + x1
+    let vbp = y1 + (z >> 63)
+    vbp | (((z & JK_MASK_63) + JK_MASK_63) >> 63)
+}
+
+/// The decimal Java selects for c * 2^q, where dk is -1 when c was scaled by 10.
+priv fn jk_to_decimal(q: i64, c: u64, dk: i64) -> JavaDecimal {
+    let out = c & 1
+    let cb = c << 2
+    let cbr = cb + 2
+    let cbl: u64 = cb - 2
+    let k: i64 = 0
+    if c != JK_C_MIN || q == JK_Q_MIN {
+        k = jk_flog10_pow2(q)
+    } else {
+        cbl = cb - 1
+        k = jk_flog10_three_quarters_pow2(q)
+    }
+    let h = (q + jk_flog2_pow10(- k) + 2).to_u64()
+    let idx = (k - POW10_K_MIN).to_u64()
+    let g1 = POW10_G1[idx]
+    let g0 = POW10_G0[idx]
+    let vb = jk_rop(g1, g0, cb << h)
+    let vbl = jk_rop(g1, g0, cbl << h)
+    let vbr = jk_rop(g1, g0, cbr << h)
+    let s = vb >> 2
+    if s >= 100 {
+        let sp10 = (s / 10) * 10
+        let tp10 = sp10 + 10
+        let upin = vbl + out <= sp10 << 2
+        let wpin = (tp10 << 2) + out <= vbr
+        if upin != wpin {
+            return JavaDecimal { f: if upin { sp10 } else { tp10 }, e: k }
+        }
+    }
+    let t = s + 1
+    let uin = vbl + out <= s << 2
+    let win = (t << 2) + out <= vbr
+    if uin != win {
+        return JavaDecimal { f: if uin { s } else { t }, e: k + dk }
+    }
+    let mid = (s + t) << 1
+    let pick_s = vb < mid || (vb == mid && (s & 1) == 0)
+    JavaDecimal { f: if pick_s { s } else { t }, e: k + dk }
+}
+
+/// Classify a double and, when finite and non-zero, find Java's decimal.
+pub fn jk_java_double(x: f64) -> JavaDoubleKind {
+    let bits = x.to_bits()
+    let negative = (bits >> 63) == 1
+    let t = bits & JK_T_MASK
+    let bq = (bits >> 52) & 0x7ff
+    if bq == 0x7ff {
+        return if t != 0 { .NaN } else { .Infinite { negative } }
+    }
+    if bq == 0 {
+        if t == 0 { return .Zero { negative } }
+        if t < JK_C_TINY {
+            return .Finite { negative, d: jk_to_decimal(JK_Q_MIN, 10 * t, -1) }
+        }
+        return .Finite { negative, d: jk_to_decimal(JK_Q_MIN, t, 0) }
+    }
+    let mq = 1075 - bq.to_i64()
+    let c = JK_C_MIN | t
+    // An integer below 2^53 is written exactly.
+    if 0 < mq && mq < 53 {
+        let sh = mq.to_u64()
+        let f = c >> sh
+        if (f << sh) == c {
+            return .Finite { negative, d: JavaDecimal { f, e: 0 } }
+        }
+    }
+    .Finite { negative, d: jk_to_decimal(- mq, c, 0) }
+}
+
+priv fn jk_push_zeros(mut out: std.bytes.Bytes, n: i64) {
+    for _ in 0..n.to_u64() { out.push_byte('0') }
+}
+
+/// Append Double.toString(x).
+pub fn jk_push_java_double(mut out: std.bytes.Bytes, x: f64) {
+    match jk_java_double(x) {
+        .NaN => out.push_str("NaN"),
+        .Infinite { negative } => out.push_str(if negative { "-Infinity" } else { "Infinity" }),
+        .Zero { negative } => out.push_str(if negative { "-0.0" } else { "0.0" }),
+        .Finite { negative, d } => {
+            if negative { out.push_byte('-') }
+            jk_push_decimal(mut out, d)
+        },
+    }
+}
+
+/// Append a double as Jackson 2.21 writes it: Double.toString, quoted when not finite.
+pub fn jk_push_double(mut out: std.bytes.Bytes, x: f64) {
+    if x.is_nan() || x.is_infinite() {
+        out.push_byte('"')
+        jk_push_java_double(mut out, x)
+        out.push_byte('"')
+    } else {
+        jk_push_java_double(mut out, x)
+    }
+}
+
+priv fn jk_push_decimal(mut out: std.bytes.Bytes, d: JavaDecimal) {
+    let f = d.f
+    let e = d.e
+    while f % 10 == 0 {
+        f = f / 10
+        e += 1
+    }
+    let ds: str = ""
+    std.text.push_u64(mut ds, f)
+    let n = ds.len().to_i64()
+    // The value is 0.ds * 10^big_e.
+    let big_e = e + n
+    if 0 < big_e && big_e <= 7 {
+        if n <= big_e {
+            out.push_str(ds)
+            jk_push_zeros(mut out, big_e - n)
+            out.push_str(".0")
+        } else {
+            let cut = big_e.to_u64()
+            out.push_str(ds[..cut])
+            out.push_byte('.')
+            out.push_str(ds[cut..])
+        }
+    } else if -3 < big_e && big_e <= 0 {
+        out.push_str("0.")
+        jk_push_zeros(mut out, - big_e)
+        out.push_str(ds)
+    } else {
+        out.push_str(ds[..1])
+        out.push_byte('.')
+        if n > 1 { out.push_str(ds[1..]) } else { out.push_byte('0') }
+        out.push_byte('E')
+        out.push_i64(big_e - 1)
+    }
+}

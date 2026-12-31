@@ -1,0 +1,32 @@
+{
+  "vector": "lz4-checksum",
+  "events": "events.lz4",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec COD-04 and COD-06: an LZ4 checksum mismatch after useful events is CORRUPT_STREAM_DATA; the block is not replayed."
+  ],
+  "hand_derived": [
+    "Block 1 holds lines 1 to 21 with its XXHash32; block 2 holds line 22 with a wrong checksum.",
+    "missing-app-end's values; --strict gives CORRUPT_STREAM_DATA."
+  ],
+  "same_as": "missing-app-end",
+  "set": {
+    "warnings": [
+      {
+        "code": "CORRUPT_STREAM_DATA",
+        "side": "input",
+        "segment": 1,
+        "line": null,
+        "count": 1
+      },
+      {
+        "code": "MISSING_APPLICATION_END",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "CORRUPT_STREAM_DATA"
+}

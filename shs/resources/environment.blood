@@ -1,0 +1,13 @@
+namespace bloodpipe
+
+// The environment (API-03, API-08): the record the listener wrote at the end
+// of input, with properties sorted and redacted, and the resource profiles.
+
+/// Without an environment update the store has no ApplicationEnvironmentInfo:
+/// its NoSuchElementException reaches BaseAppResource.withUI, which answers
+/// `no such app: KEY`.
+pub fn environment_answer(cat: Catalogue, at: AttemptRef, app_key: str) -> Answer needs { std.sys.Fs } {
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let .Some(rec) = s.lookup(StoreKey.ints(SK_ENV, 0, 0)) else { return Answer.spark_text(404, "no such app: ${app_key}") }
+    Answer.resource(Producer.frames([Frame.rec(rec)], RenderFlags.none(), at), .Small)
+}

@@ -1,0 +1,354 @@
+namespace bloodpipe
+
+// `taskList`, `taskSummary` and the `tasks` map of stage details (API-03,
+// API-09), from AppStatusStore.taskList, taskSummary and newStageData at
+// Spark 4.1.4. Orders that depend on the request are built when the answer is
+// created, from the binary headers of the task records, within
+// `ShsLimits.max_producer_working_bytes`; the records themselves are rendered
+// later, one at a time.
+
+/// Reads the binary header of a record written with one (after its u32 length).
+pub fn rec_header(cat: Catalogue, rec: RecordRef, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
+    let log = cat.log_reader()?
+    log.read_at(rec.offset, 4, mut into)?
+    let n = tk_read_u32(into.view_of(), 0).to_u64()
+    log.read_at(rec.offset + 4, n, mut into)?
+}
+
+/// A task record's header.
+pub fn task_header(cat: Catalogue, rec: RecordRef, mut buf: std.bytes.Bytes) -> TaskHeader needs { std.sys.Fs } fails { StoreError } {
+    let log = cat.log_reader()?
+    log.read_at(rec.offset, std.num.min(rec.length.to_u64(), 4 + TASK_HEAD_MAX), mut buf)?
+    let n = tk_read_u32(buf.view_of(), 0).to_u64()
+    if 4 + n > buf.len() { fail StoreError.Io }
+    TaskHeader.decode(buf.view_of()[4..4 + n])
+}
+
+/// Whether a task's status is one of `statuses` (TS_* codes); every status
+/// when `statuses` is empty.
+pub fn task_status_matches(status: u8, statuses: [u8]) -> bool {
+    if statuses.is_empty() { return true }
+    for s in statuses {
+        if s == status { return true }
+    }
+    false
+}
+
+/// Positions of a stage attempt's tasks (in its task-ID order) for
+/// `taskList`: sorted by ID or by executor run time, filtered by status, then
+/// `offset` and `length` applied (KVUtils.viewToSeq).
+pub fn task_list_positions(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, offset: i64, length: i64, sort_by: u8, statuses: [u8]) -> Vec<u32> needs { std.sys.Fs } fails { StoreError } {
+    let entries = s.tasks.view(stage)
+    let n = entries.len()
+    let from: u64 = if offset < 0 { 0 } else { offset.to_u64() }
+    let until: u64 = if length <= 0 { from } else if length.to_u64() > n { from + n } else { from + length.to_u64() }
+    let out: Vec<u32> = []
+    if from >= until { return out }
+    let buf = std.bytes.Bytes.new()
+    if sort_by == SORT_ID && statuses.is_empty() {
+        let k = from
+        while k < until && k < n {
+            out.push(k.to_u32())
+            k += 1
+        }
+        return out
+    }
+    let order: Vec<u32> = []
+    if sort_by == SORT_ID {
+        for i in 0..n { order.push(i.to_u32()) }
+    } else {
+        // The executor run time index: (value, task ID), ties by task ID.
+        let keyed: Vec<(i64, u64)> = Vec.with_capacity(n)
+        for i in 0..n {
+            let h = task_header(cat, s.tasks.at(entries, i).rec, mut buf)?
+            keyed.push((h.m[TM_EXECUTOR_RUN_TIME], i))
+        }
+        keyed.sort()
+        if sort_by == SORT_DECREASING_RUNTIME { keyed.reverse() }
+        for e in keyed { order.push(e.1.to_u32()) }
+    }
+    let seen: u64 = 0
+    for p in order {
+        if seen >= until { break }
+        if !statuses.is_empty() {
+            let h = task_header(cat, s.tasks.at(entries, p.to_u64()).rec, mut buf)?
+            if !task_status_matches(h.status, statuses) { continue }
+        }
+        if seen >= from { out.push(p) }
+        seen += 1
+    }
+    out
+}
+
+/// `taskList`: the stage attempt's tasks, as an array.
+pub fn task_list_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+    let stage = ShsStageKey { id: rt.a, attempt: rt.b }
+    if rt.sort_by == SORT_ID {
+        // Task-ID order: walk the stage's entries, filtering and counting as
+        // KVUtils.viewToSeq does, holding no position list.
+        let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+        let n = s.tasks.stage_len(stage)
+        let skip: u64 = if rt.offset < 0 { 0 } else { rt.offset.to_u64() }
+        let take: u64 = if rt.length <= 0 { 0 } else { rt.length.to_u64() }
+        let frames: Vec<Frame> = []
+        frames.push(Frame.mem(tk_open_array()))
+        frames.push(Frame.gen(Gen.walk_tasks(stage, n, rt.task_status.clone(), skip, take)))
+        frames.push(Frame.mem(tk_close_array()))
+        return Answer.resource(Producer.frames(frames, RenderFlags.none(), at), .Small)
+    }
+    let r = try {
+        let s = cat.store(at)?
+        task_list_positions(cat, s, stage, rt.offset, rt.length, rt.sort_by, rt.task_status.view_of())?
+    }
+    let ws: WorkingSet = if rt.sort_by == SORT_ID { .Small } else { .Large }
+    match r {
+        .Ok(pos) => {
+            let frames: Vec<Frame> = []
+            frames.push(Frame.mem(tk_open_array()))
+            frames.push(Frame.gen(Gen.of_tasks(GEN_TASKS, stage, pos)))
+            frames.push(Frame.mem(tk_close_array()))
+            Answer.resource(Producer.frames(frames, RenderFlags.none(), at), ws)
+        },
+        .Err(_) => Answer.internal_error(),
+    }
+}
+
+/// The frames of a stage's `tasks` member: the tasks by ID descending,
+/// filtered by status, put into an immutable Map keyed by task ID.
+pub fn stage_task_map_frames(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, statuses: [u8], mut out: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
+    if statuses.is_empty() {
+        // The whole map: its order was fixed at load.
+        out.push(Frame.mem(rd_toks_of { t =>
+            t.key("tasks")
+            t.begin_object()
+        }))
+        out.push(Frame.gen(Gen.map_order(stage, s.tasks.map_order(stage).len())))
+        out.push(Frame.mem(rd_toks_of { t => t.end_object() }))
+        return
+    }
+    let entries = s.tasks.view(stage)
+    let n = entries.len()
+    let buf = std.bytes.Bytes.new()
+    let chosen: Vec<u32> = []
+    let hashes: Vec<u32> = []
+    let i = n
+    while i > 0 {
+        i -= 1
+        if !statuses.is_empty() {
+            let h = task_header(cat, s.tasks.at(entries, i).rec, mut buf)?
+            if !task_status_matches(h.status, statuses) { continue }
+        }
+        chosen.push(i.to_u32())
+        hashes.push(sc_long_hash(s.tasks.at(entries, i).task_id))
+    }
+    let pos: Vec<u32> = Vec.with_capacity(chosen.len())
+    for k in sc_immutable_map_order(hashes) { pos.push(chosen[k]) }
+    out.push(Frame.mem(rd_toks_of { t =>
+        t.key("tasks")
+        t.begin_object()
+    }))
+    out.push(Frame.gen(Gen.of_tasks(GEN_TASK_MAP, stage, pos)))
+    out.push(Frame.mem(rd_toks_of { t => t.end_object() }))
+}
+
+// ---------------------------------------------------------------- taskSummary
+
+/// The value sources of TaskMetricDistributions, in the order Jackson writes
+/// them: an index into the stored metrics, or one of the derived values.
+priv const TV_DURATION: u8 = 100
+priv const TV_GETTING_RESULT: u8 = 101
+priv const TV_SCHEDULER_DELAY: u8 = 102
+priv const TV_SHUFFLE_TOTAL_READS: u8 = 103
+priv const TV_SHUFFLE_TOTAL_BLOCKS: u8 = 104
+
+priv const TV_SOURCES: [u8; 38] = [
+    100, 0, 1, 2, 3, 4, 5, 6, 101, 102, 9, 7, 8,
+    10, 11,
+    12, 13,
+    103, 20, 14, 15, 16, 17, 18, 104, 29,
+    21, 22, 23, 24, 25, 26, 27, 28, 30,
+    31, 33, 32,
+]
+
+priv const TV_NAMES: [str; 38] = [
+    "duration", "executorDeserializeTime", "executorDeserializeCpuTime", "executorRunTime", "executorCpuTime",
+    "resultSize", "jvmGcTime", "resultSerializationTime", "gettingResultTime", "schedulerDelay",
+    "peakExecutionMemory", "memoryBytesSpilled", "diskBytesSpilled",
+    "bytesRead", "recordsRead",
+    "bytesWritten", "recordsWritten",
+    "readBytes", "readRecords", "remoteBlocksFetched", "localBlocksFetched", "fetchWaitTime", "remoteBytesRead",
+    "remoteBytesReadToDisk", "totalBlocksFetched", "remoteReqsDuration",
+    "corruptMergedBlockChunks", "mergedFetchFallbackCount", "remoteMergedBlocksFetched", "localMergedBlocksFetched",
+    "remoteMergedChunksFetched", "localMergedChunksFetched", "remoteMergedBytesRead", "localMergedBytesRead",
+    "remoteMergedReqsDuration",
+    "writeBytes", "writeRecords", "writeTime",
+]
+
+/// TaskDataWrapper.getMetricValue.
+priv fn tv_metric_value(h: TaskHeader, v: i64) -> i64 fails { ShsOverflow } {
+    if h.status == TS_SUCCESS { return v }
+    let x = ck_add(v, 1)?
+    if x < 0 { ck_sub(0, x)? } else { x }
+}
+
+/// The index value of one summary source for one task: the stored field, or
+/// TaskDataWrapper's derived getter (-1 without metrics).
+pub fn task_summary_value(h: TaskHeader, source: u8, now: i64) -> i64 fails { ShsOverflow } {
+    if source == TV_DURATION { return h.duration }
+    if source < TM_COUNT.to_u8() { return h.m[source.to_u64()] }
+    if !h.has_metrics { return -1 }
+    if source == TV_GETTING_RESULT { return getting_result_time(h.launch, h.fetch, h.duration, now)? }
+    if source == TV_SCHEDULER_DELAY {
+        let deser = tv_metric_value(h, h.m[TM_EXECUTOR_DESERIALIZE_TIME])?
+        let ser = tv_metric_value(h, h.m[TM_RESULT_SERIALIZATION_TIME])?
+        let run = tv_metric_value(h, h.m[TM_EXECUTOR_RUN_TIME])?
+        let grt = getting_result_time(h.launch, h.fetch, h.duration, now)?
+        let v = ck_sub(ck_sub(ck_sub(ck_sub(h.duration, run)?, deser)?, ser)?, grt)?
+        return if v < 0 { 0 } else { v }
+    }
+    if source == TV_SHUFFLE_TOTAL_READS { return ck_add(h.m[TM_SHUFFLE_LOCAL_BYTES_READ], h.m[TM_SHUFFLE_REMOTE_BYTES_READ])? }
+    ck_add(h.m[TM_SHUFFLE_LOCAL_BLOCKS_FETCHED], h.m[TM_SHUFFLE_REMOTE_BLOCKS_FETCHED])?
+}
+
+/// `math.min((q * count).toLong, count - 1)` for a non-empty sample: Java's
+/// saturating double-to-long conversion, NaN as 0. A negative index throws in
+/// the History Server; Bloodpipe clamps it to 0.
+pub fn quantile_index(q: f64, count: u64) -> u64 {
+    let raw = q * count.to_f64()
+    let i: i64 = if raw.is_nan() { 0 } else if raw >= 9.2e18 { std.i64.MAX } else if raw <= -9.2e18 { std.i64.MIN } else { raw.to_i64() }
+    let c = count.to_i64() - 1
+    let idx = if i < c { i } else { c }
+    if idx < 0 { 0 } else { idx.to_u64() }
+}
+
+/// A sample value as the History Server writes it: Java's `(double)` cast.
+pub fn distribution_value(v: i64) -> f64 { v.to_f64() }
+
+/// TaskMetricDistributions for a stage attempt, or None when no task has a
+/// non-negative executor run time (AppStatusStore.taskSummary).
+pub fn task_summary_toks(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, quantiles: [f64], budget: u64) -> Option<TokBuf> needs { std.sys.Fs } fails { StoreError } {
+    let entries = s.tasks.view(stage)
+    let n = entries.len()
+    let buf = std.bytes.Bytes.new()
+    let count: u64 = 0
+    for i in 0..n {
+        let h = task_header(cat, s.tasks.at(entries, i).rec, mut buf)?
+        if h.m[TM_EXECUTOR_RUN_TIME] >= 0 { count += 1 }
+    }
+    if count == 0 { return .None }
+    let indices: Vec<u64> = []
+    for q in quantiles {
+        indices.push(quantile_index(q, count))
+    }
+    // One pass over the headers per group of sources, each source's sample
+    // held as n values, so a group stays within `budget`.
+    let per_pass = std.num.max(1, budget / std.num.max(1, 8 * n))
+    let results: Vec<Vec<f64>> = []
+    let k: u64 = 0
+    while k < TV_SOURCES.len() {
+        let end = std.num.min(TV_SOURCES.len(), k + per_pass)
+        let samples: Vec<Vec<i64>> = []
+        for _ in k..end { samples.push([]) }
+        for i in 0..n {
+            let h = task_header(cat, s.tasks.at(entries, i).rec, mut buf)?
+            for j in k..end {
+                let v = task_summary_value(h, TV_SOURCES[j], s.now) catch { _ => fail StoreError.Io }
+                if v >= 0 { samples[j - k].push(v) }
+            }
+        }
+        for j in 0..samples.len() {
+            samples[j].sort()
+            let row: Vec<f64> = []
+            for idx in indices {
+                row.push(if idx < samples[j].len() { distribution_value(samples[j][idx]) } else { std.f64.NAN })
+            }
+            results.push(row)
+        }
+        k = end
+    }
+    let t = TokBuf.new()
+    t.begin_object()
+    t.key("quantiles")
+    tv_doubles(mut t, quantiles)
+    for j in 0..13 {
+        t.key(TV_NAMES[j])
+        tv_doubles(mut t, results[j].view_of())
+    }
+    tv_group(mut t, "inputMetrics", results.view_of(), 13, 15)
+    tv_group(mut t, "outputMetrics", results.view_of(), 15, 17)
+    t.key("shuffleReadMetrics")
+    t.begin_object()
+    for j in 17..26 {
+        t.key(TV_NAMES[j])
+        tv_doubles(mut t, results[j].view_of())
+    }
+    tv_group(mut t, "shufflePushReadMetricsDist", results.view_of(), 26, 35)
+    t.end_object()
+    tv_group(mut t, "shuffleWriteMetrics", results.view_of(), 35, 38)
+    t.end_object()
+    .Some(t)
+}
+
+priv fn tv_group(mut t: TokBuf, name: str, results: [Vec<f64>], from: u64, to: u64) {
+    t.key(name)
+    t.begin_object()
+    for j in from..to {
+        t.key(TV_NAMES[j])
+        tv_doubles(mut t, results[j].view_of())
+    }
+    t.end_object()
+}
+
+pub fn tv_doubles(mut t: TokBuf, v: [f64]) {
+    t.begin_array()
+    for x in v { t.double(x) }
+    t.end_array()
+}
+
+/// `taskSummary`.
+pub fn task_summary_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+    let parsed = parse_quantiles(rt.quantiles)
+    let qs = match parsed {
+        .Ok(q) => q,
+        .Err(msg) => return Answer.spark_text(400, msg),
+    }
+    let sorted = qs.clone()
+    sorted.sort_by { a, b => java_double_compare(a, b) }
+    let stage = ShsStageKey { id: rt.a, attempt: rt.b }
+    let r = try {
+        let s = cat.store(at)?
+        task_summary_toks(cat, s, stage, sorted.view_of(), cat.limits.max_producer_working_bytes)?
+    }
+    match move r {
+        .Ok(.Some(t)) => Answer.resource(Producer.json(t.into_vec(), RenderFlags.none()), .Large),
+        .Ok(.None) => Answer.spark_text(404, "No tasks reported metrics for ${rt.a} / ${rt.b} yet."),
+        .Err(_) => Answer.internal_error(),
+    }
+}
+
+/// Double.compare, the order of `Array[Double].sorted`: -0.0 before 0.0, NaN last.
+pub fn java_double_compare(a: f64, b: f64) -> Ordering {
+    if a < b { return .Less }
+    if a > b { return .Greater }
+    let ab = jd_sortable_bits(a)
+    let bb = jd_sortable_bits(b)
+    ab.cmp(bb)
+}
+
+/// Double.doubleToLongBits as a signed value (NaN canonicalised).
+priv fn jd_sortable_bits(x: f64) -> i64 {
+    if x.is_nan() { return 0x7ff8000000000000 }
+    std.f64.to_bits(x).to_i64()
+}
+
+/// Tokens that open or close an array, as frames.
+pub fn tk_open_array() -> Vec<u8> { rd_toks_of { t => t.begin_array() } }
+
+pub fn tk_close_array() -> Vec<u8> { rd_toks_of { t => t.end_array() } }
+
+/// Builds a token stream.
+pub fn rd_toks_of(f: (mut TokBuf) -> ()) -> Vec<u8> {
+    let t = TokBuf.new()
+    f(mut t)
+    t.into_vec()
+}

@@ -181,7 +181,7 @@ test "lowered ZIP ceilings end the run with RESOURCE_LIMIT, exit 6 and no scratc
                 Limits { max_decoded_bytes: 100, ..Limits.brief() },
             ]
             for limits in cases {
-                let r = run(["analyse", "--json", "oracle/vectors/zip-macos/events.zip"], limits)
+                let r = run(["analyse", "--json", "oracle/vectors/zip-macos-set/events.zip"], limits)
                 assert r.code == 6
                 assert r.out == error_envelope(.ResourceLimit)
                 assert scratch_dirs(t.path())? == 0
@@ -198,7 +198,7 @@ test "a signal during line reading stops the read with INTERRUPTED" {
                 std.sys.Signals.Test.inject(sig)
                 let i = reading_open(BASELINE_B, Limits.brief(), .Some(opened)) catch { _ => fail NotFound {} }
                 let s = try i.select()
-                let r = try i.lines({ _, _ => {} })
+                let r = try lines_of(mut i, { _, _ => {} })
                 i.close()
                 assert s.is_ok()
                 assert r is .Err(OpenError { code: .Interrupted })
@@ -338,6 +338,35 @@ test "SIGINT or SIGTERM during either side exits 130 with no stdout document and
                         assert scratch_dirs(t.path())? == 0
                     }
                 }
+            }
+        }
+    }
+}
+
+// Slice 002 (task T071; spec SO-13): a signal arriving while one segment's
+// lines are being read stops a multi-segment read at the layer's next poll,
+// for plain segments and for Zstandard segments being decoded.
+test "a signal during a multi-segment read, plain or Zstandard, stops it with INTERRUPTED" {
+    provide { std.sys.Host } {
+        provide { std.sys.Signals.Test } {
+            for path in ["oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", "fixtures/spark/4.1.4/zstd-rolling/events/eventlog_v2_local-1798569004930"] {
+                let opened = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                let i = reading_open(path, Limits.brief(), .Some(opened)) catch { _ => fail NotFound {} }
+                let s = try i.select()
+                let first_segment_lines: u64 = 0
+                let later_segment_lines: u64 = 0
+                let injected = false
+                let r = try lines_of(mut i, { item, _ =>
+                    if item.segment == 1 { first_segment_lines += 1 } else { later_segment_lines += 1 }
+                    if !injected {
+                        std.sys.Signals.Test.inject(.Term)
+                        injected = true
+                    }
+                })
+                i.close()
+                assert s.is_ok()
+                assert r is .Err(OpenError { code: .Interrupted })
+                assert first_segment_lines > 0 && later_segment_lines == 0
             }
         }
     }

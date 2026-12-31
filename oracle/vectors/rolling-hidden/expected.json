@@ -1,0 +1,14 @@
+{
+  "vector": "rolling-hidden",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec INV-03: entries whose names start with . (Hadoop checksum sidecars, .DS_Store) are ignored."
+  ],
+  "hand_derived": [
+    "events_1_ (all of B), appstatus_, .events_1_....crc and .DS_Store.",
+    "Every value is B's."
+  ],
+  "same_as": "baseline-b",
+  "set": {}
+}

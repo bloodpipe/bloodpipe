@@ -1,0 +1,168 @@
+namespace bloodpipe
+
+// JWriter: Jackson's DefaultPrettyPrinter layout in bounded steps (ADR 0006
+// decisions 1 and 5; API-03). Oracle: the JVM's probes in
+// tests/.out/gt/probes.txt (tests/jvm/run.sh), copied here.
+
+/// The nested probe document of GroundTruth.probes, written with the writer.
+priv fn probe_ops() -> Vec<u8> {
+    // 0 begin_object, 1 end_object, 2 begin_array, 3 end_array, 4 key k,
+    // 5 key o, 6 key deep, 7 key x, 8 long 1, 9 long 2, 10 str s
+    let one: Vec<u8> = [0, 4, 2, 2, 8, 9, 3, 2, 3, 0, 1, 3, 5, 0, 6, 2, 0, 7, 8, 1, 10, 3, 1, 1]
+    let doc: Vec<u8> = [2]
+    for x in one { doc.push(x) }
+    doc.push(2)
+    for x in one { doc.push(x) }
+    doc.push(3)
+    doc.push(3)
+    doc
+}
+
+priv fn apply_op(mut w: JWriter, mut out: std.bytes.Bytes, op: u8) {
+    match op {
+        0 => w.begin_object(mut out),
+        1 => w.end_object(mut out),
+        2 => w.begin_array(mut out),
+        3 => w.end_array(mut out),
+        4 => jw_key(mut w, mut out, "k"),
+        5 => jw_key(mut w, mut out, "o"),
+        6 => jw_key(mut w, mut out, "deep"),
+        7 => jw_key(mut w, mut out, "x"),
+        8 => w.long(mut out, 1),
+        9 => w.long(mut out, 2),
+        _ => w.text(mut out, std.bytes.of_str("s")),
+    }
+}
+
+/// Writes the ops, draining `out` into the result whenever it holds `budget` bytes.
+priv fn render_ops(ops: [u8], budget: u64) -> str {
+    let w = JWriter.new()
+    let all = std.bytes.Bytes.new()
+    let out = std.bytes.Bytes.new()
+    for op in ops {
+        apply_op(mut w, mut out, op)
+        if out.len() >= budget {
+            all.push_bytes(out.view_of())
+            out.clear()
+        }
+    }
+    all.push_bytes(out.view_of())
+    std.text.from_utf8_lossy(all.view_of())
+}
+
+priv const NESTED: str = "[ {\n  \"k\" : [ [ 1, 2 ], [ ], { } ],\n  \"o\" : {\n    \"deep\" : [ {\n      \"x\" : 1\n    }, \"s\" ]\n  }\n}, [ {\n  \"k\" : [ [ 1, 2 ], [ ], { } ],\n  \"o\" : {\n    \"deep\" : [ {\n      \"x\" : 1\n    }, \"s\" ]\n  }\n} ] ]"
+
+test "writer: the JVM's nested probe document, byte for byte" {
+    assert render_ops(probe_ops(), 1 << 30) == NESTED
+}
+
+test "writer: draining at 1 byte, 7 bytes and 64 KiB gives the same bytes" {
+    let ops = probe_ops()
+    assert render_ops(ops, 1) == NESTED
+    assert render_ops(ops, 7) == NESTED
+    assert render_ops(ops, 65_536) == NESTED
+}
+
+test "writer: empty object and array, and no final newline" {
+    let w = JWriter.new()
+    let out = std.bytes.Bytes.new()
+    w.begin_object(mut out)
+    jw_key(mut w, mut out, "e")
+    w.begin_object(mut out)
+    w.end_object(mut out)
+    jw_key(mut w, mut out, "a")
+    w.begin_array(mut out)
+    w.end_array(mut out)
+    w.end_object(mut out)
+    assert out.view_of() == std.bytes.of_str("{\n  \"e\" : { },\n  \"a\" : [ ]\n}")
+}
+
+test "writer: null only as an array element; doubles, dates and booleans" {
+    let w = JWriter.new()
+    let out = std.bytes.Bytes.new()
+    w.begin_array(mut out)
+    w.long(mut out, 1)
+    w.null(mut out)
+    w.double(mut out, 0.5)
+    w.double(mut out, std.f64.from_bits(0x7ff8_0000_0000_0000))
+    w.date(mut out, 1_798_613_091_857)
+    w.bool(mut out, true)
+    w.text(mut out, std.bytes.of_str("a"))
+    w.end_array(mut out)
+    assert out.view_of() == std.bytes.of_str("[ 1, null, 0.5, \"NaN\", \"2026-12-30T06:44:51.857GMT\", true, \"a\" ]")
+}
+
+test "writer: a 1 MiB string of control characters is written in bounded steps" {
+    let text = std.bytes.Bytes.with_capacity(1 << 20)
+    for i in 0u64..(1 << 20) { text.push_byte((i % 0x20).to_u8()) }
+    let w = JWriter.new()
+    let all = std.bytes.Bytes.new()
+    w.begin_object(mut all)
+    jw_key(mut w, mut all, "t")
+    let cur = jtc_new()
+    let steps: u64 = 0
+    let budget: u64 = 1
+    loop {
+        let out = std.bytes.Bytes.new()
+        let done = false
+        while out.len() < budget {
+            if jw_text_piece(mut w, mut out, text.view_of(), mut cur) {
+                done = true
+                break
+            }
+        }
+        // Each step appends at most budget + 8,192 bytes.
+        assert out.len() <= budget + JK_PENDING_MAX
+        all.push_bytes(out.view_of())
+        steps += 1
+        if done { break }
+    }
+    w.end_object(mut all)
+    assert steps > 700
+    // Compare with the whole text escaped in one call.
+    let w2 = JWriter.new()
+    let one = std.bytes.Bytes.new()
+    w2.begin_object(mut one)
+    jw_key(mut w2, mut one, "t")
+    w2.text(mut one, text.view_of())
+    w2.end_object(mut one)
+    assert all.view_of() == one.view_of()
+    // Every control byte escapes to six bytes except the five short escapes,
+    // which take two: 27 of every 32 bytes become six.
+    assert one.len() == 10 + 2 + ((1 << 20) / 32) * (27 * 6 + 5 * 2) + 2
+}
+
+test "writer: a piece never holds more than 8,192 bytes, whatever the characters" {
+    let text = std.bytes.Bytes.new()
+    for _ in 0u64..20_000 { text.push_str("\u{1f600}\u{1}") }
+    let w = JWriter.new()
+    let cur = jtc_new()
+    let total: u64 = 0
+    loop {
+        let out = std.bytes.Bytes.new()
+        let done = jw_text_piece(mut w, mut out, text.view_of(), mut cur)
+        assert out.len() <= JK_PENDING_MAX
+        total += out.len()
+        if done { break }
+    }
+    assert total == 2 + 20_000 * (12 + 6)
+}
+
+test "writer: an escaper fed in arbitrary chunks splits no character" {
+    let text = std.bytes.of_str("a\u{1f600}\u{e9}\u{2028}b\u{1}")
+    let whole = std.bytes.Bytes.new()
+    jk_push_text(mut whole, text)
+    for cut in 1u64..6 {
+        let out = std.bytes.Bytes.new()
+        out.push_byte('"')
+        let e = JEscaper.new()
+        let at: u64 = 0
+        while at < text.len() {
+            let end = std.num.min(at + cut, text.len())
+            e.feed(mut out, text[at..end])
+            at = end
+        }
+        out.push_byte('"')
+        assert out.view_of() == whole.view_of()
+    }
+}

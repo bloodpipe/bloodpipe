@@ -1,0 +1,88 @@
+namespace bloodpipe
+
+// JsonProtocol decoding (task T037; API-04, API-11; research R5, R6, R20).
+// Oracle: hand derivation from JsonProtocol.scala at v4.1.4, recorded per
+// case in the comments.
+
+priv const DT_STOP: u8 = 1
+priv const DT_OVERFLOW: u8 = 2
+priv const DT_BAD: u8 = 3
+
+/// Decodes one line: the event, or why it stopped.
+priv fn dt(line: str) -> Result<Option<ShsEvent>, u8> {
+    let d = JDoc.parse(std.bytes.of_str(line)) catch { _ => return .Err(DT_BAD) }
+    let r = decode_event(d) catch {
+        ShsStop { .. } => return .Err(DT_STOP),
+        ShsOverflow { .. } => return .Err(DT_OVERFLOW),
+    }
+    .Ok(r)
+}
+
+/// The stop reason of a line, or 0 when it decodes.
+priv fn dt_err(line: str) -> u8 {
+    match dt(line) {
+        .Ok(_) => 0,
+        .Err(c) => c,
+    }
+}
+
+test "an application start with its optional fields absent" {
+    // applicationStartFromJson: App ID, App Attempt ID, Driver Logs and Driver
+    // Attributes are optional; App Name, Timestamp and User are required.
+    let r = dt(r#"{"Event":"SparkListenerApplicationStart","App Name":"n","Timestamp":5,"User":"u"}"#)
+    let .Ok(.Some(.AppStart { name, id, time, user, attempt, .. })) = r else { assert false; return }
+    assert name == .Some(JText.from_str("n"))
+    assert id.is_none() && attempt.is_none()
+    assert time == 5
+    assert user == .Some(JText.from_str("u"))
+    assert dt_err(r#"{"Event":"SparkListenerApplicationStart","App Name":"n","User":"u"}"#) == DT_STOP
+}
+
+test "a task end without Task Metrics, and the default attempts" {
+    // taskEndFromJson: Stage Attempt ID defaults to 0; Task Metrics absent
+    // gives TaskMetrics.empty, all zero, but hasMetrics follows the reason.
+    let line = r#"{"Event":"SparkListenerTaskEnd","Stage ID":3,"Task Type":"ResultTask","Task End Reason":{"Reason":"Success"},"Task Info":{"Task ID":9,"Index":1,"Launch Time":10,"Executor ID":"1","Host":"h","Locality":"PROCESS_LOCAL","Speculative":false,"Getting Result Time":0,"Finish Time":20,"Failed":false,"Killed":false,"Accumulables":[]}}"#
+    let .Ok(.Some(.TaskEnd { sid, att, info, tm, .. })) = dt(line) else { assert false; return }
+    assert sid == 3 && att == 0
+    assert info.task_id == 9
+    // Attempt defaults to 1 and Partition ID to -1 when absent.
+    assert info.attempt == 1
+    assert info.partition_id == -1
+    assert tm.len() == TM_COUNT
+}
+
+test "a missing required field stops at that line; an unknown Event is skipped" {
+    assert dt_err(r#"{"Event":"SparkListenerJobEnd","Completion Time":1,"Job Result":{"Result":"JobSucceeded"}}"#) == DT_STOP
+    assert dt_err(r#"{"Event":"org.example.MyEvent","x":1}"#) == 0
+    assert dt(r#"{"Event":"org.example.MyEvent","x":1}"#) is .Ok(.None)
+    assert dt_err(r#"{"x":1}"#) == DT_STOP
+}
+
+test "numbers in the forms JsonProtocol coerces, and the lossy ones refused" {
+    // extractLong: an integral double such as 1.0 or 1e3 converts; a fraction
+    // or a value above 2^63 - 1 is lossy and refused.
+    let .Ok(.Some(.AppEnd { time })) = dt(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":1e3}"#) else { assert false; return }
+    assert time == 1_000
+    let .Ok(.Some(.AppEnd { time: t2 })) = dt(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":1.0}"#) else { assert false; return }
+    assert t2 == 1
+    assert dt_err(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":1.5}"#) == DT_OVERFLOW
+    assert dt_err(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":9223372036854775808}"#) == DT_OVERFLOW
+}
+
+test "text keeps a lone surrogate as WTF-8" {
+    let .Ok(.Some(.AppStart { name, .. })) = dt(r#"{"Event":"SparkListenerApplicationStart","App Name":"a\uD800b","Timestamp":1,"User":"u"}"#) else { assert false; return }
+    let .Some(n) = name else { assert false; return }
+    assert n.view() == [0x61, 0xED, 0xA0, 0x80, 0x62]
+}
+
+test "every Task End Reason variant decodes" {
+    for reason in [r#"{"Reason":"Success"}"#, r#"{"Reason":"Resubmitted"}"#, r#"{"Reason":"TaskResultLost"}"#,
+        r#"{"Reason":"TaskKilled","Kill Reason":"k"}"#, r#"{"Reason":"TaskCommitDenied","Job ID":1,"Partition ID":2,"Attempt Number":3}"#,
+        r#"{"Reason":"ExecutorLostFailure","Executor ID":"1","Exit Caused By App":true,"Loss Reason":"x"}"#,
+        r#"{"Reason":"FetchFailed","Block Manager Address":{"Executor ID":"1","Host":"h","Port":1},"Shuffle ID":1,"Map ID":2,"Map Index":3,"Reduce ID":4,"Message":"m"}"#,
+        r#"{"Reason":"ExceptionFailure","Class Name":"C","Description":"d","Stack Trace":[],"Full Stack Trace":"f","Accumulator Updates":[]}"#,
+        r#"{"Reason":"UnknownReason"}"#] {
+        let line = "{\"Event\":\"SparkListenerTaskEnd\",\"Stage ID\":0,\"Stage Attempt ID\":0,\"Task Type\":\"ResultTask\",\"Task End Reason\":${reason},\"Task Info\":{\"Task ID\":1,\"Index\":0,\"Attempt\":0,\"Launch Time\":1,\"Executor ID\":\"1\",\"Host\":\"h\",\"Locality\":\"ANY\",\"Speculative\":false,\"Getting Result Time\":0,\"Finish Time\":2,\"Failed\":false,\"Killed\":false,\"Accumulables\":[]}}"
+        assert dt(line) is .Ok(.Some(.TaskEnd { .. }))
+    }
+}

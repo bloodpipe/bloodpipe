@@ -25,12 +25,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
 sys.path.insert(0, HERE)
 
 import harness  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402
 from test_damaged import DAMAGED  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "golden"))
 from test_vectors import US1_VECTORS  # noqa: E402
 
-ACCEPTED = ["zip-baseline-b", "zip-stored", "zip-folder", "zip-macos", "zip-descriptor", "zip64", "zip-comment"]
+ACCEPTED = ["zip-baseline-b", "zip-stored", "zip-folder", "zip-macos-set", "zip-descriptor", "zip64", "zip-comment"]
 REFUSED = [
     "zip-inprogress", "zip-two-attempts", "zip-empty", "zip-rolling", "zip-deep", "zip-nested",
     "zip-nested-content", "zip-compressed-member", "zip-unsafe-absolute", "zip-unsafe-backslash",
@@ -110,9 +112,48 @@ def main():
                 got = harness.run(["analyse", "--json", archive], env=env).out
                 suite.equal("%s as %s %s ZIP" % (os.path.relpath(path, harness.ROOT), mname, folder or "root"), got, want)
                 os.remove(archive)
+    slice_002_sets(suite, built, env)
     suite.equal("no scratch directory left", [n for n in listing(tmp) if n.startswith("bloodpipe-")], [])
     shutil.rmtree(out, ignore_errors=True)
     return suite.finish()
+
+
+def slice_002_sets(suite, built, env):
+    """Task T035 (slice 002 spec ARC-01 to ARC-06): History Server-style /logs
+    ZIPs of each FX1 rolling capture, Stored and Deflate, members in either
+    order, equal the directory's report; a CRC mismatch in the third member
+    is CORRUPT_ARCHIVE before any record. The directory's report is the
+    expectation, which tests/golden/test_captures.py checks against the
+    reference reducer."""
+    import make_sets
+    for version in ("3.5.10", "4.1.4"):
+        for case in ("plain-rolling", "zstd-rolling"):
+            events = os.path.join(harness.ROOT, "fixtures", "spark", version, case, "events")
+            if not os.path.isdir(events):
+                continue
+            directory = os.path.join(events, sorted(os.listdir(events))[0])
+            want = harness.run(["analyse", "--json", directory], env=env).out
+            for method, mname in ((zipfile.ZIP_STORED, "stored"), (zipfile.ZIP_DEFLATED, "deflate")):
+                for reverse in (False, True):
+                    z = make_sets.zip_of(directory, os.path.join(built, "%s-%s-%s-%s.zip" % (version, case, mname, reverse)),
+                                         method=method, reverse=reverse)
+                    suite.equal("%s %s %s ZIP (reversed %s) equals its directory" % (version, case, mname, reverse),
+                                harness.run(["analyse", "--json", z], env=env).out, want)
+            files = make_sets.read_dir(directory, sidecars=False)
+            z = make_sets.write_zip(os.path.join(built, "%s-%s-crc.zip" % (version, case)), files,
+                                    folder="set", method=zipfile.ZIP_STORED)
+            with open(z, "rb") as f:
+                data = bytearray(f.read())
+            # The third member's first data byte: past three local headers.
+            with zipfile.ZipFile(z) as zf:
+                info = zf.infolist()[3]
+            at = info.header_offset + 30 + len(info.filename.encode("utf-8"))
+            data[at] ^= 1
+            with open(z, "wb") as f:
+                f.write(data)
+            suite.equal("%s %s with a damaged third member" % (version, case),
+                        harness.run(["analyse", "--json", z], env=env).out,
+                        harness.compact(harness.error_envelope("CORRUPT_ARCHIVE")))
 
 
 if __name__ == "__main__":

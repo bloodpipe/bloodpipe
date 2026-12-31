@@ -1,0 +1,89 @@
+{
+  "manifest_version": 1,
+  "case": "zstd-rolling-compacted",
+  "synthetic": true,
+  "captured_utc": "2026-12-31T09:50:03Z",
+  "image": {
+    "repository": "apache/spark",
+    "tag": "4.1.4-scala2.13-java21-python3-ubuntu",
+    "digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+    "reference": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+    "platform": "linux/arm64"
+  },
+  "runtime": {
+    "spark_version": "4.1.4",
+    "component": "History Server (FsHistoryProvider compactor)"
+  },
+  "container": {
+    "network": "none",
+    "memory": "3g",
+    "cpus": 2,
+    "user": "fixture (uid 1000)"
+  },
+  "config": {
+    "history_server": {
+      "spark.history.fs.logDirectory": "file:/logs",
+      "spark.history.fs.update.interval": "1s",
+      "spark.history.fs.eventLog.rolling.maxFilesToRetain": "2"
+    }
+  },
+  "source": {
+    "case": "fixtures/spark/4.1.4/zstd-rolling",
+    "captured_utc": "2026-12-29T18:31:50Z",
+    "segments": 7
+  },
+  "layout": {
+    "kind": "rolling-directory",
+    "directory": "events/eventlog_v2_local-1798569004930",
+    "segments": 3,
+    "compacted_file": "events_5_local-1798569004930.zstd.compact",
+    "in_progress_marker": false,
+    "app_id": "local-1798569004930"
+  },
+  "files": [
+    {
+      "path": "events/eventlog_v2_local-1798569004930/.appstatus_local-1798569004930.crc",
+      "bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798569004930/appstatus_local-1798569004930",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "status-marker"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798569004930/events_5_local-1798569004930.zstd.compact",
+      "bytes": 162560,
+      "sha256": "2168fa463945f94319766a89f78e1bef6083dc6e16efb4a1d24822b3c81d5dcf",
+      "decoded_bytes": 553015,
+      "decoded_newlines": 162,
+      "decoded_sha256": "921d4728926a34e42797950bf53256d2ed6def3e14d7497b658693caa5297c6c"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798569004930/events_6_local-1798569004930.zstd",
+      "bytes": 187871,
+      "sha256": "6700c6d91e0a577b01214780ffdbe1ee985d4a2770a857f510ce0cb32a18c31d",
+      "decoded_bytes": 2096599,
+      "decoded_newlines": 707,
+      "decoded_sha256": "9a6e6b1d4bde7497b50142dec63a9529a121e5d6443a4beaaae36f70ffabb171"
+    },
+    {
+      "path": "events/eventlog_v2_local-1798569004930/events_7_local-1798569004930.zstd",
+      "bytes": 31803,
+      "sha256": "d41a5c597edb7868786450274ad0d5c6342bd50db6bf0e41a0fb2ca307ebe4df",
+      "decoded_bytes": 314995,
+      "decoded_newlines": 98,
+      "decoded_sha256": "cd1ed3f677b8244f79bb2dfd7ca21ee1c0787285b80214792362347de95ecdcf"
+    }
+  ],
+  "scripts_sha256": {
+    "fixtures/capture/compact.sh": "0e903ec5ea95db433eeeb3ecb1a9f714c2810056878e8193946a287eb207e7e2",
+    "fixtures/capture/decode.py": "af41426364ed92f74c1dea843a443d2a053591193d34e9e8477c638a0b2fa427",
+    "fixtures/capture/scan.py": "49720afdfbfa4d50090943d3039622268e238e88bb49be70d1fde914e50021c8"
+  },
+  "notes": [
+    "Written by Spark's own History Server compactor from FX1's 4.1.4 zstd-rolling capture; nothing was edited by hand.",
+    "decoded_* values come from Spark's own EventLogFileReader inside the same container, after the History Server stopped."
+  ]
+}

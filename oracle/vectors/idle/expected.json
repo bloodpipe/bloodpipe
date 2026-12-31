@@ -11,7 +11,7 @@
     "Slice 003 contracts/schema-1.1.md section 6: the 1000 ms window holds no stage, job or task, so stage_covered 0, outside 1000, busy 0, idle 1000, job_without_task 0, no_job 1000, untimed counts 0; task_time all null and counters all null with 0 samples (no measured attempt)."
   ],
   "expect": {
-    "schema_version": "1.1",
+    "schema_version": "1.2",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",

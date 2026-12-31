@@ -1,0 +1,12 @@
+{
+  "vector": "zstd-window",
+  "events": "events.zstd",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec COD-02 and COD-07 (story 2 scenario 10): a frame declaring a window above 64 MiB is RESOURCE_LIMIT, exit 6, before allocation."
+  ],
+  "hand_derived": [
+    "Window descriptor 0x88: 2^27 bytes (128 MiB)."
+  ],
+  "error": "RESOURCE_LIMIT"
+}

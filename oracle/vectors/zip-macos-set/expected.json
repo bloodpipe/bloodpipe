@@ -1,0 +1,14 @@
+{
+  "vector": "zip-macos-set",
+  "events": "events.zip",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec ARC-01: hidden names and __MACOSX/ stay ignored in a set; the status member takes its role."
+  ],
+  "hand_derived": [
+    "logs/ holds events_1_ (all of B), appstatus_ and .DS_Store; __MACOSX/ holds an AppleDouble member.",
+    "Every value is B's."
+  ],
+  "same_as": "baseline-b",
+  "set": {}
+}

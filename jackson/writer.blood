@@ -1,0 +1,226 @@
+namespace bloodpipe
+
+// A writer with the output of Jackson's DefaultPrettyPrinter, which the History
+// Server enables through SerializationFeature.INDENT_OUTPUT (ADR 0006 decision
+// 1; ported from spikes/shsjson/writer.blood):
+//
+// * An object member goes on its own line, indented two spaces per enclosing
+//   object, as `"key" : value`, members separated by `,`. The closing brace
+//   goes on its own line at the object's indent. An empty object is `{ }`.
+// * An array stays on one line: `[ a, b ]`, and `[ ]` when empty. Arrays do
+//   not add indentation, so `[ {` opens an object at the array's own level.
+// * No newline at the end of the document.
+// * Absent members (Scala None, Java null in a case class) are not written:
+//   the caller skips the key (decision 5). `null` occurs only as an element.
+//
+// The writer keeps only its nesting state; every call appends to the `out`
+// its caller passes, so a producer can stop after any call and resume with a
+// fresh buffer. Every call appends a bounded number of bytes, except `text`
+// and `key_text` with a long argument: a producer writes long text with
+// `text_piece`, which appends at most JK_PENDING_MAX bytes per call.
+
+/// The most bytes one `text_piece` call appends, and so the most any producer
+/// step can overshoot its budget (contracts/engine.md, `fill`).
+pub const JK_PENDING_MAX: u64 = 8_192
+
+/// Input bytes escaped per `text_piece` call: at most 6 bytes of output each,
+/// plus a held-back character, stays under JK_PENDING_MAX.
+priv const JK_PIECE_INPUT: u64 = 1_352
+
+priv const JK_OBJ_EMPTY: u8 = 0
+priv const JK_OBJ_FULL: u8 = 1
+priv const JK_ARR_EMPTY: u8 = 2
+priv const JK_ARR_FULL: u8 = 3
+
+pub struct JWriter {
+    priv stack: Vec<u8>
+    priv depth: u64
+    priv after_key: bool
+}
+
+pub fn JWriter.new() -> JWriter { JWriter { stack: [], depth: 0, after_key: false } }
+
+/// The current nesting, objects and arrays together.
+pub fn JWriter.nesting(w: JWriter) -> u64 { w.stack.len() }
+
+priv fn JWriter.indent(w: JWriter, mut out: std.bytes.Bytes) {
+    out.push_byte('\n')
+    for _ in 0..w.depth { out.push_str("  ") }
+}
+
+priv fn JWriter.before_value(mut w: JWriter, mut out: std.bytes.Bytes) {
+    if w.after_key {
+        w.after_key = false
+        return
+    }
+    let n = w.stack.len()
+    if n == 0 { return }
+    let top = w.stack[n - 1]
+    if top == JK_ARR_EMPTY {
+        out.push_byte(' ')
+        w.stack[n - 1] = JK_ARR_FULL
+    } else if top == JK_ARR_FULL {
+        out.push_str(", ")
+    }
+}
+
+pub fn JWriter.begin_object(mut w: JWriter, mut out: std.bytes.Bytes) {
+    w.before_value(mut out)
+    out.push_byte('{')
+    w.stack.push(JK_OBJ_EMPTY)
+    w.depth += 1
+}
+
+pub fn JWriter.end_object(mut w: JWriter, mut out: std.bytes.Bytes) {
+    let top = w.stack[w.stack.len() - 1]
+    w.stack.truncate(w.stack.len() - 1)
+    w.depth -= 1
+    if top == JK_OBJ_FULL {
+        w.indent(mut out)
+        out.push_byte('}')
+    } else {
+        out.push_str(" }")
+    }
+}
+
+pub fn JWriter.begin_array(mut w: JWriter, mut out: std.bytes.Bytes) {
+    w.before_value(mut out)
+    out.push_byte('[')
+    w.stack.push(JK_ARR_EMPTY)
+}
+
+pub fn JWriter.end_array(mut w: JWriter, mut out: std.bytes.Bytes) {
+    w.stack.truncate(w.stack.len() - 1)
+    out.push_str(" ]")
+}
+
+/// The separator and indentation before a member, and its opening quote.
+pub fn JWriter.key_begin(mut w: JWriter, mut out: std.bytes.Bytes) {
+    let n = w.stack.len()
+    if w.stack[n - 1] == JK_OBJ_FULL { out.push_byte(',') }
+    w.stack[n - 1] = JK_OBJ_FULL
+    w.indent(mut out)
+    out.push_byte('"')
+}
+
+/// The closing quote of a member's key and ` : `; the next value call writes its value.
+pub fn JWriter.key_end(mut w: JWriter, mut out: std.bytes.Bytes) {
+    out.push_str("\" : ")
+    w.after_key = true
+}
+
+/// A member with a fixed ASCII key.
+priv fn jw_key(mut w: JWriter, mut out: std.bytes.Bytes, k: str) {
+    w.key_begin(mut out)
+    jk_escape_into(mut out, std.bytes.of_str(k))
+    w.key_end(mut out)
+}
+
+/// A member whose key is text from the input (WTF-8), written whole.
+pub fn JWriter.key_text(mut w: JWriter, mut out: std.bytes.Bytes, k: [u8]) {
+    w.key_begin(mut out)
+    jk_escape_into(mut out, k)
+    w.key_end(mut out)
+}
+
+/// The separator before a string value and its opening quote.
+pub fn JWriter.text_begin(mut w: JWriter, mut out: std.bytes.Bytes) {
+    w.before_value(mut out)
+    out.push_byte('"')
+}
+
+pub fn JWriter.text_end(w: JWriter, mut out: std.bytes.Bytes) { out.push_byte('"') }
+
+/// A string value (WTF-8), written whole.
+pub fn JWriter.text(mut w: JWriter, mut out: std.bytes.Bytes, t: [u8]) {
+    w.before_value(mut out)
+    jk_push_text(mut out, t)
+}
+
+/// A string value from a Blood str.
+pub fn JWriter.str(mut w: JWriter, mut out: std.bytes.Bytes, s: str) { w.text(mut out, std.bytes.of_str(s)) }
+
+/// Where a text written in pieces has got to.
+@derive(Copy, Eq, std.Show)
+pub struct JTextCursor {
+    pub at: u64
+    pub started: bool
+}
+
+priv fn jtc_new() -> JTextCursor { JTextCursor { at: 0, started: false } }
+
+/// The next piece of the string value `t` (WTF-8): the separator and opening
+/// quote on the first call, then escaped characters, then the closing quote.
+/// Appends at most JK_PENDING_MAX bytes. Returns true once the closing quote
+/// is written, and resets the cursor for the next text.
+priv fn jw_text_piece(mut w: JWriter, mut out: std.bytes.Bytes, t: [u8], mut c: JTextCursor) -> bool {
+    if !c.started {
+        w.text_begin(mut out)
+        c.started = true
+    }
+    if c.at < t.len() {
+        let end = std.num.min(c.at + JK_PIECE_INPUT, t.len())
+        // Back to the start of the sequence that would be cut.
+        let k = end
+        while k > c.at && k < t.len() && t[k] >= 0x80 && t[k] < 0xc0 { k -= 1 }
+        let stop = if k > c.at { k } else { std.num.min(c.at + jt_seq_len(t[c.at]), t.len()) }
+        jk_escape_into(mut out, t[c.at..stop])
+        c.at = stop
+        if c.at < t.len() { return false }
+    }
+    out.push_byte('"')
+    c.at = 0
+    c.started = false
+    true
+}
+
+pub fn JWriter.long(mut w: JWriter, mut out: std.bytes.Bytes, v: i64) {
+    w.before_value(mut out)
+    out.push_i64(v)
+}
+
+pub fn JWriter.double(mut w: JWriter, mut out: std.bytes.Bytes, v: f64) {
+    w.before_value(mut out)
+    jk_push_double(mut out, v)
+}
+
+pub fn JWriter.date(mut w: JWriter, mut out: std.bytes.Bytes, ms: i64) {
+    w.before_value(mut out)
+    jk_push_date(mut out, ms)
+}
+
+pub fn JWriter.bool(mut w: JWriter, mut out: std.bytes.Bytes, v: bool) {
+    w.before_value(mut out)
+    out.push_str(if v { "true" } else { "false" })
+}
+
+pub fn JWriter.null(mut w: JWriter, mut out: std.bytes.Bytes) {
+    w.before_value(mut out)
+    out.push_str("null")
+}
+
+/// Convenience members.
+pub fn JWriter.field_long(mut w: JWriter, mut out: std.bytes.Bytes, k: str, v: i64) {
+    jw_key(mut w, mut out, k)
+    w.long(mut out, v)
+}
+
+pub fn JWriter.field_str(mut w: JWriter, mut out: std.bytes.Bytes, k: str, v: str) {
+    jw_key(mut w, mut out, k)
+    w.str(mut out, v)
+}
+
+pub fn JWriter.field_text(mut w: JWriter, mut out: std.bytes.Bytes, k: str, v: [u8]) {
+    jw_key(mut w, mut out, k)
+    w.text(mut out, v)
+}
+
+pub fn JWriter.field_bool(mut w: JWriter, mut out: std.bytes.Bytes, k: str, v: bool) {
+    jw_key(mut w, mut out, k)
+    w.bool(mut out, v)
+}
+
+pub fn JWriter.field_date(mut w: JWriter, mut out: std.bytes.Bytes, k: str, ms: i64) {
+    jw_key(mut w, mut out, k)
+    w.date(mut out, ms)
+}

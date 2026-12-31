@@ -1,0 +1,19 @@
+{
+  "vector": "dbc-rollover-zip",
+  "events": "events.zip",
+  "oracle": "Hand calculation from slice 002's spec (VEN-01 to VEN-07) and registry.md.",
+  "brief_states": [
+    "Spec ARC-01 and ARC-02: a ZIP of a rollover set at its root is ordered by the first records read in the verification pass."
+  ],
+  "hand_derived": [
+    "dbc-rollover's three parts, stored in the archive as eventlog, then the 11-00 and 10-00 parts.",
+    "Every value is dbc-rollover's."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.family": "databricks_classic",
+    "result.source.spark_version": "4.1.4",
+    "result.source.segments": 3,
+    "result.coverage.records": 25
+  }
+}

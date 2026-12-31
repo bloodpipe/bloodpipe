@@ -28,7 +28,7 @@ Sections are separated by one blank line and appear in this order. `<…>` marks
 
 ```text
 Coverage: <status>, <records> records, <ignored> ignored, <invalid> invalid, <unknown> unknown
-Source: spark, Spark version <version or n/a>, 1 segment
+Source: <family>, Spark version <version or n/a>, <segments> segment(s)[, compacted]
 Wall time: <runtime>
 Jobs: <succeeded> succeeded, <failed> failed, <unresolved> unresolved
 Tasks: <success> success, <failed> failed, <killed> killed, <other> other; <speculative> speculative; <unmeasured> without metrics
@@ -68,6 +68,7 @@ Rules for the variable parts:
 - A stage block's `slowest:` line is omitted when the stage has no winners; `slowest: none` is never printed.
 - With no stage rows, the section is the single line `Stage attempts: none`. With no findings, `Findings: none`; with no warnings, `Warnings: none`.
 - When rows, findings or warning groups were omitted, the section ends with `  and <n> more stage attempts`, `  and <n> more findings` or `  and <n> more warning groups`.
+- From slice 002 (`specs/002-rolling-and-compressed/contracts/cli.md`), `<family>` is `spark`, `databricks_classic` or `emr`; `segment` is singular for 1; `, compacted` appears only when `source.compacted` is true. A warning first found in segment 1 shows ` (first at line <line>)`; one first found in a later segment shows ` (first at segment <segment>, line <line>)`; a code about a whole segment shows ` (segment <segment>)` and no line.
 - A warning without a location omits ` (first at line <line>)`; a warning's count is written `1 occurrence` or `<n> occurrences`.
 - Finding sentences are fixed:
   - `LONG_TASK_TAIL`: `slowest task <slowest_task_id> took <max>, <ratio> times the median <median>, across <duration_samples>`.

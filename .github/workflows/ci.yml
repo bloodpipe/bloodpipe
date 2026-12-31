@@ -9,11 +9,26 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Slice 002 (task T009): the scheduled job also fetches the opt-in Sync
+  # Computing corpus, runs the vendor suite with it, the codec fuzz (seeds 1
+  # to 3) and the memory bounds of tests/limits/test_codec_limits.py.
+  # The scheduled suites of slice 001b: the JVM ground truth in pinned
+  # containers, the large-log ceilings and ZIP64 (task T007).
+  schedule:
+    - cron: "17 3 * * 1"
+  # The same scheduled suites on demand (001b task T091 and slice 002 task
+  # T080 each need one green run of them on the merged code). A dispatch runs
+  # the Blood jobs, including their scheduled step, and the scheduled job; it
+  # skips the per-push goldens shards.
+  workflow_dispatch:
 
 permissions: {}
 
+# Scheduled and dispatched runs queue apart from the per-push gate: in one
+# group, a newly queued run replaces a pending one, so a push to main would
+# cancel a waiting scheduled or dispatched run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'scheduled' || 'gate' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -31,7 +46,11 @@ jobs:
   blood:
     name: Blood (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # The api suites of slice 001b take about 30 minutes on an Apple M2:
+    # the synthetic cases' 36,000 answers and the determinism run's 12,500.
+    # Scheduled and dispatched runs add the vendor, fuzz and memory step after
+    # the end-to-end suites, which take about 106 minutes on macOS-15.
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 180 || 120 }}
     permissions:
       contents: read
     strategy:
@@ -44,6 +63,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # goldens/check.py reads the committed goldens with compression.zstd,
+      # which Python has from 3.14; the runners' own python3 is older.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
 
       - name: Read the pinned Blood version
         run: |
@@ -126,10 +152,164 @@ jobs:
       # The end-to-end suites run against the binary just built. setup.sh is
       # the only step that uses the network: it installs the hash-pinned
       # test-harness dependencies into .venv.
+      # Python 3.14 or later for the harness and oracle/, so that
+      # compression.zstd is present and no Zstandard expectation is skipped.
+      - name: Set up Python
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Reference oracle
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: python3 -I oracle/check.py
+
       - name: Install the test harness
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: tests/setup.sh
 
+      # tests/run.py includes the `api` suites of slice 001b (API_SUITES).
       - name: End-to-end suites
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: python3 -I tests/run.py
+
+      - name: Scheduled vendor, fuzz and memory suites
+        if: ${{ !cancelled() && steps.check.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        env:
+          BLOODPIPE_SCHEDULED: "1"
+        run: |
+          python3 -I fixtures/fetch.py fetch sync-computing-logs
+          python3 -I tests/inputs/test_vendor.py
+          for seed in 1 2 3; do
+            python3 -I tests/codec/fuzz_diff.py write --seed "$seed"
+            blood --frozen test codec/fuzz_tests.blood
+            python3 -I tests/codec/fuzz_diff.py compare
+          done
+          python3 -I tests/limits/test_codec_limits.py
+
+  # Slice 002 (task T060; spec SO-10): `api` against every FX1 and set golden,
+  # plain and wrapped as History Server-style ZIPs. About 55,000 responses
+  # (twice that wrapped) exceed one matrix job's limit, so each suite is
+  # split into six shards of about equal response counts
+  # (tests/api/lib.py `shard`), together covering every input once.
+  goldens-002:
+    name: Goldens 002 (${{ matrix.suite }} ${{ matrix.shard }}/6)
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [goldens, zipwrap]
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Read the pinned Blood version
+        run: |
+          ver=$(tr -d '[:space:]' < BLOOD_VERSION)
+          case "$ver" in
+            *[!0-9.]* | "") echo "::error::BLOOD_VERSION is not X.Y.Z: $ver"; exit 1 ;;
+          esac
+          echo "BLOOD_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Restore the Blood toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood
+          key: blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}-${{ env.BLOOD_INSTALLER_SHA256 }}
+
+      - name: Install Blood
+        run: |
+          installer="$RUNNER_TEMP/blood-install.sh"
+          curl -fsSL --proto '=https' --tlsv1.2 "$BLOOD_INSTALLER_URL" -o "$installer"
+          echo "$BLOOD_INSTALLER_SHA256  $installer" | sha256sum -c -
+          sh "$installer" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          blood pkg fetch
+          blood --frozen build
+
+      - name: FX1 and set goldens (plain inputs)
+        if: ${{ matrix.suite == 'goldens' }}
+        run: python3 -I tests/api/test_goldens.py --shard "${{ matrix.shard }}/6" 'fx1-*' 'set-*'
+
+      - name: FX1 and set goldens (ZIP-wrapped inputs)
+        if: ${{ matrix.suite == 'zipwrap' }}
+        run: python3 -I tests/api/zipwrap.py --shard "${{ matrix.shard }}/6" 'fx1-*' 'set-*'
+
+  scheduled:
+    name: Scheduled api suites (ubuntu-24.04)
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # goldens/check.py reads the committed goldens with compression.zstd,
+      # which Python has from 3.14; the runners' own python3 is older.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Read the pinned Blood version
+        run: |
+          ver=$(tr -d '[:space:]' < BLOOD_VERSION)
+          case "$ver" in
+            *[!0-9.]* | "") echo "::error::BLOOD_VERSION is not X.Y.Z: $ver"; exit 1 ;;
+          esac
+          echo "BLOOD_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Restore the Blood toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood
+          key: blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}-${{ env.BLOOD_INSTALLER_SHA256 }}
+
+      - name: Install Blood
+        run: |
+          installer="$RUNNER_TEMP/blood-install.sh"
+          curl -fsSL --proto '=https' --tlsv1.2 "$BLOOD_INSTALLER_URL" -o "$installer"
+          echo "$BLOOD_INSTALLER_SHA256  $installer" | sha256sum -c -
+          sh "$installer" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          blood pkg fetch
+          blood --frozen build
+
+      # The pinned images are pulled by digest; the containers themselves run
+      # with no network.
+      - name: JVM ground truth
+        run: |
+          docker pull apache/spark@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7
+          docker pull eclipse-temurin@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d
+          tests/jvm/jars.sh
+          tests/jvm/run.sh
+          python3 -I tests/jackson/test_ground_truth.py
+
+      - name: Large-log suites and the committed goldens
+        env:
+          BLOODPIPE_SCHEDULED: "1"
+        run: |
+          tests/setup.sh
+          python3 -I tests/run.py

@@ -44,6 +44,14 @@ pub struct Limits {
     pub max_slow_tasks: u64 = 5
     /// Spark Version bytes; a longer value is INVALID_VERSION.
     pub max_version_bytes: u64 = 64
+    /// Event files or Databricks parts per input, checked before each is
+    /// added to the inventory (002 data-model.md Limits).
+    pub max_segments: u64 = 10_000
+    /// Entries per input directory, every kind and hidden name included;
+    /// provisional until its decision record (002 task T073).
+    pub max_directory_entries: u64 = 32_768
+    /// A Zstandard window or an LZ4 or Snappy block, checked before allocation.
+    pub max_codec_window_bytes: u64 = 67_108_864
     /// App ID and App Attempt ID bytes; a longer value is INVALID_RECORD.
     pub max_identity_bytes: u64 = 1_024
     /// Encoded counter-tail bytes held in memory before the identity-end sort

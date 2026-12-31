@@ -1,0 +1,971 @@
+namespace bloodpipe
+
+// Event decoding as Spark 4.1.4's JsonProtocol.sparkEventFromJson does it
+// (data-model.md Decoded events; API-04, API-11; research R5, R6), written
+// from Spark's source at v4.1.4 with proto/shs_replay.py as a behavioural
+// reference. One decoder per event class: a missing optional field takes
+// Spark's default (Stage Attempt ID 0, Attempt 1, Partition ID -1, an
+// all-zero metrics object), a missing required field or a wrong type stops
+// the replay at that line (ShsStop), an unknown Event is skipped, and every
+// echoed text is kept as JText. A number Jackson would narrow with loss is
+// ARITHMETIC_OVERFLOW (ShsOverflow). The Jackson-decoded classes (SQL,
+// exclusion and miscellaneous-process events) ignore unknown properties.
+
+/// The 23 executor metrics, in ExecutorMetricType order.
+pub const EXEC_METRIC_NAMES: [str; 23] = ["JVMHeapMemory", "JVMOffHeapMemory", "OnHeapExecutionMemory",
+    "OffHeapExecutionMemory", "OnHeapStorageMemory", "OffHeapStorageMemory", "OnHeapUnifiedMemory",
+    "OffHeapUnifiedMemory", "DirectPoolMemory", "MappedPoolMemory", "ProcessTreeJVMVMemory",
+    "ProcessTreeJVMRSSMemory", "ProcessTreePythonVMemory", "ProcessTreePythonRSSMemory", "ProcessTreeOtherVMemory",
+    "ProcessTreeOtherRSSMemory", "MinorGCCount", "MinorGCTime", "MajorGCCount", "MajorGCTime", "TotalGCTime",
+    "ConcurrentGCCount", "ConcurrentGCTime"]
+
+/// v1.TaskMetrics, flattened, in declared order (TM_* below index it).
+pub const TM_COUNT: u64 = 34
+pub const TM_EXECUTOR_DESERIALIZE_TIME: u64 = 0
+pub const TM_EXECUTOR_DESERIALIZE_CPU_TIME: u64 = 1
+pub const TM_EXECUTOR_RUN_TIME: u64 = 2
+pub const TM_EXECUTOR_CPU_TIME: u64 = 3
+pub const TM_RESULT_SIZE: u64 = 4
+pub const TM_JVM_GC_TIME: u64 = 5
+pub const TM_RESULT_SERIALIZATION_TIME: u64 = 6
+pub const TM_MEMORY_BYTES_SPILLED: u64 = 7
+pub const TM_DISK_BYTES_SPILLED: u64 = 8
+pub const TM_PEAK_EXECUTION_MEMORY: u64 = 9
+pub const TM_INPUT_BYTES_READ: u64 = 10
+pub const TM_INPUT_RECORDS_READ: u64 = 11
+pub const TM_OUTPUT_BYTES_WRITTEN: u64 = 12
+pub const TM_OUTPUT_RECORDS_WRITTEN: u64 = 13
+pub const TM_SHUFFLE_REMOTE_BLOCKS_FETCHED: u64 = 14
+pub const TM_SHUFFLE_LOCAL_BLOCKS_FETCHED: u64 = 15
+pub const TM_SHUFFLE_FETCH_WAIT_TIME: u64 = 16
+pub const TM_SHUFFLE_REMOTE_BYTES_READ: u64 = 17
+pub const TM_SHUFFLE_REMOTE_BYTES_READ_TO_DISK: u64 = 18
+pub const TM_SHUFFLE_LOCAL_BYTES_READ: u64 = 19
+pub const TM_SHUFFLE_RECORDS_READ: u64 = 20
+pub const TM_SHUFFLE_CORRUPT_MERGED_BLOCK_CHUNKS: u64 = 21
+pub const TM_SHUFFLE_MERGED_FETCH_FALLBACK_COUNT: u64 = 22
+pub const TM_SHUFFLE_MERGED_REMOTE_BLOCKS_FETCHED: u64 = 23
+pub const TM_SHUFFLE_MERGED_LOCAL_BLOCKS_FETCHED: u64 = 24
+pub const TM_SHUFFLE_MERGED_REMOTE_CHUNKS_FETCHED: u64 = 25
+pub const TM_SHUFFLE_MERGED_LOCAL_CHUNKS_FETCHED: u64 = 26
+pub const TM_SHUFFLE_MERGED_REMOTE_BYTES_READ: u64 = 27
+pub const TM_SHUFFLE_MERGED_LOCAL_BYTES_READ: u64 = 28
+pub const TM_SHUFFLE_REMOTE_REQS_DURATION: u64 = 29
+pub const TM_SHUFFLE_MERGED_REMOTE_REQS_DURATION: u64 = 30
+pub const TM_SHUFFLE_BYTES_WRITTEN: u64 = 31
+pub const TM_SHUFFLE_WRITE_TIME: u64 = 32
+pub const TM_SHUFFLE_RECORDS_WRITTEN: u64 = 33
+
+/// An accumulator value as JsonProtocol.accumValueFromJson reads it.
+@derive(Eq, std.Show)
+pub enum AccValue {
+    Absent
+    Long(i64)
+    Text(JText)
+    /// An updated-blocks list of an internal metric: never shown in output.
+    Blocks
+}
+
+@derive(Eq, std.Show)
+pub struct Acc {
+    pub id: i64
+    pub name: Option<JText>
+    pub update: AccValue
+    pub value: AccValue
+    pub internal: bool
+    pub metadata: Option<JText>
+}
+
+@derive(Copy, Eq, std.Show)
+pub struct StorageLevel {
+    pub use_disk: bool
+    pub use_memory: bool
+    pub off_heap: bool
+    pub deserialized: bool
+    pub replication: i64
+}
+
+@derive(Eq, std.Show)
+pub struct RddInfo {
+    pub id: i64
+    pub name: Option<JText>
+    pub level: StorageLevel
+    pub num_partitions: i64
+}
+
+@derive(Eq, std.Show)
+pub struct StageInfo {
+    pub stage_id: i64
+    pub attempt: i64
+    pub name: Option<JText>
+    pub num_tasks: i64
+    pub rdds: Vec<RddInfo>
+    pub details: JText
+    pub submission: Option<i64>
+    pub completion: Option<i64>
+    pub failure: Option<JText>
+    /// The accumulables by ID: first position, last value (a mutable.HashMap
+    /// filled in JSON order).
+    pub accumulables: Vec<Acc>
+    pub push_enabled: bool
+    pub mergers: i64
+    pub rp_id: i64
+}
+
+/// Task localities.
+pub const LOC_PROCESS_LOCAL: u8 = 0
+pub const LOC_NODE_LOCAL: u8 = 1
+pub const LOC_NO_PREF: u8 = 2
+pub const LOC_RACK_LOCAL: u8 = 3
+pub const LOC_ANY: u8 = 4
+
+pub fn locality_name(l: u8) -> str {
+    if l == LOC_PROCESS_LOCAL { "PROCESS_LOCAL" } else if l == LOC_NODE_LOCAL { "NODE_LOCAL" }
+    else if l == LOC_NO_PREF { "NO_PREF" } else if l == LOC_RACK_LOCAL { "RACK_LOCAL" } else { "ANY" }
+}
+
+@derive(Eq, std.Show)
+pub struct TaskInfo {
+    pub task_id: i64
+    pub index: i64
+    pub attempt: i64
+    pub partition_id: i64
+    pub launch: i64
+    pub executor_id: Option<JText>
+    pub host: Option<JText>
+    pub locality: u8
+    pub speculative: bool
+    pub getting_result_time: i64
+    pub finish_time: i64
+    pub failed: bool
+    pub killed: bool
+    pub accumulables: Vec<Acc>
+}
+
+/// Task end reasons.
+pub const RS_SUCCESS: u8 = 0
+pub const RS_RESUBMITTED: u8 = 1
+pub const RS_FETCH_FAILED: u8 = 2
+pub const RS_EXCEPTION: u8 = 3
+pub const RS_RESULT_LOST: u8 = 4
+pub const RS_KILLED: u8 = 5
+pub const RS_COMMIT_DENIED: u8 = 6
+pub const RS_EXECUTOR_LOST: u8 = 7
+pub const RS_UNKNOWN: u8 = 8
+
+/// A task end reason: its kind, its `toErrorString`, and the kill-summary key
+/// of TaskKilled and TaskCommitDenied.
+@derive(Eq, std.Show)
+pub struct Reason {
+    pub kind: u8
+    pub error: JText
+    pub kill_key: JText
+}
+
+@derive(Eq, std.Show)
+pub struct BmId {
+    pub executor_id: Option<JText>
+    pub host: Option<JText>
+    pub port: i64
+}
+
+@derive(Eq, std.Show)
+pub struct ExecReq {
+    pub name: Option<JText>
+    pub amount: i64
+    pub script: Option<JText>
+    pub vendor: Option<JText>
+}
+
+@derive(Eq, std.Show)
+pub struct TaskReq {
+    pub name: Option<JText>
+    pub amount: f64
+}
+
+@derive(Eq, std.Show)
+pub struct ResourceInfo {
+    pub key: JText
+    pub name: JText
+    pub addresses: Vec<JText>
+}
+
+/// One metric of an SQL plan node.
+@derive(Eq, std.Show)
+pub struct SqlMetricDef {
+    pub name: Option<JText>
+    pub accumulator_id: i64
+    pub metric_type: Option<JText>
+}
+
+/// A decoded event.
+pub enum ShsEvent {
+    LogStart { version: Option<JText> }
+    AppStart { name: Option<JText>, id: Option<JText>, time: i64, user: Option<JText>, attempt: Option<JText>,
+        driver_logs: Option<Vec<(JText, Option<JText>)>>, driver_attrs: Option<Vec<(JText, Option<JText>)>> }
+    AppEnd { time: i64 }
+    Env { jvm: Vec<(JText, Option<JText>)>, spark: Vec<(JText, Option<JText>)>, hadoop: Vec<(JText, Option<JText>)>, system: Vec<(JText, Option<JText>)>, metrics: Vec<(JText, Option<JText>)>, classpath: Vec<(JText, Option<JText>)> }
+    RpAdded { id: i64, exec: Vec<(JText, ExecReq)>, task: Vec<(JText, TaskReq)> }
+    ExecAdded { time: i64, id: Option<JText>, host: Option<JText>, cores: i64, logs: Vec<(JText, Option<JText>)>, attrs: Vec<(JText, Option<JText>)>,
+        resources: Vec<ResourceInfo>, rp: i64 }
+    ExecRemoved { time: i64, id: Option<JText>, reason: Option<JText> }
+    BmAdded { bm: Option<BmId>, max: i64, time: i64, on: Option<i64>, off: Option<i64> }
+    BmRemoved
+    JobStart { jid: i64, time: i64, sids: Vec<i64>, props: Option<Vec<(JText, Option<JText>)>>, infos: Vec<StageInfo> }
+    JobEnd { jid: i64, time: i64, ok: bool }
+    StageSubmitted { info: StageInfo, props: Option<Vec<(JText, Option<JText>)>> }
+    StageCompleted { info: StageInfo }
+    TaskStart { sid: i64, att: i64, info: TaskInfo }
+    TaskGettingResult
+    TaskEnd { sid: i64, att: i64, reason: Reason, info: TaskInfo, em: Vec<i64>, tm: Vec<i64> }
+    Unpersist { rdd: i64 }
+    ExecMetricsUpdate { id: Option<JText>, accs: Vec<(i64, i64, i64, Vec<Acc>)>, execs: Vec<(i64, i64, Vec<i64>)> }
+    StageExecMetrics { id: Option<JText>, sid: i64, att: i64, em: Vec<i64> }
+    BlockUpdated { bm: Option<BmId>, block: Option<JText>, level: StorageLevel, mem: i64, disk: i64 }
+    /// Exclusion events: `node` set for a host-level one; `on` excludes, else includes.
+    Exclusion { executor: Option<JText>, host: Option<JText>, stage: Option<(i64, i64)>, node: bool, on: bool }
+    MiscProcess { id: Option<JText>, time: i64, host_port: Option<JText>, cores: i64, logs: Vec<(JText, Option<JText>)> }
+    SqlStart { eid: i64, root: Option<i64>, description: Option<JText>, details: Option<JText>,
+        plan: Option<JText>, graph: PlanGraph, time: i64 }
+    SqlAdaptive { eid: i64, plan: Option<JText>, graph: PlanGraph }
+    SqlMetricUpdates { eid: i64, metrics: Vec<SqlMetricDef> }
+    SqlEnd { eid: i64, time: i64, error: Option<Option<JText>> }
+    DriverAccum { eid: i64, updates: Vec<(i64, i64)> }
+    /// Any other known class: no listener here reads it.
+    Other
+}
+
+// ---------------------------------------------------------------- helpers
+
+priv fn dc_opt_long(d: JDoc, n: u32, key: str, dflt: i64) -> i64 fails { ShsStop, ShsOverflow } {
+    if d.opt(n, key)? is .Some(c) { return d.x_long(c)? }
+    dflt
+}
+
+priv fn dc_opt_int(d: JDoc, n: u32, key: str, dflt: i64) -> i64 fails { ShsStop, ShsOverflow } {
+    if d.opt(n, key)? is .Some(c) { return d.x_int(c)? }
+    dflt
+}
+
+priv fn dc_opt_bool(d: JDoc, n: u32, key: str, dflt: bool) -> bool fails { ShsStop } {
+    if d.opt(n, key)? is .Some(c) { return d.x_bool(c)? }
+    dflt
+}
+
+priv fn dc_req_str(d: JDoc, n: u32, key: str) -> Option<JText> fails { ShsStop } {
+    d.x_str(d.req(n, key)?)?
+}
+
+/// JsonProtocol.mapFromJson: an object of strings (values may be null).
+pub fn dc_map(d: JDoc, n: u32) -> Vec<(JText, Option<JText>)> fails { ShsStop } {
+    let out: Vec<(JText, Option<JText>)> = []
+    let ms_c = d.members(n)?
+    for (k, c) in move ms_c { out.push((k, d.x_str(c)?)) }
+    out
+}
+
+priv fn dc_opt_map(d: JDoc, n: u32, key: str) -> Option<Vec<(JText, Option<JText>)>> fails { ShsStop } {
+    if d.opt(n, key)? is .Some(c) { return .Some(dc_map(d, c)?) }
+    .None
+}
+
+/// An executor-metrics object: each missing metric is 0 (the object itself
+/// may be absent: all zero).
+pub fn dc_exec_metrics(d: JDoc, n: Option<u32>) -> Vec<i64> fails { ShsStop, ShsOverflow } {
+    let out: Vec<i64> = []
+    for name in EXEC_METRIC_NAMES {
+        let v: i64 = 0
+        if n is .Some(o) && d.kind(o) == JN_OBJ {
+            if d.opt(o, name)? is .Some(c) { v = d.x_long(c)? }
+        }
+        out.push(v)
+    }
+    out
+}
+
+priv fn dc_accum_value(d: JDoc, name: Option<JText>, n: u32) -> AccValue fails { ShsStop, ShsOverflow } {
+    let internal = if name is .Some(t) { jt_starts_with(t.view(), "internal.metrics.") } else { false }
+    if internal {
+        if d.is_integral(n) { return .Long(d.x_long(n)?) }
+        if d.kind(n) == JN_ARR {
+            for b in d.elements(n)? { let _ = dc_req_str(d, b, "Block ID")? }
+            return .Blocks
+        }
+        fail ShsStop { why: 20 }
+    }
+    .Text(d.as_text(n)?)
+}
+
+pub fn jt_starts_with(b: [u8], s: str) -> bool {
+    let k = std.bytes.of_str(s)
+    b.len() >= k.len() && b[0..k.len()] == k.view_of()
+}
+
+pub fn dc_acc(d: JDoc, n: u32) -> Acc fails { ShsStop, ShsOverflow } {
+    let id = d.x_long(d.req(n, "ID")?)?
+    let name: Option<JText> = if d.opt(n, "Name")? is .Some(c) { .Some(d.as_text(c)?) } else { .None }
+    let update = if d.opt(n, "Update")? is .Some(c) { dc_accum_value(d, name.clone(), c)? } else { AccValue.Absent }
+    let value = if d.opt(n, "Value")? is .Some(c) { dc_accum_value(d, name.clone(), c)? } else { AccValue.Absent }
+    let internal = dc_opt_bool(d, n, "Internal", false)?
+    let metadata: Option<JText> = if d.opt(n, "Metadata")? is .Some(c) { .Some(d.as_text(c)?) } else { .None }
+    Acc { id, name, update, value, internal, metadata }
+}
+
+priv fn dc_accs(d: JDoc, n: u32) -> Vec<Acc> fails { ShsStop, ShsOverflow } {
+    let out: Vec<Acc> = []
+    for c in d.elements(n)? { out.push(dc_acc(d, c)?) }
+    out
+}
+
+pub fn dc_storage_level(d: JDoc, n: u32) -> StorageLevel fails { ShsStop, ShsOverflow } {
+    let use_disk = d.x_bool(d.req(n, "Use Disk")?)?
+    let use_memory = d.x_bool(d.req(n, "Use Memory")?)?
+    let off_heap = dc_opt_bool(d, n, "Use Off Heap", false)?
+    let deserialized = d.x_bool(d.req(n, "Deserialized")?)?
+    let replication = d.x_int(d.req(n, "Replication")?)?
+    StorageLevel { use_disk, use_memory, off_heap, deserialized, replication }
+}
+
+priv fn dc_rdd_info(d: JDoc, n: u32) -> RddInfo fails { ShsStop, ShsOverflow } {
+    let id = d.x_int(d.req(n, "RDD ID")?)?
+    let name = dc_req_str(d, n, "Name")?
+    let level = dc_storage_level(d, d.req(n, "Storage Level")?)?
+    let num_partitions = d.x_int(d.req(n, "Number of Partitions")?)?
+    let _ = d.x_int(d.req(n, "Number of Cached Partitions")?)?
+    let _ = d.x_long(d.req(n, "Memory Size")?)?
+    let _ = d.x_long(d.req(n, "Disk Size")?)?
+    RddInfo { id, name, level, num_partitions }
+}
+
+pub fn dc_stage_info(d: JDoc, n: u32) -> StageInfo fails { ShsStop, ShsOverflow } {
+    let stage_id = d.x_int(d.req(n, "Stage ID")?)?
+    let attempt = dc_opt_int(d, n, "Stage Attempt ID", 0)?
+    let name = dc_req_str(d, n, "Stage Name")?
+    let num_tasks = d.x_int(d.req(n, "Number of Tasks")?)?
+    let rdds: Vec<RddInfo> = []
+    for r in d.elements(d.req(n, "RDD Info")?)? { rdds.push(dc_rdd_info(d, r)?) }
+    let details = if d.opt(n, "Details")? is .Some(c) { d.as_text(c)? } else { JText.empty() }
+    let submission: Option<i64> = if d.opt(n, "Submission Time")? is .Some(c) { .Some(d.x_long(c)?) } else { .None }
+    let completion: Option<i64> = if d.opt(n, "Completion Time")? is .Some(c) { .Some(d.x_long(c)?) } else { .None }
+    let failure: Option<JText> = if d.opt(n, "Failure Reason")? is .Some(c) { .Some(d.as_text(c)?) } else { .None }
+    let raw_accs: Vec<Acc> = if d.opt(n, "Accumulables")? is .Some(c) { dc_accs(d, c)? } else { [] }
+    let push_enabled = dc_opt_bool(d, n, "Shuffle Push Enabled", false)?
+    let mergers = dc_opt_int(d, n, "Shuffle Push Mergers Count", 0)?
+    let rp_id = dc_opt_int(d, n, "Resource Profile Id", 0)?
+    // A mutable.HashMap keyed by ID: a repeated ID keeps its first position.
+    let accumulables: Vec<Acc> = []
+    for a in move raw_accs {
+        let replaced = false
+        for i in 0..accumulables.len() {
+            if accumulables[i].id == a.id {
+                accumulables[i] = a.clone()
+                replaced = true
+            }
+        }
+        if !replaced { accumulables.push(a) }
+    }
+    StageInfo { stage_id, attempt, name, num_tasks, rdds, details, submission, completion, failure, accumulables,
+        push_enabled, mergers, rp_id }
+}
+
+/// The stage info JobStart makes for a stage ID without Stage Infos.
+pub fn placeholder_stage(sid: i64) -> StageInfo {
+    StageInfo { stage_id: sid, attempt: 0, name: .Some(JText.from_str("unknown")), num_tasks: 0, rdds: [],
+        details: JText.from_str("unknown"), submission: .None, completion: .None, failure: .None, accumulables: [],
+        push_enabled: false, mergers: 0, rp_id: 0 }
+}
+
+priv fn dc_locality(t: Option<JText>) -> u8 fails { ShsStop } {
+    let .Some(x) = t else { fail ShsStop { why: 21 } }
+    if x.eq_str("PROCESS_LOCAL") { return LOC_PROCESS_LOCAL }
+    if x.eq_str("NODE_LOCAL") { return LOC_NODE_LOCAL }
+    if x.eq_str("NO_PREF") { return LOC_NO_PREF }
+    if x.eq_str("RACK_LOCAL") { return LOC_RACK_LOCAL }
+    if x.eq_str("ANY") { return LOC_ANY }
+    fail ShsStop { why: 21 }
+}
+
+pub fn dc_task_info(d: JDoc, n: u32) -> TaskInfo fails { ShsStop, ShsOverflow } {
+    let task_id = d.x_long(d.req(n, "Task ID")?)?
+    let index = d.x_int(d.req(n, "Index")?)?
+    let attempt = dc_opt_int(d, n, "Attempt", 1)?
+    let partition_id = dc_opt_int(d, n, "Partition ID", -1)?
+    let launch = d.x_long(d.req(n, "Launch Time")?)?
+    let executor_id = dc_req_str(d, n, "Executor ID")?
+    let host = dc_req_str(d, n, "Host")?
+    let locality = dc_locality(dc_req_str(d, n, "Locality")?)?
+    let speculative = dc_opt_bool(d, n, "Speculative", false)?
+    let getting_result_time = d.x_long(d.req(n, "Getting Result Time")?)?
+    let finish_time = d.x_long(d.req(n, "Finish Time")?)?
+    let failed = d.x_bool(d.req(n, "Failed")?)?
+    let killed = dc_opt_bool(d, n, "Killed", false)?
+    let accumulables: Vec<Acc> = if d.opt(n, "Accumulables")? is .Some(c) { dc_accs(d, c)? } else { [] }
+    TaskInfo { task_id, index, attempt, partition_id, launch, executor_id, host, locality, speculative,
+        getting_result_time, finish_time, failed, killed, accumulables }
+}
+
+/// TaskMetrics.fromJson, flattened into the 34 v1 counters; an absent or null
+/// metrics object is all zero (replay's TaskMetrics.empty).
+pub fn dc_task_metrics(d: JDoc, n: Option<u32>) -> Vec<i64> fails { ShsStop, ShsOverflow } {
+    let m: Vec<i64> = []
+    for _ in 0..TM_COUNT { m.push(0) }
+    let .Some(o) = n else { return m }
+    m[TM_EXECUTOR_DESERIALIZE_TIME] = d.x_long(d.req(o, "Executor Deserialize Time")?)?
+    m[TM_EXECUTOR_DESERIALIZE_CPU_TIME] = dc_opt_long(d, o, "Executor Deserialize CPU Time", 0)?
+    m[TM_EXECUTOR_RUN_TIME] = d.x_long(d.req(o, "Executor Run Time")?)?
+    m[TM_EXECUTOR_CPU_TIME] = dc_opt_long(d, o, "Executor CPU Time", 0)?
+    m[TM_PEAK_EXECUTION_MEMORY] = dc_opt_long(d, o, "Peak Execution Memory", 0)?
+    let _ = dc_opt_long(d, o, "Peak On Heap Execution Memory", 0)?
+    let _ = dc_opt_long(d, o, "Peak Off Heap Execution Memory", 0)?
+    m[TM_RESULT_SIZE] = d.x_long(d.req(o, "Result Size")?)?
+    m[TM_JVM_GC_TIME] = d.x_long(d.req(o, "JVM GC Time")?)?
+    m[TM_RESULT_SERIALIZATION_TIME] = d.x_long(d.req(o, "Result Serialization Time")?)?
+    m[TM_MEMORY_BYTES_SPILLED] = d.x_long(d.req(o, "Memory Bytes Spilled")?)?
+    m[TM_DISK_BYTES_SPILLED] = d.x_long(d.req(o, "Disk Bytes Spilled")?)?
+    if d.opt(o, "Shuffle Read Metrics")? is .Some(r) {
+        m[TM_SHUFFLE_REMOTE_BLOCKS_FETCHED] = d.x_int(d.req(r, "Remote Blocks Fetched")?)?
+        m[TM_SHUFFLE_LOCAL_BLOCKS_FETCHED] = d.x_int(d.req(r, "Local Blocks Fetched")?)?
+        m[TM_SHUFFLE_REMOTE_BYTES_READ] = d.x_long(d.req(r, "Remote Bytes Read")?)?
+        if d.opt(r, "Remote Bytes Read To Disk")? is .Some(c) { m[TM_SHUFFLE_REMOTE_BYTES_READ_TO_DISK] = d.x_long(c)? }
+        m[TM_SHUFFLE_LOCAL_BYTES_READ] = dc_opt_long(d, r, "Local Bytes Read", 0)?
+        m[TM_SHUFFLE_FETCH_WAIT_TIME] = d.x_long(d.req(r, "Fetch Wait Time")?)?
+        m[TM_SHUFFLE_RECORDS_READ] = dc_opt_long(d, r, "Total Records Read", 0)?
+        m[TM_SHUFFLE_REMOTE_REQS_DURATION] = dc_opt_long(d, r, "Remote Requests Duration", 0)?
+        if d.opt(r, "Push Based Shuffle")? is .Some(p) {
+            m[TM_SHUFFLE_CORRUPT_MERGED_BLOCK_CHUNKS] = dc_opt_long(d, p, "Corrupt Merged Block Chunks", 0)?
+            m[TM_SHUFFLE_MERGED_FETCH_FALLBACK_COUNT] = dc_opt_long(d, p, "Merged Fetch Fallback Count", 0)?
+            m[TM_SHUFFLE_MERGED_REMOTE_BLOCKS_FETCHED] = dc_opt_long(d, p, "Merged Remote Blocks Fetched", 0)?
+            m[TM_SHUFFLE_MERGED_LOCAL_BLOCKS_FETCHED] = dc_opt_long(d, p, "Merged Local Blocks Fetched", 0)?
+            m[TM_SHUFFLE_MERGED_REMOTE_CHUNKS_FETCHED] = dc_opt_long(d, p, "Merged Remote Chunks Fetched", 0)?
+            m[TM_SHUFFLE_MERGED_LOCAL_CHUNKS_FETCHED] = dc_opt_long(d, p, "Merged Local Chunks Fetched", 0)?
+            m[TM_SHUFFLE_MERGED_REMOTE_BYTES_READ] = dc_opt_long(d, p, "Merged Remote Bytes Read", 0)?
+            m[TM_SHUFFLE_MERGED_LOCAL_BYTES_READ] = dc_opt_long(d, p, "Merged Local Bytes Read", 0)?
+            m[TM_SHUFFLE_MERGED_REMOTE_REQS_DURATION] = dc_opt_long(d, p, "Merged Remote Requests Duration", 0)?
+        }
+    }
+    if d.opt(o, "Shuffle Write Metrics")? is .Some(w) {
+        m[TM_SHUFFLE_BYTES_WRITTEN] = d.x_long(d.req(w, "Shuffle Bytes Written")?)?
+        m[TM_SHUFFLE_RECORDS_WRITTEN] = dc_opt_long(d, w, "Shuffle Records Written", 0)?
+        m[TM_SHUFFLE_WRITE_TIME] = d.x_long(d.req(w, "Shuffle Write Time")?)?
+    }
+    if d.opt(o, "Output Metrics")? is .Some(w) {
+        m[TM_OUTPUT_BYTES_WRITTEN] = d.x_long(d.req(w, "Bytes Written")?)?
+        m[TM_OUTPUT_RECORDS_WRITTEN] = dc_opt_long(d, w, "Records Written", 0)?
+    }
+    if d.opt(o, "Input Metrics")? is .Some(w) {
+        m[TM_INPUT_BYTES_READ] = d.x_long(d.req(w, "Bytes Read")?)?
+        m[TM_INPUT_RECORDS_READ] = dc_opt_long(d, w, "Records Read", 0)?
+    }
+    if d.opt(o, "Updated Blocks")? is .Some(u) {
+        for b in d.elements(u)? { let _ = dc_req_str(d, b, "Block ID")? }
+    }
+    m
+}
+
+/// One line of an ExceptionFailure stack trace as Java's StackTraceElement prints it.
+priv fn dc_stack(d: JDoc, n: Option<u32>, mut out: std.bytes.Bytes) fails { ShsStop, ShsOverflow } {
+    let .Some(o) = n else { return }
+    let first = true
+    for line in d.elements(o)? {
+        let dc = dc_req_str(d, line, "Declaring Class")?
+        let mn = dc_req_str(d, line, "Method Name")?
+        let fname: Option<JText> = if d.opt(line, "File Name")? is .Some(c) { d.x_str(c)? } else { .None }
+        let ln = d.x_int(d.req(line, "Line Number")?)?
+        if !first { out.push_byte('\n') }
+        first = false
+        out.push_str("        ")
+        dc_push_opt(mut out, dc)
+        out.push_byte('.')
+        dc_push_opt(mut out, mn)
+        out.push_byte('(')
+        if ln == -2 {
+            out.push_str("Native Method")
+        } else if fname is .Some(f) {
+            out.push_bytes(f.view())
+            if ln >= 0 {
+                out.push_byte(':')
+                out.push_i64(ln)
+            }
+        } else {
+            out.push_str("Unknown Source")
+        }
+        out.push_byte(')')
+    }
+}
+
+priv fn dc_push_opt(mut out: std.bytes.Bytes, t: Option<JText>) {
+    if t is .Some(x) { out.push_bytes(x.view()) } else { out.push_str("null") }
+}
+
+priv fn dc_bm(d: JDoc, n: u32) -> Option<BmId> fails { ShsStop, ShsOverflow } {
+    if d.kind(n) == JN_NULL { return .None }
+    .Some(BmId { executor_id: dc_req_str(d, n, "Executor ID")?, host: dc_req_str(d, n, "Host")?, port: d.x_int(d.req(n, "Port")?)? })
+}
+
+/// TaskEndReason, with its error string (TaskEndReason.toErrorString).
+pub fn dc_reason(d: JDoc, n: u32) -> Reason fails { ShsStop, ShsOverflow } {
+    let r = dc_req_str(d, n, "Reason")?
+    let .Some(k) = r else { fail ShsStop { why: 22 } }
+    let err = std.bytes.Bytes.new()
+    let kill = std.bytes.Bytes.new()
+    let kind = RS_UNKNOWN
+    if k.eq_str("Success") {
+        kind = RS_SUCCESS
+        err.push_str("Success")
+    } else if k.eq_str("Resubmitted") {
+        kind = RS_RESUBMITTED
+        err.push_str("Resubmitted (resubmitted due to lost executor)")
+    } else if k.eq_str("FetchFailed") {
+        kind = RS_FETCH_FAILED
+        let bm: Option<BmId> = if d.opt(n, "Block Manager Address")? is .Some(c) { dc_bm(d, c)? } else { .None }
+        let shuffle_id = d.x_int(d.req(n, "Shuffle ID")?)?
+        let map_id = d.x_long(d.req(n, "Map ID")?)?
+        let map_index = dc_opt_int(d, n, "Map Index", -2_147_483_648)?
+        let reduce_id = d.x_int(d.req(n, "Reduce ID")?)?
+        let message: JText = if d.opt(n, "Message")? is .Some(c) { d.as_text(c)? } else { JText.from_str("Unknown reason") }
+        err.push_str("FetchFailed(")
+        if bm is .Some(b) {
+            err.push_str("BlockManagerId(")
+            dc_push_opt(mut err, b.executor_id.clone())
+            err.push_str(", ")
+            dc_push_opt(mut err, b.host.clone())
+            err.push_str(", ")
+            err.push_i64(b.port)
+            err.push_str(", None)")
+        } else {
+            err.push_str("null")
+        }
+        err.push_str(", shuffleId=")
+        err.push_i64(shuffle_id)
+        err.push_str(", mapIndex=")
+        if map_index == -2_147_483_648 { err.push_str("Unknown") } else { err.push_i64(map_index) }
+        err.push_str(", mapId=")
+        err.push_i64(map_id)
+        err.push_str(", reduceId=")
+        err.push_i64(reduce_id)
+        err.push_str(", message=\n")
+        err.push_bytes(message.view())
+        err.push_str("\n)")
+    } else if k.eq_str("ExceptionFailure") {
+        kind = RS_EXCEPTION
+        let cn = dc_req_str(d, n, "Class Name")?
+        let desc = dc_req_str(d, n, "Description")?
+        let st = std.bytes.Bytes.new()
+        dc_stack(d, d.opt(n, "Stack Trace")?, mut st)?
+        let full: Option<JText> = if d.opt(n, "Full Stack Trace")? is .Some(c) { .Some(d.as_text(c)?) } else { .None }
+        if d.opt(n, "Accumulator Updates")? is .Some(c) {
+            let _ = dc_accs(d, c)?
+        } else {
+            let _ = dc_task_metrics(d, d.opt(n, "Metrics")?)?
+        }
+        if full is .Some(f) {
+            err.push_bytes(f.view())
+        } else {
+            dc_push_opt(mut err, cn)
+            err.push_str(": ")
+            if desc is .Some(x) { err.push_bytes(x.view()) }
+            err.push_byte('\n')
+            err.push_bytes(st.view_of())
+        }
+    } else if k.eq_str("TaskResultLost") {
+        kind = RS_RESULT_LOST
+        err.push_str("TaskResultLost (result lost from block manager)")
+    } else if k.eq_str("TaskKilled") {
+        kind = RS_KILLED
+        let kr: JText = if d.opt(n, "Kill Reason")? is .Some(c) { d.as_text(c)? } else { JText.from_str("unknown reason") }
+        if d.opt(n, "Accumulator Updates")? is .Some(c) { let _ = dc_accs(d, c)? }
+        err.push_str("TaskKilled (")
+        err.push_bytes(kr.view())
+        err.push_str(")")
+        kill.push_bytes(kr.view())
+    } else if k.eq_str("TaskCommitDenied") {
+        kind = RS_COMMIT_DENIED
+        let j = dc_opt_int(d, n, "Job ID", -1)?
+        let p = dc_opt_int(d, n, "Partition ID", -1)?
+        let a = dc_opt_int(d, n, "Attempt Number", -1)?
+        err.push_str("TaskCommitDenied (Driver denied task commit) for job: ")
+        err.push_i64(j)
+        err.push_str(", partition: ")
+        err.push_i64(p)
+        err.push_str(", attemptNumber: ")
+        err.push_i64(a)
+        kill.push_bytes(err.view_of())
+    } else if k.eq_str("ExecutorLostFailure") {
+        kind = RS_EXECUTOR_LOST
+        let by_app = dc_opt_bool(d, n, "Exit Caused By App", true)?
+        let eid: JText = if d.opt(n, "Executor ID")? is .Some(c) { d.as_text(c)? } else { JText.from_str("Unknown") }
+        let lr: Option<JText> = if d.opt(n, "Loss Reason")? is .Some(c) { .Some(d.as_text(c)?) } else { .None }
+        err.push_str("ExecutorLostFailure (executor ")
+        err.push_bytes(eid.view())
+        err.push_str(" exited ")
+        err.push_str(if by_app { "caused by one of the running tasks" } else { "unrelated to the running tasks" })
+        err.push_str(")")
+        if lr is .Some(x) {
+            err.push_str(" Reason: ")
+            err.push_bytes(x.view())
+        }
+    } else if k.eq_str("UnknownReason") {
+        kind = RS_UNKNOWN
+        err.push_str("UnknownReason")
+    } else {
+        fail ShsStop { why: 23 }
+    }
+    Reason { kind, error: JText.from_wtf8(err.view_of()), kill_key: JText.from_wtf8(kill.view_of()) }
+}
+
+priv fn dc_stage_ids(d: JDoc, n: u32) -> (i64, i64) fails { ShsStop, ShsOverflow } {
+    (d.x_int(d.req(n, "Stage ID")?)?, dc_opt_int(d, n, "Stage Attempt ID", 0)?)
+}
+
+// ---------------------------------------------------------------- SQL (Jackson-decoded)
+
+/// One SparkPlanInfo node, flattened: its children are the following entries
+/// whose parent is its index.
+@derive(Eq, std.Show)
+pub struct PlanNode {
+    pub name: JText
+    pub simple: JText
+    pub parent: i64
+    pub metrics: Vec<SqlMetricDef>
+}
+
+/// A SparkPlanInfo tree in pre-order.
+@derive(Eq, std.Show)
+pub struct PlanGraph {
+    pub nodes: Vec<PlanNode>
+}
+
+priv fn dc_text_or_empty(d: JDoc, n: u32, key: str) -> JText fails { ShsStop } {
+    if d.opt(n, key)? is .Some(c) {
+        if d.kind(c) == JN_STR { return d.x_str(c)? ?? JText.empty() }
+        return d.as_text(c)?
+    }
+    JText.empty()
+}
+
+priv fn dc_metric_defs(d: JDoc, n: u32) -> Vec<SqlMetricDef> fails { ShsStop, ShsOverflow } {
+    let out: Vec<SqlMetricDef> = []
+    for m in d.elements(n)? {
+        let name: Option<JText> = if d.opt(m, "name")? is .Some(c) { d.x_str(c)? } else { .None }
+        let accumulator_id = dc_opt_long(d, m, "accumulatorId", 0)?
+        let metric_type: Option<JText> = if d.opt(m, "metricType")? is .Some(c) { d.x_str(c)? } else { .None }
+        out.push(SqlMetricDef { name, accumulator_id, metric_type })
+    }
+    out
+}
+
+priv fn dc_plan_into(d: JDoc, n: u32, parent: i64, mut g: PlanGraph, depth: u64) fails { ShsStop, ShsOverflow } {
+    if depth > 128 { fail ShsStop { why: 30 } }
+    let idx = g.nodes.len()
+    let name = dc_text_or_empty(d, n, "nodeName")?
+    let simple = dc_text_or_empty(d, n, "simpleString")?
+    let metrics: Vec<SqlMetricDef> = if d.opt(n, "metrics")? is .Some(c) { dc_metric_defs(d, c)? } else { [] }
+    g.nodes.push(PlanNode { name, simple, parent, metrics })
+    if d.opt(n, "children")? is .Some(c) {
+        for ch in d.elements(c)? { dc_plan_into(d, ch, idx.to_i64(), mut g, depth + 1)? }
+    }
+}
+
+pub fn dc_plan(d: JDoc, n: Option<u32>) -> PlanGraph fails { ShsStop, ShsOverflow } {
+    let g = PlanGraph { nodes: [] }
+    if n is .Some(c) { dc_plan_into(d, c, -1, mut g, 1)? }
+    g
+}
+
+// ---------------------------------------------------------------- events
+
+priv const SCHED: str = "org.apache.spark.scheduler."
+priv const SQLUI: str = "org.apache.spark.sql.execution.ui."
+
+/// Decodes one parsed line. Returns None for an event class Spark does not
+/// know (skipped); a stop or an overflow ends the replay or the load.
+pub fn decode_event(d: JDoc) -> Option<ShsEvent> fails { ShsStop, ShsOverflow } {
+    let root: u32 = 0
+    if d.kind(root) != JN_OBJ { fail ShsStop { why: 40 } }
+    let .Some(evn) = d.get(root, "Event")? else { fail ShsStop { why: 41 } }
+    let ev = if d.kind(evn) == JN_NULL { JText.from_str("null") } else { d.as_text(evn)? }
+    let e = ev.view()
+    let n = root
+    if ev.eq_str("SparkListenerLogStart") {
+        return .Some(.LogStart { version: dc_req_str(d, n, "Spark Version")? })
+    }
+    if ev.eq_str("SparkListenerApplicationStart") {
+        let name = dc_req_str(d, n, "App Name")?
+        let id: Option<JText> = if d.opt(n, "App ID")? is .Some(c) { .Some(d.as_text(c)?) } else { .None }
+        let time = d.x_long(d.req(n, "Timestamp")?)?
+        let user = dc_req_str(d, n, "User")?
+        let attempt: Option<JText> = if d.opt(n, "App Attempt ID")? is .Some(c) { .Some(d.as_text(c)?) } else { .None }
+        let driver_logs = dc_opt_map(d, n, "Driver Logs")?
+        let driver_attrs = dc_opt_map(d, n, "Driver Attributes")?
+        return .Some(.AppStart { name, id, time, user, attempt, driver_logs, driver_attrs })
+    }
+    if ev.eq_str("SparkListenerApplicationEnd") {
+        if d.opt(n, "ExitCode")? is .Some(c) { let _ = d.x_int(c)? }
+        return .Some(.AppEnd { time: d.x_long(d.req(n, "Timestamp")?)? })
+    }
+    if ev.eq_str("SparkListenerEnvironmentUpdate") {
+        let jvm = dc_map(d, d.req(n, "JVM Information")?)?
+        let spark = dc_map(d, d.req(n, "Spark Properties")?)?
+        let hadoop = dc_opt_map(d, n, "Hadoop Properties")? ?? []
+        let system = dc_map(d, d.req(n, "System Properties")?)?
+        let metrics = dc_opt_map(d, n, "Metrics Properties")? ?? []
+        let classpath = dc_map(d, d.req(n, "Classpath Entries")?)?
+        return .Some(.Env { jvm, spark, hadoop, system, metrics, classpath })
+    }
+    if ev.eq_str("SparkListenerResourceProfileAdded") {
+        let id = d.x_int(d.req(n, "Resource Profile Id")?)?
+        let exec: Vec<(JText, ExecReq)> = []
+        if d.opt(n, "Executor Resource Requests")? is .Some(o) {
+            let ms_v = d.members(o)?
+            for (k, v) in move ms_v {
+                exec.push((k, ExecReq { name: dc_req_str(d, v, "Resource Name")?, amount: d.x_long(d.req(v, "Amount")?)?,
+                    script: dc_req_str(d, v, "Discovery Script")?, vendor: dc_req_str(d, v, "Vendor")? }))
+            }
+        }
+        let task: Vec<(JText, TaskReq)> = []
+        if d.opt(n, "Task Resource Requests")? is .Some(o) {
+            let ms_v = d.members(o)?
+            for (k, v) in move ms_v {
+                task.push((k, TaskReq { name: dc_req_str(d, v, "Resource Name")?, amount: resource_amount(d, d.req(v, "Amount")?)? }))
+            }
+        }
+        return .Some(.RpAdded { id, exec, task })
+    }
+    if ev.eq_str("SparkListenerExecutorAdded") {
+        let time = d.x_long(d.req(n, "Timestamp")?)?
+        let id = dc_req_str(d, n, "Executor ID")?
+        let info = d.req(n, "Executor Info")?
+        let host = dc_req_str(d, info, "Host")?
+        let cores = d.x_int(d.req(info, "Total Cores")?)?
+        let logs = dc_map(d, d.req(info, "Log Urls")?)?
+        let attrs = dc_opt_map(d, info, "Attributes")? ?? []
+        let resources: Vec<ResourceInfo> = []
+        if d.opt(info, "Resources")? is .Some(o) {
+            let ms_v = d.members(o)?
+            for (k, v) in move ms_v {
+                let name = if d.opt(v, "name")? is .Some(c) { d.as_text(c)? } else { JText.empty() }
+                let addresses: Vec<JText> = []
+                if d.opt(v, "addresses")? is .Some(a) {
+                    for x in d.elements(a)? { addresses.push(d.as_text(x)?) }
+                }
+                resources.push(ResourceInfo { key: k, name, addresses })
+            }
+        }
+        let rp = dc_opt_int(d, info, "Resource Profile Id", 0)?
+        return .Some(.ExecAdded { time, id, host, cores, logs, attrs, resources, rp })
+    }
+    if ev.eq_str("SparkListenerExecutorRemoved") {
+        return .Some(.ExecRemoved { time: d.x_long(d.req(n, "Timestamp")?)?, id: dc_req_str(d, n, "Executor ID")?,
+            reason: dc_req_str(d, n, "Removed Reason")? })
+    }
+    if ev.eq_str("SparkListenerBlockManagerAdded") {
+        let bm = dc_bm(d, d.req(n, "Block Manager ID")?)?
+        let max = d.x_long(d.req(n, "Maximum Memory")?)?
+        let time = dc_opt_long(d, n, "Timestamp", -1)?
+        let on: Option<i64> = if d.opt(n, "Maximum Onheap Memory")? is .Some(c) { .Some(d.x_long(c)?) } else { .None }
+        let off: Option<i64> = if d.opt(n, "Maximum Offheap Memory")? is .Some(c) { .Some(d.x_long(c)?) } else { .None }
+        return .Some(.BmAdded { bm, max, time, on, off })
+    }
+    if ev.eq_str("SparkListenerBlockManagerRemoved") {
+        let _ = dc_bm(d, d.req(n, "Block Manager ID")?)?
+        if d.opt(n, "Timestamp")? is .Some(c) { let _ = d.x_long(c)? }
+        return .Some(.BmRemoved)
+    }
+    if ev.eq_str("SparkListenerJobStart") {
+        let jid = d.x_int(d.req(n, "Job ID")?)?
+        let time = dc_opt_long(d, n, "Submission Time", -1)?
+        let sids: Vec<i64> = []
+        for x in d.elements(d.req(n, "Stage IDs")?)? { sids.push(d.x_int(x)?) }
+        let props = dc_opt_map(d, n, "Properties")?
+        let infos: Vec<StageInfo> = []
+        if d.opt(n, "Stage Infos")? is .Some(o) {
+            for x in d.elements(o)? { infos.push(dc_stage_info(d, x)?) }
+        } else {
+            for s in sids { infos.push(placeholder_stage(s)) }
+        }
+        return .Some(.JobStart { jid, time, sids, props, infos })
+    }
+    if ev.eq_str("SparkListenerJobEnd") {
+        let jid = d.x_int(d.req(n, "Job ID")?)?
+        let time = dc_opt_long(d, n, "Completion Time", -1)?
+        let jr = d.req(n, "Job Result")?
+        let res = dc_req_str(d, jr, "Result")?
+        let ok = if res is .Some(r) { r.eq_str("JobSucceeded") } else { false }
+        let failed = if res is .Some(r) { r.eq_str("JobFailed") } else { false }
+        if failed {
+            let exc = d.req(jr, "Exception")?
+            if d.opt(exc, "Message")? is .Some(c) { let _ = d.x_str(c)? }
+            let st = std.bytes.Bytes.new()
+            dc_stack(d, d.opt(exc, "Stack Trace")?, mut st)?
+        } else if !ok {
+            fail ShsStop { why: 42 }
+        }
+        return .Some(.JobEnd { jid, time, ok })
+    }
+    if ev.eq_str("SparkListenerStageSubmitted") {
+        let info = dc_stage_info(d, d.req(n, "Stage Info")?)?
+        return .Some(.StageSubmitted { info, props: dc_opt_map(d, n, "Properties")? })
+    }
+    if ev.eq_str("SparkListenerStageCompleted") {
+        return .Some(.StageCompleted { info: dc_stage_info(d, d.req(n, "Stage Info")?)? })
+    }
+    if ev.eq_str("SparkListenerTaskStart") {
+        let ids = dc_stage_ids(d, n)?
+        return .Some(.TaskStart { sid: ids.0, att: ids.1, info: dc_task_info(d, d.req(n, "Task Info")?)? })
+    }
+    if ev.eq_str("SparkListenerTaskGettingResult") {
+        let _ = dc_task_info(d, d.req(n, "Task Info")?)?
+        return .Some(.TaskGettingResult)
+    }
+    if ev.eq_str("SparkListenerTaskEnd") {
+        let ids = dc_stage_ids(d, n)?
+        let _ = dc_req_str(d, n, "Task Type")?
+        let reason = dc_reason(d, d.req(n, "Task End Reason")?)?
+        let info = dc_task_info(d, d.req(n, "Task Info")?)?
+        let em = dc_exec_metrics(d, d.opt(n, "Task Executor Metrics")?)?
+        let tm = dc_task_metrics(d, d.opt(n, "Task Metrics")?)?
+        return .Some(.TaskEnd { sid: ids.0, att: ids.1, reason, info, em, tm })
+    }
+    if ev.eq_str("SparkListenerUnpersistRDD") {
+        return .Some(.Unpersist { rdd: d.x_int(d.req(n, "RDD ID")?)? })
+    }
+    if ev.eq_str("SparkListenerExecutorMetricsUpdate") {
+        let id = dc_req_str(d, n, "Executor ID")?
+        let accs: Vec<(i64, i64, i64, Vec<Acc>)> = []
+        for m in d.elements(d.req(n, "Metrics Updated")?)? {
+            let tid = d.x_long(d.req(m, "Task ID")?)?
+            let sid = d.x_int(d.req(m, "Stage ID")?)?
+            let att = d.x_int(d.req(m, "Stage Attempt ID")?)?
+            accs.push((tid, sid, att, dc_accs(d, d.req(m, "Accumulator Updates")?)?))
+        }
+        let execs: Vec<(i64, i64, Vec<i64>)> = []
+        if d.opt(n, "Executor Metrics Updated")? is .Some(o) {
+            for m in d.elements(o)? {
+                execs.push((d.x_int(d.req(m, "Stage ID")?)?, d.x_int(d.req(m, "Stage Attempt ID")?)?,
+                    dc_exec_metrics(d, .Some(d.req(m, "Executor Metrics")?))?))
+            }
+        }
+        return .Some(.ExecMetricsUpdate { id, accs, execs })
+    }
+    if ev.eq_str("SparkListenerStageExecutorMetrics") {
+        return .Some(.StageExecMetrics { id: dc_req_str(d, n, "Executor ID")?, sid: d.x_int(d.req(n, "Stage ID")?)?,
+            att: d.x_int(d.req(n, "Stage Attempt ID")?)?, em: dc_exec_metrics(d, .Some(d.req(n, "Executor Metrics")?))? })
+    }
+    if ev.eq_str("SparkListenerBlockUpdated") {
+        let b = d.req(n, "Block Updated Info")?
+        return .Some(.BlockUpdated { bm: dc_bm(d, d.req(b, "Block Manager ID")?)?, block: dc_req_str(d, b, "Block ID")?,
+            level: dc_storage_level(d, d.req(b, "Storage Level")?)?, mem: d.x_long(d.req(b, "Memory Size")?)?,
+            disk: d.x_long(d.req(b, "Disk Size")?)? })
+    }
+    if jt_starts_with(e, SCHED) {
+        let cls = JText.from_wtf8(e[SCHED.len()..e.len()])
+        return dc_jackson_sched(d, n, cls)?
+    }
+    if jt_starts_with(e, SQLUI) {
+        let cls = JText.from_wtf8(e[SQLUI.len()..e.len()])
+        return dc_jackson_sql(d, n, cls)?
+    }
+    if ev.eq_str("org.apache.spark.sql.streaming.StreamingQueryListener$$QueryStartedEvent")
+        || ev.eq_str("org.apache.spark.sql.streaming.StreamingQueryListener$$QueryProgressEvent")
+        || ev.eq_str("org.apache.spark.sql.streaming.StreamingQueryListener$$QueryTerminatedEvent")
+        || ev.eq_str("org.apache.spark.sql.streaming.StreamingQueryListener$$QueryIdleEvent")
+        || ev.eq_str("org.apache.spark.sql.execution.streaming.StreamingQueryListenerBus$$WrappedStreamingListenerEvent") {
+        return .Some(.Other)
+    }
+    .None
+}
+
+/// A Jackson number field of an event class: absent or null is Java's 0.
+priv fn dc_j_long(d: JDoc, n: u32, key: str) -> i64 fails { ShsStop, ShsOverflow } {
+    let .Some(c) = d.opt(n, key)? else { return 0 }
+    if d.kind(c) == JN_STR {
+        let t = d.x_str(c)? ?? JText.empty()
+        return jd_exact_long(t.view()) ?? 0
+    }
+    d.x_long(c)?
+}
+
+priv fn dc_j_text(d: JDoc, n: u32, key: str) -> Option<JText> fails { ShsStop } {
+    let .Some(c) = d.opt(n, key)? else { return .None }
+    .Some(d.as_text(c)?)
+}
+
+priv fn dc_jackson_sched(d: JDoc, n: u32, cls: JText) -> Option<ShsEvent> fails { ShsStop, ShsOverflow } {
+    let c = cls.view()
+    let on_ex = cls.eq_str("SparkListenerExecutorBlacklisted") || cls.eq_str("SparkListenerExecutorExcluded")
+    let off_ex = cls.eq_str("SparkListenerExecutorUnblacklisted") || cls.eq_str("SparkListenerExecutorUnexcluded")
+    let on_node = cls.eq_str("SparkListenerNodeBlacklisted") || cls.eq_str("SparkListenerNodeExcluded")
+    let off_node = cls.eq_str("SparkListenerNodeUnblacklisted") || cls.eq_str("SparkListenerNodeUnexcluded")
+    let ex_stage = cls.eq_str("SparkListenerExecutorBlacklistedForStage") || cls.eq_str("SparkListenerExecutorExcludedForStage")
+    let node_stage = cls.eq_str("SparkListenerNodeBlacklistedForStage") || cls.eq_str("SparkListenerNodeExcludedForStage")
+    if on_ex || off_ex {
+        return .Some(.Exclusion { executor: dc_j_text(d, n, "executorId")?, host: .None, stage: .None, node: false, on: on_ex })
+    }
+    if on_node || off_node {
+        return .Some(.Exclusion { executor: .None, host: dc_j_text(d, n, "hostId")?, stage: .None, node: true, on: on_node })
+    }
+    if ex_stage || node_stage {
+        let st = (dc_j_long(d, n, "stageId")?, dc_j_long(d, n, "stageAttemptId")?)
+        return .Some(.Exclusion { executor: dc_j_text(d, n, "executorId")?, host: dc_j_text(d, n, "hostId")?,
+            stage: .Some(st), node: node_stage, on: true })
+    }
+    if cls.eq_str("SparkListenerMiscellaneousProcessAdded") {
+        let time = dc_j_long(d, n, "time")?
+        let id = dc_j_text(d, n, "processId")?
+        let host_port: Option<JText> = .None
+        let cores: i64 = 0
+        let logs: Vec<(JText, Option<JText>)> = []
+        if d.opt(n, "info")? is .Some(info) {
+            host_port = dc_j_text(d, info, "hostPort")?
+            cores = dc_j_long(d, info, "cores")?
+            if d.opt(info, "logUrlInfo")? is .Some(m) { logs = dc_map(d, m)? }
+        }
+        return .Some(.MiscProcess { id, time, host_port, cores, logs })
+    }
+    if cls.eq_str("SparkListenerSpeculativeTaskSubmitted") || cls.eq_str("SparkListenerUnschedulableTaskSetAdded")
+        || cls.eq_str("SparkListenerUnschedulableTaskSetRemoved") {
+        return .Some(.Other)
+    }
+    let _ = c
+    .None
+}
+
+priv fn dc_jackson_sql(d: JDoc, n: u32, cls: JText) -> Option<ShsEvent> fails { ShsStop, ShsOverflow } {
+    if cls.eq_str("SparkListenerSQLExecutionStart") {
+        let eid = dc_j_long(d, n, "executionId")?
+        let root: Option<i64> = if d.opt(n, "rootExecutionId")? is .Some(_) { .Some(dc_j_long(d, n, "rootExecutionId")?) } else { .None }
+        return .Some(.SqlStart { eid, root, description: dc_j_text(d, n, "description")?, details: dc_j_text(d, n, "details")?,
+            plan: dc_j_text(d, n, "physicalPlanDescription")?, graph: dc_plan(d, d.opt(n, "sparkPlanInfo")?)?,
+            time: dc_j_long(d, n, "time")? })
+    }
+    if cls.eq_str("SparkListenerSQLAdaptiveExecutionUpdate") {
+        return .Some(.SqlAdaptive { eid: dc_j_long(d, n, "executionId")?, plan: dc_j_text(d, n, "physicalPlanDescription")?,
+            graph: dc_plan(d, d.opt(n, "sparkPlanInfo")?)? })
+    }
+    if cls.eq_str("SparkListenerSQLAdaptiveSQLMetricUpdates") {
+        let metrics: Vec<SqlMetricDef> = if d.opt(n, "sqlPlanMetrics")? is .Some(c) { dc_metric_defs(d, c)? } else { [] }
+        return .Some(.SqlMetricUpdates { eid: dc_j_long(d, n, "executionId")?, metrics })
+    }
+    if cls.eq_str("SparkListenerSQLExecutionEnd") {
+        let error: Option<Option<JText>> = if d.get(n, "errorMessage")? is .Some(c) {
+            if d.kind(c) == JN_NULL { .None } else { .Some(.Some(d.as_text(c)?)) }
+        } else { .None }
+        return .Some(.SqlEnd { eid: dc_j_long(d, n, "executionId")?, time: dc_j_long(d, n, "time")?, error })
+    }
+    if cls.eq_str("SparkListenerDriverAccumUpdates") {
+        let updates: Vec<(i64, i64)> = []
+        if d.opt(n, "accumUpdates")? is .Some(a) {
+            for pair in d.elements(a)? {
+                let xs = d.elements(pair)?
+                if xs.len() >= 2 { updates.push((d.x_long(xs[0])?, d.x_long(xs[1])?)) }
+            }
+        }
+        return .Some(.DriverAccum { eid: dc_j_long(d, n, "executionId")?, updates })
+    }
+    if cls.eq_str("SparkListenerEffectiveSQLConf") { return .Some(.Other) }
+    .None
+}
+
+/// A task resource request's `Amount`, read as Java's Double.parseDouble reads
+/// it (one of the conversions research R20 permits).
+pub fn resource_amount(d: JDoc, n: u32) -> f64 fails { ShsStop } { d.x_double(n)? }

@@ -38,6 +38,8 @@ pub enum ProjectKey {
     TaskEndReason
     Reason
     TaskMetrics
+    RolloverNumber
+    SparkContextId
     ExecutorRunTime
     JvmGcTime
     PeakExecutionMemory
@@ -132,6 +134,8 @@ pub struct Projection {
     pub has_app_id: bool = false
     pub has_app_attempt_id: bool = false
     pub version_valid: bool = false
+    /// The record carried `Spark Version` (valid or not).
+    pub has_version: bool = false
     pub job_id: Option<u64> = .None
     pub job_submitted: Option<u64> = .None
     pub job_completed: Option<u64> = .None
@@ -153,6 +157,9 @@ pub struct Projection {
     pub metrics_present: bool = false
     pub metric_mask: u64 = 0
     pub metric_values: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    /// Slice 002 (data-model.md DatabricksMetadata).
+    pub rollover: Option<u64> = .None
+    pub context_id: Option<i64> = .None
     /// `Task Info.Getting Result Time`, task ends only.
     pub getting_result: Option<u64> = .None
     /// The further counters present: bit i is Counters index i.
@@ -209,10 +216,11 @@ pub fn Projector.settings(pr: Projector) -> Settings { pr.settings_now }
 
 const NO_KEY: u64 = 255
 
-const TOP_NAMES: [str; 17] = [
+const TOP_NAMES: [str; 19] = [
     "Event", "Spark Version", "Spark Properties", "Timestamp", "App ID", "App Attempt ID",
     "Job ID", "Submission Time", "Completion Time", "Stage IDs", "Job Result", "Stage Info",
     "Stage ID", "Stage Attempt ID", "Task Info", "Task End Reason", "Task Metrics",
+    "Rollover Number", "SparkContext Id",
 ]
 const T_EVENT: u64 = 0
 const T_VERSION: u64 = 1
@@ -231,6 +239,8 @@ const T_STAGE_ATTEMPT: u64 = 13
 const T_TASK_INFO: u64 = 14
 const T_END_REASON: u64 = 15
 const T_METRICS: u64 = 16
+const T_ROLLOVER: u64 = 17
+const T_CONTEXT: u64 = 18
 
 const STAGE_NAMES: [str; 5] = ["Stage ID", "Stage Attempt ID", "Submission Time", "Completion Time", "Failure Reason"]
 const TASK_NAMES: [str; 7] = ["Task ID", "Index", "Attempt", "Launch Time", "Finish Time", "Speculative", "Getting Result Time"]
@@ -305,6 +315,8 @@ priv fn top_allowed(kind: EventKind) -> u64 {
         .StageSubmitted | .StageCompleted => b | (1 << T_STAGE_INFO),
         .TaskStart => b | (1 << T_STAGE_ID) | (1 << T_STAGE_ATTEMPT) | (1 << T_TASK_INFO),
         .TaskEnd => b | (1 << T_STAGE_ID) | (1 << T_STAGE_ATTEMPT) | (1 << T_TASK_INFO) | (1 << T_END_REASON) | (1 << T_METRICS),
+        // Timestamp is skipped unread: nothing uses it (002 data-model.md).
+        .DbcMetadata => b | (1 << T_VERSION) | (1 << T_ROLLOVER) | (1 << T_CONTEXT),
         _ => b,
     }
 }
@@ -314,7 +326,8 @@ priv fn top_key(i: u64) -> ProjectKey {
         0 => .Event, 1 => .SparkVersion, 2 => .SparkProperties, 3 => .Timestamp, 4 => .AppId,
         5 => .AppAttemptId, 6 => .JobId, 7 => .SubmissionTime, 8 => .CompletionTime,
         9 => .StageIds, 10 => .JobResult, 11 => .StageInfo, 12 => .StageId,
-        13 => .StageAttemptId, 14 => .TaskInfo, 15 => .TaskEndReason, _ => .TaskMetrics,
+        13 => .StageAttemptId, 14 => .TaskInfo, 15 => .TaskEndReason, 16 => .TaskMetrics,
+        17 => .RolloverNumber, _ => .SparkContextId,
     }
 }
 
@@ -339,6 +352,26 @@ priv fn read_u64(mut p: std.json.Pull, key: ProjectKey) -> u64 fails { std.json.
         },
         e => fail e,
     }
+}
+
+/// Reads a JSON integer from -2^63 to 2^63 - 1 exactly: no fraction, no
+/// exponent and no `-0` (002 data-model.md DatabricksMetadata).
+priv fn read_i64(mut p: std.json.Pull, key: ProjectKey) -> i64 fails { std.json.Bad, ProjectError } {
+    if !(p.peek_kind()? is .Number) { fail ProjectError { issue: .WrongType { key } } }
+    let raw = p.read_raw()?
+    let negative = raw.len() > 0 && raw[0] == '-'
+    let digits = if negative { raw[1..raw.len()] } else { raw }
+    let magnitude = parse_counter(digits) catch {
+        NumError { why } => fail ProjectError { issue: .BadNumber { key, why } },
+    }
+    if negative {
+        if magnitude == 0 { fail ProjectError { issue: .BadNumber { key, why: .Negative } } }
+        if magnitude > 9_223_372_036_854_775_808 { fail ProjectError { issue: .BadNumber { key, why: .OutOfRange } } }
+        if magnitude == 9_223_372_036_854_775_808 { return std.i64.MIN }
+        return 0 - magnitude.to_i64()
+    }
+    if magnitude > 9_223_372_036_854_775_807 { fail ProjectError { issue: .BadNumber { key, why: .OutOfRange } } }
+    magnitude.to_i64()
 }
 
 priv fn read_bool(mut p: std.json.Pull, key: ProjectKey) -> bool fails { std.json.Bad, ProjectError } {
@@ -648,6 +681,7 @@ priv fn Projector.fields(mut pr: Projector, mut p: std.json.Pull, mut out: Proje
         } else if k == T_VERSION {
             expect_str(p, .SparkVersion)?
             let s = p.read_str_bytes(mut pr.scratch)?
+            out.has_version = true
             pr.version_buf.clear()
             if s.len() <= pr.max_version && valid_spark_version(s) {
                 pr.version_buf.push_bytes(s)
@@ -684,6 +718,10 @@ priv fn Projector.fields(mut pr: Projector, mut p: std.json.Pull, mut out: Proje
         } else if k == T_TASK_INFO {
             enter_required(mut p, .TaskInfo)?
             task_info(mut p, mut out)?
+        } else if k == T_ROLLOVER {
+            out.rollover = .Some(read_u64(mut p, .RolloverNumber)?)
+        } else if k == T_CONTEXT {
+            out.context_id = .Some(read_i64(mut p, .SparkContextId)?)
         } else if k == T_END_REASON {
             enter_required(mut p, .TaskEndReason)?
             end_reason_obj(mut p, mut out)?
@@ -720,6 +758,7 @@ priv fn required(seen: u64, kind: EventKind) fails { ProjectError } {
         .StageSubmitted | .StageCompleted => 1 << T_STAGE_INFO,
         .TaskStart => (1 << T_STAGE_ID) | (1 << T_TASK_INFO),
         .TaskEnd => (1 << T_STAGE_ID) | (1 << T_TASK_INFO) | (1 << T_END_REASON),
+        .DbcMetadata => (1 << T_ROLLOVER) | (1 << T_CONTEXT),
         _ => 0,
     }
     let missing = need & ~seen

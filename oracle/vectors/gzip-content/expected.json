@@ -1,12 +1,14 @@
 {
   "vector": "gzip-content",
   "events": "events.gz",
-  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
   "brief_states": [
-    "Research R4: a gzip signature (1F 8B) with a matching suffix is UNSUPPORTED_CODEC, not a conflict."
+    "Slice 002 spec COD-01: a gzip signature (1F 8B) with a matching suffix selects the gzip decoder.",
+    "Slice 002 spec COD-04: damage before any useful event is CORRUPT_STREAM, exit 3."
   ],
   "hand_derived": [
-    "events.gz starts with the gzip magic."
+    "Bytes 0 to 9 are a gzip header (method 8, no flags); byte 10 opens a non-final stored Deflate block, whose LEN (00 00) and NLEN (00 00) are not one's complements of each other (RFC 1951 section 3.2.4), so the member is corrupt before it emits a byte.",
+    "Until slice 002 this vector expected UNSUPPORTED_CODEC; slice 002 decodes gzip."
   ],
-  "error": "UNSUPPORTED_CODEC"
+  "error": "CORRUPT_STREAM"
 }

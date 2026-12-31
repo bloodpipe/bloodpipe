@@ -1,0 +1,12 @@
+{
+  "vector": "lz4-huge",
+  "events": "events.lz4",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec COD-07: a declared block above 64 MiB is RESOURCE_LIMIT before allocation."
+  ],
+  "hand_derived": [
+    "One block header declaring a decompressed length of 65 MiB."
+  ],
+  "error": "RESOURCE_LIMIT"
+}

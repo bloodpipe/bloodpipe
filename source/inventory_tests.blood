@@ -1,0 +1,176 @@
+namespace bloodpipe
+
+// The inventory (task T025; spec INV-01 to INV-12; data-model.md
+// InventoryEntry and InventoryReport). Names, ordering and facts are pure;
+// the directory listing is checked on real temporary directories.
+
+test "the index grammar is Spark's, digits only, up to 2^63 - 1, compared by value" {
+    assert event_index("events_1_app") == .Some(1)
+    assert event_index("events_01_app") == .Some(1)
+    assert event_index("events_12") == .Some(12)
+    assert event_index("events_9223372036854775807_a") == .Some(9_223_372_036_854_775_807)
+    assert event_index("events_9223372036854775808_a").is_none()
+    assert event_index("events_18446744073709551616_a").is_none()
+    assert event_index("events__a").is_none()
+    assert event_index("events_").is_none()
+    assert event_index("events_x_a").is_none()
+    assert event_index("events_+1_a").is_none()
+    assert event_index("events_-1_a").is_none()
+    assert event_index("events_1.zstd").is_none()
+}
+
+test "the codec suffix is the last dot part after removing .compact and .inprogress" {
+    assert codec_suffix("events_1_a.zstd") == CodecSuffix.Zstd
+    assert codec_suffix("events_1_a.zst") == CodecSuffix.Zst
+    assert codec_suffix("events_1_a.lz4.compact") == CodecSuffix.Lz4
+    assert codec_suffix("events_1_a.zstd.inprogress") == CodecSuffix.Zstd
+    assert codec_suffix("app.snappy") == CodecSuffix.Snappy
+    assert codec_suffix("app.lzf") == CodecSuffix.Lzf
+    assert codec_suffix("eventlog-2022-01-14.gz") == CodecSuffix.Gz
+    assert codec_suffix("events_5_a.compact") == CodecSuffix.None
+    assert codec_suffix("app") == CodecSuffix.None
+    assert codec_suffix("events.json") == CodecSuffix.Other
+    assert CodecSuffix.Zst.codec() == .Some(Codec.Zstd)
+    assert CodecSuffix.Gz.codec() == .Some(Codec.Gzip)
+    assert CodecSuffix.Other.codec().is_none()
+}
+
+test "entries take their role from kind and name, never following links" {
+    assert (try classify_entry("events_3_a.zstd", .Regular, 1_024)) == .Ok(EntryRole.EventFile { index: 3, compacted: false })
+    assert (try classify_entry("events_3_a.compact", .Regular, 1_024)) == .Ok(EntryRole.EventFile { index: 3, compacted: true })
+    assert (try classify_entry("appstatus_a", .Regular, 1_024)) == .Ok(EntryRole.StatusFile { in_progress: false })
+    assert (try classify_entry("appstatus_a.inprogress", .Regular, 1_024)) == .Ok(EntryRole.StatusFile { in_progress: true })
+    assert (try classify_entry(".events_3_a.crc", .Regular, 1_024)) == .Ok(EntryRole.Hidden)
+    assert (try classify_entry("notes.txt", .Regular, 1_024)) == .Ok(EntryRole.Unrelated)
+    assert (try classify_entry("sub", .Directory, 1_024)) == .Ok(EntryRole.SubDirectory)
+    assert (try classify_entry(".git", .Directory, 1_024)) == .Ok(EntryRole.Hidden)
+    assert (try classify_entry("events_x_a", .Regular, 1_024)) == .Err(OpenError { code: .UnsupportedLayout })
+    assert (try classify_entry("link", .Symlink, 1_024)) == .Err(OpenError { code: .UnsafeDirectoryEntry })
+    assert (try classify_entry(".hidden-link", .Symlink, 1_024)) == .Err(OpenError { code: .UnsafeDirectoryEntry })
+    assert (try classify_entry("fifo", .Other, 1_024)) == .Err(OpenError { code: .UnsafeDirectoryEntry })
+    assert (try classify_entry("abcdef", .Regular, 5)) == .Err(OpenError { code: .UnsafeDirectoryEntry })
+}
+
+priv fn names_of(read: Vec<u64>, names: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in read { out.push(names[k].clone()) }
+    out
+}
+
+priv fn spark_names(names: Vec<str>) -> (RollingOrder, Vec<str>) fails { OpenError } {
+    let events: Vec<EventName> = []
+    for n in names {
+        if classify_entry(n, .Regular, 1_024)? is .EventFile { index, compacted } {
+            events.push(EventName { index, compacted, name: n.clone() })
+        }
+    }
+    let o = order_events(events, 10_000)?
+    let listed: Vec<str> = []
+    for e in o.sorted { listed.push(e.name.clone()) }
+    (o, listed)
+}
+
+test "files are read by index, compacted after ordinary, from the last compacted file" {
+    let (o, sorted) = spark_names(["events_7_a", "events_5_a.compact", "events_4_a", "events_6_a", "events_5_a"])?
+    assert sorted == ["events_4_a", "events_5_a", "events_5_a.compact", "events_6_a", "events_7_a"]
+    assert names_of(o.read, sorted) == ["events_5_a.compact", "events_6_a", "events_7_a"]
+    assert o.compacted
+    assert o.gaps.is_empty()
+    assert o.duplicate == DuplicateIndex.None
+}
+
+test "gaps are found after the first read file, and a missing first index is a leading gap" {
+    let (a, _) = spark_names(["events_1_a", "events_3_a", "events_4_a"])?
+    assert a.gaps == [Gap { ordinal: 2, leading: false }]
+    let (b, _) = spark_names(["events_2_a", "events_3_a"])?
+    assert b.gaps == [Gap { ordinal: 1, leading: true }]
+    let (c, _) = spark_names(["events_3_a.compact", "events_5_a"])?
+    assert c.gaps == [Gap { ordinal: 2, leading: false }]
+    let (d, _) = spark_names(["events_9223372036854775806_a", "events_9223372036854775807_a"])?
+    assert d.gaps == [Gap { ordinal: 1, leading: true }]
+    let (e, _) = spark_names(["events_1_a", "events_9223372036854775807_a"])?
+    assert e.gaps == [Gap { ordinal: 2, leading: false }]
+}
+
+test "duplicates are told apart by whether Spark reads them" {
+    let (a, _) = spark_names(["events_1_a", "events_2_a", "events_2_b"])?
+    assert a.duplicate == DuplicateIndex.InReadRange
+    let (b, _) = spark_names(["events_01_a", "events_1_a"])?
+    assert b.duplicate == DuplicateIndex.InReadRange
+    // Spark keeps the last compacted file and drops the other (data-model.md
+    // InventoryReport.duplicate_index: "a compacted file Spark drops").
+    let (c, _) = spark_names(["events_3_a.compact", "events_3_b.compact", "events_4_a"])?
+    assert c.duplicate == DuplicateIndex.BeforeRead
+    let (d, _) = spark_names(["events_1_a", "events_1_b", "events_2_a.compact", "events_3_a"])?
+    assert d.duplicate == DuplicateIndex.BeforeRead
+}
+
+test "order depends only on names, never on the order they were listed" {
+    let forward: Vec<str> = ["events_1_a", "events_2_a", "events_10_a", "events_3_a.zstd", "appstatus_a"]
+    let reverse: Vec<str> = ["appstatus_a", "events_3_a.zstd", "events_10_a", "events_2_a", "events_1_a"]
+    let (f, fs) = spark_names(forward)?
+    let (r, rs) = spark_names(reverse)?
+    assert names_of(f.read, fs) == names_of(r.read, rs)
+    assert names_of(f.read, fs) == ["events_1_a", "events_2_a", "events_3_a.zstd", "events_10_a"]
+    assert f.gaps == r.gaps
+}
+
+test "the segment ceiling is checked before each insertion" {
+    let events: Vec<EventName> = []
+    for i in 1..4 { events.push(EventName { index: i, compacted: false, name: "events_${i}_a" }) }
+    assert (try order_events(events.clone(), 3)).is_ok()
+    events.push(EventName { index: 4, compacted: false, name: "events_4_a" })
+    assert (try order_events(events, 3)) == .Err(OpenError { code: .ResourceLimit })
+}
+
+priv fn put(d: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text(std.path.join(d, name), text)?
+}
+
+test "a directory listing reports each fact the command maps" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("inventory")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = t.path()
+        put(d, "events_1_a", "{}\n")?
+        put(d, "events_3_a", "{}\n")?
+        put(d, "appstatus_a.inprogress", "")?
+        put(d, ".events_1_a.crc", "x")?
+        put(d, "notes.txt", "x")?
+        std.sys.Fs.create_dir(std.path.join(d, "sub"))?
+        let inv = list_directory(d, Limits.brief())?
+        let r = inv.report
+        assert r.form == InputForm.SparkRolling
+        assert r.event_files == 2 && r.status_files == 1
+        assert r.unrelated_entries == 1 && r.sub_directories == 1
+        assert r.in_progress
+        assert r.gaps == [Gap { ordinal: 2, leading: false }]
+        assert !r.compacted && !r.isolated_segment
+        assert inv.read.len() == 2
+        assert inv.entries.len() == 6
+    }
+}
+
+test "links and the entry ceiling refuse a directory" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("inventory")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = t.path()
+        put(d, "events_1_a", "{}\n")?
+        put(d, "appstatus_a", "")?
+        put(d, ".x", "")?
+        assert (try list_directory(d, Limits { max_directory_entries: 2 })) == .Err(OpenError { code: .ResourceLimit })
+        assert (try list_directory(d, Limits { max_directory_entries: 3 })).is_ok()
+        std.sys.Fs.symlink(std.path.join(d, "events_1_a"), std.path.join(d, "zz"))?
+        assert (try list_directory(d, Limits.brief())) == .Err(OpenError { code: .UnsafeDirectoryEntry })
+    }
+}
+
+test "a directory without a Spark name is not a set" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("inventory")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        put(t.path(), "app.jsonl", "{}\n")?
+        assert (try list_directory(t.path(), Limits.brief())) == .Err(OpenError { code: .UnsupportedLayout })
+    }
+}

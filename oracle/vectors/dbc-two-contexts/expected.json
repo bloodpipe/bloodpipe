@@ -1,0 +1,12 @@
+{
+  "vector": "dbc-two-contexts",
+  "events": "logs",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec VEN-04 (story 9 scenario 4): parts with two SparkContext Id values give MULTIPLE_APPLICATIONS."
+  ],
+  "hand_derived": [
+    "The 11-00 part's SparkContext Id is 999."
+  ],
+  "error": "MULTIPLE_APPLICATIONS"
+}

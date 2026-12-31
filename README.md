@@ -14,8 +14,9 @@ adds analysis the History Server lacks: findings with the counters behind them,
 a comparison of two runs, and a check that CI can fail on.
 
 > **Status: pre-release.** There are no release binaries yet. `analyse` and
-> `diff` are complete on `main` and build from source; `api` and rolling and
-> compressed inputs are being built and reviewed on branches.
+> `diff` are complete on `main` and build from source; `api` is in review on a
+> branch, and rolling, compressed and Databricks inputs (slice 002) are in
+> review on the `002-rolling` branch.
 
 The specification is [`docs/brief.md`](docs/brief.md); read its accepted
 changes at the top first. Progress is tracked in [`docs/plan.md`](docs/plan.md).
@@ -46,9 +47,26 @@ bloodpipe check ./before ./after --comparable --max-runtime-increase-pct 10
 bloodpipe tui ./run
 ```
 
-`analyse` reads one plain event file, or a ZIP holding one, such as a History
-Server `/logs` download. Rolling directories, Zstandard and Databricks rollover
-are being added in slice 002.
+`analyse` and `diff` take each PATH as one of these:
+
+* **A single event file**, plain or compressed with Zstandard, gzip, LZ4,
+  Snappy or LZF. Bloodpipe recognises the codec from the file's content, so a
+  renamed file still reads, and refuses a file whose name and content name
+  different codecs. LZ4, Snappy and LZF ship because each passed a gate
+  against Spark's own reader ([decision 0010](docs/decisions/0010-codecs.md)).
+* **A Spark rolling directory** (`eventlog_v2_<app>/`, with
+  `spark.eventLog.rolling.enabled=true`), read in index order, including one
+  that the History Server has compacted.
+* **A Databricks classic rollover directory**, read in the order its metadata
+  records number the parts, never by name or time.
+* **A ZIP holding one of these**, at its root or in one top-level folder, such
+  as a History Server `/logs` download.
+
+Give the log of one application attempt. A report is marked partial, not
+refused, when segments are missing from a rolling or rollover set, when it
+starts from a compacted file (whose finished jobs Spark has already dropped),
+when the input is one segment of a set, or when a compressed stream ends early
+or is damaged after usable events.
 
 The exact contracts (flags, JSON v1, exit codes) are in brief sections 5 to 7,
 and the API endpoint list is in

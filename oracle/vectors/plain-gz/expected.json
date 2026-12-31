@@ -1,0 +1,12 @@
+{
+  "vector": "plain-gz",
+  "events": "events.gz",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec COD-01: a codec suffix naming a different codec from the content, or any codec suffix on plain content, is CODEC_CONFLICT."
+  ],
+  "hand_derived": [
+    "All of B, plain, named .gz."
+  ],
+  "error": "CODEC_CONFLICT"
+}

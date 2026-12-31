@@ -1,0 +1,44 @@
+namespace bloodpipe
+
+// gzip (task T027; spec COD-05). Expected values come from the gzip vectors of
+// tests/codec/make_vectors.py, written with Python's standard library.
+
+test "the gzip vectors decode to their expected class and bytes at every chunk size" {
+    provide { std.sys.Host } {
+        for chunk in [1u64, 2, 3, 7, 64, 199, 4096, 65_536, 1_048_576] {
+            let problems = check_vectors("gzip", chunk)?
+            assert problems == []
+        }
+    }
+}
+
+test "a multi-member stream is one stream with every member checked" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("codec/vectors/gzip/two-members.gz")?
+        let (f, out, verified) = decode_all(.Gzip, data.view_of(), 13, 68_719_476_736, 67_108_864)
+        assert f.is_none() && out.len() == 36_800 && verified == 36_800
+    }
+}
+
+test "truncation and corruption are told apart" {
+    provide { std.sys.Host } {
+        let cut = std.sys.Fs.read("codec/vectors/gzip/cut-trailer.gz")?
+        let (a, _, _) = decode_all(.Gzip, cut.view_of(), 4096, 68_719_476_736, 67_108_864)
+        assert a == .Some(CodecFault.Truncated)
+        let crc = std.sys.Fs.read("codec/vectors/gzip/crc-mismatch.gz")?
+        let (b, _, _) = decode_all(.Gzip, crc.view_of(), 4096, 68_719_476_736, 67_108_864)
+        assert b == .Some(CodecFault.Corrupt)
+        let empty: Vec<u8> = []
+        let (c, _, _) = decode_all(.Gzip, empty.view_of(), 4096, 68_719_476_736, 67_108_864)
+        assert c == .Some(CodecFault.Empty)
+    }
+}
+
+test "the decoded budget stops a stream before it passes the limit" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("codec/vectors/gzip/member.gz")?
+        let (f, out, _) = decode_all(.Gzip, data.view_of(), 4096, 1_000, 67_108_864)
+        assert f == .Some(CodecFault.OutputLimit)
+        assert out.len() <= 1_000
+    }
+}

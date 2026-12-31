@@ -58,7 +58,7 @@ test "help and version stand alone" {
 }
 
 test "unavailable commands are refused whatever follows" {
-    for name in ["api", "serve", "check", "tui"] {
+    for name in ["serve", "check", "tui"] {
         let args: Vec<str> = [name.clone(), "x", "--json"]
         assert parse_args(args) == .Unavailable { name: name.clone() }
     }
@@ -89,6 +89,20 @@ test "--fields selects top-level result keys and needs --json" {
         assert parse_args(args) is .Usage { json: true, .. }
     }
     assert is_usage(["analyse", "--json", "--fields", "tasks", "--fields", "stages", "x"])
+}
+
+test "api's grammar: --help, --, PATH and ENDPOINT" {
+    assert parsed(["api", "--help"]) == .Api(.Help)
+    assert parsed(["api", "x", "/version", "--help"]) == .Api(.Help)
+    assert parsed(["api", "--", "x", "--help"]) == .Api(.Usage)
+    assert parsed(["api"]) == .Api(.Usage)
+    assert parsed(["api", "x"]) == .Api(.Usage)
+    assert parsed(["api", "x", "/a", "/b"]) == .Api(.Usage)
+    assert parsed(["api", "--json", "x", "/version"]) == .Api(.Usage)
+    assert parsed(["api", "x", "version"]) == .Api(.Usage)
+    assert parsed(["api", "x", "/a/%zz"]) == .Api(.Run { path: "x", endpoint: "/a/%zz" })
+    assert parsed(["api", "--", "-x", "/version"]) is .Api(.Run { .. })
+    assert parsed(["api", "-", "/version"]) is .Api(.Run { .. })
 }
 
 // Slice 003 (tasks.md T031; CLI-14): analyse --fields accepts the new keys.

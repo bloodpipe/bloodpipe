@@ -1,0 +1,26 @@
+{
+  "vector": "events-isolated",
+  "events": "events_3_app-synthetic-0001.zstd",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec INV-07 (story 2 scenario 13): a file given directly whose name follows the event-file grammar is read as a single log and marked partial with ISOLATED_SEGMENT."
+  ],
+  "hand_derived": [
+    "One Zstandard frame of raw blocks holding all of B.",
+    "ISOLATED_SEGMENT at segment 1, null line; --strict gives ISOLATED_SEGMENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "warnings": [
+      {
+        "code": "ISOLATED_SEGMENT",
+        "side": "input",
+        "segment": 1,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "ISOLATED_SEGMENT"
+}

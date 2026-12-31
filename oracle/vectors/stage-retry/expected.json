@@ -21,7 +21,7 @@
     "Counters: every further counter 0 and no shuffle bytes, so all 0 with 3 samples."
   ],
   "expect": {
-    "schema_version": "1.1",
+    "schema_version": "1.2",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",
@@ -300,7 +300,7 @@
       ],
       "note": "Standout keeps only non-zero values: attempt 0 has failed 1 and no non-zero byte values; attempt 1 has none.",
       "expect": {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "tool_version": "0.1.0",
         "command": "analyse",
         "status": "complete",

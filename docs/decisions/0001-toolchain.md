@@ -251,6 +251,58 @@ dry-run attestations already published cannot be withdrawn; with the tag check
 they no longer pass `install.sh` or the documented manual check, but a bare
 `gh attestation verify --repo haemodynamics/bloodpipe` still accepts them.
 
+**Owner decision, 31 December 2026: 0.1.0 is never released.** So that no
+released file shares a name with those attestations, the first release is
+**0.1.1**. The release workflow's preflight refuses a `v0.1.0` tag outright,
+and refuses to publish while `package.blood` and `main.blood` still say
+`0.1.0`. `CHANGELOG.md` records the skip.
+
+The source version itself moves to 0.1.1 as a step of release preparation,
+after slices 001b and 002 merge, not now. `0.1.0` appears as the tool version
+in 107 files on `main`: `main.blood`, `package.blood`, the reference reducer
+(`oracle/reduce.py`, `oracle/check.py`), every oracle expectation, the contract
+examples, the schema fixtures and two tests. Branch `002-rolling` edits 45 of
+those files, mostly on the same lines as its schema 1.2 change, and adds 14
+more; `001b-api` edits 3. A bump today would conflict with both branches,
+whereas one mechanical replacement after they merge does not. Until then, dry
+runs from `main` name their files `bloodpipe-0.1.0-dryrun.<run id>-<target>`,
+which never matches a release name, and the preflight check stops any
+release that would carry 0.1.0.
+
+### Note, 31 December 2026: Homebrew tap access by deploy key
+
+The release workflow updates `haemodynamics/homebrew-tap` over SSH with a
+read-write ed25519 deploy key on that repository only, titled "bloodpipe
+release workflow", whose private key is the Actions secret
+`HOMEBREW_TAP_DEPLOY_KEY` in `haemodynamics/bloodpipe`. The owner chose it over
+a fine-grained token because it reaches one repository and nothing else.
+
+The key goes to `ssh-agent` on standard input in the two jobs that need it
+and is never written to a file. `github.com`'s Ed25519 host key is pinned in
+the workflow from GitHub's published known_hosts entry, and the job checks it
+against the documented fingerprint
+`SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`, so nothing is trusted on
+first use. If GitHub rotates that key, update `GITHUB_HOST_KEY` and
+`GITHUB_HOST_KEY_SHA256` together.
+
+Every run, dry runs included, proves both directions before anything is
+published, and publishing waits for it. It reads the tap with
+`git ls-remote`. Then it pushes a throwaway branch,
+`ci-access-check-<run id>`, holding one empty commit on top of `main`, and
+deletes it in the same step; a shell trap deletes it whatever fails in
+between, and the job checks that the branch is gone and `main` did not move.
+Only a publishing run pushes to `main`. Without the secret, both tap jobs post
+a notice and succeed.
+
+The tap's `main` had no branch protection and no rulesets. It now has one
+repository ruleset, "main: no force-push or deletion" (rules `deletion` and
+`non_fast_forward` on the default branch, no bypass actors). The release's
+fast-forward push is unaffected, but a leaked or misused deploy key can no
+longer rewrite or delete the tap's history. Pull requests and status checks
+are deliberately not required, because either would refuse the deploy key's
+direct push. Other branches, including the access-check branch, carry no
+rules.
+
 ## Consequences
 
 - A compiler upgrade means changing `BLOOD_VERSION`, every

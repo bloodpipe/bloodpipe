@@ -301,6 +301,71 @@
 >   mixed into the headline comparison. The call is drafted for the owner's
 >   approval before anything is posted.
 
+> **Accepted change, 31 December 2026, later still (owner decision on `api`
+> memory, recorded before the measurements it governs):**
+>
+> * **`api` memory budget:** at any one ceiling of section 13 or ADR 0009, at
+>   its real value, `bloodpipe api`'s peak memory footprint is at most
+>   1.5 GiB on the macOS reference host. The figure is the process's physical
+>   footprint, which counts compressed memory, not resident set size alone.
+> * A ceiling that breaks the budget is fixed or lowered; the budget is never
+>   raised to fit a measurement. The check is untimed and is not a published
+>   performance figure.
+
+> **Accepted changes, 31 December 2026 (owner decisions on the development
+> handoff "Bloodpipe development updates": slices 011 to 013):**
+>
+> * **Slice 011, work per unit of input:** a versioned `efficiency` section in
+>   full `analyse` and `diff` reports, reusing slice 003's totals, attempt
+>   selection and coverage rules, with absolute metrics kept alongside. Fields:
+>   `wall_ms_per_input_gb`, `executor_run_ms_per_input_gb`,
+>   `executor_cpu_ms_per_input_gb` (from the task CPU counter, never run time),
+>   and shuffle read, shuffle write and disk spill bytes per input byte. Decimal
+>   GB; exact numerator and denominator held internally with checked
+>   arithmetic; null with a reason for a missing, incomplete or zero
+>   denominator; a zero baseline ratio shows the absolute delta without a
+>   percentage. Input counters are observed reads, never "dataset size". Every
+>   comparability warning, including `INPUT_BYTES_CHANGED`, is kept, and a ratio
+>   never overrides an inconclusive verdict. Core-hours per TB is not added
+>   without a separate owner decision, because it sits next to the rejected
+>   cost accounting; per-record and output ratios wait for verified counters.
+>   Depends on slice 003; built after slice 004.
+> * **Slice 012, physical plan changes in `diff`:** a versioned `plan_changes`
+>   section comparing final executed plans (join strategy, shuffle and
+>   broadcast exchange counts, reused exchanges distinguished, unknown operators
+>   kept as unknown), with coverage, plan phase per side, match confidence,
+>   evidence codes and unmatched counts. A substitution is reported only for a
+>   unique, high-confidence correspondence supported by independent evidence;
+>   ambiguity never yields a pairing, within-run AQE changes stay separate from
+>   cross-run changes, and no change is presented as a cause. Bloodpipe's own
+>   output never contains keys, hashes, SQL, plan fragments, predicates, table
+>   or column names, or unrecognised node labels. It starts with a feasibility
+>   gate whose criteria are fixed before any capture runs: reliable finality
+>   evidence on both Spark 3.5.10 and 4.1.4, and a forced join-strategy change
+>   detected correctly in both directions. If the gate fails, the slice is
+>   narrowed or dropped. Depends on slices 008 and 009.
+> * **Slice 013, more `check` policies:** explicit, opt-in limits with no
+>   defaults on shuffle read and write bytes, executor CPU, the application-wide
+>   p95 of eligible winning task durations (rank ceil(0.95 × N) over the pooled
+>   population, never averaged stage percentiles), and the two slice 011 ratios
+>   (shuffle read per input byte, CPU per input GB). Strict greater-than; a
+>   zero baseline is inconclusive; flag spelling follows slice 005. Global
+>   eligibility applies first. Under an explicit opt-in flag (for example
+>   `--allow-input-change`), the normalised policies alone are evaluated across
+>   changed input while absolute policies stay inconclusive; without it, a
+>   detected input change keeps every policy inconclusive. Policy aggregation
+>   is defined by slice 005 and inherited, not redefined. Exit codes 0, 4 and 5
+>   are unchanged, and a plan change alone never fails a build. Depends on
+>   slices 005 and 011.
+> * **Evaluation:** each of these slices adds a small known-answer set
+>   (strategy change, changed input volume, CI verdicts), scripted where
+>   possible, not a rerun of the full agent evaluation. Their resource figures
+>   are internal engineering measurements, not published performance figures.
+> * **Not planned:** the proposed practitioner study. Usefulness is tested only
+>   with public or generated data.
+> * Release milestones are unchanged; none of these slices is specified before
+>   slice 004 finishes.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

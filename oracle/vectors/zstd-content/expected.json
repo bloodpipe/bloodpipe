@@ -1,12 +1,14 @@
 {
   "vector": "zstd-content",
   "events": "events",
-  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
   "brief_states": [
-    "Research R4: a Zstandard signature (28 B5 2F FD) is UNSUPPORTED_CODEC in this slice."
+    "Slice 002 spec COD-01: a Zstandard signature (28 B5 2F FD) selects the Zstandard decoder; compressed content with no suffix is decoded.",
+    "Slice 002 spec COD-03 and COD-04: a stream that ends inside a frame with no useful event replayed is CORRUPT_STREAM, exit 3."
   ],
   "hand_derived": [
-    "The file named events starts with the Zstandard frame magic."
+    "After the magic: frame header descriptor 00 (no content size, not single segment, no checksum, no dictionary), window descriptor 00 (1 KiB), then three empty raw blocks (00 00 00), none marked last, and one byte of a fourth block header: the stream ends inside a block header with 0 bytes decoded (research R4: TruncatedBlock, a truncation).",
+    "Until slice 002 this vector expected UNSUPPORTED_CODEC."
   ],
-  "error": "UNSUPPORTED_CODEC"
+  "error": "CORRUPT_STREAM"
 }

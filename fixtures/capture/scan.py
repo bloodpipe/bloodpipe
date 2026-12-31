@@ -3,7 +3,8 @@
 Usage: python3 -I fixtures/capture/scan.py PATH [PATH ...]
 
 Each PATH is a file or a directory scanned recursively. Compressed Spark event
-log files (.zstd, .lz4, .snappy, .lzf, optionally followed by .inprogress) are
+log files (.zstd, .lz4, .snappy, .lzf, optionally followed by .inprogress or,
+for a History Server compacted file, .compact) are
 decoded with the independent decoders below and both the raw and the decoded
 bytes are scanned. Where a MANIFEST.json records Spark's own decoded digest
 for a file, the decoded bytes must match it.
@@ -292,7 +293,10 @@ DECODERS = {".zstd": decode_zstd, ".lz4": decode_lz4, ".snappy": decode_snappy, 
 
 
 def codec_suffix(name):
-    base = name[:-len(".inprogress")] if name.endswith(".inprogress") else name
+    base = name
+    for tail in (".inprogress", ".compact"):
+        if base.endswith(tail):
+            base = base[:-len(tail)]
     for suffix in DECODERS:
         if base.endswith(suffix):
             return suffix

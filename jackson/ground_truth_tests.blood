@@ -1,0 +1,199 @@
+namespace bloodpipe
+
+// The full JVM ground truth (task T017; research R3; API-03). When
+// tests/.out/gt/ exists (tests/jvm/run.sh writes it), every double, long,
+// date, string, lone-surrogate string, JSON text, String order and Scala
+// collection order line is checked and each mismatch is reported on stderr as
+// `gt-mismatch FILE LINE`. BLOODPIPE_GT_DIR names another directory, which
+// tests/jackson/test_ground_truth.py uses for its negative control. Oracle:
+// the JVM (Temurin 21, Jackson 2.21.2, Scala 2.13.17).
+
+priv fn gt_hex_nibble(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else { c - 'A' + 10 }
+}
+
+priv fn gt_unhex(h: [u8]) -> Vec<u8> {
+    let v: Vec<u8> = Vec.with_capacity(h.len() / 2)
+    let i: u64 = 0
+    while i + 1 < h.len() {
+        v.push((gt_hex_nibble(h[i]) << 4) | gt_hex_nibble(h[i + 1]))
+        i += 2
+    }
+    v
+}
+
+priv fn gt_hex_u64(h: [u8]) -> u64 {
+    let v: u64 = 0
+    for c in h { v = (v << 4) | gt_hex_nibble(c).to_u64() }
+    v
+}
+
+priv fn gt_i64(t: [u8]) -> i64 { std.num.parse_i64(std.text.from_utf8_lossy(t)) ?? 0 }
+
+/// The spans of the `sep`-separated parts of `f` (an empty `f` has none when `keep_empty` is false).
+priv fn gt_spans(f: [u8], sep: u8, keep_empty: bool) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if f.is_empty() && !keep_empty { return out }
+    let start: u64 = 0
+    for i in 0..f.len() {
+        if f[i] == sep {
+            out.push((start, i))
+            start = i + 1
+        }
+    }
+    out.push((start, f.len()))
+    out
+}
+
+priv fn gt_units(f: [u8]) -> Vec<u16> {
+    let out: Vec<u16> = []
+    for p in gt_spans(f, ',', false) { out.push(gt_hex_u64(f[p.0..p.1]).to_u16()) }
+    out
+}
+
+/// Checks one line of FILE; true when it matches the JVM.
+priv fn gt_check_line(file: str, line: [u8]) -> bool {
+    let sp = gt_spans(line, '\t', true)
+    let f0 = line[sp[0].0..sp[0].1]
+    let f1 = line[sp[1].0..sp[1].1]
+    let f2 = if sp.len() > 2 { line[sp[2].0..sp[2].1] } else { line[0..0] }
+    let f3 = if sp.len() > 3 { line[sp[3].0..sp[3].1] } else { line[0..0] }
+    if file == "doubles.tsv" {
+        let b = std.bytes.Bytes.new()
+        jk_push_double(mut b, std.f64.from_bits(gt_hex_u64(f0)))
+        return b.view_of() == f2
+    }
+    if file == "longs.tsv" {
+        let b = std.bytes.Bytes.new()
+        b.push_i64(gt_i64(f0))
+        return b.view_of() == f1
+    }
+    if file == "dates.tsv" {
+        let b = std.bytes.Bytes.new()
+        jk_push_date(mut b, gt_i64(f0))
+        return b.view_of() == f1
+    }
+    if file == "strings.tsv" {
+        let b = std.bytes.Bytes.new()
+        jk_push_text(mut b, gt_unhex(f0))
+        return b.view_of() == gt_unhex(f1).view_of()
+    }
+    if file == "lone.tsv" {
+        let b = std.bytes.Bytes.new()
+        jk_push_text(mut b, jt_from_utf16(gt_units(f0)).view())
+        return b.view_of() == gt_unhex(f1).view_of()
+    }
+    if file == "jsontext.tsv" {
+        let lit = gt_unhex(f0)
+        let r = try JText.from_raw(lit.view_of()[1..lit.len() - 1])
+        let .Ok(t) = r else { return false }
+        let b = std.bytes.Bytes.new()
+        jk_push_text(mut b, t.view())
+        return b.view_of() == gt_unhex(f1).view_of() && t.java_hash().to_i64() == gt_i64(f2)
+            && t.utf16_units() == gt_units(f3)
+    }
+    if file == "compare.tsv" {
+        let o = jt_from_utf16(gt_units(f0)).compare_java(jt_from_utf16(gt_units(f1)))
+        let s = gt_i64(f2)
+        return (o == .Less && s < 0) || (o == .Equal && s == 0) || (o == .Greater && s > 0)
+    }
+    if file == "orders.tsv" { return gt_check_order(f0, f1, f2) }
+    if file == "sqlformats.tsv" { return gt_check_sql_format(f0, f1, gt_unhex(f2).view_of()) }
+    false
+}
+
+priv fn gt_key_hash(kind: [u8], k: [u8]) -> u32 {
+    if kind == std.bytes.of_str("imm-int").view_of() { return gt_i64(k).to_i32().to_u32() }
+    if kind == std.bytes.of_str("imm-str").view_of() { return JText.from_wtf8(gt_unhex(k).view_of()).java_hash().to_u32() }
+    sc_long_hash(gt_i64(k))
+}
+
+priv fn gt_check_order(kind: [u8], keys: [u8], order_f: [u8]) -> bool {
+    let want = gt_spans(order_f, ',', false)
+    if kind == std.bytes.of_str("json-map").view_of() {
+        let halves = gt_spans(keys, '|', true)
+        let kf = keys[halves[0].0..halves[0].1]
+        let vf = if halves.len() > 1 { keys[halves[1].0..halves[1].1] } else { keys[0..0] }
+        let ks = gt_spans(kf, ',', false)
+        let vs = gt_spans(vf, ',', false)
+        let kh: Vec<u32> = []
+        let vh: Vec<u32> = []
+        for k in ks { kh.push(JText.from_wtf8(gt_unhex(kf[k.0..k.1]).view_of()).java_hash().to_u32()) }
+        for v in vs { vh.push(JText.from_wtf8(gt_unhex(vf[v.0..v.1]).view_of()).java_hash().to_u32()) }
+        let order = sc_json_object_map_order(kh, vh)
+        if order.len() != want.len() { return false }
+        for i in 0..order.len() {
+            let k = ks[order[i]]
+            if kf[k.0..k.1] != order_f[want[i].0..want[i].1] { return false }
+        }
+        return true
+    }
+    let ks = gt_spans(keys, ',', false)
+    let hs: Vec<u32> = []
+    for k in ks { hs.push(gt_key_hash(kind, keys[k.0..k.1])) }
+    let order = if kind == std.bytes.of_str("mut-long").view_of() { sc_mutable_hash_order(hs) } else { sc_immutable_map_order(hs) }
+    if order.len() != want.len() { return false }
+    for i in 0..order.len() {
+        let k = ks[order[i]]
+        if keys[k.0..k.1] != order_f[want[i].0..want[i].1] { return false }
+    }
+    true
+}
+
+/// One SQL metric text: `ms`, `bytes`, or `metric` with TYPE|values|max.
+priv fn gt_check_sql_format(kind: [u8], input: [u8], want: [u8]) -> bool {
+    let got: str = ""
+    if kind == std.bytes.of_str("ms").view_of() {
+        got = ms_duration_to_string(gt_i64(input))
+    } else if kind == std.bytes.of_str("bytes").view_of() {
+        got = bytes_to_string(gt_i64(input))
+    } else {
+        let parts = gt_spans(input, '|', true)
+        let ty = metric_type_of(.Some(JText.from_wtf8(input[parts[0].0..parts[0].1])))
+        let vf = input[parts[1].0..parts[1].1]
+        let values: Vec<i64> = []
+        for sp in gt_spans(vf, ',', false) { values.push(gt_i64(vf[sp.0..sp.1])) }
+        let mf = input[parts[2].0..parts[2].1]
+        let ms: Vec<i64> = []
+        for sp in gt_spans(mf, ',', false) { ms.push(gt_i64(mf[sp.0..sp.1])) }
+        let max: Option<(i64, i64, i64, i64)> = if ms.len() == 4 { .Some((ms[0], ms[1], ms[2], ms[3])) } else { .None }
+        got = metric_string_value(ty, values, max) ?? "<overflow>"
+    }
+    std.bytes.of_str(got).view_of() == want
+}
+
+priv const GT_FILES: [str; 9] = ["doubles.tsv", "longs.tsv", "dates.tsv", "strings.tsv", "lone.tsv", "jsontext.tsv",
+    "compare.tsv", "orders.tsv", "sqlformats.tsv"]
+
+test "ground truth: every JVM vector, when tests/.out/gt/ exists" {
+    provide { std.sys.Host } {
+        let dir = std.sys.Env.var("BLOODPIPE_GT_DIR") ?? "tests/.out/gt"
+        let present = std.sys.Fs.exists(std.path.join(dir, "doubles.tsv")) ?? false
+        if !present {
+            std.sys.Stdio.eprintln("gt-skipped: no ground truth at ${dir}; run tests/jvm/run.sh")
+            return
+        }
+        let mismatches: u64 = 0
+        let checked: u64 = 0
+        for file in GT_FILES {
+            let data = std.sys.Fs.read_regular_bounded(std.path.join(dir, file), 1 << 30)?
+            let b = data.view_of()
+            let start: u64 = 0
+            let n: u64 = 0
+            for i in 0..b.len() {
+                if b[i] != '\n' { continue }
+                n += 1
+                if i > start {
+                    checked += 1
+                    if !gt_check_line(file, b[start..i]) {
+                        mismatches += 1
+                        std.sys.Stdio.eprintln("gt-mismatch ${file} ${n}")
+                    }
+                }
+                start = i + 1
+            }
+        }
+        std.sys.Stdio.eprintln("gt-checked ${checked} mismatches ${mismatches}")
+        assert mismatches == 0
+    }
+}

@@ -43,9 +43,9 @@ priv fn JsonOut.side_warnings(mut o: JsonOut, ws: Vec<SideWarning>, max: u64) {
         o.key("side")
         o.text(w.side.name())
         o.key("segment")
-        o.opt_exact_count(if w.group.line.is_some() { .Some(1) } else { .None })
+        o.opt_exact_count(if w.group.line is .Some(loc) { .Some(location_segment(loc)) } else { .None })
         o.key("line")
-        o.opt_exact_count(w.group.line)
+        o.opt_exact_count(if w.group.line is .Some(loc) && location_line(loc) > 0 { .Some(location_line(loc)) } else { .None })
         o.key("count")
         o.count(w.group.count)
         o.close()
@@ -219,7 +219,7 @@ pub fn diff_error_envelope(code: Code, side: Option<Side>) -> str {
     o.key("code")
     o.text(code.name())
     o.key("message")
-    o.text(if code is .Usage { usage_message(true) } else { code.message() })
+    o.text(if code is .Usage { usage_message("diff") } else { code.message() })
     o.key("side")
     match side {
         .Some(s) => o.text(s.name()),
@@ -331,8 +331,7 @@ priv fn warning_section(mut s: str, label: str, side: Side, d: DiffResult, limit
     for i in 0..cap {
         let w = d.warnings[i]
         if w.side == side {
-            let where_at = if w.group.line is .Some(l) { " (first at line $l)" } else { "" }
-            s.push("  ${w.group.code.name()}: ${w.group.count}$where_at\n")
+            s.push("  ${w.group.code.name()}: ${w.group.count}${warning_where(w.group.line)}\n")
             shown += 1
         }
     }

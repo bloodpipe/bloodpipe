@@ -1,0 +1,16 @@
+{
+  "vector": "zip-set-folder",
+  "events": "events.zip",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec ARC-01, ARC-04 and ARC-05: a set inside one folder, with the History Server's folder entry, is read in index order, never in archive order."
+  ],
+  "hand_derived": [
+    "A folder entry, then rolling-b3's members stored in reverse index order (status first).",
+    "source.segments 3."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.segments": 3
+  }
+}

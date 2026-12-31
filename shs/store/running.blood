@@ -1,0 +1,180 @@
+namespace bloodpipe
+
+// The running tasks of one attempt (research R8; ADR 0009, Measurements).
+// AppStatusListener keeps a LiveTask per running task until its end or the
+// final flush. Bloodpipe writes a running task's record at its start, so per
+// task it keeps only where that record lies: 64 open-addressing shards with
+// linear probing and backward-shift deletion, each three parallel arrays of
+// 8 bytes per slot, doubling on its own at three quarters full. A shard's
+// freed arrays are the size its neighbours grow into next, so the allocator
+// reuses them. That is 32 to 64 bytes per running task, where a std Map of
+// TaskSlot measured 152.
+
+/// A running task's record and stage attempt.
+@derive(Copy, Eq, std.Show)
+pub struct TaskSlot {
+    pub rec: RecordRef
+    pub sid: i64
+    pub att: i64
+    pub has_metrics: bool
+}
+
+priv const RT_SHARDS: u64 = 64
+priv const RT_FIRST_SLOTS: u64 = 4
+priv const RT_METRICS_BIT: u64 = 0x8000_0000_0000_0000
+priv const RT_STAGE_MAX: u64 = 0x7FFF_FFFF
+
+priv struct RtShard {
+    ids: Vec<i64>
+    offsets: Vec<u64>
+    /// Record length (bits 0 to 31, never 0 for a used slot), stage index
+    /// (bits 32 to 62) and whether the record holds metrics (bit 63); 0 marks
+    /// an empty slot.
+    meta: Vec<u64>
+    used: u64
+}
+
+priv fn rt_shard(n: u64) -> RtShard { RtShard { ids: Vec.filled(n, 0), offsets: Vec.filled(n, 0), meta: Vec.filled(n, 0), used: 0 } }
+
+pub struct RunningTasks {
+    priv shards: Vec<RtShard>
+    priv used: u64
+    priv stages: Vec<ShsStageKey>
+    priv stage_index: Map<ShsStageKey, u64>
+}
+
+pub fn RunningTasks.new() -> RunningTasks {
+    let shards: Vec<RtShard> = Vec.with_capacity(RT_SHARDS)
+    for _ in 0..RT_SHARDS { shards.push(rt_shard(RT_FIRST_SLOTS)) }
+    RunningTasks { shards, used: 0, stages: [], stage_index: Map.new() }
+}
+
+/// For shs/store/running_tests.blood.
+priv fn running_len(t: RunningTasks) -> u64 { t.used }
+
+/// Bytes the table holds: its arrays and its stage list. For
+/// shs/store/running_tests.blood.
+priv fn running_held_bytes(t: RunningTasks) -> u64 {
+    let n: u64 = 0
+    for s in t.shards { n += s.ids.len() * 24 }
+    n + t.stages.len() * 48
+}
+
+pub fn RunningTasks.shard_count(t: RunningTasks) -> u64 { t.shards.len() }
+
+/// The number of slots of one shard; `at_in` reads one.
+pub fn RunningTasks.shard_slots(t: RunningTasks, sh: u64) -> u64 { t.shards[sh].ids.len() }
+
+priv fn rt_hash(id: i64) -> u64 { std.hash.mix64(id.to_u64()) }
+
+/// The shard and slot holding `id`, or the empty slot where it would go.
+priv fn rt_find(t: RunningTasks, id: i64) -> (u64, u64, bool) {
+    let h = rt_hash(id)
+    let sh = h >> 58
+    let s = t.shards[sh]
+    let mask = s.ids.len() - 1
+    let i = h & mask
+    loop {
+        if s.meta[i] == 0 { return (sh, i, false) }
+        if s.ids[i] == id { return (sh, i, true) }
+        i = (i + 1) & mask
+    }
+}
+
+pub fn RunningTasks.contains(t: RunningTasks, id: i64) -> bool { rt_find(t, id).2 }
+
+/// The task in slot `i` of shard `sh`, if the slot is used.
+pub fn RunningTasks.at_in(t: RunningTasks, sh: u64, i: u64) -> Option<(i64, TaskSlot)> {
+    let s = t.shards[sh]
+    let m = s.meta[i]
+    if m == 0 { return .None }
+    let st = t.stages[((m >> 32) & RT_STAGE_MAX)]
+    .Some((s.ids[i], TaskSlot { rec: RecordRef { offset: s.offsets[i], length: (m & 0xFFFF_FFFF).to_u32() }, sid: st.id,
+        att: st.attempt, has_metrics: m & RT_METRICS_BIT != 0 }))
+}
+
+/// Frees one shard's arrays once its tasks are taken: the final flush
+/// indexes shard by shard, so at most one shard's arrays coexist with the
+/// index it fills. A released shard reads as empty.
+pub fn RunningTasks.release_shard(mut t: RunningTasks, sh: u64) {
+    t.used -= t.shards[sh].used
+    t.shards[sh] = RtShard { ids: [], offsets: [], meta: [], used: 0 }
+}
+
+/// For shs/store/running_tests.blood.
+priv fn running_get(t: RunningTasks, id: i64) -> Option<TaskSlot> {
+    let (sh, i, found) = rt_find(t, id)
+    if !found { return .None }
+    if t.at_in(sh, i) is .Some(e) { .Some(e.1) } else { .None }
+}
+
+/// Adds or replaces the task `id`. A record of length 0 or a stage index
+/// beyond 31 bits is refused (neither occurs: records are never empty, and
+/// stage attempts stop at `Limits.max_stage_attempts`).
+pub fn RunningTasks.insert(mut t: RunningTasks, id: i64, s: TaskSlot) fails { StoreError } {
+    if s.rec.length == 0 { fail StoreError.Io }
+    let key = ShsStageKey { id: s.sid, attempt: s.att }
+    let si = match t.stage_index.get_view(key) {
+        .Some(x) => x,
+        .None => {
+            let x = t.stages.len()
+            if x > RT_STAGE_MAX { fail StoreError.Limit }
+            t.stages.push(key)
+            t.stage_index.insert(key, x)
+            x
+        },
+    }
+    let sh = rt_hash(id) >> 58
+    if (t.shards[sh].used + 1) * 4 > t.shards[sh].ids.len() * 3 { t.grow(sh) }
+    let (_, i, found) = rt_find(t, id)
+    t.shards[sh].ids[i] = id
+    t.shards[sh].offsets[i] = s.rec.offset
+    t.shards[sh].meta[i] = s.rec.length.to_u64() | (si << 32) | (if s.has_metrics { RT_METRICS_BIT } else { 0 })
+    if !found {
+        t.shards[sh].used += 1
+        t.used += 1
+    }
+}
+
+priv fn RunningTasks.grow(mut t: RunningTasks, sh: u64) {
+    let old = std.mem.replace(mut t.shards[sh], rt_shard(t.shards[sh].ids.len() * 2))
+    t.shards[sh].used = old.used
+    let mask = t.shards[sh].ids.len() - 1
+    for k in 0..old.ids.len() {
+        if old.meta[k] == 0 { continue }
+        let i = rt_hash(old.ids[k]) & mask
+        while t.shards[sh].meta[i] != 0 { i = (i + 1) & mask }
+        t.shards[sh].ids[i] = old.ids[k]
+        t.shards[sh].offsets[i] = old.offsets[k]
+        t.shards[sh].meta[i] = old.meta[k]
+    }
+}
+
+/// Removes the task `id`, shifting later entries of its probe run back.
+pub fn RunningTasks.remove(mut t: RunningTasks, id: i64) -> Option<TaskSlot> {
+    let (sh, i, found) = rt_find(t, id)
+    if !found { return .None }
+    let out: Option<TaskSlot> = if t.at_in(sh, i) is .Some(e) { .Some(e.1) } else { .None }
+    let mask = t.shards[sh].ids.len() - 1
+    let hole = i
+    let j = i
+    loop {
+        j = (j + 1) & mask
+        if t.shards[sh].meta[j] == 0 { break }
+        let home = rt_hash(t.shards[sh].ids[j]) & mask
+        // Move j into the hole unless its home lies cyclically in (hole, j].
+        let stays = if hole <= j { home > hole && home <= j } else { home > hole || home <= j }
+        if !stays {
+            t.shards[sh].ids[hole] = t.shards[sh].ids[j]
+            t.shards[sh].offsets[hole] = t.shards[sh].offsets[j]
+            t.shards[sh].meta[hole] = t.shards[sh].meta[j]
+            hole = j
+        }
+    }
+    t.shards[sh].meta[hole] = 0
+    t.shards[sh].ids[hole] = 0
+    t.shards[sh].offsets[hole] = 0
+    t.shards[sh].used -= 1
+    t.used -= 1
+    out
+}

@@ -17,7 +17,7 @@
     "coverage.records 30: six lifecycle records plus 12 starts and 12 ends."
   ],
   "expect": {
-    "schema_version": "1.1",
+    "schema_version": "1.2",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",

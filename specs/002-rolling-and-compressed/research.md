@@ -21,6 +21,14 @@ Each entry records a decision, its rationale and the alternatives considered. So
 
 - **Decision**: Open PATH as a directory descriptor; list it through `std.os` (`DirFd.list_dir_into` or a streaming listing if the toolchain offers one, with the entry ceiling checked per entry); classify each entry with `BorrowedDirFd.fstatat` without following links; open each segment with `BorrowedDirFd.open_at_bytes` and `std.os.o_nofollow()`; compare the descriptor's `fstat` with the inventory record; re-list at the end. Task T010 confirms the exact functions, the capability they need (`std.os.Libc` through `.Fs`) and both platforms' behaviour before any inventory code is written; if a needed primitive is missing, the fallback is `std.sys.Fs.lstat` plus open plus an identity comparison, which still detects substitution after the fact, and the gap is recorded as a Blood `pain` issue.
 - **Rationale**: Section 13 ("prevent symlink substitution using descriptor-based checks where available"); constitution II. `blood map` lists `std.os.BorrowedDirFd.fstatat`, `open_at_bytes`, `open_dir_at_nofollow`, `list_dir_into`, `std.os.o_nofollow` and `o_directory` in the pinned toolchain.
+- **Outcome of task T010 (31 December 2026)**: the fallback applies. Every `std.os.DirFd` and `BorrowedDirFd` call needs `std.os.Libc`, an `extern service` that a package reaches only with `ffi: Ffi {}` in its manifest; Bloodpipe declares no `ffi`, and ADR 0005 makes adding it a reviewed change. `std.sys.Fs`, which the package already has through `.Fs`, gives everything the fallback needs, and `source/dirfd_tests.blood` proves each on the pinned toolchain:
+  - `Fs.list_lossless(dir)` lists without following links and returns names that are not UTF-8 apart (APFS refuses such names; Linux file systems accept them);
+  - `Fs.stat(path)` is `lstat`: it tells regular files, directories, links and FIFOs (`FileKind.Other`) apart;
+  - `Fs.open_os(path, .ReadNonBlockNoFollow)` refuses a final-component link (`O_NOFOLLOW`) and never blocks on a FIFO;
+  - `Fs.stat_fd(fd)` gives the opened file's device, inode, size and modification time, so an entry replaced between listing and opening is detected after the fact;
+  - a directory opens read-only as a descriptor whose `stat_fd` identity matches its path, which records the directory's own snapshot (N6).
+
+  What the fallback forfeits: an intermediate component replaced by a link between listing and opening is detected only by the identity comparison, not prevented; and `Fs.list_lossless` returns the whole listing at once, so the directory-entry ceiling is checked on the listing's length rather than per entry while listing. Both are recorded for a Blood `pain` issue ("descriptor-relative directory calls without `ffi`"), to be filed by the owner.
 - **Alternatives considered**: Path-based `stat` then `open` (rejected: a race window for substitution).
 
 ## R3. Inventory facts versus refusals

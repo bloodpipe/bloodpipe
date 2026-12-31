@@ -1,0 +1,152 @@
+{
+  "name": "b-vs-rolling-repeat",
+  "baseline": "baseline-b",
+  "candidate": "rolling-repeat",
+  "oracle": "Hand calculation from brief section 7, slice 003's spec (CMP-05, CMP-06) and slice 002's spec (SRC-02, VEN-02).",
+  "brief_states": [
+    "Slice 002 SRC-02: a warning first found in a later segment carries that segment and its line, in diff as in analyse (side candidate).",
+    "Slice 003 CMP-06: both families are spark, so no SOURCE_CHANGED; B has no Spark version, so VERSION_UNKNOWN."
+  ],
+  "hand_derived": [
+    "The candidate's result is baseline-b's apart from source, coverage and warnings (its vector's hand-written set), so every delta, setting and stage row is b-vs-zip's, which diffs B against B.",
+    "Envelope warnings: the candidate's DUPLICATE_EVENT at segment 2, line 1, count 1; the baseline has none."
+  ],
+  "expect": {
+    "schema_version": "1.2",
+    "tool_version": "0.1.0",
+    "command": "diff",
+    "status": "complete",
+    "result": {
+      "baseline": {
+        "$vector": "baseline-b"
+      },
+      "candidate": {
+        "$vector": "rolling-repeat"
+      },
+      "comparability": "unverified",
+      "reasons": [
+        "VERSION_UNKNOWN",
+        "WORKLOAD_UNVERIFIED"
+      ],
+      "settings_changes": [],
+      "deltas": {
+        "runtime_ms": {
+          "before": "12000",
+          "after": "12000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "executor_run_ms": {
+          "before": "15000",
+          "after": "15000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "jvm_gc_ms": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "input_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "shuffle_read_bytes": {
+          "before": "800",
+          "after": "800",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "shuffle_write_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "disk_spill_bytes": {
+          "before": "4096",
+          "after": "4096",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "memory_spill_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "max_task_peak_execution_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "stage_covered_ms": {
+          "before": "9000",
+          "after": "9000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "outside_stages_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "busy_ms": {
+          "before": "8000",
+          "after": "8000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "idle_ms": {
+          "before": "4000",
+          "after": "4000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "job_without_task_ms": {
+          "before": "1000",
+          "after": "1000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "no_job_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        }
+      }
+    },
+    "warnings": [
+      {
+        "code": "DUPLICATE_EVENT",
+        "side": "candidate",
+        "segment": 2,
+        "line": 1,
+        "count": 1
+      }
+    ],
+    "warnings_omitted": 0,
+    "error": null
+  }
+}

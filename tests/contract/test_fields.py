@@ -3,7 +3,7 @@
 
 Parses the rows of specs/001-analyse-plain-log/contracts/fields.md, the
 `JSON fields` section of `./bloodpipe analyse --help`, and every leaf and
-array path of the full and summary views of schema/report-1.0.schema.json,
+array path of the full and summary views of schema/report-1.2.schema.json,
 under the expansion rule that fields.md states. Fails unless the rows and the
 schema paths are the same set for each view, and the help prints the rows in
 the file's order, `PATH  TYPE  UNIT  MEANING`, unchanged.
@@ -264,14 +264,14 @@ def main():
     suite = harness.Suite("test_fields")
     with open(os.path.join(harness.ROOT, "schema", "report-1.0.schema.json"), encoding="utf-8") as f:
         schema_10 = json.load(f)
-    with open(os.path.join(harness.ROOT, "schema", "report-1.1.schema.json"), encoding="utf-8") as f:
+    with open(os.path.join(harness.ROOT, "schema", "report-1.2.schema.json"), encoding="utf-8") as f:
         schema = json.load(f)
     # 001a's dictionary still describes the 1.0 schema exactly.
     for view in ("full", "summary"):
         want, got = row_paths(view, rows()), schema_paths(view, schema_10)
         suite.equal("1.0 %s: rows not in the schema" % view, sorted(want - got), [])
         suite.equal("1.0 %s: schema paths not in the rows" % view, sorted(got - want), [])
-    # Slice 003: analyse and diff against the 1.1 schema, each view separately.
+    # Slices 003 and 002: analyse and diff against the 1.2 schema, each view separately.
     for view in ("full", "summary"):
         want, got = row_paths(view, analyse_rows()), schema_paths(view, schema, "analyse")
         suite.equal("analyse %s: rows not in the schema" % view, sorted(want - got), [])

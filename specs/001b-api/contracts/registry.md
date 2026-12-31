@@ -21,7 +21,6 @@ These codes are defined in 001a's registry. When a command other than `analyse` 
 
 | Code | Command | Phase | Kind | Exit | Message on stderr |
 | --- | --- | --- | --- | --- | --- |
-| `USAGE` | `api` | load | Error | 2 | `The command line is not valid. Run 'bloodpipe api --help' for usage.` For a target Jetty cannot decode: `The endpoint is not a valid request target (REASON). Run 'bloodpipe api --help' for usage.` where REASON is `Ambiguous URI empty segment` or `Bad Request`. |
 | `INPUT_CHANGED` | `api` | load | Error (a warning for `analyse`) | 3 | `The input changed or disappeared while it was being read; no answer was given.` |
 | `INPUT_CHANGED` | `api` | answer | Answer failure | 3 | `The input changed after it was loaded; the archive is incomplete.` |
 | `INPUT_UNREADABLE` | `api` | answer | Answer failure | 3 | `The input could not be read again; the archive is incomplete.` |
@@ -30,6 +29,8 @@ These codes are defined in 001a's registry. When a command other than `analyse` 
 | `OUTPUT_FAILED` | `api` | answer | Error | 1 | `The answer could not be written.` |
 | `INTERRUPTED` | `api` | load | Error | 130 | `Interrupted; no answer was written.` (SIGINT and SIGTERM alike, as in 001a.) |
 | `INTERRUPTED` | `api` | answer | Error | 130 | `Interrupted; the answer is incomplete.` |
+
+`USAGE` for `api` (load, Error, exit 2) has no row here. Its message, `The command line is not valid. Run 'bloodpipe api --help' for usage.`, is in the `USAGE` message table of `specs/003-findings-and-diff/contracts/registry.md`, the one home of every command's `USAGE` message. One `api` message stays here because it reports a different cause, a request target the History Server's Jetty cannot decode, and its text holds a value: `The endpoint is not a valid request target (REASON). Run 'bloodpipe api --help' for usage.`, where REASON is `Ambiguous URI empty segment` or `Bad Request`.
 
 After an answer failure, `api`'s stdout already holds a truncated body (spec API-14). `serve` writes nothing on stderr for an answer failure: the client's stream is cut with no last chunk, and a remote client can never make `serve` write to its terminal; 001c's table states the same for its rows.
 

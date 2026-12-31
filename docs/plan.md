@@ -58,3 +58,8 @@ before slice 001's plan:
 * Exit code for a known command that is not yet implemented: T01 uses 1 as a placeholder (section 5 has no case for it).
 * Speculative attempts: the report shows the speculative flag only on the five slowest successful tasks, so no task can count speculative attempts; consider a `speculative` count in `tasks` (U1, task T06).
 * Input bytes as a comparability signal: doubling rows read fewer bytes, and Spark 3.5 reports Parquet input about 340 times larger than 4.1 (U1).
+
+## Coordination notes
+
+* Schema version: slices 002 and 003 both add to the analyse schema. Whichever lands first takes 1.1, the other 1.2 (slice 002 research R16).
+* Slice 002 implement waits for: 001a reading-layer additions N6 to N13 (accepted 31 December 2026, to be implemented first), 001b and 001c accepting `specs/002-rolling-and-compressed/contracts/engine-additions.md`, and 001b merging for its phase 5.

@@ -7,10 +7,10 @@
 # appended to $SHS_TIMING when set.
 set -euo pipefail
 if [ -n "${SHS_URL:-}" ]; then
-  out=$(curl -sS -w '\n__T__%{time_total} %{http_code}' "$SHS_URL/api/v1$1")
+  out=$(curl -sS --noproxy '*' -w '\n__T__%{time_total} %{http_code}' "$SHS_URL/api/v1$1")
 else
   out=$("${DOCKER:-docker}" exec "$SHS_CONTAINER" \
-    curl -sS -w '\n__T__%{time_total} %{http_code}' "http://127.0.0.1:18080/api/v1$1")
+    curl -sS --noproxy '*' -w '\n__T__%{time_total} %{http_code}' "http://127.0.0.1:18080/api/v1$1")
 fi
 meta=${out##*__T__}
 body=${out%$'\n'__T__*}

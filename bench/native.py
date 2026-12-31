@@ -289,12 +289,20 @@ def env_for(java_home, spark_home, conf_dir, home, daemon_memory):
             "TZ": "UTC", "LC_ALL": "C", "HOME": home}
 
 
+# Loopback requests never go through a proxy, whatever the environment or the
+# system configuration says (urllib reads macOS's system proxy settings).
+_OPENER = None
+
+
 def json_get(url, timeout=7200):
     import urllib.error
     import urllib.request
+    global _OPENER
+    if _OPENER is None:
+        _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     t = time.monotonic()
     try:
-        r = urllib.request.urlopen(url, timeout=timeout)
+        r = _OPENER.open(url, timeout=timeout)
         status, body = r.status, r.read()
     except urllib.error.HTTPError as e:
         status, body = e.code, e.read()

@@ -799,8 +799,10 @@ def shs_native_once(a, cfg, exp, history, rep, kind):
             time.sleep(0.05)
         rec["listed_s"] = round(srv.elapsed(), 3)
         if not listed:
-            fail("failed", "server exited before listing the application" if not srv.alive()
-                 else "not listed within %d s" % cfg["timeout"])
+            last = "last poll: status %s%s" % (r.get("status"), ", %s" % r["error"] if r.get("error") else "") \
+                if "r" in locals() else "never polled"
+            fail("failed", ("server exited before listing the application" if not srv.alive()
+                            else "not listed within %d s" % cfg["timeout"]) + " (%s)" % last)
             return rec, None
         rec["listeners"] = native.listeners(srv.pgid) or []
         bad = [l for l in rec["listeners"] if not native.loopback(l[0])]

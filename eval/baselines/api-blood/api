@@ -5,7 +5,7 @@
 # helper directory before the runs. The body goes to stdout; curl's request
 # time and HTTP status are appended to $API_TIMING when set.
 set -euo pipefail
-out=$(curl -sS -w '\n__T__%{time_total} %{http_code}' "${API_URL:?set API_URL to the serve address}/api/v1$1")
+out=$(curl -sS --noproxy '*' -w '\n__T__%{time_total} %{http_code}' "${API_URL:?set API_URL to the serve address}/api/v1$1")
 meta=${out##*__T__}
 body=${out%$'\n'__T__*}
 [ -n "${API_TIMING:-}" ] && echo "$meta" >> "$API_TIMING"

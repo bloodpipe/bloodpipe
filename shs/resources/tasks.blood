@@ -38,7 +38,7 @@ pub fn task_status_matches(status: u8, statuses: [u8]) -> bool {
 /// `taskList`: sorted by ID or by executor run time, filtered by status, then
 /// `offset` and `length` applied (KVUtils.viewToSeq).
 pub fn task_list_positions(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, offset: i64, length: i64, sort_by: u8, statuses: [u8]) -> Vec<u32> needs { std.sys.Fs } fails { StoreError } {
-    let entries = s.tasks.stage(stage)
+    let entries = s.tasks.view(stage)
     let n = entries.len()
     let from: u64 = if offset < 0 { 0 } else { offset.to_u64() }
     let until: u64 = if length <= 0 { from } else if length.to_u64() > n { from + n } else { from + length.to_u64() }
@@ -60,7 +60,7 @@ pub fn task_list_positions(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, 
         // The executor run time index: (value, task ID), ties by task ID.
         let keyed: Vec<(i64, u64)> = Vec.with_capacity(n)
         for i in 0..n {
-            let h = task_header(cat, entries[i].rec, mut buf)?
+            let h = task_header(cat, s.tasks.at(entries, i).rec, mut buf)?
             keyed.push((h.m[TM_EXECUTOR_RUN_TIME], i))
         }
         keyed.sort()
@@ -71,7 +71,7 @@ pub fn task_list_positions(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, 
     for p in order {
         if seen >= until { break }
         if !statuses.is_empty() {
-            let h = task_header(cat, entries[p.to_u64()].rec, mut buf)?
+            let h = task_header(cat, s.tasks.at(entries, p.to_u64()).rec, mut buf)?
             if !task_status_matches(h.status, statuses) { continue }
         }
         if seen >= from { out.push(p) }
@@ -87,7 +87,7 @@ pub fn task_list_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer nee
         // Task-ID order: walk the stage's entries, filtering and counting as
         // KVUtils.viewToSeq does, holding no position list.
         let s = cat.store(at) catch { e => return Answer.store_failed(e) }
-        let n = s.tasks.stage(stage).len()
+        let n = s.tasks.stage_len(stage)
         let skip: u64 = if rt.offset < 0 { 0 } else { rt.offset.to_u64() }
         let take: u64 = if rt.length <= 0 { 0 } else { rt.length.to_u64() }
         let frames: Vec<Frame> = []
@@ -126,7 +126,7 @@ pub fn stage_task_map_frames(cat: Catalogue, s: AttemptStore, stage: ShsStageKey
         out.push(Frame.mem(rd_toks_of { t => t.end_object() }))
         return
     }
-    let entries = s.tasks.stage(stage)
+    let entries = s.tasks.view(stage)
     let n = entries.len()
     let buf = std.bytes.Bytes.new()
     let chosen: Vec<u32> = []
@@ -135,11 +135,11 @@ pub fn stage_task_map_frames(cat: Catalogue, s: AttemptStore, stage: ShsStageKey
     while i > 0 {
         i -= 1
         if !statuses.is_empty() {
-            let h = task_header(cat, entries[i].rec, mut buf)?
+            let h = task_header(cat, s.tasks.at(entries, i).rec, mut buf)?
             if !task_status_matches(h.status, statuses) { continue }
         }
         chosen.push(i.to_u32())
-        hashes.push(sc_long_hash(entries[i].task_id))
+        hashes.push(sc_long_hash(s.tasks.at(entries, i).task_id))
     }
     let pos: Vec<u32> = Vec.with_capacity(chosen.len())
     for k in sc_immutable_map_order(hashes) { pos.push(chosen[k]) }
@@ -227,12 +227,12 @@ pub fn distribution_value(v: i64) -> f64 { v.to_f64() }
 /// TaskMetricDistributions for a stage attempt, or None when no task has a
 /// non-negative executor run time (AppStatusStore.taskSummary).
 pub fn task_summary_toks(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, quantiles: [f64], budget: u64) -> Option<TokBuf> needs { std.sys.Fs } fails { StoreError } {
-    let entries = s.tasks.stage(stage)
+    let entries = s.tasks.view(stage)
     let n = entries.len()
     let buf = std.bytes.Bytes.new()
     let count: u64 = 0
-    for e in entries {
-        let h = task_header(cat, e.rec, mut buf)?
+    for i in 0..n {
+        let h = task_header(cat, s.tasks.at(entries, i).rec, mut buf)?
         if h.m[TM_EXECUTOR_RUN_TIME] >= 0 { count += 1 }
     }
     if count == 0 { return .None }
@@ -249,8 +249,8 @@ pub fn task_summary_toks(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, qu
         let end = std.num.min(TV_SOURCES.len(), k + per_pass)
         let samples: Vec<Vec<i64>> = []
         for _ in k..end { samples.push([]) }
-        for e in entries {
-            let h = task_header(cat, e.rec, mut buf)?
+        for i in 0..n {
+            let h = task_header(cat, s.tasks.at(entries, i).rec, mut buf)?
             for j in k..end {
                 let v = task_summary_value(h, TV_SOURCES[j], s.now) catch { _ => fail StoreError.Io }
                 if v >= 0 { samples[j - k].push(v) }

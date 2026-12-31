@@ -340,3 +340,41 @@ test "a repeated process keeps its first add time and takes every other field fr
         assert b[0] == want
     }
 }
+
+// AppStatusListener.updateRDDBlock and LiveEntity's RDDPartitionSeq at Spark
+// 4.1.4: a block's partition is found by name; removing a block's last
+// executor unlinks its partition; adding it again appends it at the tail.
+// Memory deltas are memSize, negated when the level does not use memory. No
+// golden holds a block update.
+priv fn ls_block(blk: str, mem: i64, valid: bool) -> str {
+    let lv = if valid { r#"{"Use Disk":false,"Use Memory":true,"Use Off Heap":false,"Deserialized":true,"Replication":1}"# } else { r#"{"Use Disk":false,"Use Memory":false,"Use Off Heap":false,"Deserialized":false,"Replication":1}"# }
+    "{\"Event\":\"SparkListenerBlockUpdated\",\"Block Updated Info\":{\"Block Manager ID\":{\"Executor ID\":\"driver\",\"Host\":\"h\",\"Port\":1},\"Block ID\":\"${blk}\",\"Storage Level\":${lv},\"Memory Size\":${mem},\"Disk Size\":0}}"
+}
+
+test "a removed RDD block's partition is unlinked, and added again at the tail" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("listener")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let level = r#"{"Use Disk":false,"Use Memory":true,"Use Off Heap":false,"Deserialized":true,"Replication":1}"#
+        let info = "{\"Stage ID\":0,\"Stage Attempt ID\":0,\"Stage Name\":\"s\",\"Number of Tasks\":1,\"RDD Info\":[{\"RDD ID\":0,\"Name\":\"r\",\"Storage Level\":${level},\"Number of Partitions\":3,\"Number of Cached Partitions\":0,\"Memory Size\":0,\"Disk Size\":0,\"Parent IDs\":[]}],\"Parent IDs\":[],\"Details\":\"\",\"Accumulables\":[]}"
+        let lines: Vec<str> = [LS_START,
+            r#"{"Event":"SparkListenerBlockManagerAdded","Block Manager ID":{"Executor ID":"driver","Host":"h","Port":1},"Maximum Memory":1000000,"Timestamp":100010}"#,
+            "{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":101000,\"Stage Infos\":[${info}],\"Stage IDs\":[0]}",
+            "{\"Event\":\"SparkListenerStageSubmitted\",\"Stage Info\":${info}}",
+            ls_block("rdd_0_0", 100, true), ls_block("rdd_0_1", 100, true), ls_block("rdd_0_2", 100, true),
+            ls_block("rdd_0_1", 100, false), ls_block("rdd_0_1", 40, true)]
+        let p = ls_write(t.path(), lines.view_of(), 0)?
+        let b = ls_bodies(p, ["${LS_APP}/storage/rdd/0"])
+        assert b.len() == 1
+        let body = b[0]
+        assert body.contains("\"numCachedPartitions\" : 3,")
+        // 100 + 100 + 100 - 100 + 40.
+        assert body.contains("\"memoryUsed\" : 240,")
+        let p0 = body.find("\"blockName\" : \"rdd_0_0\"") ?? 0
+        let p2 = body.find("\"blockName\" : \"rdd_0_2\"") ?? 0
+        let p1 = body.find("\"blockName\" : \"rdd_0_1\"") ?? 0
+        assert p0 > 0 && p0 < p2 && p2 < p1
+        // The re-added partition holds only its new size.
+        assert body[p1..body.len()].contains("\"memoryUsed\" : 40,")
+    }
+}

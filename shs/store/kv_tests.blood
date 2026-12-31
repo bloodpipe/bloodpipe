@@ -56,7 +56,7 @@ test "kv: the highest sequence number per key wins across 64 KiB blocks; superse
             assert kv.len() == 4
             let checked = try {
                 for k in 0i64..4 {
-                    let e = kv.get(StoreKey.ints(1, k, 0)) ?? KvEntry { rec: RecordRef { offset: 0, length: 0 }, seq: 0, m1: -1, m2: 0, flag: 0 }
+                    let e = kv.get(StoreKey.ints(1, k, 0)) ?? KvEntry { rec: RecordRef { offset: 0, length: 0 }, m1: -1, m2: 0, flag: 0 }
                     assert e.m1 == 4
                     let got = std.bytes.Bytes.new()
                     log_read(log, e.rec, mut got)?
@@ -193,4 +193,94 @@ test "kv: text keys are counted and released" {
     assert kv.text_bytes() == 11
     kv.delete(StoreKey.text(3, std.bytes.of_str("executor-12")))
     assert kv.text_bytes() == 0
+}
+
+// The packed index (ADR 0009, Measurements). Oracle: std's Map over the same
+// operations, and the index's own array sizes for its bytes per entry.
+
+priv fn kt_key(x: u64) -> StoreKey {
+    // Kinds 1 and 2 with integer keys, kind 3 with text keys, some empty.
+    let kind = (x % 3 + 1).to_u8()
+    if kind == 3 {
+        let t = if x % 7 == 0 { "" } else { "exec-${x % 500}" }
+        return StoreKey.text(3, std.bytes.of_str(t))
+    }
+    StoreKey.ints(kind, (x % 300).to_i64() - 150, (x % 2).to_i64())
+}
+
+test "kv: puts, updates, deletes and set_rec agree with a Map through growth and collisions" (seed: u64) {
+    let kv = ShsKv.new(1_000_000)
+    let m: Map<StoreKey, KvEntry> = Map.new()
+    let x = seed + 11
+    for step in 0u64..30_000 {
+        x = std.hash.mix64(x)
+        let key = kt_key(x)
+        let e = KvEntry { rec: RecordRef { offset: step, length: (step % 9 + 1).to_u32() }, m1: step.to_i64(), m2: -1, flag: (step % 4).to_u8() }
+        if x % 5 == 0 {
+            kv.delete(key.clone())
+            let _ = m.remove(key)
+        } else if x % 5 == 1 {
+            kv.set_rec(key.clone(), e.rec)
+            if m.remove(key.clone()) is .Some(old) { m.insert(key, KvEntry { rec: e.rec, m1: old.m1, m2: old.m2, flag: old.flag }) }
+        } else {
+            kv.put(key.clone(), e.rec, e.m1, e.m2, e.flag)?
+            m.insert(key, e)
+        }
+        assert kv.len() == m.len()
+    }
+    for k in 0u64..2_000 {
+        let key = kt_key(k)
+        let want: Option<KvEntry> = if m.get_view(key) is .Some(v) { .Some(v) } else { .None }
+        assert kv.get(key) == want
+    }
+    for kind in [1u8, 2, 3] {
+        let got = kv.of_kind(kind)
+        assert got.len() == kv.count(kind)
+        for g in got { assert m.get_view(g.0) is .Some(v) && v == g.1 }
+    }
+}
+
+test "kv: an entry costs at most 80 bytes plus its key's text, past the open chunks" {
+    let kv = ShsKv.new(10_000_000)
+    let text: u64 = 0
+    for i in 0u64..200_000 {
+        let t = "p${i}"
+        text += t.len()
+        kv.put(StoreKey.text(5, std.bytes.of_str(t)), RecordRef { offset: i, length: 10 }, 0, 0, 0)?
+        if i == 99 || i == 49_151 || i == 49_152 || i == 199_999 {
+            // 64-byte slots, plus the open chunk's unused slots (at most
+            // 65,536); shards of 4-byte numbers, at most 16 bytes per entry
+            // as each doubles at three quarters full, plus 64 shards of 4; and
+            // the text once, plus a sixteenth and the open 1 MiB chunk.
+            let n = i + 1
+            assert kv_held_bytes(kv) <= 64 * n + 64 * 65_536 + 16 * n + 64 * 16 + text + text / 15 + 1_048_576
+        }
+    }
+    assert kv.text_bytes() == text
+}
+
+test "kv: take_kind moves one kind out and compacts the rest, text included" {
+    let kv = ShsKv.new(100_000)
+    for i in 0u64..10_000 {
+        kv.put(StoreKey.text(5, std.bytes.of_str("process-${i}")), RecordRef { offset: i, length: 1 }, i.to_i64(), 0, 0)?
+    }
+    for i in 0u64..100 {
+        kv.put(StoreKey.text(3, std.bytes.of_str("e${i}")), RecordRef { offset: 1000 + i, length: 2 }, 0, 0, 1)?
+    }
+    kv.put(StoreKey.ints(1, 42, 0), RecordRef { offset: 9, length: 3 }, 0, 0, 0)?
+    kv.delete(StoreKey.text(3, std.bytes.of_str("e5")))
+    let before = kv_held_bytes(kv)
+    let took = kv.take_kind(5)
+    assert took.len() == 10_000 && kv.count(5) == 0 && kv.len() == 100
+    for t in took { assert t.key.kind == 5 && t.rec.length == 1 && t.key.t.len() >= 9 }
+    // The processes' slots and text are freed with the old containers.
+    assert kv_held_bytes(kv) < before / 4
+    // "e0" to "e99" less "e5": 9 keys of 2 bytes and 90 of 3.
+    assert kv.text_bytes() == 288
+    for i in 0u64..100 {
+        let e = kv.get(StoreKey.text(3, std.bytes.of_str("e${i}")))
+        if i == 5 { assert e.is_none() } else { assert e is .Some(x) && x.rec.offset == 1000 + i }
+    }
+    assert kv.get(StoreKey.ints(1, 42, 0)) is .Some(x) && x.rec.length == 3
+    for i in 0u64..10_000 { assert kv.get(StoreKey.text(5, std.bytes.of_str("process-${i}"))).is_none() }
 }

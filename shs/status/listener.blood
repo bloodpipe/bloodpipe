@@ -104,17 +104,6 @@ pub fn ShsWriter.delete(mut w: ShsWriter, mut s: AttemptStore, key: StoreKey) {
     if s.kv.len() < before && w.entities > 0 { w.entities -= 1 }
 }
 
-/// A running task: its current record, stage attempt and completion index
-/// value, and whether its record holds metrics.
-@derive(Copy)
-pub struct TaskSlot {
-    pub rec: RecordRef
-    pub sid: i64
-    pub att: i64
-    pub completion: i64
-    pub has_metrics: bool
-}
-
 pub struct StatusListener {
     pub store: AttemptStore
     priv now: i64
@@ -131,7 +120,7 @@ pub struct StatusListener {
     /// Running tasks. Each one's record is written at its start, as the
     /// final flush would write it ("now" is the log's modification time), so
     /// memory holds only where it lies (ADR 0009: 10 million running tasks).
-    priv live_tasks: Map<i64, TaskSlot>
+    priv live_tasks: RunningTasks
     priv live_rdds: Map<i64, LiveRdd>
     priv rdd_order: Vec<i64>
     priv rp_cpus: Map<i64, Option<f64>>
@@ -159,7 +148,7 @@ pub fn StatusListener.new(now: i64) -> StatusListener {
     StatusListener {
         store: AttemptStore.new(std.u64.MAX, std.u64.MAX), now, default_cpus: 1, live_stages: Map.new(),
         stage_keys: Set.new(), jobs: [], live_jobs: Map.new(), job_ids: Set.new(), execs: [], live_execs: Map.new(),
-        dead_execs: Map.new(), exec_owner: Map.new(), live_tasks: Map.new(), live_rdds: Map.new(), rdd_order: [],
+        dead_execs: Map.new(), exec_owner: Map.new(), live_tasks: RunningTasks.new(), live_rdds: Map.new(), rdd_order: [],
         rp_cpus: Map.new(), active_execs: 0, env: .None, profiles: [], app_start: .None, app_end: -1, stopped: false,
     }
 }
@@ -260,7 +249,7 @@ priv fn StatusListener.rdd_toks(mut l: StatusListener, mut r: LiveRdd) -> TokBuf
     t.field_long("id", r.info.id)
     t.field_opt_text("name", r.info.name.clone())
     t.field_long("numPartitions", r.info.num_partitions)
-    t.field_long("numCachedPartitions", r.partitions.len().to_i64())
+    t.field_long("numCachedPartitions", r.live_parts.to_i64())
     t.field_str("storageLevel", storage_level_description(r.level))
     t.field_long("memoryUsed", r.memory_used)
     t.field_long("diskUsed", r.disk_used)
@@ -650,7 +639,7 @@ priv fn StatusListener.on_exec_removed(mut l: StatusListener, mut w: ShsWriter, 
         let .Some(r) = l.live_rdds.remove(rid) else { continue }
         let k: u64 = 0
         while k < r.partitions.len() {
-            if !r.partitions[k].executors.contains(eid) {
+            if r.partitions[k].gone || !r.partitions[k].executors.contains(eid) {
                 k += 1
                 continue
             }
@@ -658,9 +647,10 @@ priv fn StatusListener.on_exec_removed(mut l: StatusListener, mut w: ShsWriter, 
             let mu = r.partitions[k].memory_used
             let du = r.partitions[k].disk_used
             if n == 1 {
-                let _ = try r.partitions.remove(k)
+                r.remove_partition(k)
                 r.memory_used = ck_max0(r.memory_used, - mu) catch { e => fail lf_of(e) }
                 r.disk_used = ck_max0(r.disk_used, - du) catch { e => fail lf_of(e) }
+                k += 1
                 continue
             }
             r.memory_used = ck_max0(r.memory_used, - (mu / n)) catch { e => fail lf_of(e) }
@@ -674,6 +664,7 @@ priv fn StatusListener.on_exec_removed(mut l: StatusListener, mut w: ShsWriter, 
             r.partitions[k].disk_used = ck_max0(du, - (du / n)) catch { e => fail lf_of(e) }
             k += 1
         }
+        r.compact_partitions()
         l.write_rdd(mut w, mut r)?
         l.live_rdds.insert(rid, r)
     }
@@ -835,7 +826,10 @@ priv fn StatusListener.on_task_start(mut l: StatusListener, mut w: ShsWriter, si
     }
     let lt = LiveTask { info: info.clone(), sid, att, last_update: l.now, metrics: metrics_of(-1), error: .None }
     let (rec, completion) = l.append_task(mut w, lt)?
-    l.live_tasks.insert(info.task_id, TaskSlot { rec, sid, att, completion, has_metrics: false })
+    // A running task's completion index value is always "now": its duration
+    // runs to the log's modification time, so the slot need not keep it.
+    let _ = completion
+    l.live_tasks.insert(info.task_id, TaskSlot { rec, sid, att, has_metrics: false }) catch { e => fail lf_store(e) }
     let key = ShsStageKey { id: sid, attempt: att }
     if l.take_stage(key) is .Some(st) {
         if info.speculative {
@@ -1014,6 +1008,7 @@ priv fn StatusListener.on_stage_completed(mut l: StatusListener, mut w: ShsWrite
 priv fn StatusListener.on_unpersist(mut l: StatusListener, mut w: ShsWriter, rid: i64) needs { std.sys.Fs } fails { LoadFault } {
     if l.live_rdds.remove(rid) is .Some(r) {
         for p in r.partitions {
+            if p.gone { continue }
             for eid in p.executors {
                 if l.live_execs.get_view(eid) is .Some(i) { l.execs[i].rdd_blocks -= 1 }
             }
@@ -1089,7 +1084,7 @@ priv fn StatusListener.on_metrics_update(mut l: StatusListener, mut w: ShsWriter
         // The task's record again, with these metrics: rebuilt from its head
         // and tail, which hold every TaskInfo value it was written from.
         let rec = l.rewrite_slot(mut w, slot, m.view_of())?
-        l.live_tasks.insert(a.0, TaskSlot { rec, sid: slot.sid, att: slot.att, completion: slot.completion, has_metrics: m[0] >= 0 })
+        l.live_tasks.insert(a.0, TaskSlot { rec, sid: slot.sid, att: slot.att, has_metrics: m[0] >= 0 }) catch { e => fail lf_store(e) }
         let key = ShsStageKey { id: a.1, attempt: a.2 }
         if l.take_stage(key) is .Some(st) {
             st.metrics = metrics_add(st.metrics, delta, 1) catch { e => fail lf_of(e) }
@@ -1163,10 +1158,10 @@ priv fn StatusListener.on_block_updated(mut l: StatusListener, mut w: ShsWriter,
     let rbd: i64 = 0
     if ex is .Some(i) { l.exec_mem_disk(i, lv, md, dd)? }
     if l.live_rdds.remove(rid) is .Some(r) {
-        if r.partition_index(blk).is_none() {
-            r.partitions.push(LiveRddPartition { block: blk.clone(), executors: [], memory_used: 0, disk_used: 0 })
+        let k = match r.partition_index(blk.clone()) {
+            .Some(k) => k,
+            .None => r.add_partition(blk.clone()),
         }
-        let k = r.partition_index(blk) ?? 0
         let execs: Vec<JText> = []
         if storage_level_valid(lv) {
             execs = r.partitions[k].executors.clone()
@@ -1187,7 +1182,8 @@ priv fn StatusListener.on_block_updated(mut l: StatusListener, mut w: ShsWriter,
             r.partitions[k].memory_used = mu
             r.partitions[k].disk_used = du
         } else {
-            let _ = try r.partitions.remove(k)
+            r.remove_partition(k)
+            r.compact_partitions()
         }
         if ex is .Some(i) {
             if l.execs[i].rdd_blocks + rbd > 0 {
@@ -1250,10 +1246,12 @@ pub fn StatusListener.flush(mut l: StatusListener, mut w: ShsWriter) needs { std
     for i in l.live_execs.values_view() { execs.push(i) }
     for i in execs { l.write_executor(mut w, i, false)? }
     // Running tasks: their records were written at their start or last update.
-    let tids: Vec<i64> = []
-    for t in l.live_tasks.keys_view() { tids.push(t) }
-    for tid in tids {
-        if l.live_tasks.remove(tid) is .Some(s) { l.index_task(mut w, tid, s.sid, s.att, s.rec, s.completion)? }
+    // The table is freed before the index is sorted.
+    let running = std.mem.replace(mut l.live_tasks, RunningTasks.new())
+    for sh in 0..running.shard_count() {
+        for i in 0..running.shard_slots(sh) {
+            if running.at_in(sh, i) is .Some(e) { l.index_task(mut w, e.0, e.1.sid, e.1.att, e.1.rec, l.now)? }
+        }
     }
     for rid in l.rdd_order.clone() {
         let .Some(r) = l.live_rdds.remove(rid) else { continue }
@@ -1352,6 +1350,6 @@ priv fn env_pairs(mut t: TokBuf, kvs: [(JText, Option<JText>)], redact: bool) {
 
 /// The final number of cached partitions of a live RDD.
 pub fn StatusListener.rdd_partition_count(l: StatusListener, id: i64) -> u64 {
-    if l.live_rdds.get_view(id) is .Some(r) { return r.partitions.len() }
+    if l.live_rdds.get_view(id) is .Some(r) { return r.live_parts }
     0
 }

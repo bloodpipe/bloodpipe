@@ -10,7 +10,8 @@ priv fn tix(id: i64, completion: i64) -> TaskIndexEntry {
 
 priv fn tix_ids(ti: TaskIndex, s: ShsStageKey) -> Vec<i64> {
     let out: Vec<i64> = []
-    for e in ti.stage(s) { out.push(e.task_id) }
+    let v = ti.view(s)
+    for i in 0..v.n { out.push(ti.at(v, i).task_id) }
     out
 }
 
@@ -28,10 +29,10 @@ test "tasks: per-stage vectors are sorted by task ID at end of input; a repeated
     assert added.is_ok()
     ti.finish()
     assert tix_ids(ti, s0) == [2i64, 5, 7]
-    assert ti.stage(s0)[0].rec.offset == 999
+    assert ti.at(ti.view(s0), 0).rec.offset == 999
     assert tix_ids(ti, s1) == [3i64]
     assert task_index_len(ti) == 4
-    assert ti.stage(ShsStageKey { id: 9, attempt: 0 }).is_empty()
+    assert ti.view(ShsStageKey { id: 9, attempt: 0 }).n == 0
 }
 
 test "tasks: retention deletes the oldest by completion time, then task ID, and only index entries" {

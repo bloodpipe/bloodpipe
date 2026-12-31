@@ -971,6 +971,8 @@ pub fn LiveStage.toks(s: LiveStage) -> TokBuf fails { ShsOverflow } {
 // ---------------------------------------------------------------- RDDs
 
 pub struct LiveRddPartition {
+    /// Removed: the RDDPartitionSeq's order stays, and positions stay valid.
+    pub gone: bool
     pub block: JText
     pub executors: Vec<JText>
     pub memory_used: i64
@@ -992,18 +994,51 @@ pub struct LiveRdd {
     pub level: StorageLevel
     pub memory_used: i64
     pub disk_used: i64
-    /// Partitions in their RDDPartitionSeq order (insertion, with removals).
+    /// Partitions in their RDDPartitionSeq order (insertion, with removals
+    /// marked `gone`), and each live block's position: LiveRDD's
+    /// `partitions` HashMap, so a block update costs O(1), not O(partitions).
     pub partitions: Vec<LiveRddPartition>
+    pub part_at: Map<JText, u64> = Map.new()
+    pub live_parts: u64 = 0
     /// Distributions in insertion order (their HashMap order is computed on write).
     pub distributions: Vec<LiveRddDistribution>
     pub written: bool
 }
 
 pub fn LiveRdd.partition_index(r: LiveRdd, block: JText) -> Option<u64> {
-    for i in 0..r.partitions.len() {
-        if r.partitions[i].block == block { return .Some(i) }
+    if r.part_at.get_view(block) is .Some(k) { .Some(k) } else { .None }
+}
+
+/// Appends a live partition for `block` and gives its position.
+pub fn LiveRdd.add_partition(mut r: LiveRdd, block: JText) -> u64 {
+    let k = r.partitions.len()
+    r.partitions.push(LiveRddPartition { gone: false, block: block.clone(), executors: [], memory_used: 0, disk_used: 0 })
+    r.part_at.insert(block.clone(), k)
+    r.live_parts += 1
+    k
+}
+
+/// Removes the partition at `k` (RDDPartitionSeq.removePartition); when more
+/// than half the list is removed ones, the list is rebuilt without them.
+pub fn LiveRdd.remove_partition(mut r: LiveRdd, k: u64) {
+    if r.partitions[k].gone { return }
+    r.partitions[k].gone = true
+    r.partitions[k].executors = []
+    let _ = r.part_at.remove(r.partitions[k].block.clone())
+    r.live_parts -= 1
+}
+
+/// Drops removed partitions, keeping order, and repoints the map. Positions
+/// change, so callers run it only between passes.
+pub fn LiveRdd.compact_partitions(mut r: LiveRdd) {
+    if r.live_parts * 2 >= r.partitions.len() { return }
+    let old = std.mem.replace(mut r.partitions, Vec.with_capacity(r.live_parts))
+    r.part_at = Map.new()
+    for p in move old {
+        if p.gone { continue }
+        r.part_at.insert(p.block.clone(), r.partitions.len())
+        r.partitions.push(p)
     }
-    .None
 }
 
 pub fn LiveRdd.distribution_index(r: LiveRdd, eid: JText) -> Option<u64> {
@@ -1019,6 +1054,7 @@ pub fn LiveRdd.partitions_toks(r: LiveRdd) -> TokBuf {
     let t = TokBuf.new()
     t.begin_array()
     for p in r.partitions {
+        if p.gone { continue }
         let lv = StorageLevel { use_disk: p.disk_used > 0, use_memory: p.memory_used > 0, off_heap: r.level.off_heap,
             deserialized: if p.memory_used > 0 { r.level.deserialized } else { false },
             replication: p.executors.len().to_i64() }

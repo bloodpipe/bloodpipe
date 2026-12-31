@@ -145,9 +145,11 @@ test "release and close are idempotent, and a released producer is done" {
     }
 }
 
-test "a signal between PATHs or during replay gives INTERRUPTED with its kind" {
+test "a signal between PATHs or during replay gives INTERRUPTED with its kind and leaves no scratch" {
     provide { std.sys.Host } {
-        provide { std.sys.Signals.Test } {
+        let t = std.r#test.TempDir.with_prefix("engine")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Signals.Test, std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
             for sig in [std.sys.Signal.Int, std.sys.Signal.Term] {
                 let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
                 std.sys.Signals.Test.inject(sig)
@@ -166,6 +168,8 @@ test "a signal between PATHs or during replay gives INTERRUPTED with its kind" {
                     },
                 }
                 assert std.sys.Signals.Test.open_count() == 0
+                // The scratch directory went with the refusal.
+                assert std.sys.Fs.list(t.path())?.len() == 0
             }
         }
     }

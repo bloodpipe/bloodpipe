@@ -288,9 +288,14 @@
 >   performance figure.
 > * **Repetitions, a stopping rule fixed in advance:** each cell has one first
 >   run, then at least 5 and at most 10 warm repetitions. Warm repetitions stop
->   early only when a rule, committed before the final session starts, shows
->   that further repetitions cannot change the cell's published comparison or
->   budget verdict. A cell that never meets the rule runs all 10.
+>   early only under a rule committed before the final session starts: from the
+>   fifth warm repetition, a cell stops when every verdict it feeds is settled
+>   at 95% confidence (a bootstrap interval wholly on one side of the
+>   threshold; for a memory limit, a peak already over it or at most 90% of
+>   it). This is a stated 95% rule, not a proof that more repetitions could not
+>   change the verdict. A cell whose verdicts never settle, and any cell whose
+>   median is published without a verdict, runs all 10. Comparison cells
+>   alternate the two tools' repetitions and stop as a pair.
 > * **Community results:** after the first release, a separate page invites
 >   results from other machines, validated by `bench/report.py --check` and never
 >   mixed into the headline comparison. The call is drafted for the owner's

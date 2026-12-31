@@ -15,11 +15,15 @@
 #
 # workflow_dispatch defaults to a dry run: everything up to and including the
 # attestations, with the release files kept as a workflow artifact, and
-# nothing published. Publishing needs a tag ref, so a dispatch on a branch
-# with dry-run off fails at once.
+# nothing published. A dry run's files are named
+# bloodpipe-<version>-dryrun.<run id>-<target>.tar.gz, never like a release,
+# because their attestations are public and permanent (ADR 0001).
+# Publishing needs a tag ref, so a dispatch on a branch with dry-run off
+# fails at once.
 #
 # Each job gets only the permissions it uses: attest gets id-token and
-# attestations, publish gets contents: write, and nothing else writes.
+# attestations (plus contents: read to check out install.sh), publish gets
+# contents: write, and nothing else writes.
 name: Release
 
 on:
@@ -60,6 +64,7 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
+      artifact-version: ${{ steps.plan.outputs.artifact-version }}
       publish: ${{ steps.plan.outputs.publish }}
     steps:
       - name: Check out
@@ -93,9 +98,14 @@ jobs:
             [ "$GITHUB_REF_NAME" = "v$pkg" ] || fail "tag $GITHUB_REF_NAME does not match version v$pkg in package.blood and main.blood"
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main || fail "tag $GITHUB_REF_NAME is not on main"
           fi
-          echo "version=$pkg" >> "$GITHUB_OUTPUT"
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "Version $pkg, publish $publish" >> "$GITHUB_STEP_SUMMARY"
+          # The version in file names: the release version only when publishing.
+          if [ "$publish" = true ]; then artifact="$pkg"; else artifact="$pkg-dryrun.$GITHUB_RUN_ID"; fi
+          {
+            echo "version=$pkg"
+            echo "artifact-version=$artifact"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version $pkg, files bloodpipe-$artifact-<target>.tar.gz, publish $publish" >> "$GITHUB_STEP_SUMMARY"
 
       # A release takes its notes from CHANGELOG.md's section for the version,
       # which must exist and carry a date; a dry run uses [Unreleased].
@@ -145,6 +155,7 @@ jobs:
             target: x86_64-unknown-linux-gnu
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
+      PKG: ${{ needs.preflight.outputs.artifact-version }}
       TARGET: ${{ matrix.target }}
     steps:
       - name: Check out
@@ -246,7 +257,7 @@ jobs:
           export SOURCE_DATE_EPOCH
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           mkdir -p dist
-          python3 -I - "dist/bloodpipe-$VERSION-$TARGET.tar.gz" "bloodpipe-$VERSION-$TARGET" <<'PY'
+          python3 -I - "dist/bloodpipe-$PKG-$TARGET.tar.gz" "bloodpipe-$PKG-$TARGET" <<'PY'
           import gzip, io, os, sys, tarfile
           out, top = sys.argv[1], sys.argv[2]
           mtime = int(os.environ["SOURCE_DATE_EPOCH"])
@@ -265,7 +276,7 @@ jobs:
                           data = open(name, "rb").read()
                           tar.addfile(info(top + "/" + name, mode, len(data)), io.BytesIO(data))
           PY
-          tar -tvzf "dist/bloodpipe-$VERSION-$TARGET.tar.gz"
+          tar -tvzf "dist/bloodpipe-$PKG-$TARGET.tar.gz"
           cd dist
           if command -v sha256sum > /dev/null; then sha256sum ./*.tar.gz; else shasum -a 256 ./*.tar.gz; fi | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -273,7 +284,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bloodpipe-${{ matrix.target }}
-          path: dist/bloodpipe-${{ env.VERSION }}-${{ matrix.target }}.tar.gz
+          path: dist/bloodpipe-${{ env.PKG }}-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
   verify:
@@ -298,6 +309,7 @@ jobs:
             target: x86_64-unknown-linux-gnu
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
+      PKG: ${{ needs.preflight.outputs.artifact-version }}
       TARGET: ${{ matrix.target }}
       MACOS_MAJOR: ${{ matrix.macos-major }}
     steps:
@@ -331,28 +343,28 @@ jobs:
       - name: Install with install.sh from a local server
         run: |
           fail() { echo "::error::$*"; exit 1; }
-          file="bloodpipe-$VERSION-$TARGET.tar.gz"
+          file="bloodpipe-$PKG-$TARGET.tar.gz"
           srv="$RUNNER_TEMP/srv"
-          mkdir -p "$srv/download/v$VERSION" "$srv/latest/download"
-          cp "$RUNNER_TEMP/dist/$file" "$srv/download/v$VERSION/"
-          (cd "$srv/download/v$VERSION" && if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi > SHA256SUMS)
-          cp "$srv/download/v$VERSION/SHA256SUMS" "$srv/latest/download/SHA256SUMS"
+          mkdir -p "$srv/download/v$PKG" "$srv/latest/download"
+          cp "$RUNNER_TEMP/dist/$file" "$srv/download/v$PKG/"
+          (cd "$srv/download/v$PKG" && if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi > SHA256SUMS)
+          cp "$srv/download/v$PKG/SHA256SUMS" "$srv/latest/download/SHA256SUMS"
           python3 -I -m http.server 18765 --bind 127.0.0.1 --directory "$srv" > "$RUNNER_TEMP/http.log" 2>&1 &
           server=$!
           trap 'kill "$server"' EXIT
           for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs http://127.0.0.1:18765/latest/download/SHA256SUMS > /dev/null && break; sleep 1; done
           export BLOODPIPE_INSTALL_BASE_URL=http://127.0.0.1:18765
-          sh install.sh --version "$VERSION" --prefix "$RUNNER_TEMP/a/bin" --no-verify-attestation
+          sh install.sh --version "$PKG" --prefix "$RUNNER_TEMP/a/bin" --no-verify-attestation
           [ "$("$RUNNER_TEMP/a/bin/bloodpipe" --version)" = "bloodpipe $VERSION" ] || fail "install.sh --version did not install $VERSION"
           sh install.sh --prefix "$RUNNER_TEMP/b/bin"
           cmp "$RUNNER_TEMP/a/bin/bloodpipe" "$RUNNER_TEMP/b/bin/bloodpipe" || fail "latest and --version installed different binaries"
 
       - name: Put the released binary where the suites expect it
         run: |
-          tar -xzf "$RUNNER_TEMP/dist/bloodpipe-$VERSION-$TARGET.tar.gz" -C "$RUNNER_TEMP"
-          ls -l "$RUNNER_TEMP/bloodpipe-$VERSION-$TARGET"
-          cmp "$RUNNER_TEMP/bloodpipe-$VERSION-$TARGET/bloodpipe" "$RUNNER_TEMP/a/bin/bloodpipe"
-          cp "$RUNNER_TEMP/bloodpipe-$VERSION-$TARGET/bloodpipe" ./bloodpipe
+          tar -xzf "$RUNNER_TEMP/dist/bloodpipe-$PKG-$TARGET.tar.gz" -C "$RUNNER_TEMP"
+          ls -l "$RUNNER_TEMP/bloodpipe-$PKG-$TARGET"
+          cmp "$RUNNER_TEMP/bloodpipe-$PKG-$TARGET/bloodpipe" "$RUNNER_TEMP/a/bin/bloodpipe"
+          cp "$RUNNER_TEMP/bloodpipe-$PKG-$TARGET/bloodpipe" ./bloodpipe
           ./bloodpipe --version
 
       - name: Install the test harness
@@ -366,7 +378,7 @@ jobs:
       - name: Record the verified tarball's digest
         run: |
           mkdir -p verified
-          (cd "$RUNNER_TEMP/dist" && if command -v sha256sum > /dev/null; then sha256sum "bloodpipe-$VERSION-$TARGET.tar.gz"; else shasum -a 256 "bloodpipe-$VERSION-$TARGET.tar.gz"; fi) > "verified/${{ matrix.os }}.sha256"
+          (cd "$RUNNER_TEMP/dist" && if command -v sha256sum > /dev/null; then sha256sum "bloodpipe-$PKG-$TARGET.tar.gz"; else shasum -a 256 "bloodpipe-$PKG-$TARGET.tar.gz"; fi) > "verified/${{ matrix.os }}.sha256"
           cat "verified/${{ matrix.os }}.sha256"
 
       - name: Keep the digest
@@ -388,6 +400,7 @@ jobs:
       image: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
+      PKG: ${{ needs.preflight.outputs.artifact-version }}
       TARGET: x86_64-unknown-linux-gnu
     steps:
       - name: Check out
@@ -411,8 +424,8 @@ jobs:
           glibc=$(getconf GNU_LIBC_VERSION)
           echo "$glibc"
           [ "$glibc" = "glibc 2.35" ] || fail "expected glibc 2.35, found $glibc"
-          tar -xzf "dist/bloodpipe-$VERSION-$TARGET.tar.gz" -C "$RUNNER_TEMP"
-          bin="$RUNNER_TEMP/bloodpipe-$VERSION-$TARGET/bloodpipe"
+          tar -xzf "dist/bloodpipe-$PKG-$TARGET.tar.gz" -C "$RUNNER_TEMP"
+          bin="$RUNNER_TEMP/bloodpipe-$PKG-$TARGET/bloodpipe"
           ldd "$bin"
           [ "$("$bin" --version)" = "bloodpipe $VERSION" ] || fail "--version is wrong"
           "$bin" analyse oracle/vectors/baseline-b/events.jsonl > "$RUNNER_TEMP/out.txt"
@@ -432,7 +445,7 @@ jobs:
       - name: Record the verified tarball's digest
         run: |
           mkdir -p verified
-          (cd dist && sha256sum "bloodpipe-$VERSION-$TARGET.tar.gz") > verified/ubuntu-22.04-glibc-2.35.sha256
+          (cd dist && sha256sum "bloodpipe-$PKG-$TARGET.tar.gz") > verified/ubuntu-22.04-glibc-2.35.sha256
           cat verified/ubuntu-22.04-glibc-2.35.sha256
 
       - name: Keep the digest
@@ -456,6 +469,7 @@ jobs:
         os: [macos-26, ubuntu-24.04]
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
+      PKG: ${{ needs.preflight.outputs.artifact-version }}
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_ANALYTICS: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
@@ -476,12 +490,13 @@ jobs:
         run: |
           sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
           d="$RUNNER_TEMP/dist"
-          mac=$(sum "$d/bloodpipe-$VERSION-aarch64-apple-darwin.tar.gz")
-          linux=$(sum "$d/bloodpipe-$VERSION-x86_64-unknown-linux-gnu.tar.gz")
+          mac=$(sum "$d/bloodpipe-$PKG-aarch64-apple-darwin.tar.gz")
+          linux=$(sum "$d/bloodpipe-$PKG-x86_64-unknown-linux-gnu.tar.gz")
           mkdir -p "$RUNNER_TEMP/formula"
           # The template's header comment is replaced by a provenance line.
           {
-            echo "# Generated by $GITHUB_REPOSITORY's release workflow from Formula/bloodpipe.rb at $GITHUB_SHA."
+            echo "# Generated by the release workflow of $GITHUB_REPOSITORY"
+            echo "# from Formula/bloodpipe.rb at $GITHUB_SHA."
             sed -e '/^class /,$!d' \
                 -e "s/@VERSION@/$VERSION/g" \
                 -e "s/@SHA256_AARCH64_APPLE_DARWIN@/$mac/g" \
@@ -518,7 +533,13 @@ jobs:
           # than as an annotation on a file outside the repository, which
           # GitHub drops.
           env -u GITHUB_ACTIONS brew audit --strict --formula bloodpipe-ci/release/bloodpipe
-          sed -i.orig "s#https://github.com/haemodynamics/bloodpipe/releases/download/v$VERSION/#file://$RUNNER_TEMP/dist/#" "$tap/Formula/bloodpipe.rb"
+          # The formula names release files; a dry run's files carry the
+          # dry-run version, so give the same bytes the release names here.
+          mkdir -p "$RUNNER_TEMP/brewdist"
+          for t in aarch64-apple-darwin x86_64-unknown-linux-gnu; do
+            cp "$RUNNER_TEMP/dist/bloodpipe-$PKG-$t.tar.gz" "$RUNNER_TEMP/brewdist/bloodpipe-$VERSION-$t.tar.gz"
+          done
+          sed -i.orig "s#https://github.com/haemodynamics/bloodpipe/releases/download/v$VERSION/#file://$RUNNER_TEMP/brewdist/#" "$tap/Formula/bloodpipe.rb"
           rm "$tap/Formula/bloodpipe.rb.orig"
           grep -n 'url ' "$tap/Formula/bloodpipe.rb"
           brew install --formula bloodpipe-ci/release/bloodpipe
@@ -534,11 +555,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      contents: read
       id-token: write
       attestations: write
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
+      PKG: ${{ needs.preflight.outputs.artifact-version }}
     steps:
+      # For install.sh, which the attestation test below runs.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: install.sh
+          sparse-checkout-cone-mode: false
+
       - name: Download the tarballs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -564,7 +595,7 @@ jobs:
           cd dist
           set -- ./*
           [ "$#" -eq 2 ] || { echo "::error::expected exactly two tarballs, found: $*"; exit 1; }
-          sha256sum "bloodpipe-$VERSION-aarch64-apple-darwin.tar.gz" "bloodpipe-$VERSION-x86_64-unknown-linux-gnu.tar.gz" > SHA256SUMS
+          sha256sum "bloodpipe-$PKG-aarch64-apple-darwin.tar.gz" "bloodpipe-$PKG-x86_64-unknown-linux-gnu.tar.gz" > SHA256SUMS
           tee -a "$GITHUB_STEP_SUMMARY" < SHA256SUMS
 
       # Every tarball about to be attested and published is byte for byte the
@@ -588,14 +619,46 @@ jobs:
             dist/bloodpipe-*.tar.gz
             dist/SHA256SUMS
 
-      # As install.sh does: the repository and the signing workflow.
+      # The repository, the signing workflow and the ref it ran on.
       - name: Verify the attestations
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           for f in dist/*; do
-            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --signer-workflow "$SIGNER_WORKFLOW"
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --signer-workflow "$SIGNER_WORKFLOW" --source-ref "$GITHUB_REF"
           done
+
+      # install.sh requires the attestation to come from tag v<version>. On a
+      # release it must accept these files; on a dry run, whose attestation
+      # comes from a branch, it must refuse them, which proves a dry-run
+      # attestation never passes for a release.
+      - name: Test install.sh's attestation check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ needs.preflight.outputs.publish }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          srv="$RUNNER_TEMP/srv"
+          mkdir -p "$srv/download/v$PKG"
+          cp dist/* "$srv/download/v$PKG/"
+          python3 -I -m http.server 18765 --bind 127.0.0.1 --directory "$srv" > "$RUNNER_TEMP/http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs "http://127.0.0.1:18765/download/v$PKG/SHA256SUMS" > /dev/null && break; sleep 1; done
+          export BLOODPIPE_INSTALL_BASE_URL=http://127.0.0.1:18765
+          rc=0
+          sh install.sh --version "$PKG" --prefix "$RUNNER_TEMP/a/bin" --require-attestation > "$RUNNER_TEMP/out" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/out"
+          if [ "$PUBLISH" = true ]; then
+            [ "$rc" -eq 0 ] || fail "install.sh refused the release's own attestation"
+          else
+            [ "$rc" -ne 0 ] || fail "install.sh accepted a dry-run attestation from $GITHUB_REF"
+            grep -qF "could not verify the build attestation" "$RUNNER_TEMP/out" || fail "install.sh failed, but not at the attestation check"
+            [ ! -e "$RUNNER_TEMP/a/bin/bloodpipe" ] || fail "install.sh installed despite the failed check"
+            echo "ok: the dry-run attestation from $GITHUB_REF was refused"
+            # The same files pass when only the attestation check is skipped.
+            sh install.sh --version "$PKG" --prefix "$RUNNER_TEMP/b/bin" --no-verify-attestation
+          fi
 
       - name: Keep the release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -616,6 +679,7 @@ jobs:
       contents: write
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
+      PKG: ${{ needs.preflight.outputs.artifact-version }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Download the release files
@@ -632,6 +696,9 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "::error::release $tag already exists"; exit 1
           fi
+          for t in aarch64-apple-darwin x86_64-unknown-linux-gnu; do
+            [ -f "release/dist/bloodpipe-$VERSION-$t.tar.gz" ] || { echo "::error::no release-named tarball for $t"; exit 1; }
+          done
           pre=()
           case "$VERSION" in *-*) pre=(--prerelease) ;; esac
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${pre[@]}" \
@@ -653,6 +720,7 @@ jobs:
     permissions: {}
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
+      PKG: ${{ needs.preflight.outputs.artifact-version }}
       # A fine-grained token with Contents read and write on
       # haemodynamics/homebrew-tap only. Without it the job skips cleanly.
       TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

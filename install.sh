@@ -6,7 +6,8 @@
 #
 # It picks the tarball for this machine, verifies it against the release's
 # SHA256SUMS, verifies its build provenance attestation when the GitHub CLI
-# (gh) is installed and signed in, and copies the one binary into the prefix.
+# (gh) is installed and signed in, requiring that the release workflow signed
+# it on tag v<version>, and copies the one binary into the prefix.
 # It never uses sudo. Run `sh install.sh --help` for the options.
 #
 # BLOODPIPE_INSTALL_BASE_URL replaces the GitHub Releases address. It exists
@@ -211,11 +212,15 @@ case "$attestation" in
 skip) say "skipped the attestation check (--no-verify-attestation)" ;;
 *)
 	if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-		gh attestation verify "$tmp/$file" --repo "$REPO" --signer-workflow "$SIGNER_WORKFLOW" >/dev/null 2>"$tmp/gh.err" || {
+		# The release workflow must have signed it while running on tag
+		# v<version>. A dry run's attestation comes from a branch, so it never
+		# passes for a release (ADR 0001).
+		gh attestation verify "$tmp/$file" --repo "$REPO" --signer-workflow "$SIGNER_WORKFLOW" \
+			--source-ref "refs/tags/v$version" >/dev/null 2>"$tmp/gh.err" || {
 			cat "$tmp/gh.err" >&2
 			die "gh could not verify the build attestation of $file. Nothing was installed."
 		}
-		say "verified the build provenance attestation with gh"
+		say "verified the build provenance attestation with gh (signed on tag v$version)"
 	elif [ "$attestation" = require ]; then
 		die "--require-attestation needs the GitHub CLI (gh), installed and signed in with 'gh auth login'."
 	else

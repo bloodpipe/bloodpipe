@@ -3,7 +3,7 @@
 
 Parses the rows of specs/001-analyse-plain-log/contracts/fields.md, the
 `JSON fields` section of `./bloodpipe analyse --help`, and every leaf and
-array path of the full and summary views of schema/report-1.0.schema.json,
+array path of the full and summary views of schema/report-1.1.schema.json,
 under the expansion rule that fields.md states. Fails unless the rows and the
 schema paths are the same set for each view, and the help prints the rows in
 the file's order, `PATH  TYPE  UNIT  MEANING`, unchanged.
@@ -133,7 +133,7 @@ def schema_paths(view, schema):
 def main():
     suite = harness.Suite("test_fields")
     all_rows = rows()
-    with open(os.path.join(harness.ROOT, "schema", "report-1.0.schema.json"), encoding="utf-8") as f:
+    with open(os.path.join(harness.ROOT, "schema", "report-1.1.schema.json"), encoding="utf-8") as f:
         schema = json.load(f)
     for view in ("full", "summary"):
         want, got = row_paths(view, all_rows), schema_paths(view, schema)

@@ -13,7 +13,7 @@
     "FAILED_ATTEMPTS failed_count 1, total_attempts 4. Application 1000 to 3000: runtime_ms 2000. coverage.records 14."
   ],
   "expect": {
-    "schema_version": "1.0",
+    "schema_version": "1.1",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",

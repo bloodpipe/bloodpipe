@@ -17,7 +17,7 @@
     "coverage.records 14."
   ],
   "expect": {
-    "schema_version": "1.0",
+    "schema_version": "1.1",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",
@@ -201,7 +201,7 @@
       ],
       "note": "Standout keeps only non-zero values: attempt 0 has failed 1 and no non-zero byte values; attempt 1 has none.",
       "expect": {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "tool_version": "0.1.0",
         "command": "analyse",
         "status": "complete",

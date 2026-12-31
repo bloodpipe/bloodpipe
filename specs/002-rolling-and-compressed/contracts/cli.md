@@ -37,7 +37,7 @@ The `Source:` line becomes:
 Source: <family>, Spark version <version or n/a>, <segments> segment(s)[, compacted]
 ```
 
-`<family>` is `spark`, `databricks_classic` or `emr`; `segment` is singular for 1; `, compacted` appears only when `source.compacted` is true. A warning line for a whole-segment code shows `segment <N>` and no line. The summary layout's source line changes the same way. Nothing else in the text layout changes.
+`<family>` is `spark`, `databricks_classic` or `emr`; `segment` is singular for 1; `, compacted` appears only when `source.compacted` is true. A warning line for a whole-segment code shows ` (segment <N>)` and no line; a line-located warning first found in segment 1 keeps 001a's ` (first at line <L>)`, and one first found in a later segment shows ` (first at segment <N>, line <L>)` (implementation clarification, 31 December 2026). The summary layout's source line changes the same way. Nothing else in the text layout changes.
 
 ## Field dictionary
 
@@ -51,7 +51,7 @@ Source: <family>, Spark version <version or n/a>, <segments> segment(s)[, compac
 
 ## Schema
 
-`schema/report-1.N.schema.json` (N the next free minor, research R16) is the 1.0 schema with exactly these changes:
+`schema/report-1.N.schema.json` (N the next free minor, research R16; fixed at 1 by task T019, so `schema/report-1.1.schema.json`) is the 1.0 schema with exactly these changes:
 
 - `$defs/analysis/properties/source/properties/family`: `{"enum": ["spark", "databricks_classic", "emr"]}`.
 - `$defs/analysis/properties/source/properties/segments`: `{"type": "integer", "minimum": 1, "maximum": 10000}`.

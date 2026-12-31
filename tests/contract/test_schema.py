@@ -30,7 +30,9 @@ from test_vectors import US1_VECTORS  # noqa: E402
 from test_damaged import DAMAGED  # noqa: E402
 from test_zip import ACCEPTED, REFUSED  # noqa: E402
 
-SCHEMA = os.path.join(harness.ROOT, "schema", "report-1.0.schema.json")
+# Slice 002 publishes 1.1 (002 spec SRC-03); 1.0 stays unchanged beside it.
+SCHEMA = os.path.join(harness.ROOT, "schema", "report-1.1.schema.json")
+SCHEMA_1_0 = os.path.join(harness.ROOT, "schema", "report-1.0.schema.json")
 FIXTURES = os.path.join(harness.ROOT, "schema", "fixtures")
 
 
@@ -42,7 +44,20 @@ def load(path):
 def main():
     suite = harness.Suite("test_schema")
     schema = load(SCHEMA)
-    suite.equal("schema equals its contract copy", schema, load(os.path.join(harness.CONTRACTS, "report.schema.json")))
+    suite.equal("schema 1.0 equals its contract copy", load(SCHEMA_1_0), load(os.path.join(harness.CONTRACTS, "report.schema.json")))
+    old = load(SCHEMA_1_0)
+    new = load(SCHEMA)
+    for key in ("$id", "title", "description"):
+        old.pop(key)
+        new.pop(key)
+    old["properties"]["schema_version"] = new["properties"]["schema_version"]
+    old["$defs"]["analysis"]["properties"]["source"] = new["$defs"]["analysis"]["properties"]["source"]
+    suite.equal("schema 1.1 is 1.0 with only SRC-03's changes", new, old)
+    suite.equal("schema 1.1 source", load(SCHEMA)["$defs"]["analysis"]["properties"]["source"]["properties"],
+                {"family": {"enum": ["spark", "databricks_classic", "emr"]},
+                 "spark_version": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/spark_version"}]},
+                 "segments": {"type": "integer", "minimum": 1, "maximum": 10000},
+                 "compacted": {"type": "boolean"}})
     try:
         jsonschema.Draft202012Validator.check_schema(schema)
         suite.check("schema is valid 2020-12", True)

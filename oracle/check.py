@@ -76,7 +76,7 @@ MESSAGES = registry_messages()
 
 
 def error_expectation(code):
-    return {"schema_version": "1.0", "tool_version": "0.1.0", "command": "analyse",
+    return {"schema_version": "1.1", "tool_version": "0.1.0", "command": "analyse",
             "status": "error", "result": None, "warnings": [], "warnings_omitted": 0,
             "error": {"code": code, "message": MESSAGES[code]}}
 

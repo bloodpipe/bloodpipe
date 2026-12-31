@@ -14,7 +14,7 @@ Types: `string` (an exact base-10 string unless the unit says otherwise), `integ
 
 | Path | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `schema_version` | string | text | Always `1.0`. |
+| `schema_version` | string | text | Always `1.1`. |
 | `tool_version` | string | text | The `bloodpipe --version` version. |
 | `command` | string | enum | Always `analyse` in this build. |
 | `status` | string | enum | `complete`, `partial` or `error`. |
@@ -22,8 +22,8 @@ Types: `string` (an exact base-10 string unless the unit says otherwise), `integ
 | `warnings` | array | - | Warning groups; empty in the summary view and on error. |
 | `warnings[].code` | string | enum | A registry warning code. |
 | `warnings[].side` | string | enum | Always `input` in this build. |
-| `warnings[].segment` | integer? | count | One-based segment of the first occurrence; null when found at end of input. |
-| `warnings[].line` | integer? | count | One-based line of the first occurrence; null when found at end of input. |
+| `warnings[].segment` | integer? | count | One-based ordinal of the file in read order; null when found at end of input. |
+| `warnings[].line` | integer? | count | One-based line within that file; null for codes about a whole file and for conditions found at end of input. |
 | `warnings[].count` | integer | count | Occurrences of the code. |
 | `warnings_omitted` | integer | count | Warning groups not listed: beyond 50, or all of them in the summary view. |
 | `error` | object? | - | Null unless `status` is `error`. |
@@ -34,10 +34,10 @@ Types: `string` (an exact base-10 string unless the unit says otherwise), `integ
 
 | Path | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `result.source.family` | string | enum | Always `spark` in this build. |
+| `result.source.family` | string | enum | `spark`, `databricks_classic` (a Databricks metadata record with standard events) or `emr` (an `-amzn-` version tag). |
 | `result.source.spark_version` | string? | text | The validated Spark version; null when absent or invalid. |
-| `result.source.segments` | integer | count | Files consumed; always 1. |
-| `result.source.compacted` | boolean | - | Always false in this build. |
+| `result.source.segments` | integer | count | Files read, 1 to 10,000. |
+| `result.source.compacted` | boolean | - | True when the rolling log starts from a compacted file. |
 | `result.settings.spark.memory.fraction` | string? | text | Allowlisted setting as written (a plain number, size or boolean); null when absent or not plain. In `jq`: `.result.settings["spark.memory.fraction"]`. |
 | `result.settings.spark.memory.storageFraction` | string? | text | As above. In `jq`: `.result.settings["spark.memory.storageFraction"]`. |
 | `result.settings.spark.sql.shuffle.partitions` | string? | text | As above. In `jq`: `.result.settings["spark.sql.shuffle.partitions"]`. |

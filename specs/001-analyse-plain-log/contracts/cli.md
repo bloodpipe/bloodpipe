@@ -11,7 +11,7 @@ bloodpipe analyse --help | -h
 bloodpipe analyse [--json] [--top N] [--summary | --fields NAME[,NAME...]] [--strict] [--] PATH
 ```
 
-`api` and `serve` arrive with 001b and 001c (`specs/001b-api/`, `specs/001c-serve/`); until then they exit 2 like `diff`, `check` and `tui`. `PATH` names one regular file: a plain JSON Lines event log, or a ZIP archive holding one (spec IN-08 to IN-13). Options and `PATH` may come in any order; `--` ends options, so a path that begins with `-` can follow it. `diff`, `check` and `tui` are listed in the root help as "not available in this build"; `diff --summary` arrives with `diff` in slice 003.
+`api` and `serve` arrive with 001b and 001c (`specs/001b-api/`, `specs/001c-serve/`); until then they exit 2 like `diff`, `check` and `tui`. `PATH` names one regular file: a plain JSON Lines event log, or a ZIP archive holding one (spec IN-08 to IN-13). From slice 002 (`specs/002-rolling-and-compressed/contracts/cli.md`), PATH is one event log: a file, plain or compressed (Zstandard, gzip, and LZ4, Snappy or LZF once their gate passes), a Spark v2 rolling directory, a Databricks rollover directory, or a ZIP holding one of these. Options and `PATH` may come in any order; `--` ends options, so a path that begins with `-` can follow it. `diff`, `check` and `tui` are listed in the root help as "not available in this build"; `diff --summary` arrives with `diff` in slice 003.
 
 ## Parsing rules
 

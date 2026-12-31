@@ -10,7 +10,7 @@
     "The accepted changes of 30 December 2026 add settings (all null: no environment update), tasks.speculative (0) and unmeasured_attempts (0), in data-model.md Result order (spec US1 scenario 1)."
   ],
   "expect": {
-    "schema_version": "1.0",
+    "schema_version": "1.1",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",

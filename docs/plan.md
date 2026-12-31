@@ -61,5 +61,6 @@ before slice 001's plan:
 
 ## Coordination notes
 
-* Schema version: slices 002 and 003 both add to the analyse schema. Whichever lands first takes 1.1, the other 1.2 (slice 002 research R16).
+* Schema version: slices 002 and 003 both add to the analyse schema. Whichever lands first takes 1.1, the other 1.2 (slice 002 research R16). Slice 002 (branch `002-rolling`) has implemented 1.1 (`schema/report-1.1.schema.json`, task T019, 31 December 2026); if slice 003 merges to main first, 002 renumbers to 1.2 when it merges main.
+* Decision record numbers: slice 002 uses `docs/decisions/0010-codecs.md` (draft, tasks T015, T016 and T048) and takes the next free number after it for the directory-entry ceiling record (task T073).
 * Slice 002 implement waits for: 001a reading-layer additions N6 to N13 (accepted 31 December 2026, to be implemented first), 001b and 001c accepting `specs/002-rolling-and-compressed/contracts/engine-additions.md`, and 001b merging for its phase 5.

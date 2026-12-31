@@ -1,0 +1,1 @@
+{"schema_version":"1.1","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"TRUNCATED_STREAM","message":"The compressed stream ends early; the last decoded data was read."}}

@@ -1,1 +1,1 @@
-{"schema_version":"1.0","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"UNMATCHED_TASK_START","message":"A task start has no matching task end."}}
+{"schema_version":"1.1","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"UNMATCHED_TASK_START","message":"A task start has no matching task end."}}

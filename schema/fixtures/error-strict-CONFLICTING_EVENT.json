@@ -1,1 +1,1 @@
-{"schema_version":"1.0","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"CONFLICTING_EVENT","message":"A record conflicts with an earlier one for the same identity; the first was kept."}}
+{"schema_version":"1.1","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"CONFLICTING_EVENT","message":"A record conflicts with an earlier one for the same identity; the first was kept."}}

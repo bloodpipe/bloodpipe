@@ -269,6 +269,25 @@ runs from `main` name their files `bloodpipe-0.1.0-dryrun.<run id>-<target>`,
 which never matches a release name, and the preflight check stops any
 release that would carry 0.1.0.
 
+### Note, 31 December 2026: Homebrew tap access by deploy key
+
+The release workflow updates `haemodynamics/homebrew-tap` over SSH with a
+read-write ed25519 deploy key on that repository only, titled "bloodpipe
+release workflow", whose private key is the Actions secret
+`HOMEBREW_TAP_DEPLOY_KEY` in `haemodynamics/bloodpipe`. The owner chose it over
+a fine-grained token because it reaches one repository and nothing else.
+
+The key goes to `ssh-agent` on standard input in the two jobs that need it
+and is never written to a file. `github.com`'s Ed25519 host key is pinned in
+the workflow from GitHub's published known_hosts entry, and the job checks it
+against the documented fingerprint
+`SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`, so nothing is trusted on
+first use. If GitHub rotates that key, update `GITHUB_HOST_KEY` and
+`GITHUB_HOST_KEY_SHA256` together. Every run, dry runs included, checks with
+`git ls-remote` that the key can read the tap, and publishing waits for that
+check. Only a publishing run pushes. Without the secret, both tap jobs post a
+notice and succeed.
+
 ## Consequences
 
 - A compiler upgrade means changing `BLOOD_VERSION`, every

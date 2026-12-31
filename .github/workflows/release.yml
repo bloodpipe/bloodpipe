@@ -4,7 +4,10 @@
 # bloodpipe-<version>-<target>.tar.gz with SHA256SUMS, proves each binary on a
 # clean machine (Linux at the glibc floor in a stock ubuntu:22.04 container),
 # tests the Homebrew formula, attests build provenance, then publishes the
-# GitHub Release and updates haemodynamics/homebrew-tap.
+# GitHub Release and updates haemodynamics/homebrew-tap over SSH with the
+# tap's read-write deploy key (secret HOMEBREW_TAP_DEPLOY_KEY). Every run,
+# dry runs included, checks that the key can read the tap; without the
+# secret, both tap jobs post a notice and succeed.
 #
 # The macOS binary is built on macos-26, whose Apple silicon pool has proved
 # easier to get than macos-15's. Blood sets the deployment target to macOS
@@ -50,6 +53,11 @@ env:
   BLOOD_INSTALLER_SHA256: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
   BLOOD_TOOLCHAIN_AUTO: "0"
   SIGNER_WORKFLOW: ${{ github.repository }}/.github/workflows/release.yml
+  TAP_REMOTE_URL: git@github.com:haemodynamics/homebrew-tap.git
+  # github.com's Ed25519 host key and fingerprint, as GitHub publishes them in
+  # "GitHub's SSH key fingerprints" and api.github.com/meta (31 December 2026).
+  GITHUB_HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+  GITHUB_HOST_KEY_SHA256: SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU
 
 defaults:
   run:
@@ -678,7 +686,7 @@ jobs:
 
   publish:
     name: Publish the GitHub Release
-    needs: [preflight, attest]
+    needs: [preflight, attest, tap-access]
     if: needs.preflight.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -719,6 +727,64 @@ jobs:
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
           gh release view "$tag" --repo "$GITHUB_REPOSITORY"
 
+  # Proves, on every run including dry runs, that the deploy key in
+  # HOMEBREW_TAP_DEPLOY_KEY authenticates to the tap. It only reads
+  # (git ls-remote); nothing is pushed. Publishing waits for it, so a broken
+  # key stops a release before anything is public.
+  tap-access:
+    name: Check access to haemodynamics/homebrew-tap
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check for the deploy key
+        id: key
+        env:
+          DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          if [ -n "$DEPLOY_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::HOMEBREW_TAP_DEPLOY_KEY is not set, so the Homebrew tap is not touched."
+          fi
+
+      # The private key goes to ssh-agent on stdin and is never written to a
+      # file. github.com's host key is pinned from GitHub's published
+      # known_hosts entry, not learnt on first use, and its fingerprint is
+      # checked against the one GitHub documents.
+      - name: Load the deploy key and pin github.com
+        if: steps.key.outputs.present == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          kh="$RUNNER_TEMP/known_hosts"
+          echo "github.com $GITHUB_HOST_KEY" > "$kh"
+          fp=$(ssh-keygen -lf "$kh" | awk '{print $2}')
+          [ "$fp" = "$GITHUB_HOST_KEY_SHA256" ] || fail "pinned github.com key has fingerprint $fp, expected $GITHUB_HOST_KEY_SHA256"
+          eval "$(ssh-agent -s)" > /dev/null
+          printf '%s\n' "$DEPLOY_KEY" | ssh-add -q - || fail "HOMEBREW_TAP_DEPLOY_KEY is not a usable private key"
+          ssh-add -l
+          {
+            echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK"
+            echo "SSH_AGENT_PID=$SSH_AGENT_PID"
+            echo "GIT_SSH_COMMAND=ssh -F /dev/null -o UserKnownHostsFile=$kh -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o BatchMode=yes"
+          } >> "$GITHUB_ENV"
+
+      - name: Read the tap over SSH
+        if: steps.key.outputs.present == 'true'
+        run: |
+          refs=$(git ls-remote "$TAP_REMOTE_URL" HEAD refs/heads/main)
+          echo "$refs"
+          echo "$refs" | grep -q 'refs/heads/main$' || { echo "::error::the tap has no main branch"; exit 1; }
+          echo "ok: the deploy key reads $TAP_REMOTE_URL"
+
+      - name: Stop ssh-agent
+        if: always() && steps.key.outputs.present == 'true'
+        run: ssh-agent -k > /dev/null || true
+
   homebrew-tap:
     name: Update haemodynamics/homebrew-tap
     needs: [preflight, publish]
@@ -727,40 +793,53 @@ jobs:
     permissions: {}
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
-      PKG: ${{ needs.preflight.outputs.artifact-version }}
-      # A fine-grained token with Contents read and write on
-      # haemodynamics/homebrew-tap only. Without it the job skips cleanly.
-      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
-      - name: Check for the tap token
-        id: token
+      - name: Check for the deploy key
+        id: key
+        env:
+          DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
-          if [ -n "$TAP_TOKEN" ]; then
+          if [ -n "$DEPLOY_KEY" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::HOMEBREW_TAP_TOKEN is not set, so the Homebrew tap was not updated."
+            echo "::notice::HOMEBREW_TAP_DEPLOY_KEY is not set, so the Homebrew tap is not touched."
           fi
 
       - name: Download the tested formula
-        if: steps.token.outputs.present == 'true'
+        if: steps.key.outputs.present == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: homebrew-formula
           path: formula
 
-      - name: Check out the tap
-        if: steps.token.outputs.present == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: haemodynamics/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          persist-credentials: false
-          path: tap
+      # The private key goes to ssh-agent on stdin and is never written to a
+      # file. github.com's host key is pinned from GitHub's published
+      # known_hosts entry, not learnt on first use, and its fingerprint is
+      # checked against the one GitHub documents.
+      - name: Load the deploy key and pin github.com
+        if: steps.key.outputs.present == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          kh="$RUNNER_TEMP/known_hosts"
+          echo "github.com $GITHUB_HOST_KEY" > "$kh"
+          fp=$(ssh-keygen -lf "$kh" | awk '{print $2}')
+          [ "$fp" = "$GITHUB_HOST_KEY_SHA256" ] || fail "pinned github.com key has fingerprint $fp, expected $GITHUB_HOST_KEY_SHA256"
+          eval "$(ssh-agent -s)" > /dev/null
+          printf '%s\n' "$DEPLOY_KEY" | ssh-add -q - || fail "HOMEBREW_TAP_DEPLOY_KEY is not a usable private key"
+          ssh-add -l
+          {
+            echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK"
+            echo "SSH_AGENT_PID=$SSH_AGENT_PID"
+            echo "GIT_SSH_COMMAND=ssh -F /dev/null -o UserKnownHostsFile=$kh -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o BatchMode=yes"
+          } >> "$GITHUB_ENV"
 
       - name: Commit and push the formula
-        if: steps.token.outputs.present == 'true'
+        if: steps.key.outputs.present == 'true'
         run: |
+          git clone --depth 1 "$TAP_REMOTE_URL" tap
           mkdir -p tap/Formula
           cp formula/bloodpipe.rb tap/Formula/bloodpipe.rb
           cd tap
@@ -771,6 +850,8 @@ jobs:
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
               commit -m "bloodpipe $VERSION"
-          auth=$(printf 'x-access-token:%s' "$TAP_TOKEN" | base64 -w 0)
-          echo "::add-mask::$auth"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin HEAD
+          git push origin HEAD:main
+
+      - name: Stop ssh-agent
+        if: always() && steps.key.outputs.present == 'true'
+        run: ssh-agent -k > /dev/null || true

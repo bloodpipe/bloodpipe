@@ -6,8 +6,9 @@
 # tests the Homebrew formula, attests build provenance, then publishes the
 # GitHub Release and updates haemodynamics/homebrew-tap over SSH with the
 # tap's read-write deploy key (secret HOMEBREW_TAP_DEPLOY_KEY). Every run,
-# dry runs included, checks that the key can read the tap; without the
-# secret, both tap jobs post a notice and succeed.
+# dry runs included, checks that the key can read the tap and push to it (a
+# throwaway branch, deleted at once); without the secret, both tap jobs post
+# a notice and succeed.
 #
 # The macOS binary is built on macos-26, whose Apple silicon pool has proved
 # easier to get than macos-15's. Blood sets the deployment target to macOS
@@ -728,9 +729,10 @@ jobs:
           gh release view "$tag" --repo "$GITHUB_REPOSITORY"
 
   # Proves, on every run including dry runs, that the deploy key in
-  # HOMEBREW_TAP_DEPLOY_KEY authenticates to the tap. It only reads
-  # (git ls-remote); nothing is pushed. Publishing waits for it, so a broken
-  # key stops a release before anything is public.
+  # HOMEBREW_TAP_DEPLOY_KEY can read the tap and write to it, without
+  # touching main: it pushes and at once deletes a throwaway branch.
+  # Publishing waits for it, so a broken key stops a release before anything
+  # is public.
   tap-access:
     name: Check access to haemodynamics/homebrew-tap
     needs: preflight
@@ -780,6 +782,39 @@ jobs:
           echo "$refs"
           echo "$refs" | grep -q 'refs/heads/main$' || { echo "::error::the tap has no main branch"; exit 1; }
           echo "ok: the deploy key reads $TAP_REMOTE_URL"
+
+      # Proves the key can also write, without touching main: push a
+      # throwaway branch holding one empty commit on top of main, then delete
+      # it. The trap deletes the branch whatever fails in between, and the
+      # step fails unless both the push and the delete succeed.
+      - name: Prove write access with a throwaway branch
+        if: steps.key.outputs.present == 'true'
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          branch="ci-access-check-$GITHUB_RUN_ID"
+          work="$RUNNER_TEMP/tap-access"
+          git init -q "$work"
+          cd "$work"
+          git fetch -q --depth 1 "$TAP_REMOTE_URL" main
+          commit=$(GIT_AUTHOR_NAME="github-actions[bot]" GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com" \
+            GIT_COMMITTER_NAME="github-actions[bot]" GIT_COMMITTER_EMAIL="41898282+github-actions[bot]@users.noreply.github.com" \
+            git commit-tree "FETCH_HEAD^{tree}" -p FETCH_HEAD -m "Access check for $GITHUB_REPOSITORY run $GITHUB_RUN_ID; deleted at once")
+          cleanup() {
+            git push -q --delete "$TAP_REMOTE_URL" "refs/heads/$branch" 2> /dev/null \
+              || echo "::error::could not delete $branch from the tap; delete it by hand"
+          }
+          trap cleanup EXIT
+          # A forced push, so a rerun replaces a branch an earlier attempt left.
+          git push -q "$TAP_REMOTE_URL" "+$commit:refs/heads/$branch" || fail "the deploy key could not push to the tap"
+          echo "ok: pushed $branch at $commit"
+          trap - EXIT
+          git push -q --delete "$TAP_REMOTE_URL" "refs/heads/$branch" || fail "the deploy key pushed $branch but could not delete it"
+          echo "ok: deleted $branch"
+          left=$(git ls-remote "$TAP_REMOTE_URL" "refs/heads/$branch")
+          [ -z "$left" ] || fail "$branch is still on the tap: $left"
+          main=$(git ls-remote "$TAP_REMOTE_URL" refs/heads/main | cut -f1)
+          [ "$main" = "$(git rev-parse FETCH_HEAD)" ] || fail "main moved during the check: $main"
+          echo "ok: the deploy key writes to $TAP_REMOTE_URL; main is untouched at $main"
 
       - name: Stop ssh-agent
         if: always() && steps.key.outputs.present == 'true'

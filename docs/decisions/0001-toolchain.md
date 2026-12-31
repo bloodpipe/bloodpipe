@@ -283,10 +283,25 @@ the workflow from GitHub's published known_hosts entry, and the job checks it
 against the documented fingerprint
 `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`, so nothing is trusted on
 first use. If GitHub rotates that key, update `GITHUB_HOST_KEY` and
-`GITHUB_HOST_KEY_SHA256` together. Every run, dry runs included, checks with
-`git ls-remote` that the key can read the tap, and publishing waits for that
-check. Only a publishing run pushes. Without the secret, both tap jobs post a
-notice and succeed.
+`GITHUB_HOST_KEY_SHA256` together.
+
+Every run, dry runs included, proves both directions before anything is
+published, and publishing waits for it. It reads the tap with
+`git ls-remote`. Then it pushes a throwaway branch,
+`ci-access-check-<run id>`, holding one empty commit on top of `main`, and
+deletes it in the same step; a shell trap deletes it whatever fails in
+between, and the job checks that the branch is gone and `main` did not move.
+Only a publishing run pushes to `main`. Without the secret, both tap jobs post
+a notice and succeed.
+
+The tap's `main` had no branch protection and no rulesets. It now has one
+repository ruleset, "main: no force-push or deletion" (rules `deletion` and
+`non_fast_forward` on the default branch, no bypass actors). The release's
+fast-forward push is unaffected, but a leaked or misused deploy key can no
+longer rewrite or delete the tap's history. Pull requests and status checks
+are deliberately not required, because either would refuse the deploy key's
+direct push. Other branches, including the access-check branch, carry no
+rules.
 
 ## Consequences
 

@@ -5,13 +5,9 @@ namespace bloodpipe
 
 pub fn jobs_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
     let s = cat.store(at) catch { e => return Answer.store_failed(e) }
-    let pos: Vec<u32> = []
-    for i in 0..s.jobs.len() {
-        if rt.statuses.is_empty() || rt.statuses.contains(s.jobs[i].flag) { pos.push(i.to_u32()) }
-    }
     let frames: Vec<Frame> = []
     frames.push(Frame.mem(tk_open_array()))
-    frames.push(Frame.gen(Gen.of_positions(LIST_JOBS, pos)))
+    frames.push(Frame.gen(Gen.walk(LIST_JOBS, s.jobs.len(), false, GF_FLAG, rt.statuses.clone())))
     frames.push(Frame.mem(tk_close_array()))
     Answer.resource(Producer.frames(frames, RenderFlags.none(), at), .Small)
 }

@@ -87,6 +87,7 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
     }
     st.status.flush(mut w) catch { e => fail pf_load(e) }
     st.sql.flush(mut w.sc) catch { e => fail pf_load(e) }
+    w.flush_cache(mut st.status.store) catch { e => fail pf_load(e) }
     let store = finish_store(mut st.status, mut st.sql, mut w) catch { e => fail pf_load(e) }
     // The SQL spill runs end with the load (research R8).
     st.sql.discard(mut w.sc)
@@ -217,8 +218,24 @@ priv fn finish_store(mut l: StatusListener, mut q: SqlListener, mut w: ShsWriter
         let det_rec = w.lw.append(details.view(), mut w.sc) catch { e => fail lf_store(e) }
         let t = sql_execution_toks(snap, plan_rec, det_rec, s.now) catch { _ => fail LoadFault.Overflow }
         w.put(mut s, StoreKey.ints(SK_SQL, id, 0), t.view(), 0, 0, 0)?
+    }
+    // Every record is in the log before any key's record is read.
+    w.flush_cache(mut s)?
+    for id in ids {
         let r = s.lookup(StoreKey.ints(SK_SQL, id, 0)) ?? RecordRef { offset: 0, length: 0 }
         s.sqls.push(Ordered { key: StoreKey.ints(SK_SQL, id, 0), rec: r, m1: 0, m2: 0, flag: 0 })
+    }
+    // No answer may meet a record that was never written.
+    for list in [s.jobs.view_of(), s.stages.view_of(), s.executors.view_of(), s.processes.view_of(), s.profiles.view_of(),
+        s.rdds.view_of(), s.sqls.view_of()] {
+        for e in list {
+            if e.rec.offset == PENDING_OFFSET { fail LoadFault.Io }
+        }
+    }
+    for g in s.exec_stage.values_view() {
+        for e in g {
+            if e.rec.offset == PENDING_OFFSET { fail LoadFault.Io }
+        }
     }
     s
 }

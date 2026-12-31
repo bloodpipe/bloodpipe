@@ -58,6 +58,8 @@ pub struct AttemptStore {
     /// numCompleteTasks, numFailedTasks, numKilledTasks (the stage list's
     /// `taskStatus` filter reads them).
     pub stage_counts: Map<ShsStageKey, Vec<i64>>
+    /// Executor IDs and hosts of the task records, each stored once.
+    pub dict: TextDict
     /// The application's start and end in the status store's own record.
     pub app_start: Option<i64>
     pub app_end: i64
@@ -70,7 +72,7 @@ pub struct AttemptStore {
 pub fn AttemptStore.new(max_entities: u64, max_task_ends: u64) -> AttemptStore {
     AttemptStore {
         kv: ShsKv.new(max_entities), tasks: TaskIndex.new(max_task_ends), jobs: [], stages: [], executors: [],
-        rdds: [], processes: [], profiles: [], sqls: [], exec_stage: Map.new(), stage_counts: Map.new(), app_start: .None, app_end: -1, driver_peak_gc: .None, now: 0,
+        rdds: [], processes: [], profiles: [], sqls: [], exec_stage: Map.new(), stage_counts: Map.new(), dict: TextDict.new(), app_start: .None, app_end: -1, driver_peak_gc: .None, now: 0,
     }
 }
 

@@ -86,6 +86,38 @@ pub fn LogWriter.append(mut lw: LogWriter, payload: [u8], mut sc: Scratch) -> Re
     RecordRef { offset: at, length: n.to_u32() }
 }
 
+/// Writes `payload` over the record at `rec`, which has its length: a later
+/// version of the same key that costs no new bytes. A record lies wholly in
+/// the unflushed block or wholly in the file (`append` flushes first, and
+/// writes a record of a block or more straight to the file).
+pub fn LogWriter.overwrite(mut lw: LogWriter, rec: RecordRef, payload: [u8]) needs { std.sys.Fs } fails { StoreError } {
+    if payload.len() != rec.length.to_u64() { fail StoreError.Io }
+    let block_start = lw.offset - lw.block.len()
+    if rec.offset >= block_start {
+        let at = rec.offset - block_start
+        for i in 0..payload.len() { lw.block.set(at + i, payload[i]) }
+        return
+    }
+    if rec.offset + payload.len() > block_start { fail StoreError.Io }
+    lw.run.write_at(rec.offset, payload)?
+}
+
+/// Reads back a record written during this load: from the unflushed block,
+/// or from the file.
+pub fn LogWriter.read_back(lw: LogWriter, rec: RecordRef, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
+    let n = rec.length.to_u64()
+    let block_start = lw.offset - lw.block.len()
+    if rec.offset >= block_start {
+        let at = rec.offset - block_start
+        if at + n > lw.block.len() { fail StoreError.Io }
+        into.clear()
+        into.push_bytes(lw.block.view_of()[at..at + n])
+        return
+    }
+    if rec.offset + n > block_start { fail StoreError.Io }
+    lw.run.read_at(rec.offset, n, mut into)?
+}
+
 /// The bytes appended so far.
 priv fn log_writer_size(lw: LogWriter) -> u64 { lw.offset }
 
@@ -147,6 +179,9 @@ pub struct RecordCursor {
     priv buf: std.bytes.Bytes
     priv buf_at: u64
 }
+
+/// Bytes of its read block the cursor holds.
+pub fn RecordCursor.held_bytes(c: RecordCursor) -> u64 { c.buf.len() }
 
 pub fn RecordCursor.new(rec: RecordRef) -> RecordCursor {
     RecordCursor { pos: rec.offset, end: rec.offset + rec.length.to_u64(), buf: std.bytes.Bytes.new(), buf_at: 0 }
@@ -223,6 +258,14 @@ pub fn ShsKv.put(mut kv: ShsKv, move key: StoreKey, rec: RecordRef, m1: i64, m2:
         kv.kinds[(key.kind & 31).to_u64()] += 1
     }
     kv.index.insert(move key, KvEntry { rec, seq, m1, m2, flag })
+}
+
+/// Points an indexed key at its record once it is written (the writer's
+/// cache flush); a key no longer indexed is left alone.
+pub fn ShsKv.set_rec(mut kv: ShsKv, key: StoreKey, rec: RecordRef) {
+    if kv.index.remove(key) is .Some(e) {
+        kv.index.insert(key.clone(), KvEntry { rec, seq: e.seq, m1: e.m1, m2: e.m2, flag: e.flag })
+    }
 }
 
 /// The latest version of `key`.

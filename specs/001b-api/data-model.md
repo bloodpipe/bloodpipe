@@ -133,6 +133,8 @@ One written version of an entity (research R8; module `shs/store/kv.blood`).
 | `length` | u32 | Payload bytes, at most `ShsLimits.max_record_bytes`, checked before the write; entities that grow across lines are why the line ceiling alone does not bound a record. |
 | `payload` | bytes | The v1 view's fields in declared order as typed binary values; text as `JText` bytes with a length; absent members marked absent (ADR 0006 decision 5); Scala maps with their insertion order (ADR 0006 decision 6). |
 
+A later write of a key whose record has the same length overwrites the current record in place; any other write appends. A task record's payload is a compact head (`TaskHeader`: status, flags and locality as bytes, then ZigZag varints for index, attempt, partition, launch, duration, fetch start, scheduler delay, getting-result time, the executor ID's and host's indices into the attempt's `TextDict`, and the 34 counters), then tokens for `accumulatorUpdates` and `errorMessage`; the renderer writes the other TaskData members' keys from the head (ADR 0009).
+
 `RecordRef` is `(offset: u64, length: u32)` into the record log. `TaskIndexEntry` is `(task_id: i64, record: RecordRef packed into 12 bytes, completion_index: i64)`, 28 bytes, kept per stage attempt and sorted by `task_id` at end of input.
 
 ## Answer

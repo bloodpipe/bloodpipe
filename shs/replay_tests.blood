@@ -1,0 +1,158 @@
+namespace bloodpipe
+
+// Replaying one PATH (task T038; API-02, API-04, API-09, API-14). Oracle:
+// hand derivation from ReplayListenerBus.replay at Spark 4.1.4, confirmed by
+// the `eval-derived-cut-*` and `fx1-*-abrupt-plain` goldens; the refusals are
+// 001a's reading-layer vectors. INPUT_CHANGED from `finish` needs the file to
+// change during the pass, which no unit test can do between two lines; it is
+// tests/api/test_streams.py's (a log appended to while `api` loads it).
+
+priv const RPT_START: str = r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-1","Timestamp":100000,"User":"u"}"#
+priv const RPT_JOB: str = r#"{"Event":"SparkListenerJobStart","Job ID":0,"Submission Time":101000,"Stage Infos":[],"Stage IDs":[]}"#
+priv const RPT_END: str = r#"{"Event":"SparkListenerApplicationEnd","Timestamp":200000}"#
+
+priv fn rpt_write(dir: str, name: str, lines: [str]) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let p = std.path.join(dir, name)
+    let b = std.bytes.Bytes.new()
+    for l in lines {
+        b.push_str(l)
+        b.push_byte('\n')
+    }
+    std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move b))?
+    p
+}
+
+/// Loads with `limits`; the failure, or None after closing.
+priv fn rpt_code(paths: [str], limits: ShsLimits) -> Option<LoadError> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let r = try shs_load(paths, LoadOptions { limits, watcher: .None })
+    match move r {
+        .Ok(x) => {
+            let LoadResult { catalogue, .. } = x
+            catalogue.close()
+            .None
+        },
+        .Err(e) => .Some(e),
+    }
+}
+
+/// The status and body of one request, or (0, []) when the load fails.
+priv fn rpt_status(paths: [str], target: str) -> (u16, Vec<u8>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let r = try shs_load(paths, LoadOptions { limits: ShsLimits.defaults(), watcher: .None })
+    let .Ok(x) = r else { return (0, []) }
+    let LoadResult { catalogue, .. } = x
+    let .Ok(req) = decode_target(target) else {
+        catalogue.close()
+        return (0, [])
+    }
+    let a = shs_answer(catalogue, req)
+    let status = a.status
+    let body = std.bytes.Bytes.new()
+    if a.kind is .ServerError { explanation } { body.push_str(explanation.text()) }
+    loop {
+        if a.body.fill(catalogue, mut body, 65_536) { break }
+    }
+    a.close()
+    catalogue.close()
+    (status, std.bytes.Bytes.into_vec(move body))
+}
+
+test "a non-JSON last line is skipped only in a log named .inprogress" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("replay")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let lines: Vec<str> = [RPT_START, RPT_JOB, r#"{"Event":"SparkListenerJobEnd","Job"#]
+        let a = rpt_write(t.path(), "app.inprogress", lines.view_of())?
+        let b = rpt_write(t.path(), "app", lines.view_of())?
+        let (s1, _) = rpt_status([a], "/applications/app-1/jobs")
+        assert s1 == 200
+        let (s2, body) = rpt_status([b.clone()], "/applications/app-1/jobs")
+        assert s2 == 500
+        assert body == std.bytes.of_str("The Spark History Server lists this application but cannot build its data: line 3 is not valid JSON, and the log is not marked as in progress.")
+        // The listing still answers.
+        let (s3, _) = rpt_status([b], "/applications/app-1")
+        assert s3 == 200
+        // A non-JSON line before the last: the attempt cannot be built, in progress or not.
+        let c = rpt_write(t.path(), "mid.inprogress", [RPT_START, "not json", RPT_JOB])?
+        let (s4, body4) = rpt_status([c], "/applications/app-1/jobs")
+        assert s4 == 500
+        assert body4 == std.bytes.of_str("The Spark History Server lists this application but cannot build its data: line 2 is not valid JSON, and the log is not marked as in progress.")
+    }
+}
+
+test "an oversized line and JSON nested beyond depth 128 give RESOURCE_LIMIT" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("replay")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let deep = std.bytes.Bytes.new()
+        deep.push_str(r#"{"Event":"SparkListenerJobEnd","x":"#)
+        for _ in 0..129 { deep.push_byte('[') }
+        for _ in 0..129 { deep.push_byte(']') }
+        deep.push_byte('}')
+        let p = rpt_write(t.path(), "deep", [RPT_START, std.text.from_utf8_lossy(deep.view_of()), RPT_END])?
+        let e = rpt_code([p], ShsLimits.defaults())
+        assert e is .Some(LoadError { code: .ResourceLimit, input_index: .Some(0), .. })
+        let long = std.bytes.Bytes.new()
+        long.push_str(r#"{"Event":"X","pad":""#)
+        for _ in 0..200 { long.push_byte('a') }
+        long.push_str(r#""}"#)
+        let q = rpt_write(t.path(), "long", [RPT_START, std.text.from_utf8_lossy(long.view_of()), RPT_END])?
+        let small = ShsLimits { base: Limits { max_line_bytes: 128, ..Limits.brief() }, ..ShsLimits.defaults() }
+        let e2 = rpt_code([q], small)
+        assert e2 is .Some(LoadError { code: .ResourceLimit, input_index: .Some(0), .. })
+    }
+}
+
+test "an unterminated last line is replayed as a line" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("replay")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "app")
+        let b = std.bytes.Bytes.new()
+        for l in [RPT_START, RPT_JOB] {
+            b.push_str(l)
+            b.push_byte('\n')
+        }
+        // The end, with no LF after it.
+        b.push_str(RPT_END)
+        std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move b))?
+        let (s, body) = rpt_status([p], "/applications/app-1")
+        assert s == 200
+        let text = std.text.from_utf8_lossy(body.view_of())
+        assert text.contains("\"completed\" : true")
+        assert text.contains("\"endTime\" : \"1970-01-01T00:03:20.000GMT\"")
+    }
+}
+
+test "a ZIP's member ends the lines: the same answers as the plain log" {
+    provide { std.sys.Host } {
+        for target in ["/applications/app-synthetic-0001", "/applications/app-synthetic-0001/jobs",
+            "/applications/app-synthetic-0001/stages/7/0/taskList?length=100"] {
+            let plain = rpt_status(["oracle/vectors/baseline-b/events.jsonl"], target)
+            let zipped = rpt_status(["oracle/vectors/zip-stored/events.zip"], target)
+            assert plain.0 == 200
+            assert zipped.0 == plain.0
+            // The listing's lastUpdated is each file's own modification time (N1).
+            if target != "/applications/app-synthetic-0001" { assert zipped.1 == plain.1 }
+        }
+    }
+}
+
+test "each reading-layer refusal is passed through with its code and input index" {
+    provide { std.sys.Host } {
+        let cases: Vec<(str, Code)> = [
+            ("oracle/vectors/input-missing/events.jsonl", Code.InputNotFound),
+            ("oracle/vectors/input-directory/events.d", Code.UnsupportedInput),
+            ("oracle/vectors/zstd-content/events", Code.UnsupportedCodec),
+            ("oracle/vectors/codec-conflict/events.zst", Code.CodecConflict),
+            ("oracle/vectors/zip-encrypted/events.zip", Code.UnsupportedArchive),
+            ("oracle/vectors/zip-unsafe-dotdot/events.zip", Code.UnsafeArchiveMember),
+            ("oracle/vectors/zip-nested/events.zip", Code.NestedArchive),
+            ("oracle/vectors/zip-two-attempts/events.zip", Code.AmbiguousArchive),
+            ("oracle/vectors/zip-bad-cd/events.zip", Code.CorruptArchive),
+        ]
+        for c in cases {
+            let e = rpt_code([c.0.clone()], ShsLimits.defaults())
+            assert e is .Some(LoadError { code, input_index: .Some(0), .. }) && code == c.1
+        }
+    }
+}

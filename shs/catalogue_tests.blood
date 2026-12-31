@@ -1,10 +1,8 @@
 namespace bloodpipe
 
-// Loading PATHs into one catalogue (task T043) and replaying one PATH (task
-// T038; API-02, API-04, API-06, API-09, API-14, API-16). Oracle: hand
-// derivation from FsHistoryProvider.mergeApplicationListing and
-// ReplayListenerBus.replay at Spark 4.1.4, confirmed by the
-// `eval-derived-cut-*` and `fx1-*-abrupt-plain` goldens.
+// Loading PATHs into one catalogue (task T043; API-06, API-09, API-16).
+// Oracle: hand derivation from FsHistoryProvider.mergeApplicationListing at
+// Spark 4.1.4. Replaying one PATH is shs/replay_tests.blood (task T038).
 
 priv const CT_START: str = r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-1","Timestamp":100000,"User":"u"}"#
 priv const CT_JOB: str = r#"{"Event":"SparkListenerJobStart","Job ID":0,"Submission Time":101000,"Stage Infos":[],"Stage IDs":[]}"#
@@ -136,48 +134,69 @@ test "a start without User is Unlisted with that field; no start is Unlisted too
     }
 }
 
-test "a non-JSON last line is skipped only in a log named .inprogress" {
+test "outcomes follow argument order: loaded and unlisted PATHs" {
     provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("replay")?
+        let t = std.r#test.TempDir.with_prefix("catalogue")?
         defer std.r#test.TempDir.close_quiet(move t)
-        let lines: Vec<str> = [CT_START, CT_JOB, r#"{"Event":"SparkListenerJobEnd","Job"#]
-        let a = ct_write(t.path(), "app.inprogress", lines.view_of())?
-        let b = ct_write(t.path(), "app", lines.view_of())?
-        let (s1, _) = ct_status([a], "/applications/app-1/jobs")
-        assert s1 == 200
-        let (s2, body) = ct_status([b.clone()], "/applications/app-1/jobs")
-        assert s2 == 500
-        assert body == std.bytes.of_str("The Spark History Server lists this application but cannot build its data: line 3 is not valid JSON, and the log is not marked as in progress.")
-        // The listing still answers.
-        let (s3, _) = ct_status([b], "/applications/app-1")
-        assert s3 == 200
-        // A non-JSON line before the last: the attempt cannot be built, in progress or not.
-        let c = ct_write(t.path(), "mid.inprogress", [CT_START, "not json", CT_JOB])?
-        let (s4, body4) = ct_status([c], "/applications/app-1/jobs")
-        assert s4 == 500
-        assert body4 == std.bytes.of_str("The Spark History Server lists this application but cannot build its data: line 2 is not valid JSON, and the log is not marked as in progress.")
+        let nouser = r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-2","Timestamp":100000}"#
+        let a = ct_write(t.path(), "a", [CT_START, CT_JOB, CT_END])?
+        let b = ct_write(t.path(), "b", [nouser, CT_END])?
+        let r = shs_load([b, a], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, outcomes } = r
+        let listed = catalogue.listed()
+        catalogue.close()
+        assert outcomes.len() == 2
+        assert outcomes[0] is .Unlisted { input_index: 0, field: .User }
+        assert outcomes[1] is .Loaded { input_index: 1 }
+        assert listed == 1
     }
 }
 
-test "an oversized line and JSON nested beyond depth 128 give RESOURCE_LIMIT" {
+priv fn ct_open_fds() -> u64 needs { std.sys.Fs } {
+    let r = try std.sys.Fs.list("/dev/fd")
+    match r {
+        .Ok(v) => v.len(),
+        .Err(_) => 0,
+    }
+}
+
+test "after load the catalogue holds exactly one descriptor, and none after close" {
     provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("replay")?
+        let t = std.r#test.TempDir.with_prefix("catalogue")?
         defer std.r#test.TempDir.close_quiet(move t)
-        let deep = std.bytes.Bytes.new()
-        deep.push_str(r#"{"Event":"SparkListenerJobEnd","x":"#)
-        for _ in 0..129 { deep.push_byte('[') }
-        for _ in 0..129 { deep.push_byte(']') }
-        deep.push_byte('}')
-        let p = ct_write(t.path(), "deep", [CT_START, std.text.from_utf8_lossy(deep.view_of()), CT_END])?
-        let e = ct_code([p], ShsLimits.defaults())
-        assert e is .Some(LoadError { code: .ResourceLimit, input_index: .Some(0), .. })
-        let long = std.bytes.Bytes.new()
-        long.push_str(r#"{"Event":"X","pad":""#)
-        for _ in 0..200 { long.push_byte('a') }
-        long.push_str(r#""}"#)
-        let q = ct_write(t.path(), "long", [CT_START, std.text.from_utf8_lossy(long.view_of()), CT_END])?
-        let small = ShsLimits { base: Limits { max_line_bytes: 128, ..Limits.brief() }, ..ShsLimits.defaults() }
-        let e2 = ct_code([q], small)
-        assert e2 is .Some(LoadError { code: .ResourceLimit, input_index: .Some(0), .. })
+        let a = ct_write(t.path(), "a", [CT_START, CT_JOB, CT_END])?
+        let b = ct_write(t.path(), "b", [ct_start("2"), CT_JOB1, CT_END])?
+        let before = ct_open_fds()
+        let r = shs_load([a, b], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let during = ct_open_fds()
+        catalogue.close()
+        let after = ct_open_fds()
+        assert before > 0
+        assert during == before + 1
+        assert after == before
+    }
+}
+
+test "the scratch directory is removed after every failure" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("catalogue")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let tmp = std.path.join(t.path(), "tmp")
+        std.sys.Fs.create_dir(tmp)?
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", tmp)?) } {
+            let a = ct_write(t.path(), "a", [CT_START, CT_JOB, CT_END])?
+            let a2 = ct_write(t.path(), "a2", [CT_START, CT_JOB, CT_END])?
+            let three = ct_write(t.path(), "three", [CT_START, CT_JOB, CT_JOB1, CT_END])?
+            let missing = std.path.join(t.path(), "missing")
+            let jobs1 = ShsLimits { base: Limits { max_jobs: 1, ..Limits.brief() }, ..ShsLimits.defaults() }
+            // A refused PATH after a loaded one, a duplicate attempt, a ceiling.
+            assert ct_code([a.clone(), missing], ShsLimits.defaults()).is_some()
+            assert std.sys.Fs.list(tmp)?.len() == 0
+            assert ct_code([a, a2], ShsLimits.defaults()).is_some()
+            assert std.sys.Fs.list(tmp)?.len() == 0
+            assert ct_code([three], jobs1).is_some()
+            assert std.sys.Fs.list(tmp)?.len() == 0
+        }
     }
 }

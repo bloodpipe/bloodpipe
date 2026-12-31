@@ -22,7 +22,26 @@ pub linear struct ShsWriter {
     pub task_ends: u64
     pub executors: u64
     pub entities: u64
+    /// Keyed records not yet in the log: the latest payload of each, and the
+    /// record already on disk for the key, if any. Nothing reads a keyed
+    /// record before `finish_store`, so a key written many times costs one
+    /// write per flush of this cache (ADR 0009).
+    pub cache: Map<StoreKey, PendingRecord> = Map.new()
+    pub cache_bytes: u64 = 0
 }
+
+/// A keyed record held back from the log.
+pub struct PendingRecord {
+    pub payload: Vec<u8>
+    pub disk: Option<RecordRef>
+}
+
+/// The cache's bounds: a flush writes every held record.
+pub const SHS_CACHE_ENTRIES: u64 = 4_096
+pub const SHS_CACHE_BYTES: u64 = 4_194_304
+
+/// A key's record before its first flush: no offset yet.
+pub const PENDING_OFFSET: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 /// Why a load stopped: a ceiling or the disk (RESOURCE_LIMIT), JVM
 /// arithmetic (ARITHMETIC_OVERFLOW), or scratch I/O (INTERNAL_ERROR).
@@ -38,20 +57,62 @@ pub fn lf_store(e: StoreError) -> LoadFault { if e is .Limit { LoadFault.Limit }
 /// Appends a record and points `key` at it, counting new keys against
 /// `max_entities` over the whole catalogue.
 pub fn ShsWriter.put(mut w: ShsWriter, mut s: AttemptStore, move key: StoreKey, toks: [u8], m1: i64, m2: i64, flag: u8) needs { std.sys.Fs } fails { LoadFault } {
-    let rec = w.lw.append(toks, mut w.sc) catch { e => fail lf_store(e) }
+    // The latest version waits in the cache; on its flush, a version of the
+    // same length as the key's record on disk overwrites it (ADR 0009).
+    if toks.len() > w.limits.max_record_bytes || toks.len() > 0xFFFF_FFFF { fail LoadFault.Limit }
+    let old = s.kv.get(key)
+    let disk: Option<RecordRef> = if old is .Some(o) && o.rec.offset != PENDING_OFFSET { .Some(o.rec) } else { .None }
+    let held = w.cache.remove(key)
+    let on_disk = if held is .Some(h) { h.disk } else { disk }
+    if held is .Some(h) { w.cache_bytes -= h.payload.len() }
+    let payload: Vec<u8> = Vec.with_capacity(toks.len())
+    for b in toks { payload.push(b) }
+    w.cache_bytes += toks.len()
+    w.cache.insert(key.clone(), PendingRecord { payload, disk: on_disk })
+    let rec = RecordRef { offset: PENDING_OFFSET, length: toks.len().to_u32() }
     let before = s.kv.len()
-    let is_new = s.kv.get(key).is_none()
+    let is_new = old.is_none()
     if is_new && w.entities >= w.limits.max_entities { fail LoadFault.Limit }
     s.kv.put(move key, rec, m1, m2, flag) catch { e => fail lf_store(e) }
     if s.kv.len() > before { w.entities += 1 }
     if s.kv.text_bytes() > w.limits.max_resident_text_bytes { fail LoadFault.Limit }
+    if w.cache.len() >= SHS_CACHE_ENTRIES || w.cache_bytes >= SHS_CACHE_BYTES { w.flush_cache(mut s)? }
+}
+
+/// Writes every held record to the log and points its key at it.
+pub fn ShsWriter.flush_cache(mut w: ShsWriter, mut s: AttemptStore) needs { std.sys.Fs } fails { LoadFault } {
+    let keys: Vec<StoreKey> = []
+    w.cache.for_each { k, _ => keys.push(k.clone()) }
+    for k in keys {
+        let .Some(p) = w.cache.remove(k) else { continue }
+        let rec = if p.disk is .Some(d) && d.length.to_u64() == p.payload.len() {
+            w.lw.overwrite(d, p.payload.view_of()) catch { e => fail lf_store(e) }
+            d
+        } else {
+            w.lw.append(p.payload.view_of(), mut w.sc) catch { e => fail lf_store(e) }
+        }
+        s.kv.set_rec(k, rec)
+    }
+    w.cache_bytes = 0
 }
 
 /// Removes `key` from an attempt's index (retention).
 pub fn ShsWriter.delete(mut w: ShsWriter, mut s: AttemptStore, key: StoreKey) {
+    if w.cache.remove(key) is .Some(p) { w.cache_bytes -= p.payload.len() }
     let before = s.kv.len()
     s.kv.delete(key)
     if s.kv.len() < before && w.entities > 0 { w.entities -= 1 }
+}
+
+/// A running task: its current record, stage attempt and completion index
+/// value, and whether its record holds metrics.
+@derive(Copy)
+pub struct TaskSlot {
+    pub rec: RecordRef
+    pub sid: i64
+    pub att: i64
+    pub completion: i64
+    pub has_metrics: bool
 }
 
 /// A living miscellaneous process.
@@ -77,7 +138,10 @@ pub struct StatusListener {
     priv live_execs: Map<JText, u64>
     priv dead_execs: Map<JText, u64>
     priv exec_owner: Map<JText, u64>
-    priv live_tasks: Map<i64, LiveTask>
+    /// Running tasks. Each one's record is written at its start, as the
+    /// final flush would write it ("now" is the log's modification time), so
+    /// memory holds only where it lies (ADR 0009: 10 million running tasks).
+    priv live_tasks: Map<i64, TaskSlot>
     priv live_rdds: Map<i64, LiveRdd>
     priv rdd_order: Vec<i64>
     priv rp_cpus: Map<i64, Option<f64>>
@@ -257,16 +321,58 @@ priv fn StatusListener.write_rdd(mut l: StatusListener, mut w: ShsWriter, mut r:
     w.put(mut l.store, StoreKey.ints(SK_RDD, r.info.id, 0), t.view(), 0, 0, 0)?
 }
 
-priv fn StatusListener.write_task(mut l: StatusListener, mut w: ShsWriter, lt: LiveTask) needs { std.sys.Fs } fails { LoadFault } {
-    let tid = lt.info.task_id
+/// Appends a task's record; its location and completion index value.
+priv fn StatusListener.append_task(mut l: StatusListener, mut w: ShsWriter, lt: LiveTask) -> (RecordRef, i64) needs { std.sys.Fs } fails { LoadFault } {
     let b = std.bytes.Bytes.new()
-    let h = lt.record(l.now, mut b) catch { e => fail lf_of(e) }
-    let stage = ShsStageKey { id: lt.sid, attempt: lt.att }
-    if w.task_ends >= w.limits.base.max_task_ends { fail LoadFault.Limit }
+    let h = lt.record(l.now, mut l.store.dict, mut b) catch { e => fail lf_of(e) }
+    if l.store.dict.bytes + l.store.kv.text_bytes() > w.limits.max_resident_text_bytes { fail LoadFault.Limit }
     let rec = w.lw.append(b.view_of(), mut w.sc) catch { e => fail lf_store(e) }
     let completion = ck_add(h.launch, h.duration) catch { e => fail lf_of(e) }
+    (rec, completion)
+}
+
+/// Indexes a task's record under its stage attempt: TaskDataWrapper's write.
+priv fn StatusListener.index_task(mut l: StatusListener, mut w: ShsWriter, tid: i64, sid: i64, att: i64, rec: RecordRef, completion: i64) fails { LoadFault } {
+    if w.task_ends >= w.limits.base.max_task_ends { fail LoadFault.Limit }
+    let stage = ShsStageKey { id: sid, attempt: att }
     l.store.tasks.add(stage, TaskIndexEntry { task_id: tid, rec, completion }) catch { e => fail lf_store(e) }
     w.task_ends += 1
+}
+
+priv fn StatusListener.write_task(mut l: StatusListener, mut w: ShsWriter, lt: LiveTask) needs { std.sys.Fs } fails { LoadFault } {
+    if w.task_ends >= w.limits.base.max_task_ends { fail LoadFault.Limit }
+    let (rec, completion) = l.append_task(mut w, lt)?
+    l.index_task(mut w, lt.info.task_id, lt.sid, lt.att, rec, completion)?
+}
+
+/// Appends a running task's record with new metrics: the same head and tail,
+/// the counters replaced (stored negated, as for any unsuccessful task).
+priv fn StatusListener.rewrite_slot(mut l: StatusListener, mut w: ShsWriter, slot: TaskSlot, m: [i64]) -> RecordRef needs { std.sys.Fs } fails { LoadFault } {
+    let b = std.bytes.Bytes.new()
+    w.lw.read_back(slot.rec, mut b) catch { e => fail lf_store(e) }
+    let n = tk_read_u32(b.view_of(), 0).to_u64()
+    let h = TaskHeader.decode(b.view_of()[4..4 + n])
+    let has = m[0] >= 0
+    let stored: Vec<i64> = []
+    for v in m { stored.push(if has && h.status != TS_SUCCESS { ck_negate(v) catch { e => fail lf_of(e) } } else { v }) }
+    h.has_metrics = has
+    h.m = stored
+    let out = std.bytes.Bytes.new()
+    h.encode(mut out)
+    out.push_bytes(b.view_of()[4 + n..b.len()])
+    w.lw.append(out.view_of(), mut w.sc) catch { e => fail lf_store(e) }
+}
+
+/// A running task's metrics as they were last reported, from its record.
+priv fn StatusListener.slot_metrics(l: StatusListener, w: ShsWriter, slot: TaskSlot) -> Vec<i64> needs { std.sys.Fs } fails { LoadFault } {
+    if !slot.has_metrics { return metrics_of(-1) }
+    let b = std.bytes.Bytes.new()
+    w.lw.read_back(slot.rec, mut b) catch { e => fail lf_store(e) }
+    let n = tk_read_u32(b.view_of(), 0).to_u64()
+    let h = TaskHeader.decode(b.view_of()[4..4 + n])
+    let real: Vec<i64> = []
+    for v in h.m { real.push(if h.status == TS_SUCCESS { v } else { ck_unnegate(v) catch { e => fail lf_of(e) } }) }
+    real
 }
 
 // ---------------------------------------------------------------- retention
@@ -741,7 +847,9 @@ priv fn StatusListener.on_task_start(mut l: StatusListener, mut w: ShsWriter, si
         if w.task_starts >= w.limits.base.max_task_starts { fail LoadFault.Limit }
         w.task_starts += 1
     }
-    l.live_tasks.insert(info.task_id, LiveTask { info: info.clone(), sid, att, last_update: l.now, metrics: metrics_of(-1), error: .None })
+    let lt = LiveTask { info: info.clone(), sid, att, last_update: l.now, metrics: metrics_of(-1), error: .None }
+    let (rec, completion) = l.append_task(mut w, lt)?
+    l.live_tasks.insert(info.task_id, TaskSlot { rec, sid, att, completion, has_metrics: false })
     let key = ShsStageKey { id: sid, attempt: att }
     if l.take_stage(key) is .Some(st) {
         if info.speculative {
@@ -773,10 +881,10 @@ priv fn StatusListener.on_task_start(mut l: StatusListener, mut w: ShsWriter, si
 
 priv fn StatusListener.on_task_end(mut l: StatusListener, mut w: ShsWriter, sid: i64, att: i64, reason: Reason, info: TaskInfo, em: Vec<i64>, tm: Vec<i64>) needs { std.sys.Fs } fails { LoadFault } {
     let delta: Option<Vec<i64>> = .None
-    if l.live_tasks.remove(info.task_id) is .Some(task) {
-        task.info = info.clone()
+    if l.live_tasks.remove(info.task_id) is .Some(slot) {
+        let task = LiveTask { info: info.clone(), sid: slot.sid, att: slot.att, last_update: l.now, metrics: metrics_of(-1), error: .None }
         task.error = if reason.kind == RS_SUCCESS { .None } else if reason.kind == RS_KILLED { .Some(reason.kill_key.clone()) } else { .Some(reason.error.clone()) }
-        let old = task.metrics.clone()
+        let old = l.slot_metrics(w, slot)?
         task.metrics = tm.clone()
         delta = .Some(if old[0] >= 0 { metrics_add(tm, old, -1) catch { e => fail lf_of(e) } } else { tm.clone() })
         l.write_task(mut w, task)?
@@ -988,12 +1096,14 @@ priv fn acc_metric_slot(n: JText) -> u64 {
 
 priv fn StatusListener.on_metrics_update(mut l: StatusListener, mut w: ShsWriter, eid: JText, accs: Vec<(i64, i64, i64, Vec<Acc>)>, execs: Vec<(i64, i64, Vec<i64>)>) needs { std.sys.Fs } fails { LoadFault } {
     for a in accs {
-        let .Some(task) = l.live_tasks.remove(a.0) else { continue }
+        let .Some(slot) = l.live_tasks.remove(a.0) else { continue }
         let m = metrics_from_accums(a.3)
-        let old = task.metrics.clone()
-        task.metrics = m.clone()
+        let old = l.slot_metrics(w, slot)?
         let delta = if old[0] >= 0 { metrics_add(m, old, -1) catch { e => fail lf_of(e) } } else { m.clone() }
-        l.live_tasks.insert(a.0, task)
+        // The task's record again, with these metrics: rebuilt from its head
+        // and tail, which hold every TaskInfo value it was written from.
+        let rec = l.rewrite_slot(mut w, slot, m.view_of())?
+        l.live_tasks.insert(a.0, TaskSlot { rec, sid: slot.sid, att: slot.att, completion: slot.completion, has_metrics: m[0] >= 0 })
         let key = ShsStageKey { id: a.1, attempt: a.2 }
         if l.take_stage(key) is .Some(st) {
             st.metrics = metrics_add(st.metrics, delta, 1) catch { e => fail lf_of(e) }
@@ -1153,10 +1263,11 @@ pub fn StatusListener.flush(mut l: StatusListener, mut w: ShsWriter) needs { std
     let execs: Vec<u64> = []
     for i in l.live_execs.values_view() { execs.push(i) }
     for i in execs { l.write_executor(mut w, i, false)? }
+    // Running tasks: their records were written at their start or last update.
     let tids: Vec<i64> = []
     for t in l.live_tasks.keys_view() { tids.push(t) }
     for tid in tids {
-        if l.live_tasks.remove(tid) is .Some(t) { l.write_task(mut w, t)? }
+        if l.live_tasks.remove(tid) is .Some(s) { l.index_task(mut w, tid, s.sid, s.att, s.rec, s.completion)? }
     }
     for rid in l.rdd_order.clone() {
         let .Some(r) = l.live_rdds.remove(rid) else { continue }

@@ -128,6 +128,14 @@ pub fn stages_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs 
         .Err(msg) => return Answer.spark_text(400, msg),
     }
     let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    if !(rt.details && !rt.task_status.is_empty()) {
+        // No filter on the stages' task counts: walk the list, holding nothing.
+        let frames: Vec<Frame> = []
+        frames.push(Frame.mem(tk_open_array()))
+        frames.push(Frame.gen(Gen.walk(LIST_STAGES, s.stages.len(), true, GF_FLAG, rt.statuses.clone())))
+        frames.push(Frame.mem(tk_close_array()))
+        return Answer.resource(Producer.frames(frames, st_flags(rt, qs), at), st_working_set(rt))
+    }
     let pos: Vec<u32> = []
     let i = s.stages.len()
     while i > 0 {

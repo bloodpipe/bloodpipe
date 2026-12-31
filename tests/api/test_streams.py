@@ -5,6 +5,12 @@
 - `/logs` on a large log, read slowly through a pipe while the input is
   replaced: exit 3 with the answer-phase INPUT_CHANGED line and a truncated
   ZIP that no reader accepts.
+- The input appended to while it is loaded: the load-phase INPUT_CHANGED,
+  exit 3, and no stdout byte (task T038's check of the reading layer's
+  `finish`, which a unit test cannot reach between two lines).
+- `/logs` after the log lost its read permission during the load: the
+  answer-phase INPUT_UNREADABLE, exit 3, and nothing on stdout (task T047's
+  read error, which a unit test cannot cause without an FFI grant).
 - A closed pipe: OUTPUT_FAILED, exit 1.
 - SIGINT during load and during writing: INTERRUPTED, exit 130, with the
   phase's message, and no scratch directory left.
@@ -33,6 +39,8 @@ import lib  # noqa: E402
 import gen_large  # noqa: E402
 
 LINE_CHANGED = b"bloodpipe: INPUT_CHANGED: The input changed after it was loaded; the archive is incomplete.\n"
+LINE_CHANGED_LOAD = b"bloodpipe: INPUT_CHANGED: The input changed or disappeared while it was being read; no answer was given.\n"
+LINE_UNREADABLE = b"bloodpipe: INPUT_UNREADABLE: The input could not be read again; the archive is incomplete.\n"
 LINE_OUTPUT = b"bloodpipe: OUTPUT_FAILED: The answer could not be written.\n"
 LINE_INT_LOAD = b"bloodpipe: INTERRUPTED: Interrupted; no answer was written.\n"
 LINE_INT_ANSWER = b"bloodpipe: INTERRUPTED: Interrupted; the answer is incomplete.\n"
@@ -107,6 +115,31 @@ def main():
             readable = False
         expect(head.startswith(b"PK"), "the archive started before the change: %r" % head[:8])
         expect(code == 3 and err == LINE_CHANGED and not readable, "replaced input: exit %s, %r, readable %s" % (code, err, readable))
+
+        # The input grows during the load (about 4 s for this log).
+        log2 = os.path.join(d, "growing")
+        shutil.copyfile(big, log2)
+        p = spawn([log2, app + "/jobs"], env)
+        time.sleep(0.5)
+        with open(log2, "ab") as f:
+            f.write(b"\n")
+        out, err = p.communicate()
+        expect(p.returncode == 3 and out == b"" and err == LINE_CHANGED_LOAD,
+               "input changed during load: exit %s, %r" % (p.returncode, err))
+        expect(os.listdir(tmp) == [], "scratch left after INPUT_CHANGED at load: %r" % os.listdir(tmp))
+
+        # The log loses its read permission while it is loaded. Root reads
+        # anything, so the case needs an ordinary user.
+        if os.geteuid() != 0:
+            log3 = os.path.join(d, "unreadable")
+            shutil.copyfile(big, log3)
+            p = spawn([log3, app + "/logs"], env)
+            time.sleep(0.5)
+            os.chmod(log3, 0)
+            out, err = p.communicate()
+            os.chmod(log3, 0o600)
+            expect(p.returncode == 3 and out == b"" and err == LINE_UNREADABLE,
+                   "unreadable at reopen: exit %s, %d bytes, %r" % (p.returncode, len(out), err))
 
         # A closed pipe.
         p = spawn([big, app + "/stages/0/0/taskList?length=100000"], env)

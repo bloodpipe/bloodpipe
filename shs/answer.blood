@@ -114,7 +114,30 @@ pub struct Gen {
     /// GEN_LISTED walking backwards: the first position of the range.
     pub start: u64
     pub reverse: bool
+    /// A filter applied while walking (GF_*) and its statuses, so a Small
+    /// answer holds no position list (contracts/engine.md Working set).
+    pub filter: u8 = 0
+    pub statuses: Vec<u8> = []
+    /// GEN_TASKS: `offset` and `length`, counted over the kept entries.
+    pub skip: u64 = 0
+    pub take: u64 = 0xFFFF_FFFF_FFFF_FFFF
+    pub seen: u64 = 0
 }
+
+/// Generator filters.
+pub const GF_NONE: u8 = 0
+/// The entry's flag is one of `statuses` (or `statuses` is empty).
+pub const GF_FLAG: u8 = 1
+/// An active executor other than the fallback block manager.
+pub const GF_EXEC_ACTIVE: u8 = 2
+/// Any executor other than the fallback block manager.
+pub const GF_EXEC_ANY: u8 = 3
+/// A cached RDD.
+pub const GF_RDD_CACHED: u8 = 4
+/// GEN_TASKS: the task's status is one of `statuses` (read from its header).
+pub const GF_TASK_STATUS: u8 = 5
+/// GEN_TASK_MAP: the stage's immutable-map order fixed at load.
+pub const GF_MAP_ORDER: u8 = 6
 
 pub fn Gen.of_refs(move refs: Vec<RecordRef>) -> Gen {
     let n = refs.len()
@@ -135,6 +158,34 @@ pub fn Gen.of_list(list: u8, from: u64, to: u64, reverse: bool) -> Gen {
 pub fn Gen.of_positions(list: u8, move pos: Vec<u32>) -> Gen {
     let n = pos.len()
     Gen { kind: GEN_LISTED, refs: [], keys: [], list, stage: ShsStageKey { id: 0, attempt: 0 }, pos, i: 0, end: n, start: 0, reverse: false }
+}
+
+/// A list fixed at load, walked forwards or backwards, keeping the entries
+/// `filter` keeps.
+pub fn Gen.walk(list: u8, n: u64, reverse: bool, filter: u8, move statuses: Vec<u8>) -> Gen {
+    Gen { kind: GEN_LISTED, refs: [], keys: [], list, stage: ShsStageKey { id: 0, attempt: 0 }, pos: [], i: 0, end: n, start: 0,
+        reverse, filter, statuses }
+}
+
+/// A stage attempt's tasks in task-ID order, filtered by status, then
+/// `skip` and at most `take` of them.
+pub fn Gen.walk_tasks(stage: ShsStageKey, n: u64, move statuses: Vec<u8>, skip: u64, take: u64) -> Gen {
+    let filter = if statuses.is_empty() { GF_NONE } else { GF_TASK_STATUS }
+    Gen { kind: GEN_TASKS, refs: [], keys: [], list: 0, stage, pos: [], i: 0, end: n, start: 0, reverse: false, filter, statuses,
+        skip, take }
+}
+
+/// A stage attempt's whole `tasks` map, in the order fixed at load.
+pub fn Gen.map_order(stage: ShsStageKey, n: u64) -> Gen {
+    Gen { kind: GEN_TASK_MAP, refs: [], keys: [], list: 0, stage, pos: [], i: 0, end: n, start: 0, reverse: false, filter: GF_MAP_ORDER }
+}
+
+/// Bytes this generator holds of its own.
+pub fn Gen.held_bytes(g: Gen) -> u64 {
+    let n = g.refs.len() * 16 + g.pos.len() * 4 + g.statuses.len()
+    let k: u64 = 0
+    for key in g.keys { k += key.len() + 24 }
+    n + k
 }
 
 pub fn Gen.of_tasks(kind: u8, stage: ShsStageKey, move pos: Vec<u32>) -> Gen {
@@ -283,6 +334,19 @@ pub linear struct Producer {
     priv done: bool
     priv failed: Option<Failure>
 }
+
+/// Bytes of buffers the producer holds now, by length (contracts/engine.md
+/// Working set): its fixed text, each pending frame's tokens, read block and
+/// generator, the renderer's scratch and escaper, and the archive's buffers.
+/// Lengths, not capacities: std exposes no Vec capacity.
+pub fn Producer.held_bytes(p: Producer) -> u64 {
+    let n = p.text.len() + p.r.scratch.len() + p.r.esc.held_bytes() + p.zip.held_bytes()
+    for f in p.r.frames { n += f.toks.len() + f.cur.held_bytes() + f.gen.held_bytes() }
+    n
+}
+
+/// Descriptors the producer holds now: only a `/logs` producer, while streaming.
+pub fn Producer.open_descriptors(p: Producer) -> u64 { p.zip.open_descriptors() }
 
 priv fn an_renderer(move frames: Vec<Frame>, move flags: RenderFlags, attempt: AttemptRef) -> Renderer {
     // The stack's top is its last frame: the first frame to render goes last.

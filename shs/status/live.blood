@@ -384,36 +384,160 @@ pub fn task_info_status(i: TaskInfo) -> u8 {
 
 pub fn task_info_successful(i: TaskInfo) -> bool { i.finish_time != 0 && !i.failed && !i.killed }
 
-/// The binary header of a task record: what summaries and orders read
-/// without parsing the tokens.
+/// The head of a task record: every value of its TaskData except the
+/// variable tail (`accumulatorUpdates` and `errorMessage`, stored as tokens
+/// after the head). Key names are not stored: `task_head_toks` writes them at
+/// answer time (ADR 0009, Measurements: about 1.9 KB per task as tokens,
+/// under 150 bytes this way). Integers are ZigZag LEB128 varints.
+@derive(Eq, std.Show)
 pub struct TaskHeader {
     pub status: u8
     pub has_metrics: bool
+    pub speculative: bool
+    pub locality: u8
+    pub index: i64
+    pub attempt: i64
+    pub partition: i64
     pub launch: i64
     pub duration: i64
+    /// The result fetch start, or -1.
     pub fetch: i64
+    pub scheduler_delay: i64
+    pub getting_result: i64
+    /// 1 + the attempt dictionary's index of the executor ID and the host; 0 for none.
+    pub exec: u64
+    pub host: u64
     /// The stored counters: negated for an unsuccessful task with metrics.
     pub m: Vec<i64>
 }
 
-pub const TASK_HEADER_BYTES: u64 = 2 + 8 * 3 + 8 * 34
+/// The most bytes a head takes: three bytes, then at most 10 bytes for each
+/// of 11 varints and the 34 counters.
+pub const TASK_HEAD_MAX: u64 = 3 + 10 * (11 + TM_COUNT)
 
-pub fn TaskHeader.encode(h: TaskHeader, mut b: std.bytes.Bytes) {
-    b.push_u32_le(TASK_HEADER_BYTES.to_u32())
-    b.push_byte(h.status)
-    b.push_byte(if h.has_metrics { 1 } else { 0 })
-    tk_push_i64(mut b, h.launch)
-    tk_push_i64(mut b, h.duration)
-    tk_push_i64(mut b, h.fetch)
-    for v in h.m { tk_push_i64(mut b, v) }
+pub fn tk_push_varint(mut b: std.bytes.Bytes, v: i64) {
+    let u = v.to_u64()
+    let z = ((u & 0x7FFF_FFFF_FFFF_FFFF) << 1) ^ (if v < 0 { 0xFFFF_FFFF_FFFF_FFFF } else { 0 })
+    while z >= 0x80 {
+        b.push_byte(((z & 0x7F) | 0x80).to_u8())
+        z = z >> 7
+    }
+    b.push_byte(z.to_u8())
 }
 
-/// Decodes a header from its bytes (after the u32 length).
+/// Reads a varint at `at`; the value and the position after it. A varint
+/// that runs past `b` reads as 0 at its end (records are written by
+/// `TaskHeader.encode`, so this never happens to a stored head).
+pub fn tk_read_varint(b: [u8], at: u64) -> (i64, u64) {
+    let z: u64 = 0
+    let shift: u64 = 0
+    let i = at
+    while i < b.len() && shift < 64 {
+        let c = b[i].to_u64()
+        z = z | ((c & 0x7F) << shift)
+        i += 1
+        if c < 0x80 { break }
+        shift += 7
+    }
+    let v = (z >> 1) ^ (if z & 1 == 1 { 0xFFFF_FFFF_FFFF_FFFF } else { 0 })
+    (v.to_i64(), i)
+}
+
+/// Appends the head with its u32 length first, as `Frame.rec_with_header` skips it.
+pub fn TaskHeader.encode(h: TaskHeader, mut out: std.bytes.Bytes) {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(h.status)
+    b.push_byte((if h.has_metrics { 1u8 } else { 0 }) | (if h.speculative { 2u8 } else { 0 }))
+    b.push_byte(h.locality)
+    for v in [h.index, h.attempt, h.partition, h.launch, h.duration, h.fetch, h.scheduler_delay, h.getting_result,
+        h.exec.to_i64(), h.host.to_i64()] { tk_push_varint(mut b, v) }
+    tk_push_varint(mut b, h.m.len().to_i64())
+    for v in h.m { tk_push_varint(mut b, v) }
+    out.push_u32_le(b.len().to_u32())
+    out.push_bytes(b.view_of())
+}
+
+/// Decodes a head from its bytes (after the u32 length).
 pub fn TaskHeader.decode(b: [u8]) -> TaskHeader {
+    let f: Vec<i64> = []
+    let at: u64 = 3
+    for _ in 0..11 {
+        let r = tk_read_varint(b, at)
+        f.push(r.0)
+        at = r.1
+    }
     let m: Vec<i64> = Vec.with_capacity(TM_COUNT)
-    for i in 0..TM_COUNT { m.push(tk_read_i64(b, 26 + 8 * i)) }
-    TaskHeader { status: b[0], has_metrics: b[1] == 1, launch: tk_read_i64(b, 2), duration: tk_read_i64(b, 10),
-        fetch: tk_read_i64(b, 18), m }
+    for _ in 0..f[10].to_u64() {
+        let r = tk_read_varint(b, at)
+        m.push(r.0)
+        at = r.1
+    }
+    TaskHeader { status: b[0], has_metrics: b[1] & 1 == 1, speculative: b[1] & 2 == 2, locality: b[2], index: f[0],
+        attempt: f[1], partition: f[2], launch: f[3], duration: f[4], fetch: f[5], scheduler_delay: f[6],
+        getting_result: f[7], exec: f[8].to_u64(), host: f[9].to_u64(), m }
+}
+
+/// The TaskData members before `accumulatorUpdates`' value, from the head.
+pub fn task_head_toks(h: TaskHeader, task_id: i64, exec: Option<JText>, host: Option<JText>) -> TokBuf {
+    let t = TokBuf.new()
+    t.begin_object()
+    t.field_long("taskId", task_id)
+    t.field_long("index", h.index)
+    t.field_long("attempt", h.attempt)
+    t.field_long("partitionId", h.partition)
+    t.field_date("launchTime", h.launch)
+    if h.fetch > 0 { t.field_date("resultFetchStart", h.fetch) }
+    if h.duration > 0 { t.field_long("duration", h.duration) }
+    t.field_opt_text("executorId", exec.clone())
+    t.field_opt_text("host", host)
+    t.field_str("status", task_status_name(h.status))
+    t.field_str("taskLocality", locality_name(h.locality))
+    t.field_bool("speculative", h.speculative)
+    t.key("accumulatorUpdates")
+    t
+}
+
+/// The TaskData members after the tail, from the head.
+pub fn task_tail_toks(h: TaskHeader, exec: Option<JText>) -> TokBuf fails { ShsOverflow } {
+    let t = TokBuf.new()
+    if h.has_metrics {
+        let shown_ok = h.status == TS_SUCCESS
+        let real: Vec<i64> = []
+        for v in h.m { real.push(if shown_ok { v } else { ck_unnegate(v)? }) }
+        t.key("taskMetrics")
+        task_metrics_toks(mut t, real)
+    }
+    let eid = if exec is .Some(e) { e.view() } else { std.bytes.of_str("").view_of()[0..0] }
+    t.slot(SL_EXEC_LOGS, eid)
+    t.field_long("schedulerDelay", h.scheduler_delay)
+    t.field_long("gettingResultTime", h.getting_result)
+    t.end_object()
+    t
+}
+
+/// Executor IDs and host names of an attempt's tasks, each stored once.
+pub struct TextDict {
+    priv texts: Vec<JText>
+    priv ids: Map<JText, u64>
+    pub bytes: u64
+}
+
+pub fn TextDict.new() -> TextDict { TextDict { texts: [], ids: Map.new(), bytes: 0 } }
+
+/// 1 + the index of `t` (added when new), or 0 for none.
+pub fn TextDict.id(mut d: TextDict, t: Option<JText>) -> u64 {
+    let .Some(x) = t else { return 0 }
+    if d.ids.get_view(x) is .Some(i) { return i + 1 }
+    let i = d.texts.len()
+    d.bytes += x.len() + 16
+    d.texts.push(x.clone())
+    d.ids.insert(x.clone(), i)
+    i + 1
+}
+
+pub fn TextDict.get(d: TextDict, id: u64) -> Option<JText> {
+    if id == 0 || id > d.texts.len() { return .None }
+    .Some(d.texts[id - 1].clone())
 }
 
 /// AppStatusUtils.gettingResultTime.
@@ -432,9 +556,12 @@ pub fn scheduler_delay(launch: i64, fetch: i64, duration: i64, deser: i64, ser: 
     if v < 0 { 0 } else { v }
 }
 
-/// The task's record: header, then TaskData tokens as the History Server's
-/// constructTaskData answers it, with `now` the log's modification time (N2).
-pub fn LiveTask.record(lt: LiveTask, now: i64, mut out: std.bytes.Bytes) -> TaskHeader fails { ShsOverflow } {
+/// The task's record: its head, then the tail tokens (`accumulatorUpdates`'
+/// value and `errorMessage`), as AppStatusStore.constructTaskData answers it,
+/// with `now` the log's modification time (N2). The derived values
+/// (schedulerDelay, gettingResultTime, a running task's duration) are
+/// computed here, at the write, with checked arithmetic (research R8).
+pub fn LiveTask.record(lt: LiveTask, now: i64, mut dict: TextDict, mut out: std.bytes.Bytes) -> TaskHeader fails { ShsOverflow } {
     let i = lt.info
     let finished = i.finish_time != 0
     let duration = if finished { ck_sub(i.finish_time, i.launch)? } else { ck_sub(lt.last_update, i.launch)? }
@@ -444,35 +571,10 @@ pub fn LiveTask.record(lt: LiveTask, now: i64, mut out: std.bytes.Bytes) -> Task
     for v in lt.metrics { stored.push(if has && !ok { ck_negate(v)? } else { v }) }
     let fetch = if i.getting_result_time != 0 { i.getting_result_time } else { -1 }
     let status = task_info_status(i)
-    let h = TaskHeader { status, has_metrics: has, launch: i.launch, duration, fetch, m: stored }
-    h.encode(mut out)
     // TaskDataWrapper.toApi and AppStatusStore.constructTaskData.
     let shown_ok = status == TS_SUCCESS
     let real: Vec<i64> = []
-    for v in h.m { real.push(if shown_ok { v } else { ck_unnegate(v)? }) }
-    let t = TokBuf.new()
-    t.begin_object()
-    t.field_long("taskId", i.task_id)
-    t.field_long("index", i.index)
-    t.field_long("attempt", i.attempt)
-    t.field_long("partitionId", i.partition_id)
-    t.field_date("launchTime", i.launch)
-    if fetch > 0 { t.field_date("resultFetchStart", fetch) }
-    if duration > 0 { t.field_long("duration", duration) }
-    t.field_opt_text("executorId", i.executor_id.clone())
-    t.field_opt_text("host", i.host.clone())
-    t.field_str("status", task_status_name(status))
-    t.field_str("taskLocality", locality_name(i.locality))
-    t.field_bool("speculative", i.speculative)
-    t.key("accumulatorUpdates")
-    accum_infos_toks(mut t, i.accumulables)
-    t.field_opt_text("errorMessage", lt.error.clone())
-    if has {
-        t.key("taskMetrics")
-        task_metrics_toks(mut t, real)
-    }
-    let eid = if i.executor_id is .Some(e) { e.view() } else { std.bytes.of_str("").view_of()[0..0] }
-    t.slot(SL_EXEC_LOGS, eid)
+    for v in stored { real.push(if shown_ok { v } else { ck_unnegate(v)? }) }
     let api_dur = if duration > 0 { duration } else { -1 }
     let grt = getting_result_time(i.launch, fetch, api_dur, now)?
     let sd: i64 = 0
@@ -480,9 +582,13 @@ pub fn LiveTask.record(lt: LiveTask, now: i64, mut out: std.bytes.Bytes) -> Task
         sd = scheduler_delay(i.launch, fetch, duration, real[TM_EXECUTOR_DESERIALIZE_TIME],
             real[TM_RESULT_SERIALIZATION_TIME], real[TM_EXECUTOR_RUN_TIME], now)?
     }
-    t.field_long("schedulerDelay", sd)
-    t.field_long("gettingResultTime", grt)
-    t.end_object()
+    let h = TaskHeader { status, has_metrics: has, speculative: i.speculative, locality: i.locality, index: i.index,
+        attempt: i.attempt, partition: i.partition_id, launch: i.launch, duration, fetch, scheduler_delay: sd,
+        getting_result: grt, exec: dict.id(i.executor_id.clone()), host: dict.id(i.host.clone()), m: stored }
+    h.encode(mut out)
+    let t = TokBuf.new()
+    accum_infos_toks(mut t, i.accumulables)
+    t.field_opt_text("errorMessage", lt.error.clone())
     out.push_bytes(t.view())
     h
 }

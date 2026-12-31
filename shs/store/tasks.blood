@@ -28,14 +28,19 @@ pub struct TaskIndexEntry {
 
 pub struct TaskIndex {
     priv stages: Map<ShsStageKey, Vec<TaskIndexEntry>>
+    /// Per stage attempt, after `finish`: the entries' positions in the order
+    /// Scala's immutable Map iterates the stage's `tasks` (keys by task ID,
+    /// inserted by ID descending), fixed at load because no parameter changes it.
+    priv map_orders: Map<ShsStageKey, Vec<u32>>
     priv count: u64
     priv max: u64
     priv sorted: bool
     priv none: Vec<TaskIndexEntry>
+    priv no_order: Vec<u32>
 }
 
 pub fn TaskIndex.new(max_task_ends: u64) -> TaskIndex {
-    TaskIndex { stages: Map.new(), count: 0, max: max_task_ends, sorted: false, none: [] }
+    TaskIndex { stages: Map.new(), map_orders: Map.new(), count: 0, max: max_task_ends, sorted: false, none: [], no_order: [] }
 }
 
 /// Stores one task write under its stage attempt; RESOURCE_LIMIT before the
@@ -98,6 +103,17 @@ pub fn TaskIndex.finish(mut ti: TaskIndex) {
             }
             out.push(v[order[j].1])
         }
+        // Inserted by task ID descending, as stage_task_map_frames inserts them.
+        let hashes: Vec<u32> = Vec.with_capacity(out.len())
+        let i = out.len()
+        while i > 0 {
+            i -= 1
+            hashes.push(sc_long_hash(out[i].task_id))
+        }
+        let n = out.len()
+        let mo: Vec<u32> = Vec.with_capacity(n)
+        for h in sc_immutable_map_order(hashes) { mo.push((n - 1 - h).to_u32()) }
+        ti.map_orders.insert(k, mo)
         ti.stages.insert(k, out)
     }
     ti.sorted = true
@@ -107,6 +123,12 @@ pub fn TaskIndex.finish(mut ti: TaskIndex) {
 pub fn TaskIndex.stage(ti: TaskIndex, stage: ShsStageKey) -> [TaskIndexEntry] from { ti } {
     if ti.stages.get_view(stage) is .Some(v) { return v.view_of() }
     ti.none.view_of()
+}
+
+/// A stage attempt's `tasks` map order, as positions into `stage`.
+pub fn TaskIndex.map_order(ti: TaskIndex, stage: ShsStageKey) -> [u32] from { ti } {
+    if ti.map_orders.get_view(stage) is .Some(v) { return v.view_of() }
+    ti.no_order.view_of()
 }
 
 /// Whether `finish` has run.

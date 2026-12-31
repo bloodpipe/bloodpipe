@@ -138,6 +138,28 @@ pub fn RunWriter.write(mut w: RunWriter, data: [u8], mut sc: Scratch) needs { st
     w.written += data.len()
 }
 
+/// Writes `data` over bytes already written at `at`: the run's size and the
+/// budget's charge do not change.
+pub fn RunWriter.write_at(mut w: RunWriter, at: u64, data: [u8]) needs { std.sys.Fs } fails { StoreError } {
+    if at + data.len() > w.written { fail StoreError.Io }
+    let r = try std.sys.Fs.write_at(w.fd, at, data)
+    match r {
+        .Ok(n) => if n != data.len() { fail StoreError.Io },
+        .Err(e) => fail store_error(e),
+    }
+}
+
+/// Reads `len` bytes already written at `at` into `into`, replacing its contents.
+pub fn RunWriter.read_at(w: RunWriter, at: u64, len: u64, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
+    if at + len > w.written { fail StoreError.Io }
+    into.clear()
+    let r = try std.sys.Fs.read_at(w.fd, at, len, mut into)
+    match r {
+        .Ok(n) => if n != len { fail StoreError.Io },
+        .Err(e) => fail store_error(e),
+    }
+}
+
 /// Closes a complete run and hands back its file.
 pub fn Scratch.finish_run(mut sc: Scratch, move w: RunWriter) -> RunFile needs { std.sys.Fs } fails { StoreError } {
     let RunWriter { fd, file, written } = w

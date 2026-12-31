@@ -35,3 +35,15 @@ test "stringValue for size, timing and average metrics with the max suffix" {
     assert mf_text("average", [67_536_358_887, 0, 16_356_194_427, 97, 230_197_570], .Some((67_536_358_887, 77, 1, 30_565)))
         == "(min, med, max (stageId: taskId)):\n(9.7, 1,635,619,442.7, 6,753,635,888.7 (stage 77.1: task 30565))"
 }
+
+test "sum metrics with grouping, and average values with a non-integral quotient" {
+    assert mf_text("sum", [10_175_685_413, 0, 652_911], .Some((652_911, 19, 1, 68_047))) == "10,176,338,324"
+    assert mf_text("sum", [530_938_283_321_650], .Some((530_938_283_321_650, 27, 0, 24_627))) == "530,938,283,321,650"
+    assert mf_text("sum", [680], .Some((680, 26, 2, 51_586))) == "680"
+    assert mf_text("average", [10_111], .Some((10_111, 42, 1, 54_659))) == "1,011.1"
+    assert mf_text("average", [687], .Some((687, 62, 1, 69_095))) == "68.7"
+    assert mf_text("average", [-1], .Some((-1, 75, 1, 25_740))) == "0"
+    assert average_value(160_645) == "16,064.5"
+    assert average_value(362_605_395) == "36,260,539.5"
+    assert average_value(365) == "36.5"
+}

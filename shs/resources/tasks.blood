@@ -18,8 +18,10 @@ pub fn rec_header(cat: Catalogue, rec: RecordRef, mut into: std.bytes.Bytes) nee
 /// A task record's header.
 pub fn task_header(cat: Catalogue, rec: RecordRef, mut buf: std.bytes.Bytes) -> TaskHeader needs { std.sys.Fs } fails { StoreError } {
     let log = cat.log_reader()?
-    log.read_at(rec.offset, 4 + TASK_HEADER_BYTES, mut buf)?
-    TaskHeader.decode(buf.view_of()[4..4 + TASK_HEADER_BYTES])
+    log.read_at(rec.offset, std.num.min(rec.length.to_u64(), 4 + TASK_HEAD_MAX), mut buf)?
+    let n = tk_read_u32(buf.view_of(), 0).to_u64()
+    if 4 + n > buf.len() { fail StoreError.Io }
+    TaskHeader.decode(buf.view_of()[4..4 + n])
 }
 
 /// Whether a task's status is one of `statuses` (TS_* codes); every status
@@ -81,6 +83,19 @@ pub fn task_list_positions(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, 
 /// `taskList`: the stage attempt's tasks, as an array.
 pub fn task_list_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
     let stage = ShsStageKey { id: rt.a, attempt: rt.b }
+    if rt.sort_by == SORT_ID {
+        // Task-ID order: walk the stage's entries, filtering and counting as
+        // KVUtils.viewToSeq does, holding no position list.
+        let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+        let n = s.tasks.stage(stage).len()
+        let skip: u64 = if rt.offset < 0 { 0 } else { rt.offset.to_u64() }
+        let take: u64 = if rt.length <= 0 { 0 } else { rt.length.to_u64() }
+        let frames: Vec<Frame> = []
+        frames.push(Frame.mem(tk_open_array()))
+        frames.push(Frame.gen(Gen.walk_tasks(stage, n, rt.task_status.clone(), skip, take)))
+        frames.push(Frame.mem(tk_close_array()))
+        return Answer.resource(Producer.frames(frames, RenderFlags.none(), at), .Small)
+    }
     let r = try {
         let s = cat.store(at)?
         task_list_positions(cat, s, stage, rt.offset, rt.length, rt.sort_by, rt.task_status.view_of())?
@@ -101,6 +116,16 @@ pub fn task_list_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer nee
 /// The frames of a stage's `tasks` member: the tasks by ID descending,
 /// filtered by status, put into an immutable Map keyed by task ID.
 pub fn stage_task_map_frames(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, statuses: [u8], mut out: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
+    if statuses.is_empty() {
+        // The whole map: its order was fixed at load.
+        out.push(Frame.mem(rd_toks_of { t =>
+            t.key("tasks")
+            t.begin_object()
+        }))
+        out.push(Frame.gen(Gen.map_order(stage, s.tasks.map_order(stage).len())))
+        out.push(Frame.mem(rd_toks_of { t => t.end_object() }))
+        return
+    }
     let entries = s.tasks.stage(stage)
     let n = entries.len()
     let buf = std.bytes.Bytes.new()

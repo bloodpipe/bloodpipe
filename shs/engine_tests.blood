@@ -170,3 +170,165 @@ test "a signal between PATHs or during replay gives INTERRUPTED with its kind" {
         }
     }
 }
+
+// ---------------------------------------------------------------- working sets at scale
+
+priv const ET_SMALL: u64 = 73_728
+priv const ET_LARGE: u64 = 4_268_032
+priv const ET_LOGS: u64 = 368_640
+
+/// Drives an answer at `budget`, checking the class's bound and descriptors
+/// after every step: (bound kept, peak bytes, peak descriptors, steps).
+priv fn et_measure(cat: Catalogue, target: str, budget: u64) -> (bool, u64, u64, u64) needs { std.sys.Fs } {
+    let a = shs_answer(cat, et_request(target))
+    let limit = if a.working_set == .Small { ET_SMALL } else if a.kind is .Logs { .. } { ET_LOGS } else { ET_LARGE }
+    let peak = a.body.held_bytes()
+    let fds = a.body.open_descriptors()
+    let steps: u64 = 0
+    loop {
+        let out = std.bytes.Bytes.new()
+        let done = a.body.fill(cat, mut out, budget)
+        peak = std.num.max(peak, a.body.held_bytes())
+        fds = std.num.max(fds, a.body.open_descriptors())
+        steps += 1
+        if done { break }
+    }
+    a.close()
+    (peak <= limit, peak, fds, steps)
+}
+
+priv fn et_big_log(path: str, executors: i64, tasks: i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    b.push_str(r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-big","Timestamp":100000,"User":"u"}"#)
+    b.push_byte('\n')
+    for x in 0..executors {
+        b.push_str("{\"Event\":\"SparkListenerExecutorAdded\",\"Timestamp\":100001,\"Executor ID\":\"${x + 1}\",\"Executor Info\":{\"Host\":\"h\",\"Total Cores\":1,\"Log Urls\":{},\"Attributes\":{},\"Resources\":{},\"Resource Profile Id\":0}}\n")
+    }
+    let info = "{\"Stage ID\":0,\"Stage Attempt ID\":0,\"Stage Name\":\"s\",\"Number of Tasks\":${tasks},\"RDD Info\":[],\"Parent IDs\":[],\"Details\":\"\",\"Accumulables\":[]}"
+    b.push_str("{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":101000,\"Stage Infos\":[${info}],\"Stage IDs\":[0]}\n")
+    b.push_str("{\"Event\":\"SparkListenerStageSubmitted\",\"Stage Info\":${info}}\n")
+    for i in 0..tasks {
+        let ti = "\"Task ID\":${i},\"Index\":${i},\"Attempt\":0,\"Partition ID\":${i},\"Launch Time\":101000,\"Executor ID\":\"1\",\"Host\":\"h\",\"Locality\":\"ANY\",\"Speculative\":false,\"Getting Result Time\":0"
+        b.push_str("{\"Event\":\"SparkListenerTaskStart\",\"Stage ID\":0,\"Stage Attempt ID\":0,\"Task Info\":{${ti},\"Finish Time\":0,\"Failed\":false,\"Killed\":false,\"Accumulables\":[]}}\n")
+        b.push_str("{\"Event\":\"SparkListenerTaskEnd\",\"Stage ID\":0,\"Stage Attempt ID\":0,\"Task Type\":\"ResultTask\",\"Task End Reason\":{\"Reason\":\"Success\"},\"Task Info\":{${ti},\"Finish Time\":${101_010 + i % 97},\"Failed\":false,\"Killed\":false,\"Accumulables\":[]},\"Task Metrics\":{\"Executor Deserialize Time\":1,\"Executor Deserialize CPU Time\":0,\"Executor Run Time\":${i % 97},\"Executor CPU Time\":0,\"Result Size\":0,\"JVM GC Time\":0,\"Result Serialization Time\":0,\"Memory Bytes Spilled\":0,\"Disk Bytes Spilled\":0}}\n")
+    }
+    b.push_str(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":300000}"#)
+    b.push_byte('\n')
+    std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move b))?
+}
+
+// Builds and loads 100,000 executors and a stage of 100,000 tasks: about a
+// minute on an Apple M2 under `nice`.
+@timeout(ms: 600_000)
+test "every answer kind keeps its working-set bound at 100,000 executors and 100,000 tasks" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("engine")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "events")
+        et_big_log(p, 100_000, 100_000)?
+        let r = et_load([p]) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let app = "/applications/app-big"
+        let targets: Vec<str> = ["/version", "/applications", app, "${app}/jobs", "${app}/stages", "${app}/stages?details=true",
+            "${app}/stages/0/0", "${app}/stages/0/0?details=true", "${app}/stages/0/0/taskList?length=100000",
+            "${app}/stages/0/0/taskList?length=100000&status=success", "${app}/stages/0/0/taskList?sortBy=-runtime&length=100000",
+            "${app}/stages/0/0/taskSummary", "${app}/stages?withSummaries=true", "${app}/stages?details=true&taskStatus=SUCCESS",
+            "${app}/executors", "${app}/allexecutors", "${app}/storage/rdd", "${app}/environment", "${app}/sql",
+            "${app}/allmiscellaneousprocess", "${app}/logs", "${app}/jobs/99", "${app}/stages/abc"]
+        let bad: Vec<str> = []
+        for target in targets {
+            for budget in [1u64, 65_536] {
+                // A budget of 1 on the big answers would take millions of steps; 1 byte runs on the small ones.
+                if budget == 1 && (target.contains("taskList") || target.contains("executors") || target.contains("details=true")
+                    || target.contains("withSummaries") || target.ends_with("/logs")) { continue }
+                let (ok, peak, fds, _) = et_measure(catalogue, target, budget)
+                let logs = target.ends_with("/logs")
+                if !ok || fds != (if logs { 1u64 } else { 0 }) { bad.push("${target} at ${budget}: ${peak} bytes, ${fds} descriptors") }
+            }
+        }
+        catalogue.close()
+        if !bad.is_empty() { dbg(bad[0].clone()) }
+        assert bad.is_empty()
+    }
+}
+
+test "answers read no input after load, except a /logs producer's reopen" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("engine")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "events")
+        std.sys.Fs.write(p, std.sys.Fs.read(ET_LOG)?)?
+        let r = et_load([p.clone()]) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let before: Vec<Vec<u8>> = []
+        for target in et_targets() {
+            let (_, body, _, _) = et_run(catalogue, target, 65_536)
+            before.push(body)
+        }
+        let removed = try std.sys.Fs.remove(p)
+        assert removed.is_ok()
+        let i: u64 = 0
+        for target in et_targets() {
+            let (_, body, _, failed) = et_run(catalogue, target, 65_536)
+            if target.ends_with("/logs") {
+                assert failed && body.is_empty()
+            } else {
+                assert body == before[i] && !failed
+            }
+            i += 1
+        }
+        catalogue.close()
+    }
+}
+
+test "no producer reads the signal watcher" {
+    provide { std.sys.Host } {
+        provide { std.sys.Signals.Test } {
+            // A pending signal on a watcher the producers never see stays pending.
+            let w = std.sys.Signals.open([std.sys.Signal.Int]) catch { _ => fail NotFound {} }
+            let loaded = try et_load([ET_LOG])
+            let r = match move loaded {
+                .Ok(x) => x,
+                .Err(_) => {
+                    close_watcher(.Some(w))
+                    assert false
+                    return
+                },
+            }
+            let LoadResult { catalogue, .. } = r
+            std.sys.Signals.Test.inject(std.sys.Signal.Int)
+            for target in et_targets() { let _ = et_run(catalogue, target, 64) }
+            let got = try std.sys.Signals.try_recv(w)
+            close_watcher(.Some(w))
+            catalogue.close()
+            assert got is .Ok(.Some(_))
+        }
+    }
+}
+
+test "the remaining answer kinds are Small: Spark texts, Jersey's 404, the 500 explanation, taskList by ID" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("engine")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "events")
+        let data = std.sys.Fs.read(ET_LOG)?
+        data.push_bytes(std.bytes.of_str("not json\n{\"Event\":\"SparkListenerLogStart\",\"Spark Version\":\"4.1.4\"}\n"))
+        std.sys.Fs.write(p, data)?
+        let r = et_load([p]) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let server = shs_answer(catalogue, et_request("${ET_APP}/jobs"))
+        let ok500 = server.kind is .ServerError { .. } && server.working_set == .Small
+        server.close()
+        catalogue.close()
+        assert ok500
+        let r2 = et_load([ET_LOG]) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue: c2, .. } = r2
+        for target in ["${ET_APP}/jobs/99", "${ET_APP}/stages/abc", "${ET_APP}/stages/7/0/taskList?sortBy=ID", "${ET_APP}/executors/driver/threads"] {
+            let a = shs_answer(c2, et_request(target))
+            let ws = a.working_set
+            a.close()
+            assert ws == .Small
+        }
+        c2.close()
+    }
+}

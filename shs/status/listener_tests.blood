@@ -1,7 +1,9 @@
 namespace bloodpipe
 
 // AppStatusListener in history mode (task T040; API-04, API-09; research R8,
-// R9, R20). Oracle: hand derivation from AppStatusListener.scala and
+// R9, R20). The stored-negated metrics of running tasks, read back as
+// abs(v + 1), are checked end to end by the fx1-*-abrupt-plain goldens, which
+// hold running tasks with heartbeat metrics. Oracle: hand derivation from AppStatusListener.scala and
 // ElementTrackingStore.scala at v4.1.4 (FsHistoryProvider replays with
 // ASYNC_TRACKING_ENABLED false, so triggers run at the write, and the final
 // flush runs after `stopped` is set), confirmed by the
@@ -70,5 +72,250 @@ test "job retention removes the oldest completed jobs at the write that passes t
         catalogue.close()
         // max(2 / 10, 3 - 2) = 1 job removed: the earliest completion, job 1.
         assert ids == [2, 0]
+    }
+}
+
+// ---------------------------------------------------------------- logs built here
+
+priv const LS_START: str = r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-1","Timestamp":100000,"User":"u"}"#
+priv const LS_APP: str = "/applications/app-1"
+
+priv fn ls_stage(sid: i64, n: i64) -> str {
+    "{\"Stage ID\":${sid},\"Stage Attempt ID\":0,\"Stage Name\":\"s\",\"Number of Tasks\":${n},\"RDD Info\":[],\"Parent IDs\":[],\"Details\":\"\",\"Accumulables\":[]}"
+}
+
+priv fn ls_stage_done(sid: i64, n: i64, sub: i64, done: i64) -> str {
+    "{\"Stage ID\":${sid},\"Stage Attempt ID\":0,\"Stage Name\":\"s\",\"Number of Tasks\":${n},\"RDD Info\":[],\"Parent IDs\":[],\"Details\":\"\",\"Submission Time\":${sub},\"Completion Time\":${done},\"Accumulables\":[]}"
+}
+
+priv fn ls_ti(tid: i64, launch: i64, finish: i64, getting: i64) -> str {
+    "{\"Task ID\":${tid},\"Index\":${tid},\"Attempt\":0,\"Partition ID\":${tid},\"Launch Time\":${launch},\"Executor ID\":\"driver\",\"Host\":\"h\",\"Locality\":\"ANY\",\"Speculative\":false,\"Getting Result Time\":${getting},\"Finish Time\":${finish},\"Failed\":false,\"Killed\":false,\"Accumulables\":[]}"
+}
+
+priv fn ls_task_start(sid: i64, tid: i64, launch: i64) -> str {
+    "{\"Event\":\"SparkListenerTaskStart\",\"Stage ID\":${sid},\"Stage Attempt ID\":0,\"Task Info\":${ls_ti(tid, launch, 0, 0)}}"
+}
+
+priv fn ls_task_end(sid: i64, tid: i64, launch: i64, finish: i64, getting: i64, run: i64, deser: i64, ser: i64) -> str {
+    "{\"Event\":\"SparkListenerTaskEnd\",\"Stage ID\":${sid},\"Stage Attempt ID\":0,\"Task Type\":\"ResultTask\",\"Task End Reason\":{\"Reason\":\"Success\"},\"Task Info\":${ls_ti(tid, launch, finish, getting)},\"Task Metrics\":{\"Executor Deserialize Time\":${deser},\"Executor Deserialize CPU Time\":0,\"Executor Run Time\":${run},\"Executor CPU Time\":0,\"Result Size\":0,\"JVM GC Time\":0,\"Result Serialization Time\":${ser},\"Memory Bytes Spilled\":0,\"Disk Bytes Spilled\":0}}"
+}
+
+/// Writes `lines` with the modification time `mtime_ms` (0 keeps the clock's).
+priv fn ls_write(dir: str, lines: [str], mtime_ms: i64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let p = std.path.join(dir, "events")
+    let b = std.bytes.Bytes.new()
+    for l in lines {
+        b.push_str(l)
+        b.push_byte('\n')
+    }
+    std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move b))?
+    if mtime_ms > 0 {
+        let at = std.sys.FileTime.At { value: std.time.Timestamp { ns: mtime_ms * 1_000_000 } }
+        std.sys.Fs.set_times(p, at, at)?
+    }
+    p
+}
+
+/// The bodies of `targets`, or empty when the load fails.
+priv fn ls_bodies(path: str, targets: [str]) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let r = try shs_load([path.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .None })
+    let .Ok(x) = r else { return [] }
+    let LoadResult { catalogue, .. } = x
+    let out: Vec<str> = []
+    for t in targets {
+        let .Ok(req) = decode_target(t) else { continue }
+        let a = shs_answer(catalogue, req)
+        let b = std.bytes.Bytes.new()
+        loop {
+            if a.body.fill(catalogue, mut b, 65_536) { break }
+        }
+        a.close()
+        out.push(std.text.from_utf8_lossy(b.view_of()))
+    }
+    catalogue.close()
+    out
+}
+
+priv fn ls_count(body: str, needle: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i + needle.len() <= body.len() {
+        if body[i..i + needle.len()] == needle { n += 1 }
+        i += 1
+    }
+    n
+}
+
+test "write points: a task end after its stage completed shows only if the task was live" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("listener")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        // Task 0 ends before completion. Task 1 has no start, so at
+        // completion the stage has no active task and leaves the live set;
+        // its late end is ignored.
+        let gone: Vec<str> = [LS_START,
+            "{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":101000,\"Stage Infos\":[${ls_stage(7, 2)}],\"Stage IDs\":[7]}",
+            "{\"Event\":\"SparkListenerStageSubmitted\",\"Stage Info\":${ls_stage(7, 2)}}",
+            ls_task_start(7, 0, 101000), ls_task_end(7, 0, 101000, 102000, 0, 500, 0, 0),
+            "{\"Event\":\"SparkListenerStageCompleted\",\"Stage Info\":${ls_stage_done(7, 2, 101000, 103000)}}",
+            ls_task_end(7, 1, 101000, 104000, 0, 500, 0, 0)]
+        let p = ls_write(t.path(), gone.view_of(), 0)?
+        let b1 = ls_bodies(p, ["${LS_APP}/stages/7/0"])
+        assert b1.len() == 1 && b1[0].contains("\"numCompleteTasks\" : 1,")
+        // Task 1 started before completion: the stage stays live until its
+        // end, which writes the stage again.
+        let live: Vec<str> = [LS_START,
+            "{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":101000,\"Stage Infos\":[${ls_stage(7, 2)}],\"Stage IDs\":[7]}",
+            "{\"Event\":\"SparkListenerStageSubmitted\",\"Stage Info\":${ls_stage(7, 2)}}",
+            ls_task_start(7, 0, 101000), ls_task_start(7, 1, 101000), ls_task_end(7, 0, 101000, 102000, 0, 500, 0, 0),
+            "{\"Event\":\"SparkListenerStageCompleted\",\"Stage Info\":${ls_stage_done(7, 2, 101000, 103000)}}",
+            ls_task_end(7, 1, 101000, 104000, 0, 500, 0, 0)]
+        let q = ls_write(t.path(), live.view_of(), 0)?
+        let b2 = ls_bodies(q, ["${LS_APP}/stages/7/0"])
+        assert b2.len() == 1 && b2[0].contains("\"numCompleteTasks\" : 2,")
+    }
+}
+
+test "peak executor metrics are stored by reference: the last peak shows" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("listener")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let ex = r#"{"Event":"SparkListenerExecutorAdded","Timestamp":100500,"Executor ID":"driver","Executor Info":{"Host":"h","Total Cores":1,"Log Urls":{},"Attributes":{},"Resources":{},"Resource Profile Id":0}}"#
+        let lines: Vec<str> = [LS_START, ex,
+            r#"{"Event":"SparkListenerStageExecutorMetrics","Executor ID":"driver","Stage ID":0,"Stage Attempt ID":0,"Executor Metrics":{"JVMHeapMemory":100}}"#,
+            r#"{"Event":"SparkListenerStageExecutorMetrics","Executor ID":"driver","Stage ID":0,"Stage Attempt ID":0,"Executor Metrics":{"JVMHeapMemory":250}}"#,
+            r#"{"Event":"SparkListenerStageExecutorMetrics","Executor ID":"driver","Stage ID":0,"Stage Attempt ID":0,"Executor Metrics":{"JVMHeapMemory":200}}"#]
+        let p = ls_write(t.path(), lines.view_of(), 0)?
+        let b = ls_bodies(p, ["${LS_APP}/allexecutors"])
+        assert b.len() == 1 && b[0].contains("\"JVMHeapMemory\" : 250,")
+    }
+}
+
+test "derived values: scheduler delay, getting-result time, and a running task's duration from mtime" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("listener")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        // Task 0: launch 101000, finish 102000 (duration 1000), result fetched
+        // from 101800: gettingResultTime 200; run 500, deserialize 100,
+        // serialize 50: schedulerDelay 1000 - 500 - 100 - 50 - 200 = 150.
+        // Task 1: running since 101500; "now" is the log's mtime, 300000.
+        let lines: Vec<str> = [LS_START,
+            "{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":101000,\"Stage Infos\":[${ls_stage(7, 2)}],\"Stage IDs\":[7]}",
+            "{\"Event\":\"SparkListenerStageSubmitted\",\"Stage Info\":${ls_stage(7, 2)}}",
+            ls_task_start(7, 0, 101000), ls_task_start(7, 1, 101500),
+            ls_task_end(7, 0, 101000, 102000, 101800, 500, 100, 50)]
+        let p = ls_write(t.path(), lines.view_of(), 300_000)?
+        let b = ls_bodies(p, ["${LS_APP}/stages/7/0/taskList?length=10"])
+        assert b.len() == 1
+        assert b[0].contains("\"schedulerDelay\" : 150,")
+        // The last member of TaskData: no comma follows it.
+        assert b[0].contains("\"gettingResultTime\" : 200\n")
+        assert b[0].contains("\"duration\" : 198500,")
+    }
+}
+
+test "retention at Spark's limits: 1,001 jobs and stages leave 901, removed by earliest completion" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("listener")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let lines: Vec<str> = [LS_START]
+        for j in 0i64..1_001 {
+            let at = 101_000 + j * 10
+            lines.push("{\"Event\":\"SparkListenerJobStart\",\"Job ID\":${j},\"Submission Time\":${at},\"Stage Infos\":[${ls_stage(j, 1)}],\"Stage IDs\":[${j}]}")
+            lines.push("{\"Event\":\"SparkListenerStageSubmitted\",\"Stage Info\":${ls_stage(j, 1)}}")
+            lines.push("{\"Event\":\"SparkListenerStageCompleted\",\"Stage Info\":${ls_stage_done(j, 1, at, at + 1)}}")
+            lines.push("{\"Event\":\"SparkListenerJobEnd\",\"Job ID\":${j},\"Completion Time\":${at + 2},\"Job Result\":{\"Result\":\"JobSucceeded\"}}")
+        }
+        let p = ls_write(t.path(), lines.view_of(), 0)?
+        let b = ls_bodies(p, ["${LS_APP}/jobs", "${LS_APP}/stages", "${LS_APP}/jobs/99", "${LS_APP}/jobs/100"])
+        assert b.len() == 4
+        // max(1,000 / 10, 1,001 - 1,000) = 100 removed: jobs and stages 0 to 99.
+        assert ls_count(b[0], "\"jobId\" :") == 901
+        assert ls_count(b[1], "\"stageId\" :") == 901
+        assert b[2] == "unknown job: 99"
+        assert b[3].contains("\"jobId\" : 100,")
+    }
+}
+
+test "retention at Spark's limits: 101 dead executors with a live driver are all kept; without one, 10 go" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("listener")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        // cleanupExecutors counts the store's executors less the active ones.
+        // The driver is active and not yet written (liveUpdate does nothing
+        // in replay): at the 101st removal the store holds 101 executors and
+        // one is active, so 100 are dead, not above the limit. Without it, 101
+        // are dead and max(100 / 10, 101 - 100) = 10 are removed.
+        let none = ls_dead_executors(t.path(), "none", false)?
+        let with_driver = ls_dead_executors(t.path(), "driver", true)?
+        assert none == 91
+        // The synthetic-retain-dead-executors golden: no executor removed.
+        assert with_driver == 101
+    }
+}
+
+priv fn ls_dead_executors(dir: str, name: str, driver: bool) -> u64 needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { std.sys.IoError } {
+    let sub = std.path.join(dir, name)
+    std.sys.Fs.create_dir(sub)?
+    {
+        let lines: Vec<str> = [LS_START]
+        if driver {
+            lines.push(r#"{"Event":"SparkListenerExecutorAdded","Timestamp":100001,"Executor ID":"driver","Executor Info":{"Host":"h","Total Cores":1,"Log Urls":{},"Attributes":{},"Resources":{},"Resource Profile Id":0}}"#)
+        }
+        for x in 1i64..102 {
+            lines.push("{\"Event\":\"SparkListenerExecutorAdded\",\"Timestamp\":${100_000 + x * 10},\"Executor ID\":\"${x}\",\"Executor Info\":{\"Host\":\"h\",\"Total Cores\":1,\"Log Urls\":{},\"Attributes\":{},\"Resources\":{},\"Resource Profile Id\":0}}")
+            lines.push("{\"Event\":\"SparkListenerExecutorRemoved\",\"Timestamp\":${100_005 + x * 10},\"Executor ID\":\"${x}\",\"Removed Reason\":\"r\"}")
+        }
+        let p = ls_write(sub, lines.view_of(), 0)?
+        let b = ls_bodies(p, ["${LS_APP}/allexecutors"])
+        if b.len() != 1 { return 0 }
+        ls_count(b[0], "\"isActive\" : false")
+    }
+}
+
+// About 30 s on an Apple M2 under `nice`.
+@timeout(ms: 180_000)
+test "retention at Spark's limits: 100,001 tasks in one stage leave 90,001, from task 10,000" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("listener")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "events")
+        let b = std.bytes.Bytes.new()
+        b.push_str(LS_START)
+        b.push_byte('\n')
+        b.push_str("{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":101000,\"Stage Infos\":[${ls_stage(0, 100_001)}],\"Stage IDs\":[0]}\n")
+        b.push_str("{\"Event\":\"SparkListenerStageSubmitted\",\"Stage Info\":${ls_stage(0, 100_001)}}\n")
+        for i in 0i64..100_001 {
+            b.push_str(ls_task_start(0, i, 101_000 + i))
+            b.push_byte('\n')
+            b.push_str(ls_task_end(0, i, 101_000 + i, 101_010 + i, 0, 5, 0, 0))
+            b.push_byte('\n')
+        }
+        std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move b))?
+        let r = ls_bodies(p, ["${LS_APP}/stages/0/0/taskList?length=1", "${LS_APP}/stages/0/0/taskList?length=100000"])
+        assert r.len() == 2
+        assert r[0].contains("\"taskId\" : 10000,")
+        assert ls_count(r[1], "\"taskId\" :") == 90_001
+    }
+}
+
+test "max_executors and max_resident_text_bytes lowered give RESOURCE_LIMIT; a stage total above 2^63 - 1 overflows" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("listener")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let ex = r#"{"Event":"SparkListenerExecutorAdded","Timestamp":100500,"Executor ID":"e1","Executor Info":{"Host":"h","Total Cores":1,"Log Urls":{},"Attributes":{},"Resources":{},"Resource Profile Id":0}}"#
+        let misc = r#"{"Event":"org.apache.spark.scheduler.SparkListenerMiscellaneousProcessAdded","time":100600,"processId":"a-process-id-of-forty-bytes-exactly-0001","info":{"hostPort":"h:1","cores":1,"logUrlInfo":{}}}"#
+        let p = ls_write(t.path(), [LS_START, ex, misc], 0)?
+        assert ls_code(p, ShsLimits.defaults()).is_none()
+        assert ls_code(p, ShsLimits { max_executors: 0, ..ShsLimits.defaults() }) == .Some(.ResourceLimit)
+        assert ls_code(p, ShsLimits { max_resident_text_bytes: 39, ..ShsLimits.defaults() }) == .Some(.ResourceLimit)
+        let big = 5_000_000_000_000_000_000i64
+        let lines: Vec<str> = [LS_START,
+            "{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":101000,\"Stage Infos\":[${ls_stage(7, 2)}],\"Stage IDs\":[7]}",
+            "{\"Event\":\"SparkListenerStageSubmitted\",\"Stage Info\":${ls_stage(7, 2)}}",
+            ls_task_start(7, 0, 101000), ls_task_end(7, 0, 101000, 102000, 0, big, 0, 0),
+            ls_task_start(7, 1, 101000), ls_task_end(7, 1, 101000, 102000, 0, big, 0, 0)]
+        let q = ls_write(t.path(), lines.view_of(), 0)?
+        assert ls_code(q, ShsLimits.defaults()) == .Some(.ArithmeticOverflow)
     }
 }

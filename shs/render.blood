@@ -181,19 +181,44 @@ pub fn gen_next(mut g: Gen, cat: Catalogue, at: AttemptRef, flags: RenderFlags, 
     } else if g.kind == GEN_LISTED {
         let s = cat.store(at)?
         let list = rd_list(s, g.list)
-        let real = if !g.pos.is_empty() { g.pos[k].to_u64() } else if g.reverse { g.start + g.end - 1 - k } else { k }
-        if real >= list.len() { fail StoreError.Io }
-        out.push(Frame.rec(list[real].rec))
+        let k2 = k
+        loop {
+            let real = if !g.pos.is_empty() { g.pos[k2].to_u64() } else if g.reverse { g.start + g.end - 1 - k2 } else { k2 }
+            if real >= list.len() { fail StoreError.Io }
+            if gen_keeps(g, list[real]) {
+                out.push(Frame.rec(list[real].rec))
+                return true
+            }
+            if g.i >= g.end { return false }
+            k2 = g.i
+            g.i += 1
+        }
     } else if g.kind == GEN_TASKS || g.kind == GEN_TASK_MAP {
         let s = cat.store(at)?
         let entries = s.tasks.stage(g.stage)
-        let p = g.pos[k].to_u64()
-        if p >= entries.len() { fail StoreError.Io }
-        let e = entries[p]
-        if g.kind == GEN_TASK_MAP {
-            out.push(Frame.mem(rd_key_toks(std.bytes.of_str("${e.task_id}").view_of())))
+        let order = s.tasks.map_order(g.stage)
+        let buf = std.bytes.Bytes.new()
+        let k2 = k
+        loop {
+            if g.seen >= g.skip && g.seen - g.skip >= g.take { return false }
+            let p = if !g.pos.is_empty() { g.pos[k2].to_u64() } else if g.filter == GF_MAP_ORDER { order[k2].to_u64() } else { k2 }
+            if p >= entries.len() { fail StoreError.Io }
+            let e = entries[p]
+            let keep = if g.filter == GF_TASK_STATUS { task_status_matches(task_header(cat, e.rec, mut buf)?.status, g.statuses.view_of()) } else { true }
+            if keep {
+                g.seen += 1
+                if g.seen > g.skip {
+                    if g.kind == GEN_TASK_MAP {
+                        out.push(Frame.mem(rd_key_toks(std.bytes.of_str("${e.task_id}").view_of())))
+                    }
+                    rd_task_frames(cat, s, e, mut buf, mut out)?
+                    return true
+                }
+            }
+            if g.i >= g.end { return false }
+            k2 = g.i
+            g.i += 1
         }
-        out.push(Frame.rec_with_header(e.rec))
     } else if g.kind == GEN_EXEC_SUMMARIES {
         let s = cat.store(at)?
         let list = s.exec_summaries(g.stage)
@@ -203,6 +228,29 @@ pub fn gen_next(mut g: Gen, cat: Catalogue, at: AttemptRef, flags: RenderFlags, 
     } else {
         fail StoreError.Io
     }
+    true
+}
+
+/// One task's TaskData: tokens from its head, the stored tail, then tokens
+/// from its head again (shs/status/live.blood `LiveTask.record`).
+priv fn rd_task_frames(cat: Catalogue, s: AttemptStore, e: TaskIndexEntry, mut buf: std.bytes.Bytes, mut out: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
+    let h = task_header(cat, e.rec, mut buf)?
+    let head_len = 4 + tk_read_u32(buf.view_of(), 0).to_u64()
+    let exec = s.dict.get(h.exec)
+    out.push(Frame.mem(task_head_toks(h, e.task_id, exec.clone(), s.dict.get(h.host)).into_vec()))
+    out.push(Frame.rec(RecordRef { offset: e.rec.offset + head_len, length: (e.rec.length.to_u64() - head_len).to_u32() }))
+    let tail = task_tail_toks(h, exec) catch { _ => fail StoreError.Io }
+    out.push(Frame.mem(tail.into_vec()))
+}
+
+/// Whether a walking generator keeps a list entry.
+priv fn gen_keeps(g: Gen, e: Ordered) -> bool {
+    if g.filter == GF_FLAG { return g.statuses.is_empty() || g.statuses.contains(e.flag) }
+    if g.filter == GF_EXEC_ACTIVE || g.filter == GF_EXEC_ANY {
+        if e.key.t.view_of() == std.bytes.of_str("fallback").view_of() { return false }
+        return g.filter == GF_EXEC_ANY || e.flag == 1
+    }
+    if g.filter == GF_RDD_CACHED { return e.m1 > 0 }
     true
 }
 

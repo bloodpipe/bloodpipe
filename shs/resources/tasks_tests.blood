@@ -9,7 +9,32 @@ priv fn tt_header(status: u8, has: bool, launch: i64, duration: i64, fetch: i64,
     let m: Vec<i64> = []
     for _ in 0..TM_COUNT { m.push(if has { 0 } else { -1 }) }
     m[TM_EXECUTOR_RUN_TIME] = run
-    TaskHeader { status, has_metrics: has, launch, duration, fetch, m }
+    TaskHeader { status, has_metrics: has, speculative: false, locality: 0, index: 0, attempt: 0, partition: 0, launch,
+        duration, fetch, scheduler_delay: 0, getting_result: 0, exec: 0, host: 0, m }
+}
+
+test "the compact task head round-trips every value, extremes and negatives included" {
+    let h = tt_header(TS_KILLED, true, -1, 9_223_372_036_854_775_807, 1_798_569_272_368, -9_223_372_036_854_775_807)
+    h.speculative = true
+    h.locality = 4
+    h.index = 2_147_483_647
+    h.partition = -1
+    h.scheduler_delay = 63
+    h.getting_result = 64
+    h.exec = 0
+    h.host = 100_000
+    h.m[0] = -9_223_372_036_854_775_807 - 1
+    h.m[1] = 127
+    let b = std.bytes.Bytes.new()
+    h.encode(mut b)
+    let n = tk_read_u32(b.view_of(), 0).to_u64()
+    assert 4 + n == b.len() && n <= TASK_HEAD_MAX
+    assert TaskHeader.decode(b.view_of()[4..b.len()]) == h
+    // Zeros take one byte each: a head of small values stays small.
+    let z = tt_header(TS_SUCCESS, true, 0, 0, -1, 0)
+    let c = std.bytes.Bytes.new()
+    z.encode(mut c)
+    assert c.len() == 4 + 3 + 11 + TM_COUNT
 }
 
 priv fn tt_v(h: TaskHeader, source: u8, now: i64) -> i64 {
@@ -169,5 +194,132 @@ test "a 100,000-task stage: orders, quantiles and bounded steps" {
         // The whole list's streaming is tests/api/test_streams.py's (a
         // 100,000-task log through a pipe).
         catalogue.close()
+    }
+}
+
+// ---------------------------------------------------------------- orders, filters and the sample
+
+priv const TK_START: str = r#"{"Event":"SparkListenerApplicationStart","App Name":"t","App ID":"app-t","Timestamp":100000,"User":"u"}"#
+
+priv fn tk_info(tid: i64, launch: i64, finish: i64, killed: bool) -> str {
+    "{\"Task ID\":${tid},\"Index\":${tid},\"Attempt\":0,\"Partition ID\":${tid},\"Launch Time\":${launch},\"Executor ID\":\"1\",\"Host\":\"h\",\"Locality\":\"ANY\",\"Speculative\":false,\"Getting Result Time\":0,\"Finish Time\":${finish},\"Failed\":false,\"Killed\":${killed},\"Accumulables\":[]}"
+}
+
+/// A task start and end. `run` < 0 gives no Task Metrics; `killed` a TaskKilled reason.
+priv fn tk_task(tid: i64, duration: i64, run: i64, killed: bool) -> Vec<str> {
+    let start = "{\"Event\":\"SparkListenerTaskStart\",\"Stage ID\":3,\"Stage Attempt ID\":0,\"Task Info\":${tk_info(tid, 101_000, 0, false)}}"
+    let reason = if killed { "{\"Reason\":\"TaskKilled\",\"Kill Reason\":\"k\",\"Accumulator Updates\":[]}" } else { "{\"Reason\":\"Success\"}" }
+    let metrics = if run < 0 { "" } else { ",\"Task Metrics\":{\"Executor Deserialize Time\":0,\"Executor Deserialize CPU Time\":0,\"Executor Run Time\":${run},\"Executor CPU Time\":0,\"Result Size\":0,\"JVM GC Time\":0,\"Result Serialization Time\":0,\"Memory Bytes Spilled\":0,\"Disk Bytes Spilled\":0}" }
+    let end = "{\"Event\":\"SparkListenerTaskEnd\",\"Stage ID\":3,\"Stage Attempt ID\":0,\"Task Type\":\"ResultTask\",\"Task End Reason\":${reason},\"Task Info\":${tk_info(tid, 101_000, 101_000 + duration, killed)}${metrics}}"
+    [start, end]
+}
+
+priv fn tk_bodies(tasks: [Vec<str>], extra: [str], targets: [str]) -> Vec<(u16, str)> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { std.sys.IoError } {
+    let t = std.r#test.TempDir.with_prefix("tasks")?
+    defer std.r#test.TempDir.close_quiet(move t)
+    let p = std.path.join(t.path(), "events")
+    let b = std.bytes.Bytes.new()
+    let info = r#"{"Stage ID":3,"Stage Attempt ID":0,"Stage Name":"s","Number of Tasks":4,"RDD Info":[],"Parent IDs":[],"Details":"","Accumulables":[]}"#
+    for l in [TK_START, "{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":101000,\"Stage Infos\":[${info}],\"Stage IDs\":[3]}",
+        "{\"Event\":\"SparkListenerStageSubmitted\",\"Stage Info\":${info}}"] {
+        b.push_str(l)
+        b.push_byte('\n')
+    }
+    for task in tasks {
+        for l in task {
+            b.push_str(l)
+            b.push_byte('\n')
+        }
+    }
+    for l in extra {
+        b.push_str(l)
+        b.push_byte('\n')
+    }
+    std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move b))?
+    let r = try shs_load([p], LoadOptions { limits: ShsLimits.defaults(), watcher: .None })
+    let .Ok(x) = r else { return [] }
+    let LoadResult { catalogue, .. } = x
+    let out: Vec<(u16, str)> = []
+    for target in targets {
+        let .Ok(req) = decode_target(target) else { continue }
+        let a = shs_answer(catalogue, req)
+        let s = a.status
+        let body = std.bytes.Bytes.new()
+        loop {
+            if a.body.fill(catalogue, mut body, 65_536) { break }
+        }
+        a.close()
+        out.push((s, std.text.from_utf8_lossy(body.view_of())))
+    }
+    catalogue.close()
+    out
+}
+
+/// The task IDs of a taskList body, in order.
+priv fn tk_ids(body: str) -> Vec<i64> {
+    let out: Vec<i64> = []
+    let needle = "\"taskId\" : "
+    let i: u64 = 0
+    while i + needle.len() <= body.len() {
+        if body[i..i + needle.len()] == needle {
+            let j = i + needle.len()
+            let v: i64 = 0
+            while j < body.len() && body.byte(j) >= '0' && body.byte(j) <= '9' {
+                v = v * 10 + (body.byte(j) - '0').to_i64()
+                j += 1
+            }
+            out.push(v)
+            i = j
+        } else {
+            i += 1
+        }
+    }
+    out
+}
+
+test "taskList orders: task ID, run time ascending and descending with task-ID ties" {
+    provide { std.sys.Host } {
+        // Run times 5, 3, 5, 3: ties broken by task ID, reversed with the order.
+        let tasks: Vec<Vec<str>> = [tk_task(0, 10, 5, false), tk_task(1, 10, 3, false), tk_task(2, 10, 5, false), tk_task(3, 10, 3, false)]
+        let app = "/applications/app-t/stages/3/0/taskList"
+        let b = tk_bodies(tasks.view_of(), [], ["${app}?length=10", "${app}?sortBy=runtime&length=10", "${app}?sortBy=-runtime&length=10"])?
+        assert b.len() == 3
+        assert tk_ids(b[0].1) == [0, 1, 2, 3]
+        assert tk_ids(b[1].1) == [1, 3, 0, 2]
+        assert tk_ids(b[2].1) == [2, 0, 3, 1]
+    }
+}
+
+test "status filters apply before offset and length" {
+    provide { std.sys.Host } {
+        let tasks: Vec<Vec<str>> = [tk_task(0, 10, 5, false), tk_task(1, 10, 5, true), tk_task(2, 10, 5, true), tk_task(3, 10, 5, true)]
+        let app = "/applications/app-t/stages/3/0/taskList"
+        let b = tk_bodies(tasks.view_of(), [], ["${app}?status=killed&offset=1&length=1", "${app}?status=success&offset=1&length=5"])?
+        assert b.len() == 2
+        assert tk_ids(b[0].1) == [2]
+        assert tk_ids(b[1].1).is_empty()
+    }
+}
+
+test "taskSummary: n counts tasks with a non-negative run time; durations include unsuccessful tasks" {
+    provide { std.sys.Host } {
+        // Two successes (run 10 and 20, durations 100 and 200) and a killed
+        // task with metrics (duration 50): its metrics are stored negated, so
+        // n = 2 and the quantile 1.0 index is 1, while the duration index
+        // holds all three durations: 50, 100, 200.
+        let tasks: Vec<Vec<str>> = [tk_task(0, 100, 10, false), tk_task(1, 200, 20, false), tk_task(2, 50, 30, true)]
+        let b = tk_bodies(tasks.view_of(), [], ["/applications/app-t/stages/3/0/taskSummary?quantiles=1.0"])?
+        assert b.len() == 1 && b[0].0 == 200
+        assert b[0].1.contains("\"executorRunTime\" : [ 20.0 ]")
+        assert b[0].1.contains("\"duration\" : [ 100.0 ]")
+    }
+}
+
+test "taskSummary with no task that reported metrics is a 404 naming the stage attempt" {
+    provide { std.sys.Host } {
+        let running = "{\"Event\":\"SparkListenerTaskStart\",\"Stage ID\":3,\"Stage Attempt ID\":0,\"Task Info\":${tk_info(0, 101_000, 0, false)}}"
+        let b = tk_bodies([], [running], ["/applications/app-t/stages/3/0/taskSummary"])?
+        assert b.len() == 1
+        assert b[0].0 == 404 && b[0].1 == "No tasks reported metrics for 3 / 0 yet."
     }
 }

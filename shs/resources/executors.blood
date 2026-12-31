@@ -18,18 +18,10 @@ pub fn driver_overrides(s: AttemptStore, duration: i64, gc: i64, had_peak: bool)
 /// (AppStatusStore.executorList(true)), without the fallback block manager.
 pub fn executors_answer(cat: Catalogue, at: AttemptRef, active_only: bool) -> Answer needs { std.sys.Fs } {
     let s = cat.store(at) catch { e => return Answer.store_failed(e) }
-    let pos: Vec<u32> = []
-    let n = s.executors.len()
-    for k in 0..n {
-        let i = if active_only { n - 1 - k } else { k }
-        let e = s.executors[i]
-        if active_only && e.flag != 1 { continue }
-        if e.key.t.view_of() == std.bytes.of_str("fallback").view_of() { continue }
-        pos.push(i.to_u32())
-    }
+    let filter = if active_only { GF_EXEC_ACTIVE } else { GF_EXEC_ANY }
     let frames: Vec<Frame> = []
     frames.push(Frame.mem(tk_open_array()))
-    frames.push(Frame.gen(Gen.of_positions(LIST_EXECUTORS, pos)))
+    frames.push(Frame.gen(Gen.walk(LIST_EXECUTORS, s.executors.len(), active_only, filter, [])))
     frames.push(Frame.mem(tk_close_array()))
     Answer.resource(Producer.frames(frames, RenderFlags.none(), at), .Small)
 }

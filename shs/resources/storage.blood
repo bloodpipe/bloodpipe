@@ -5,13 +5,9 @@ namespace bloodpipe
 
 pub fn rdds_answer(cat: Catalogue, at: AttemptRef) -> Answer needs { std.sys.Fs } {
     let s = cat.store(at) catch { e => return Answer.store_failed(e) }
-    let pos: Vec<u32> = []
-    for i in 0..s.rdds.len() {
-        if s.rdds[i].m1 > 0 { pos.push(i.to_u32()) }
-    }
     let frames: Vec<Frame> = []
     frames.push(Frame.mem(tk_open_array()))
-    frames.push(Frame.gen(Gen.of_positions(LIST_RDDS, pos)))
+    frames.push(Frame.gen(Gen.walk(LIST_RDDS, s.rdds.len(), false, GF_RDD_CACHED, [])))
     frames.push(Frame.mem(tk_close_array()))
     Answer.resource(Producer.frames(frames, RenderFlags.none(), at), .Small)
 }

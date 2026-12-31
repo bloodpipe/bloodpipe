@@ -301,6 +301,17 @@
 >   mixed into the headline comparison. The call is drafted for the owner's
 >   approval before anything is posted.
 
+> **Accepted change, 31 December 2026, later still (owner decision on `api`
+> memory, recorded before the measurements it governs):**
+>
+> * **`api` memory budget:** at any one ceiling of section 13 or ADR 0009, at
+>   its real value, `bloodpipe api`'s peak memory footprint is at most
+>   1.5 GiB on the macOS reference host. The figure is the process's physical
+>   footprint, which counts compressed memory, not resident set size alone.
+> * A ceiling that breaks the budget is fixed or lowered; the budget is never
+>   raised to fit a measurement. The check is untimed and is not a published
+>   performance figure.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

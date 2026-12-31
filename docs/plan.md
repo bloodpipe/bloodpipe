@@ -30,7 +30,7 @@ verified it and committed it.
 | U2 | Log availability survey from public vendor docs: how to obtain a Spark event log on Databricks (classic, serverless, SQL), EMR, Dataproc, Glue, Synapse, Fabric and Kubernetes. | K1. | done |
 | S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). (specified; implementing on branch `002-rolling`) | S001. | running |
 | S003 | Slice 003 (M2): findings and comparison (T15 to T18). (done: 68 of 68 tasks, merged in PR #2) | S001. | done |
-| S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | running |
+| S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003, 001b and 001c merged; the History Server comparison (T061) runs last on an idle machine. | running |
 | S007 | Slice 007: capacity (core-time, idle share, peak concurrent cores, tasks per core, tiny tasks). | S004. | todo |
 | S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |
 | S009 | Slice 009: stage matching in `diff` with keyed plan hashes, evidence and confidence. | S003, S008. | todo |

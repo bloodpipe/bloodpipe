@@ -1,6 +1,6 @@
 # Slice 002 quickstart run
 
-Task T077: `specs/002-rolling-and-compressed/quickstart.md`, run end to end on macOS arm64 (Apple M2), Blood 0.0.26, Python 3.15.3, branch `002-rolling`, 31 December 2026. The steps that need `api` (phase 5, after slice 001b merges) are recorded as pending, and this record is completed when they run.
+Task T077: `specs/002-rolling-and-compressed/quickstart.md`, run end to end on macOS arm64 (Apple M2), Blood 0.0.26, Python 3.15.3, branch `002-rolling`, 31 December 2026. The `api` steps ran after phase 5 (commit `cbaa728`, with 001b merged); the full goldens comparison over every `fx1-*` input runs in CI, as the standing rule for long runs requires, and this record is completed with its result.
 
 ## Build and run the suites
 
@@ -16,11 +16,11 @@ Task T077: `specs/002-rolling-and-compressed/quickstart.md`, run end to end on m
 | --- | --- | --- |
 | `./bloodpipe analyse fixtures/spark/4.1.4/zstd-rolling/events/eventlog_v2_local-1798569004930` | `Source: spark, Spark version 4.1.4, 7 segments` and status `complete`. | As expected: `Coverage: complete, 4178 records, 290 ignored, 0 invalid, 0 unknown`, then `Source: spark, Spark version 4.1.4, 7 segments`; exit 0. |
 | `./bloodpipe analyse --json fixtures/spark/4.1.4/abrupt-zstd/events/local-1798569592996.zstd.inprogress` | `partial` (exit 4) with `TRUNCATED_STREAM` at segment 1 and `IN_PROGRESS_INPUT`. | As expected: `partial`, exit 4, `TRUNCATED_STREAM` at segment 1 and `IN_PROGRESS_INPUT`, with the other warnings an abrupt end gives (`TRUNCATED_RECORD` at segment 1, line 739; `MISSING_APPLICATION_END`; `UNMATCHED_TASK_START`; `UNRESOLVED_JOB`; `UNRESOLVED_STAGE`). |
-| `./bloodpipe api fixtures/spark/4.1.4/zstd-rolling/events/eventlog_v2_local-1798569004930 /applications` | The History Server's body for `/applications`. | Pending (phase 5): this build prints `bloodpipe: 'api' is not available in this build.` and exits 2. |
+| `./bloodpipe api fixtures/spark/4.1.4/zstd-rolling/events/eventlog_v2_local-1798569004930 /applications` | The History Server's body for `/applications`, equal to the golden after N1 and N6. | As expected: exit 0, and equal to `goldens/shs-4.1.4/fx1-4.1.4-zstd-rolling`'s `/applications` after N1 and N6 exactly, the normalisations the golden lists for that response (eval/parity/diff.py's comparison). |
 
 ## Check against the History Server goldens
 
-Pending (phase 5): `goldens/check.py --cmd 'bloodpipe api {log} {endpoint}'` needs `api`.
+`goldens/check.py --cmd 'bloodpipe api {log} {endpoint}' 'fx1-*'`: runs in CI. A local run was stopped after 8 inputs (every Spark 3.5.10 capture before `zstd-rolling`: plain, Zstandard, LZ4, Snappy, LZF and the three abrupt ones), with 21,600 responses, 0 differing. The same command on the `set-*` goldens: 1,197 responses (FX2 with an index repeated before its compacted file), 0 differing; of the 14 inputs the History Server does not list, `api` refuses 10 with a named cause and lists nothing for the 4 that SHS-09 answers as the History Server does.
 
 ## Check AC-04
 

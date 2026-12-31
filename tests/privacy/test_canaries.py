@@ -9,7 +9,8 @@ Failure Reason, Kill Reason, a stack trace, an SQL description, an executor
 host name, ZIP member names, and the file name. Slice 002 (task T036; spec
 PRV-04): also segment file names, set directory names, status file names
 and ZIP folder and member names of a rolling set, in complete, partial and
-refused runs. Runs text and JSON modes,
+refused runs; and (task T068) `api`'s stderr for every refusal of
+tests/api/test_sets.py. Runs text and JSON modes,
 successful and failing, for `analyse` and for `diff` (slice 003 PRV-04, with
 a second canary in the candidate, complete, inconclusive and error), and asserts that no canary and no control byte other
 than LF appears on stdout or stderr, and that text output is printable ASCII
@@ -167,8 +168,64 @@ def main():
                 clean("%s, %s, %s" % (label, mode, canary_label), data, suite, mode == "text" or canary_label == "stderr")
                 suite.check("%s, %s, %s: no second canary" % (label, mode, canary_label), CANARY_B.encode() not in data, data[:300])
             suite.check("%s, %s: some output" % (label, mode), run.out or run.err, run)
+    api_refusals(suite, out, rolling, tag)
     shutil.rmtree(out, ignore_errors=True)
     return suite.finish()
+
+
+def api_refusals(suite, out, rolling, tag):
+    """Slice 002 (task T068; spec PRV-04, SHS-05 to SHS-08): `api`'s stderr for
+    every refusal of tests/api/test_sets.py holds no canary and no control
+    byte, with the canary and terminal controls planted in file, directory,
+    segment and part names. stdout is empty on a refusal. (A successful
+    `api` answer is the History Server's own body, which carries input values
+    by design, so only refusals are checked.)"""
+    import gzip
+    vectors = os.path.join(harness.ROOT, "oracle", "vectors")
+    sets = os.path.join(out, "api")
+    os.makedirs(sets)
+
+    def copy_set(name, keep):
+        d = os.path.join(sets, name)
+        os.makedirs(d)
+        for fname in os.listdir(rolling):
+            if keep(fname):
+                shutil.copy(os.path.join(rolling, fname), os.path.join(d, fname))
+        return d
+
+    no_status = copy_set("eventlog_v2_nostatus" + tag, lambda n: not n.startswith("appstatus_"))
+    two_status = copy_set("eventlog_v2_twostatus" + tag, lambda n: True)
+    open(os.path.join(two_status, "appstatus_second" + tag), "wb").close()
+    no_events = copy_set("eventlog_v2_noevents" + tag, lambda n: n.startswith("appstatus_"))
+    linked = copy_set("eventlog_v2_linked" + tag, lambda n: True)
+    os.symlink(os.path.join(linked, sorted(os.listdir(linked))[0]), os.path.join(linked, "events_9_" + tag))
+    gz = os.path.join(sets, "log" + tag + ".gz")
+    with open(gz, "wb") as f:
+        f.write(gzip.compress(events(), mtime=0))
+    damaged = os.path.join(sets, "damaged" + tag + ".zstd")
+    shutil.copy(os.path.join(vectors, "zstd-corrupt-early", "events.zstd"), damaged)
+    dbc_src = os.path.join(vectors, "dbc-rollover", "logs")
+    dbc = os.path.join(sets, "dbc" + tag)
+    os.makedirs(dbc)
+    for fname in os.listdir(dbc_src):
+        shutil.copy(os.path.join(dbc_src, fname), os.path.join(dbc, fname.replace("eventlog", "eventlog" + tag)))
+    cases = [
+        ("api, rolling set with a gap", rolling),
+        ("api, no status file", no_status),
+        ("api, two status files", two_status),
+        ("api, no event file", no_events),
+        ("api, symbolic link in a set", linked),
+        ("api, gzip", gz),
+        ("api, damaged Zstandard", damaged),
+        ("api, Databricks rollover set", dbc),
+        ("api, missing path", os.path.join(sets, "missing" + tag)),
+    ]
+    for label, path in cases:
+        for endpoint in ("/applications", "/applications/" + CANARY + "/logs"):
+            run = harness.run(["api", path, endpoint])
+            clean("%s %s, stderr" % (label, endpoint.split("/")[-1]), run.err, suite, True)
+            suite.check("%s %s: refused with nothing on stdout" % (label, endpoint.split("/")[-1]),
+                        run.code in (3, 6) and run.out == b"" and run.err.startswith(b"bloodpipe: "), run)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ This guide proves slice 001 end to end once it is implemented. Expected values c
 You need the following on Apple Silicon macOS 15 or later, or Linux x86-64 with glibc 2.34 or later:
 
 - Blood 0.0.26 under `~/.blood` (ADR 0001), with `~/.blood/bin` on `PATH` and `BLOOD_TOOLCHAIN_AUTO=0`.
-- Python 3.9 or later, for the oracle and the end-to-end harness. The oracle alone runs on 3.8, but the pinned `jsonschema` dependencies of `tests/setup.sh` need 3.9.
+- Python for the oracle and the end-to-end harness: 3.9 or later on Linux, 3.10 or later on macOS. The oracle alone runs on 3.8, but the pinned `jsonschema` dependencies of `tests/setup.sh` need 3.9, and on macOS the `pty` module of 3.9 never returns, so `tests/determinism/run.sh` hangs. The `python3` that Apple's Command Line Tools install is 3.9, so on macOS put a newer one first on `PATH`.
 - For schema validation only: `jsonschema` installed by the opt-in setup script, which is the only step that uses the network.
 
 ```sh

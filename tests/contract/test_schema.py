@@ -29,6 +29,8 @@ import check  # noqa: E402
 from test_vectors import US1_VECTORS  # noqa: E402
 from test_damaged import DAMAGED  # noqa: E402
 from test_zip import ACCEPTED, REFUSED  # noqa: E402
+from test_rolling import ROLLING  # noqa: E402
+from test_codecs import CODEC_VECTORS  # noqa: E402
 
 # Slice 002 publishes 1.1 (002 spec SRC-03); 1.0 stays unchanged beside it.
 SCHEMA = os.path.join(harness.ROOT, "schema", "report-1.1.schema.json")
@@ -75,7 +77,8 @@ def main():
         errors = sorted(validator.iter_errors(doc), key=str)
         suite.check(label, not errors, errors[0].message[:300] if errors else "")
 
-    names = US1_VECTORS + DAMAGED + ACCEPTED + REFUSED
+    # Slice 002 (task T036): every rolling, ZIP-set and codec vector too.
+    names = US1_VECTORS + DAMAGED + ACCEPTED + REFUSED + [n for n in ROLLING + CODEC_VECTORS if n not in REFUSED + DAMAGED]
     triggered = set()
     for name in names:
         path = check.input_path(harness.vector_spec(name), os.path.join(harness.VECTORS, name))

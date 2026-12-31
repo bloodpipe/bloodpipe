@@ -1,0 +1,138 @@
+namespace bloodpipe
+
+// Databricks rollover sets (task T058; spec VEN-04, VEN-05, RL-06; research
+// R11). A directory or ZIP folder with no Spark v2 name is a rollover set
+// when at least one visible regular file begins with a valid
+// `DBCEventLoggingListenerMetadata` record. Each file's first line (within
+// the 16 MiB line ceiling, through its codec) is read and projected with the
+// approved keys only (N12); parts are ordered by `Rollover Number` alone,
+// never by name or time. The layer carries no other event semantics.
+
+/// What a file's first line says about its place in a rollover set.
+@derive(Copy, Eq, std.Show)
+pub enum FirstRecord {
+    /// A valid metadata record.
+    Part { number: u64, context: i64 }
+    /// An event record without valid metadata, or a first line that is
+    /// missing, oversized or not a JSON object: order is unknowable.
+    Ambiguous
+    /// A JSON object with no `Event` string: not part of the log.
+    Other
+}
+
+/// N12: projects only the metadata's approved keys from one line.
+pub fn rollover_first_record(line: [u8], limits: Limits) -> FirstRecord {
+    if is_blank_line(line) || line.len() > limits.max_line_bytes { return .Ambiguous }
+    let pr = Projector.new(limits)
+    let projected = try pr.project(line)
+    match projected {
+        .Ok(p) => {
+            if p.kind is .DbcMetadata {
+                return .Part { number: p.rollover ?? 0, context: p.context_id ?? 0 }
+            }
+            .Ambiguous
+        },
+        .Err(ProjectError { issue }) => {
+            match issue {
+                .MissingEvent | .WrongType { key: .Event } | .DuplicateKey { key: .Event } => .Other,
+                _ => .Ambiguous,
+            }
+        },
+    }
+}
+
+/// Collects a decoded stream's first line: at most the line ceiling plus
+/// one byte, without its LF or CR; a byte order mark at its start is removed.
+pub struct FirstLine {
+    priv max: u64
+    pub bytes: Vec<u8> = []
+    pub done: bool = false
+    pub over: bool = false
+}
+
+pub fn FirstLine.new(max: u64) -> FirstLine { FirstLine { max } }
+
+pub fn FirstLine.feed(mut f: FirstLine, piece: [u8]) {
+    if f.done { return }
+    let n = piece.len()
+    let j = std.bytes.find_byte(piece, 0, n, '\n')
+    let room = if f.bytes.len() < f.max + 2 { f.max + 2 - f.bytes.len() } else { 0 }
+    let take = std.num.min(j, room)
+    f.bytes.append_copy(piece[0..take].to_vec())
+    if f.bytes.len() > f.max + 1 {
+        f.over = true
+        f.done = true
+    }
+    if j < n { f.done = true }
+}
+
+/// The line, ready for `rollover_first_record`.
+pub fn FirstLine.line(f: FirstLine) -> Vec<u8> {
+    let b = f.bytes.view_of()
+    let start: u64 = if b.len() >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF { 3 } else { 0 }
+    let end = if b.len() > start && b[b.len() - 1] == '\r' { b.len() - 1 } else { b.len() }
+    b[start..end].to_vec()
+}
+
+/// The first record of a decoded stream fed piece by piece.
+pub fn FirstLine.record(f: FirstLine, limits: Limits) -> FirstRecord {
+    if f.over { return .Ambiguous }
+    rollover_first_record(f.line().view_of(), limits)
+}
+
+/// Facts and read order (positions in `entries`) for a set with no Spark
+/// name, given each entry's first record (`.None` for entries that are not
+/// visible regular files). `.None` when no entry is a part.
+pub fn rollover_inventory(entries: Vec<InventoryEntry>, firsts: Vec<Option<FirstRecord>>, limits: Limits) -> Option<(InventoryReport, Vec<u64>)> fails { OpenError } {
+    let report = InventoryReport { form: .DatabricksRollover }
+    let parts: Vec<(u64, u64)> = []
+    let contexts: Vec<i64> = []
+    for k in 0..entries.len() {
+        if entries[k].role is .SubDirectory { report.sub_directories += 1 }
+        let .Some(first) = firsts[k] else { continue }
+        match first {
+            .Part { number, context } => {
+                if parts.len() >= limits.max_segments { fail OpenError { code: .ResourceLimit } }
+                parts.push((number, k))
+                if !contexts.contains(context) { contexts.push(context) }
+            },
+            .Ambiguous => report.ambiguous_order = true,
+            .Other => report.unrelated_entries += 1,
+        }
+    }
+    if parts.is_empty() { return .None }
+    parts.sort_by { a, b =>
+        if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { compare_part_names(entries[a.1].name, entries[b.1].name) }
+    }
+    report.event_files = parts.len()
+    report.context_ids = contexts.len()
+    let read: Vec<u64> = []
+    let previous: Option<u64> = .None
+    for (number, k) in parts {
+        read.push(k)
+        let ordinal = read.len()
+        match previous {
+            .None => { if number != 0 { report.gaps.push(Gap { ordinal, leading: true }) } },
+            .Some(p) => {
+                if number == p {
+                    report.duplicate_index = .InReadRange
+                } else {
+                    // Checked: a number of 2^64 - 1 has no successor (LIM-06).
+                    let next = try p.checked_add(1)
+                    if !(next is .Ok(x) && x == number) { report.gaps.push(Gap { ordinal, leading: false }) }
+                }
+            },
+        }
+        previous = .Some(number)
+    }
+    .Some((report, read))
+}
+
+priv fn compare_part_names(a: str, b: str) -> Ordering {
+    let n = std.num.min(a.len(), b.len())
+    for i in 0..n {
+        if a.byte(i) < b.byte(i) { return .Less }
+        if a.byte(i) > b.byte(i) { return .Greater }
+    }
+    if a.len() < b.len() { .Less } else if a.len() > b.len() { .Greater } else { .Equal }
+}

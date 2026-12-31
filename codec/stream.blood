@@ -242,12 +242,11 @@ pub fn Decoder.verified(d: Decoder) -> u64 {
     }
 }
 
-/// Whether this build decodes `c`. LZ4, Snappy and LZF stay off until their
-/// framing gate passes (spec COD-06; docs/decisions/0010-codecs.md); a codec
-/// that is off keeps UNSUPPORTED_CODEC.
+/// Whether this build decodes `c`. LZ4, Snappy and LZF passed their framing
+/// gate on 31 December 2026 (spec COD-06; docs/decisions/0010-codecs.md); a
+/// codec whose gate fails is switched off here and keeps UNSUPPORTED_CODEC.
 pub fn codec_enabled(c: Codec) -> bool {
     match c {
-        .Plain | .Zstd | .Gzip => true,
-        .Lz4 | .Snappy | .Lzf => false,
+        .Plain | .Zstd | .Gzip | .Lz4 | .Snappy | .Lzf => true,
     }
 }

@@ -8,6 +8,13 @@ capture's MANIFEST.json runtime version; job outcomes must equal
 `settings` must hold `spark.sql.shuffle.partitions` "16" and
 `spark.driver.memory` "1g" (hand-checked against each capture's own
 environment update) and null for the rest, with no UNTESTED_VERSION.
+
+Slice 002 (task T034; spec SC-02, ARC-05): every FX1 capture (plain,
+rolling, Zstandard, the gated codecs, abrupt) and FX2 once present, and a
+History Server-style ZIP of each made by tests/inputs/make_sets.py, must give
+the reducer's whole report; a codec whose gate failed is refused with
+UNSUPPORTED_CODEC. Spark 4.1.4's zstd-rolling capture has the `source` of
+spec story 2 scenario 1.
 """
 
 import json
@@ -19,6 +26,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
 
 import harness  # noqa: E402
+
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "inputs"))
+import make_sets  # noqa: E402
+
+GATED = {"lz4": "LZ4", "snappy": "Snappy", "lzf": "LZF"}
 
 CAPTURES = ["3.5.10", "4.1.4"]
 HAND_CHECKED_SETTINGS = {"spark.sql.shuffle.partitions": "16", "spark.driver.memory": "1g"}
@@ -67,7 +79,33 @@ def main():
             suite.equal("%s setting %s" % (version, key), value, HAND_CHECKED_SETTINGS.get(key))
         suite.check("%s no UNTESTED_VERSION" % version,
                     all(w["code"] != "UNTESTED_VERSION" for w in got.get("warnings", [])), got.get("warnings"))
+    every_capture(suite)
     return suite.finish()
+
+
+def enabled_codecs():
+    text = harness.run(["analyse", "--help"]).out.decode("utf-8", "replace")
+    line = [l for l in text.splitlines() if l.startswith("PATH is one event log")]
+    return {c for c, n in GATED.items() if line and n in line[0]}
+
+
+def every_capture(suite):
+    on = enabled_codecs()
+    out = os.path.join(harness.OUT, "sets", "captures")
+    for case, path, is_dir in make_sets.fx1_sets():
+        codec = case.split("-", 1)[1]
+        off = codec in GATED and codec not in on
+        want = harness.compact(harness.error_envelope("UNSUPPORTED_CODEC")) if off else oracle(path)
+        run = harness.run(["analyse", "--json", "--", path])
+        suite.equal("fx1 %s equals the reducer" % case, run.out, want)
+        if case == "4.1.4-zstd-rolling":
+            suite.equal("fx1 %s source (story 2 scenario 1)" % case, json.loads(run.out)["result"]["source"],
+                        {"family": "spark", "spark_version": "4.1.4", "segments": 7, "compacted": False})
+        for tag, method in (("stored", 0), ("deflate", 8)):
+            z = make_sets.zip_of(path, os.path.join(out, "%s-%s.zip" % (case, tag)), method=method)
+            zrun = harness.run(["analyse", "--json", "--", z])
+            # ARC-05: byte-identical (the member names keep the in-progress marker).
+            suite.equal("fx1 %s as a %s ZIP equals the directory's report" % (case, tag), zrun.out, want)
 
 
 if __name__ == "__main__":

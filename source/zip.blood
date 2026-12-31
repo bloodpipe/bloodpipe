@@ -186,10 +186,12 @@ priv fn zip64_fields(extra: [u8], usize: u64, csize: u64, offset: u64) -> (u64, 
 pub struct ZipSet {
     pub report: InventoryReport
     pub members: Vec<ZipMember>
+    /// The members' inventory records, aligned with `members`.
+    pub entries: Vec<InventoryEntry> = []
 }
 
 /// N5 for 001b: the one event member of a single-file archive.
-pub fn zip_locate(inp: OpenInput, limits: Limits) -> ZipMember needs { std.sys.Fs } fails { OpenError } {
+priv fn zip_locate(inp: OpenInput, limits: Limits) -> ZipMember needs { std.sys.Fs } fails { OpenError } {
     let set = zip_scan(inp, limits)?
     if !(set.report.form is .SingleFile) || set.members.len() != 1 { fail zip_refuse(.UnsupportedLayout) }
     set.members[0].clone()
@@ -350,9 +352,15 @@ pub fn zip_scan(inp: OpenInput, limits: Limits) -> ZipSet needs { std.sys.Fs } f
             for k in read { picked.push(order[k]) }
         },
         .None => {
-            if chosen.len() > 1 { fail zip_refuse(.AmbiguousArchive) }
-            report.in_progress = is_in_progress_name(entries[0].name)
-            picked.push(0)
+            if chosen.len() > 1 {
+                // A possible Databricks rollover set (VEN-04): select reads
+                // every member's first record after verifying it (ARC-02).
+                report.form = .DatabricksRollover
+                for k in order { picked.push(k) }
+            } else {
+                report.in_progress = is_in_progress_name(entries[0].name)
+                picked.push(0)
+            }
         },
     }
     for k in picked {
@@ -363,8 +371,12 @@ pub fn zip_scan(inp: OpenInput, limits: Limits) -> ZipSet needs { std.sys.Fs } f
         if chosen[k].5 > limits.max_decoded_bytes { fail zip_refuse(.ResourceLimit) }
     }
     let members: Vec<ZipMember> = []
-    for k in picked { members.push(read_member(inp, chosen[k].clone(), cd_offset, limits)?) }
-    ZipSet { report, members }
+    let picked_entries: Vec<InventoryEntry> = []
+    for k in picked {
+        members.push(read_member(inp, chosen[k].clone(), cd_offset, limits)?)
+        picked_entries.push(entries[k].clone())
+    }
+    ZipSet { report, members, entries: picked_entries }
 }
 
 priv fn compare_member_names(a: str, b: str) -> Ordering {

@@ -1,7 +1,7 @@
 # 0010: Codec decoders and their framing gates
 
-- **Status:** draft (tasks T015 and T016 of slice 002); completed by task T048
-  with the gate outcomes.
+- **Status:** accepted for slice 002 (tasks T015, T016 and T048): all three
+  gates passed on 31 December 2026, so LZ4, Snappy and LZF ship.
 - **Date:** 2026-12-31.
 - **Constitution:** 1.3.0, principle VII ("every new dependency with its
   record") and principle VIII (fixture-driven compatibility).
@@ -58,7 +58,21 @@ packages never see an untrusted allocation size.
 
 ## Gate outcomes
 
-Pending (task T048).
+Each gate is research R10's three checks, run on macOS arm64 with the pinned
+toolchain on 31 December 2026 (`data-model.md` `CodecGate`):
+
+| Codec | Spark's digests (check 1) | Synthetic vectors (check 2) | Differential fuzz (check 3) | Passed |
+| --- | --- | --- | --- | --- |
+| LZ4 | Both FX1 captures (3.5.10 and 4.1.4) decode to the byte count and SHA-256 Spark's own reader recorded in `MANIFEST.json` (`codec/spark_digests_tests.blood`). | 15 vectors at 9 chunk sizes from 1 byte to 1 MiB: classes, decoded lengths and prefixes as `codec/vectors/expected.tsv` states (`codec/lz4_tests.blood`). | 9,000 damaged streams (seeds 1 to 3): 0 unsafe acceptances; 40 accepted by both with identical bytes, the rest refused by both. | Yes |
+| Snappy | As LZ4. | 10 vectors at 9 chunk sizes (`codec/snappy_tests.blood`). | 9,000 cases: 0 unsafe acceptances; 716 accepted by both with identical bytes. Snappy has no checksum, so a flipped literal can decode to other valid bytes in every decoder. | Yes |
+| LZF | As LZ4. | 11 vectors at 9 chunk sizes (`codec/lzf_tests.blood`). | 9,000 cases: 0 unsafe acceptances; 824 accepted by both with identical bytes. | Yes |
+
+The same fuzz found no unsafe acceptance for Zstandard (seeds 1 to 3: 540
+accepted by both, 71 refused only by Bloodpipe, whose decoder is stricter
+than the reference's) or gzip (66 accepted by both). Every Zstandard file of
+the FX1 captures also matches Spark's digests. The fuzz reference is
+`oracle/streams.py`, which extends `fixtures/capture/scan.py`'s decoders with
+LZ4 checksums, concatenated streams and the window ceiling.
 
 ## Consequences
 

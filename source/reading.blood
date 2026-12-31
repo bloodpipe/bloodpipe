@@ -177,6 +177,14 @@ pub fn CodecChooser.new(name: str, mode: SniffMode, limits: Limits) -> CodecChoo
     CodecChooser { raw: Sniffer.with_mode(name, mode), decoded: Sniffer.with_mode("", .Decoded), limits }
 }
 
+/// A chooser for a segment after the first: no format checks (EQ-01).
+pub fn CodecChooser.for_later_segment(name: str, limits: Limits) -> CodecChooser {
+    let c = CodecChooser.new(name, .Member, limits)
+    c.raw.without_format()
+    c.decoded.without_format()
+    c
+}
+
 priv fn CodecChooser.push_decoder(mut c: CodecChooser, chunk: [u8]) {
     let taken = std.mem.replace(mut c.dec, .None)
     let .Some(d) = taken else { return }
@@ -242,8 +250,8 @@ pub fn CodecChooser.finish(mut c: CodecChooser) -> Codec fails { OpenError } {
 }
 
 /// The codec of a stored file, read from offset 0 while the chooser needs bytes.
-priv fn file_codec(inp: OpenInput, name: str, mode: SniffMode, limits: Limits) -> Codec needs { std.sys.Fs } fails { OpenError } {
-    let c = CodecChooser.new(name, mode, limits)
+priv fn file_codec(inp: OpenInput, name: str, mode: SniffMode, first: bool, limits: Limits) -> Codec needs { std.sys.Fs } fails { OpenError } {
+    let c = if first { CodecChooser.new(name, mode, limits) } else { CodecChooser.for_later_segment(name, limits) }
     let buf = std.bytes.Bytes.new()
     let at: u64 = 0
     loop {
@@ -253,6 +261,66 @@ priv fn file_codec(inp: OpenInput, name: str, mode: SniffMode, limits: Limits) -
         if !c.feed(buf.view_of()) { break }
     }
     c.finish()?
+}
+
+/// The first record of a stored stream already chosen to be `codec` (N12):
+/// decodes from the start until the first LF or past the line ceiling.
+priv fn first_record_of(codec: Codec, f: OpenInput, limits: Limits) -> FirstRecord needs { std.sys.Fs } fails { OpenError } {
+    let d = Decoder.new(codec, limits.max_decoded_bytes, limits.max_codec_window_bytes)
+    let line = FirstLine.new(limits.max_line_bytes)
+    let buf = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let fault: Option<CodecFault> = .None
+    loop {
+        if line.done || fault.is_some() { break }
+        let n = f.read_at(at, 65_536, mut buf)?
+        if n == 0 {
+            fault = d.finish({ piece => line.feed(piece) })
+            break
+        }
+        at += n
+        fault = d.push(buf.view_of(), { piece => line.feed(piece) })
+    }
+    if !line.done && fault_disposition(fault) is .Refuse(code) { fail OpenError { code } }
+    line.record(limits)
+}
+
+/// VEN-05: a single file whose first record is metadata numbered above 0.
+priv fn single_part_gap(first: Result<FirstRecord, OpenError>) -> bool {
+    first is .Ok(.Part { number, .. }) && number > 0
+}
+
+/// The first record of a verified ZIP member through its codec (N12).
+priv fn zip_first_record(inp: OpenInput, m: ZipMember, codec: Codec, limits: Limits) -> FirstRecord needs { std.sys.Fs } fails { OpenError } {
+    let d = Decoder.new(codec, limits.max_decoded_bytes, limits.max_codec_window_bytes)
+    let line = FirstLine.new(limits.max_line_bytes)
+    let fault: Option<CodecFault> = .None
+    let _ = zip_decode(inp, m, limits, { chunk =>
+        if !line.done && fault.is_none() { fault = d.push(chunk, { piece => line.feed(piece) }) }
+    })?
+    if !line.done && fault.is_none() { fault = d.finish({ piece => line.feed(piece) }) }
+    if !line.done && fault_disposition(fault) is .Refuse(code) { fail OpenError { code } }
+    line.record(limits)
+}
+
+/// VEN-04 for a directory: each visible regular file's codec and first
+/// record, every file opened without following a final link and checked
+/// against its listing record.
+pub fn directory_first_records(path: str, entries: Vec<InventoryEntry>, limits: Limits) -> Vec<Option<FirstRecord>> needs { std.sys.Fs } fails { OpenError } {
+    let out: Vec<Option<FirstRecord>> = []
+    for e in entries {
+        if !(e.role is .Unrelated) {
+            out.push(.None)
+            continue
+        }
+        let seg = Segment { ordinal: 0, name: e.name.clone(), codec: .Plain, size: e.size, mtime: e.mtime, device: e.device, inode: e.inode, last: false }
+        let opened = open_segment(path, seg, limits)?
+        let .Some(f) = opened else { fail OpenError { code: .InputChanged } }
+        defer f.close()
+        let codec = file_codec(f, e.name, .Member, false, limits)?
+        out.push(.Some(first_record_of(codec, f, limits)?))
+    }
+    out
 }
 
 /// Opens a directory segment by name without following a final link and
@@ -294,7 +362,7 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
             }
             let opened = open_segment(i.path_s, seg, i.limits)?
             let .Some(f) = opened else { fail OpenError { code: .InputChanged } }
-            let chosen = try file_codec(f, seg.name, .Member, i.limits)
+            let chosen = try file_codec(f, seg.name, .Member, k == 0, i.limits)
             f.close()
             seg.codec = chosen?
             i.segs.push(seg)
@@ -310,16 +378,35 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
     if probe.finish() is .Zip {
         i.container = .Zip
         let set = zip_scan(i.inp, i.limits)?
-        let n = set.members.len()
-        for k in 0..n {
-            let v = zip_verify(i.inp, set.members[k], i.limits, i.watcher)?
-            i.members.push(v)
+        let verified: Vec<ZipVerified> = []
+        for m in set.members { verified.push(zip_verify(i.inp, m, i.limits, i.watcher)?) }
+        if set.report.form is .DatabricksRollover {
+            let firsts: Vec<Option<FirstRecord>> = []
+            for k in 0..set.members.len() {
+                let m = set.members[k].clone()
+                let chooser = CodecChooser.for_later_segment(m.final_name, i.limits)
+                let more = true
+                let _ = zip_decode(i.inp, m, i.limits, { chunk => if more { more = chooser.feed(chunk) } })?
+                let codec = chooser.finish()?
+                firsts.push(.Some(zip_first_record(i.inp, m, codec, i.limits)?))
+            }
+            let found = rollover_inventory(set.entries, firsts, i.limits)?
+            let .Some((report, read)) = found else { fail OpenError { code: .AmbiguousArchive } }
+            let members: Vec<ZipMember> = []
+            for k in read {
+                members.push(set.members[k].clone())
+                i.members.push(verified[k].clone())
+            }
+            set = ZipSet { report, members, entries: [] }
+        } else {
+            for v in verified { i.members.push(v.clone()) }
         }
+        let n = set.members.len()
         for k in 0..n {
             let m = set.members[k]
             let v = i.members[k]
             let limit = if v.damaged { v.decoded_bytes } else { v.replay_bytes }
-            let chooser = CodecChooser.new(m.final_name, .Member, i.limits)
+            let chooser = if k == 0 { CodecChooser.new(m.final_name, .Member, i.limits) } else { CodecChooser.for_later_segment(m.final_name, i.limits) }
             let seen: u64 = 0
             let more = true
             let _ = zip_decode(i.inp, m, i.limits, { chunk =>
@@ -336,11 +423,15 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
             })
         }
         i.inventory = set.report
-        if i.inventory.form is .SingleFile && n == 1 { i.zip = .Some(i.members[0].clone()) }
+        if i.inventory.form is .SingleFile && n == 1 {
+            i.zip = .Some(i.members[0].clone())
+            let first = try zip_first_record(i.inp, set.members[0], i.segs[0].codec, i.limits)
+            if single_part_gap(first) { i.inventory.gaps.push(Gap { ordinal: 1, leading: true }) }
+        }
         return
     }
     let name = final_name(i.path_s)
-    let chosen = file_codec(i.inp, name, .TopLevel, i.limits)?
+    let chosen = file_codec(i.inp, name, .TopLevel, true, i.limits)?
     let s = i.inp.snapshot
     i.segs.push(Segment { ordinal: 1, name: name.clone(), codec: chosen, size: s.size, mtime: s.mtime, device: s.device, inode: s.inode, last: true })
     i.inventory = InventoryReport {
@@ -348,6 +439,8 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
         isolated_segment: event_index(name).is_some(),
         in_progress: is_in_progress_name(name),
     }
+    let first = try first_record_of(chosen, i.inp, i.limits)
+    if single_part_gap(first) { i.inventory.gaps.push(Gap { ordinal: 1, leading: true }) }
 }
 
 /// `LogSource.name()` (free and package-private: `analyse` does not need it;
@@ -483,10 +576,11 @@ priv fn Input.read_segment(mut i: Input, k: u64, budget: u64, on: (ReadEvent, [u
     .Some(left)
 }
 
-/// `bytes`: the selected log's decoded bytes, in bounded chunks: every
+/// `bytes` (package-private: `analyse` does not need it; 001b's `api` does):
+/// the selected log's decoded bytes, in bounded chunks: every
 /// segment in order through its codec; for a damaged ZIP member, up to the
 /// boundary.
-pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
+priv fn input_bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
     let budget = i.limits.max_decoded_bytes
     let n = i.segs.len()
     for k in 0..n {
@@ -515,10 +609,11 @@ priv fn Input.bytes_segment(mut i: Input, k: u64, budget: u64, on: ([u8]) -> () 
     .Some(if decoded < budget { budget - decoded } else { 0 })
 }
 
-/// `lines`: one call per physical line with its location and kind, every
+/// `lines` (package-private, as `bytes`): one call per physical line with
+/// its location and kind, every
 /// segment continued after its boundary (as `api` answers N13), except where
 /// the layer always stops.
-pub fn Input.lines(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
+priv fn input_lines(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
     i.read({ ev, body =>
         if ev is .Line(item) { on(item, body)? }
         SegmentAnswer.Continue

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/bloodpipe/bloodpipe/schema/report-1.1.schema.json",
+  "$id": "https://github.com/haemodynamics/bloodpipe/schema/report-1.1.schema.json",
   "title": "Bloodpipe report, schema version 1.1: analyse envelope and its error variants",
   "description": "Brief revision 1.0, section 6, as clarified in specs/001-analyse-plain-log/spec.md and specs/002-rolling-and-compressed/spec.md (SRC-03). Describes what a 1.1 producer emits for the analyse command: 1.0 with source.family taking the three families section 6 defines, source.segments counting the files read (1 to 10,000) and source.compacted a boolean. It describes a 1.1 producer exactly, so additionalProperties is false and the finding codes are closed; each minor release republishes the schema with its additions. Consumers ignore unknown fields, reject unknown major versions and treat unknown status values as inconclusive (section 6), and validate a document against the schema of the version it declares, never a newer minor document against an older schema. The result takes one of three views: full (default), summary (--summary) or a selection of top-level keys (--fields).",
   "type": "object",

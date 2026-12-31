@@ -83,6 +83,10 @@ pub struct Reducer {
     pub segments_read: u64 = 1
     pub segment_lines: u64 = 0
     pub compacted: bool = false
+    /// Slice 002 (VEN-01 to VEN-03): a valid Databricks metadata record was
+    /// read, and the SparkContext Id the first one named.
+    pub dbc_valid: bool = false
+    priv context_id: Option<i64> = .None
 }
 
 pub fn Reducer.new(limits: Limits) -> Reducer needs { std.sys.Random } fails { std.sys.IoError } {
@@ -171,6 +175,7 @@ pub fn Reducer.feed(mut r: Reducer, item: LineItem, body: [u8]) needs { std.sys.
     if p.kind.record_class() is .Used && !p.kind.is_metadata() { r.usable += 1 }
     match p.kind {
         .Ignored => r.coverage.ignored += 1,
+        .DbcMetadata => r.on_dbc_metadata(p, line),
         .Unknown => r.coverage.unknown += 1,
         .LogStart => r.on_log_start(p, line),
         .EnvironmentUpdate => r.on_environment(line),
@@ -198,6 +203,31 @@ priv fn Reducer.on_log_start(mut r: Reducer, p: Projection, line: u64) {
             if first != v { r.tally.add(.ContradictoryVersion, .Read, line) }
         },
     }
+}
+
+/// VEN-01, VEN-03, VEN-06: a used metadata event; its version is a hint like
+/// a log start's, and a second SparkContext Id is a second application.
+priv fn Reducer.on_dbc_metadata(mut r: Reducer, p: Projection, line: u64) {
+    r.dbc_valid = true
+    let ctx = p.context_id ?? 0
+    match r.context_id {
+        .None => r.context_id = .Some(ctx),
+        .Some(first) => {
+            if first != ctx {
+                r.stop(.MultipleApplications, line)
+                return
+            }
+        },
+    }
+    if p.has_version { r.on_log_start(p, line) }
+}
+
+/// The report's family (VEN-02): Databricks on a valid metadata record, EMR
+/// on an `-amzn-<digits>` suffix of the validated version, Spark otherwise.
+pub fn Reducer.family(r: Reducer) -> Family {
+    if r.dbc_valid { return .DatabricksClassic }
+    if r.version is .Some(v) && is_emr_version(std.bytes.of_str(v).view_of()) { return .Emr }
+    .Spark
 }
 
 priv fn Reducer.on_environment(mut r: Reducer, line: u64) {

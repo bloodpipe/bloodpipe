@@ -77,6 +77,15 @@ priv fn map_report(report: InventoryReport, mut r: Reducer) -> Option<Code> {
         }
         for g in report.gaps { r.tally.add_inventory(.MissingSegment, g.ordinal) }
     }
+    if report.form is .DatabricksRollover {
+        if report.ambiguous_order { return .Some(.AmbiguousOrder) }
+        if report.unrelated_entries > 0 || report.sub_directories > 0 { return .Some(.UnsupportedLayout) }
+        if report.context_ids > 1 { return .Some(.MultipleApplications) }
+        if !(report.duplicate_index is .None) { return .Some(.DuplicateSegment) }
+    }
+    if report.form is .DatabricksRollover | .SingleFile {
+        for g in report.gaps { r.tally.add_inventory(.MissingSegment, g.ordinal) }
+    }
     if report.isolated_segment { r.tally.add_inventory(.IsolatedSegment, 1) }
     .None
 }

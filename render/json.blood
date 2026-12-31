@@ -314,7 +314,7 @@ pub fn JsonOut.result_value(mut o: JsonOut, a: Analysis, k: u64, top: u64, max_f
         0 => {
             o.open()
             o.key("family")
-            o.text("spark")
+            o.text(a.family.name())
             o.key("spark_version")
             o.opt_text(a.spark_version.clone())
             o.key("segments")

@@ -89,6 +89,7 @@ pub struct Sniffer {
     priv prefix_len: u64
     priv state: ScanState
     priv verdict: SniffVerdict
+    priv format: bool = true
 }
 
 /// A sniffer for a file named `name`; `member` when the bytes are a ZIP's
@@ -104,6 +105,11 @@ pub fn Sniffer.with_mode(name: str, mode: SniffMode) -> Sniffer {
 }
 
 pub fn Sniffer.verdict(s: Sniffer) -> SniffVerdict { s.verdict }
+
+/// Skips the JSON array and pretty-printed document checks: they apply to
+/// the start of the log only, so to segment 1 of a set (slice 002 EQ-01:
+/// splitting a log at any line must not change its report).
+pub fn Sniffer.without_format(mut s: Sniffer) { s.format = false }
 
 priv fn starts_with_bytes(hay: [u8], needle: [u8]) -> bool {
     if hay.len() < needle.len() { return false }
@@ -151,6 +157,10 @@ priv fn Sniffer.decide_prefix(mut s: Sniffer, at_end: bool) {
         } else {
             s.decide(.Refuse(.CodecConflict))
         }
+        return
+    }
+    if !s.format {
+        s.decide(.Replay)
         return
     }
     s.state = .Whitespace

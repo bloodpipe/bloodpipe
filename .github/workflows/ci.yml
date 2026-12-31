@@ -9,6 +9,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Slice 002 (task T009): the scheduled job also fetches the opt-in Sync
+  # Computing corpus, runs the vendor suite with it, the codec fuzz (seeds 1
+  # to 3) and the memory bounds of tests/limits/test_codec_limits.py.
+  schedule:
+    - cron: "17 3 * * 1"
 
 permissions: {}
 
@@ -126,6 +131,18 @@ jobs:
       # The end-to-end suites run against the binary just built. setup.sh is
       # the only step that uses the network: it installs the hash-pinned
       # test-harness dependencies into .venv.
+      # Python 3.14 or later for the harness and oracle/, so that
+      # compression.zstd is present and no Zstandard expectation is skipped.
+      - name: Set up Python
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Reference oracle
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: python3 -I oracle/check.py
+
       - name: Install the test harness
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: tests/setup.sh
@@ -133,3 +150,17 @@ jobs:
       - name: End-to-end suites
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: python3 -I tests/run.py
+
+      - name: Scheduled vendor, fuzz and memory suites
+        if: ${{ !cancelled() && steps.check.outcome == 'success' && github.event_name == 'schedule' }}
+        env:
+          BLOODPIPE_SCHEDULED: "1"
+        run: |
+          python3 -I fixtures/fetch.py fetch sync-computing-logs
+          python3 -I tests/inputs/test_vendor.py
+          for seed in 1 2 3; do
+            python3 -I tests/codec/fuzz_diff.py write --seed "$seed"
+            blood --frozen test codec/fuzz_tests.blood
+            python3 -I tests/codec/fuzz_diff.py compare
+          done
+          python3 -I tests/limits/test_codec_limits.py

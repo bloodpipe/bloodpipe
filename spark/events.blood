@@ -17,6 +17,8 @@ pub enum EventKind {
     StageCompleted
     TaskStart
     TaskEnd
+    /// Slice 002 (VEN-01): Databricks' `DBCEventLoggingListenerMetadata`.
+    DbcMetadata
     Ignored
     Unknown
 }
@@ -62,6 +64,7 @@ pub fn event_kind(raw: [u8]) -> EventKind {
     if std.json.key_eq(raw, "SparkListenerApplicationEnd") { return .ApplicationEnd }
     if std.json.key_eq(raw, "SparkListenerLogStart") { return .LogStart }
     if std.json.key_eq(raw, "SparkListenerEnvironmentUpdate") { return .EnvironmentUpdate }
+    if std.json.key_eq(raw, "DBCEventLoggingListenerMetadata") { return .DbcMetadata }
     for name in IGNORED_EVENTS {
         if std.json.key_eq(raw, name) { return .Ignored }
     }
@@ -77,9 +80,10 @@ pub fn EventKind.record_class(k: EventKind) -> RecordClass {
 }
 
 /// `SparkListenerLogStart` and `SparkListenerEnvironmentUpdate` do not by
-/// themselves make a log usable (spec RP-07).
+/// themselves make a log usable (spec RP-07); nor, from slice 002, does
+/// Databricks' metadata event (VEN-01).
 pub fn EventKind.is_metadata(k: EventKind) -> bool {
-    k is .LogStart | .EnvironmentUpdate
+    k is .LogStart | .EnvironmentUpdate | .DbcMetadata
 }
 
 /// `Job Result`.`Result`.

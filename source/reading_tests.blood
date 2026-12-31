@@ -19,9 +19,9 @@ priv fn read_all(path: str) -> ReadAll needs { std.sys.Fs, std.sys.Signals } fai
         fail e
     }
     let lines: Vec<(LineKind, u64, str)> = []
-    let l = try i.lines({ item, body => lines.push((item.kind, item.line, std.text.from_utf8_lossy(body))) })
+    let l = try input_lines(mut i, { item, body => lines.push((item.kind, item.line, std.text.from_utf8_lossy(body))) })
     let raw: Vec<u8> = []
-    let b = try i.bytes({ chunk => raw.append_copy(chunk.to_vec()) })
+    let b = try input_bytes(mut i, { chunk => raw.append_copy(chunk.to_vec()) })
     let name = input_name(i)
     let mtime_ms = input_mtime_ms(i)
     let end = i.finish()
@@ -97,7 +97,7 @@ priv fn offsets_of(path: str) -> Vec<u64> needs { std.sys.Fs, std.sys.Signals } 
         fail e
     }
     let out: Vec<u64> = []
-    let r = try i.lines({ item, _ => out.push(item.start_offset) })
+    let r = try input_lines(mut i, { item, _ => out.push(item.start_offset) })
     let _ = i.finish()
     if r is .Err(e) { fail e }
     out

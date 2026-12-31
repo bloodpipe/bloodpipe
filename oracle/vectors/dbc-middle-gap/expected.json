@@ -1,0 +1,30 @@
+{
+  "vector": "dbc-middle-gap",
+  "events": "logs",
+  "oracle": "Hand calculation from slice 002's spec (VEN-01 to VEN-07) and registry.md.",
+  "brief_states": [
+    "Spec VEN-04: a break in the numbers is MISSING_SEGMENT at the first part after it."
+  ],
+  "hand_derived": [
+    "Parts number 0 (lines 1 to 11) and 2 (lines 12 to 22).",
+    "coverage.records 24; source.segments 2; MISSING_SEGMENT at segment 2; --strict gives MISSING_SEGMENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.family": "databricks_classic",
+    "result.source.spark_version": "4.1.4",
+    "status": "partial",
+    "result.source.segments": 2,
+    "result.coverage.records": 24,
+    "warnings": [
+      {
+        "code": "MISSING_SEGMENT",
+        "side": "input",
+        "segment": 2,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "MISSING_SEGMENT"
+}

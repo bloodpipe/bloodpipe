@@ -6,7 +6,10 @@ untrusted text field Bloodpipe touches or skips: App Name, App ID, App
 Attempt ID, User, allowlisted settings with non-plain values, other
 environment properties, Spark Version (broken so the grammar refuses it),
 Failure Reason, Kill Reason, a stack trace, an SQL description, an executor
-host name, ZIP member names, and the file name. Runs text and JSON modes,
+host name, ZIP member names, and the file name. Slice 002 (task T036; spec
+PRV-04): also segment file names, set directory names, status file names
+and ZIP folder and member names of a rolling set, in complete, partial and
+refused runs. Runs text and JSON modes,
 successful and failing, and asserts that no canary and no control byte other
 than LF appears on stdout or stderr, and that text output is printable ASCII
 plus LF.
@@ -91,7 +94,31 @@ def main():
     archive = os.path.join(out, "zip-" + CANARY + ".zip")
     with zipfile.ZipFile(archive, "w") as z:
         z.writestr("folder-" + CANARY + "/events-" + CANARY, events())
+    body = events()
+    lines = body.split(b"\n")
+    half = len(lines) // 2
+    seg1 = b"\n".join(lines[:half]) + b"\n"
+    seg2 = b"\n".join(lines[half:])
+    tag = "-" + CANARY + "\x1b[31m"
+    rolling = os.path.join(out, "eventlog_v2_" + CANARY)
+    os.makedirs(rolling)
+    for fname, data in (("events_1_" + tag, seg1), ("events_3_" + tag, seg2), ("appstatus_" + tag + ".inprogress", b"")):
+        with open(os.path.join(rolling, fname), "wb") as f:
+            f.write(data)
+    stray = os.path.join(out, "stray-" + CANARY)
+    shutil.copytree(rolling, stray)
+    with open(os.path.join(stray, "notes-" + CANARY), "wb") as f:
+        f.write(b"x")
+    zset = os.path.join(out, "set-" + CANARY + ".zip")
+    with zipfile.ZipFile(zset, "w") as z:
+        for fname in sorted(os.listdir(rolling)):
+            with open(os.path.join(rolling, fname), "rb") as f:
+                z.writestr("folder-" + CANARY + "/" + fname, f.read())
     cases = [
+        ("rolling set with a gap, in progress", [rolling]),
+        ("rolling set, strict", ["--strict", rolling]),
+        ("rolling set with a stray file", [stray]),
+        ("ZIP of a rolling set", [zset]),
         ("complete log", [name]),
         ("partial log, strict", ["--strict", name]),
         ("two applications", [two]),

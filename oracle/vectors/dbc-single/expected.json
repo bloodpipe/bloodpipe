@@ -1,0 +1,27 @@
+{
+  "vector": "dbc-single",
+  "events": "eventlog",
+  "oracle": "Hand calculation from slice 002's spec (VEN-01 to VEN-07) and registry.md.",
+  "brief_states": [
+    "Spec VEN-02 and VEN-03 (story 9 scenario 1): the metadata's version supplies spark_version when there is no log start; an untested version is UNTESTED_VERSION at that record."
+  ],
+  "hand_derived": [
+    "Metadata with Spark Version 3.1.2 at line 1, then B.",
+    "coverage.records 23; UNTESTED_VERSION (Info) at line 1; complete."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.family": "databricks_classic",
+    "result.source.spark_version": "3.1.2",
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "UNTESTED_VERSION",
+        "side": "input",
+        "segment": 1,
+        "line": 1,
+        "count": 1
+      }
+    ]
+  }
+}

@@ -195,7 +195,7 @@ test "a signal during line reading stops the read with INTERRUPTED" {
                 std.sys.Signals.Test.inject(sig)
                 let i = reading_open(BASELINE_B, Limits.brief(), .Some(opened)) catch { _ => fail NotFound {} }
                 let s = try i.select()
-                let r = try i.lines({ _, _ => {} })
+                let r = try input_lines(mut i, { _, _ => {} })
                 i.close()
                 assert s.is_ok()
                 assert r is .Err(OpenError { code: .Interrupted })

@@ -1,16 +1,112 @@
 namespace bloodpipe
 
-// Placeholder until task T048 implements this codec behind its framing gate
-// (spec COD-06). Until then the codec is off and its signature refuses the
-// input with UNSUPPORTED_CODEC before any decoder is made.
+// lz4-java's LZ4BlockOutputStream framing (task T048; research R7; spec
+// COD-06, COD-07). Each block: the magic `LZ4Block`, a token (method 0x10
+// raw or 0x20 LZ4 in the high nibble, compression level in the low nibble,
+// block size 1 << (10 + level)), the compressed and decompressed lengths and
+// the checksum (little-endian 32-bit), then the block. A block with both
+// lengths 0 ends one stream; another may follow, as Spark's reader allows. A
+// declared length above the level's block size or above the window ceiling
+// is refused before anything is allocated. Raw LZ4 blocks are decoded by the
+// first-party `lz4` package into a buffer of the declared size
+// (docs/decisions/0010-codecs.md); a block is lent to the sink only after
+// its length and checksum are checked, so damage never reaches replay.
+
+const LZ4_MAGIC: [u8; 8] = [0x4C, 0x5A, 0x34, 0x42, 0x6C, 0x6F, 0x63, 0x6B]
+const LZ4_HEADER_BYTES: u64 = 21
 
 pub struct Lz4Stream {
+    priv max_out: u64
+    priv window: u64
+    priv buf: Vec<u8> = []
+    priv pos: u64 = 0
+    priv consumed: u64 = 0
+    priv ended: bool = false
     pub decoded: u64 = 0
     pub verified: u64 = 0
 }
 
-pub fn Lz4Stream.new(_max_out: u64, _max_window: u64) -> Lz4Stream { Lz4Stream {} }
+pub fn Lz4Stream.new(max_out: u64, max_window: u64) -> Lz4Stream { Lz4Stream { max_out, window: max_window } }
 
-pub fn Lz4Stream.push(mut _s: Lz4Stream, _chunk: [u8], _sink: [u8] -> () fails E) -> Option<CodecFault> fails E { .Some(.Unsupported) }
+priv fn le32_at(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() | (b[at + 1].to_u64() << 8) | (b[at + 2].to_u64() << 16) | (b[at + 3].to_u64() << 24)
+}
 
-pub fn Lz4Stream.finish(mut _s: Lz4Stream) -> Option<CodecFault> { .Some(.Unsupported) }
+/// Whether `p` is a prefix of the magic (the whole magic included).
+priv fn lz4_magic_prefix(p: [u8]) -> bool {
+    let n = std.num.min(p.len(), 8)
+    for k in 0..n {
+        if p[k] != LZ4_MAGIC[k] { return false }
+    }
+    true
+}
+
+/// Parses and lends every complete block in the buffer.
+priv fn Lz4Stream.drain(mut s: Lz4Stream, sink: [u8] -> () fails E) -> Option<CodecFault> fails E {
+    loop {
+        let avail = s.buf.len() - s.pos
+        let head = s.buf.view_of()[s.pos..s.buf.len()]
+        if !lz4_magic_prefix(head) { return .Some(.Corrupt) }
+        if avail < LZ4_HEADER_BYTES { return .None }
+        let token = head[8]
+        let method = token & 0xF0
+        let level = (token & 0x0F).to_u64()
+        let clen = le32_at(head, 9)
+        let dlen = le32_at(head, 13)
+        let check = le32_at(head, 17)
+        if method != 0x10 && method != 0x20 { return .Some(.Corrupt) }
+        if dlen > (1 << (10 + level)) || dlen > s.window || clen > s.window { return .Some(.WindowTooLarge) }
+        if clen == 0 && dlen == 0 {
+            s.pos += LZ4_HEADER_BYTES
+            s.consumed += LZ4_HEADER_BYTES
+            s.ended = true
+            continue
+        }
+        if avail < LZ4_HEADER_BYTES + clen { return .None }
+        s.ended = false
+        let block = head[LZ4_HEADER_BYTES..LZ4_HEADER_BYTES + clen]
+        if s.decoded + dlen > s.max_out { return .Some(.OutputLimit) }
+        let plain: Vec<u8> = []
+        if method == 0x10 {
+            if clen != dlen { return .Some(.Corrupt) }
+            plain = block.to_vec()
+        } else {
+            plain = Vec.filled(dlen, 0u8)
+            let got = try lz4.decompress_block_slice(block, mut plain.view_of_mut())
+            match got {
+                .Ok(n) => { if n != dlen { return .Some(.Corrupt) } },
+                .Err(_) => return .Some(.Corrupt),
+            }
+        }
+        if lz4_block_checksum(plain.view_of()) != check.to_u32() { return .Some(.Corrupt) }
+        s.pos += LZ4_HEADER_BYTES + clen
+        s.consumed += LZ4_HEADER_BYTES + clen
+        s.decoded += dlen
+        s.verified = s.decoded
+        if dlen > 0 { sink(plain.view_of())? }
+    }
+}
+
+priv fn Lz4Stream.compact(mut s: Lz4Stream) {
+    if s.pos == 0 { return }
+    let rest: Vec<u8> = s.buf.view_of()[s.pos..s.buf.len()].to_vec()
+    s.buf = rest
+    s.pos = 0
+}
+
+pub fn Lz4Stream.push(mut s: Lz4Stream, chunk: [u8], sink: [u8] -> () fails E) -> Option<CodecFault> fails E {
+    s.buf.append_copy(chunk.to_vec())
+    let f = s.drain(sink)?
+    s.compact()
+    f
+}
+
+pub fn Lz4Stream.finish(mut s: Lz4Stream) -> Option<CodecFault> {
+    let avail = s.buf.len() - s.pos
+    if avail > 0 {
+        if !lz4_magic_prefix(s.buf.view_of()[s.pos..s.buf.len()]) { return .Some(.Corrupt) }
+        return .Some(if s.consumed == 0 && avail < 8 { CodecFault.Empty } else { CodecFault.Truncated })
+    }
+    if s.consumed == 0 { return .Some(.Empty) }
+    if s.ended { .None } else { .Some(.Truncated) }
+}

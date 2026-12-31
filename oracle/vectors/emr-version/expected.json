@@ -1,0 +1,27 @@
+{
+  "vector": "emr-version",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 002's spec (VEN-01 to VEN-07) and registry.md.",
+  "brief_states": [
+    "Spec VEN-02 and the clarification of 31 December 2026: the emr family needs the -amzn- version tag."
+  ],
+  "hand_derived": [
+    "SparkListenerLogStart 3.0.1-amzn-0 at line 1, then B.",
+    "coverage.records 23; UNTESTED_VERSION at line 1; complete."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.family": "emr",
+    "result.source.spark_version": "3.0.1-amzn-0",
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "UNTESTED_VERSION",
+        "side": "input",
+        "segment": 1,
+        "line": 1,
+        "count": 1
+      }
+    ]
+  }
+}

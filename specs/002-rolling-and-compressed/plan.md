@@ -75,9 +75,10 @@ Filled in during implementation (tasks T048 and T073), so reviewers can see each
 
 | Gate | Outcome | Evidence |
 | --- | --- | --- |
-| LZ4 framing (COD-06) | Pending. | T048's decision record. |
-| Snappy framing (COD-06) | Pending. | T048's decision record. |
-| LZF framing (COD-06) | Pending. | T048's decision record. |
+| LZ4 framing (COD-06) | Passed, 31 December 2026: FX1 digests, 15 vectors, 9,000 fuzz cases with no unsafe acceptance. | `docs/decisions/0010-codecs.md`. |
+| Snappy framing (COD-06) | Passed, 31 December 2026: FX1 digests, 10 vectors, 9,000 fuzz cases with no unsafe acceptance. | `docs/decisions/0010-codecs.md`. |
+| LZF framing (COD-06) | Passed, 31 December 2026: FX1 digests, 11 vectors, 9,000 fuzz cases with no unsafe acceptance. | `docs/decisions/0010-codecs.md`. |
+| Schema minor number (T019) | 1.1 (`schema/report-1.1.schema.json`), slice 002 landing first. | `docs/plan.md` coordination notes. |
 | Directory-entry ceiling measurements | Pending. | T073's decision record. |
 
 ## Escalations for the owner

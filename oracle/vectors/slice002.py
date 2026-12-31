@@ -277,3 +277,59 @@ def zip_set_entries(Zip):
             z.add(SET + "/" + ev(i), b"", method=0)
         return z.bytes()
     return build
+
+
+# ---------------------------------------------------------------- Databricks and EMR (task T052)
+
+DBC_CONTEXT = 4242424242
+
+
+def dbc_meta(number, version="4.1.4", context=DBC_CONTEXT, drop=None):
+    import json
+    record = {"Event": "DBCEventLoggingListenerMetadata", "Rollover Number": number,
+              "SparkContext Id": context, "Spark Version": version, "Timestamp": 1700000000000 + number}
+    if drop:
+        del record[drop]
+    return json.dumps(record, separators=(",", ":")).encode("utf-8") + b"\n"
+
+
+def log_start_line(version):
+    return ('{"Event":"SparkListenerLogStart","Spark Version":"%s"}\n' % version).encode("utf-8")
+
+
+def build_vendor(b_lines, lines_to_bytes, Zip):
+    B = b_lines()
+
+    def L(a, z):
+        return lines_to_bytes(B[a - 1:z])
+
+    allb = L(1, 22)
+    rot0, rot1, cur = "eventlog-2026-12-31--10-00.gz", "eventlog-2026-12-31--11-00.gz", "eventlog"
+    files = {}
+
+    def dbc(name, parts):
+        for fname, data in parts.items():
+            files["%s/logs/%s" % (name, fname)] = data
+
+    full = {rot0: gz(dbc_meta(0) + L(1, 11)), rot1: gz(dbc_meta(1) + L(12, 19)), cur: dbc_meta(2) + L(20, 22)}
+    dbc("dbc-rollover", full)
+    z = Zip()
+    for fname in (cur, rot1, rot0):
+        z.add(fname, full[fname])
+    files["dbc-rollover-zip/events.zip"] = z.bytes()
+    dbc("dbc-no-metadata", {rot0: full[rot0], rot1: gz(L(12, 19)), cur: full[cur]})
+    dbc("dbc-invalid-metadata", {rot0: full[rot0], rot1: gz(dbc_meta(1, drop="SparkContext Id") + L(12, 19)),
+                                 cur: full[cur]})
+    dbc("dbc-two-contexts", {rot0: full[rot0], rot1: gz(dbc_meta(1, context=999) + L(12, 19)), cur: full[cur]})
+    dbc("dbc-repeated-number", {rot0: full[rot0], rot1: gz(dbc_meta(0) + L(12, 19)), cur: full[cur]})
+    dbc("dbc-leading-gap", {rot1: gz(dbc_meta(1) + L(1, 19)), cur: full[cur]})
+    dbc("dbc-middle-gap", {rot0: full[rot0], cur: dbc_meta(2) + L(12, 22)})
+    dbc("dbc-stray-json", dict(full, **{"databricks_pricing.json": b'{"price":1}\n'}))
+    files["dbc-single-part-2/eventlog"] = dbc_meta(2) + allb
+    files["dbc-metadata-only/eventlog"] = dbc_meta(0) + log_start_line("4.1.4")
+    files["dbc-contradictory-version/eventlog"] = dbc_meta(0) + log_start_line("3.5.10") + allb
+    files["dbc-later-context/eventlog"] = dbc_meta(0) + allb + dbc_meta(0, context=777)
+    files["dbc-later-metadata/eventlog"] = dbc_meta(0) + allb + dbc_meta(7)
+    files["dbc-single/eventlog"] = dbc_meta(0, version="3.1.2") + allb
+    files["emr-version/events.jsonl"] = log_start_line("3.0.1-amzn-0") + allb
+    return files

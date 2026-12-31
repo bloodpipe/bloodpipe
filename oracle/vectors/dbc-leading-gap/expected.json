@@ -1,0 +1,30 @@
+{
+  "vector": "dbc-leading-gap",
+  "events": "logs",
+  "oracle": "Hand calculation from slice 002's spec (VEN-01 to VEN-07) and registry.md.",
+  "brief_states": [
+    "Spec VEN-04 (story 9 scenario 4): a first number above 0 is MISSING_SEGMENT at segment 1 (partial)."
+  ],
+  "hand_derived": [
+    "Parts number 1 (gzip, metadata then B lines 1 to 19) and 2 (plain, metadata then lines 20 to 22).",
+    "coverage.records 24; source.segments 2; --strict gives MISSING_SEGMENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.family": "databricks_classic",
+    "result.source.spark_version": "4.1.4",
+    "status": "partial",
+    "result.source.segments": 2,
+    "result.coverage.records": 24,
+    "warnings": [
+      {
+        "code": "MISSING_SEGMENT",
+        "side": "input",
+        "segment": 1,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "MISSING_SEGMENT"
+}

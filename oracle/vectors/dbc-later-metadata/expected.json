@@ -1,0 +1,18 @@
+{
+  "vector": "dbc-later-metadata",
+  "events": "eventlog",
+  "oracle": "Hand calculation from slice 002's spec (VEN-01 to VEN-07) and registry.md.",
+  "brief_states": [
+    "Spec VEN-06: repeated metadata records with different Rollover Number or Timestamp values are not CONFLICTING_EVENTs."
+  ],
+  "hand_derived": [
+    "Metadata numbered 0, B, then metadata numbered 7 with the same context and another timestamp.",
+    "coverage.records 24; no warning."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.family": "databricks_classic",
+    "result.source.spark_version": "4.1.4",
+    "result.coverage.records": 24
+  }
+}

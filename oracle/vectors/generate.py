@@ -1008,6 +1008,8 @@ def build_all():
     for rel, data in slice002.build(b_lines, lines_to_bytes, app_start, Zip).items():
         files[rel] = data
     files["zip-set-entries/events.zip"] = slice002.zip_set_entries(Zip)
+    for rel, data in slice002.build_vendor(b_lines, lines_to_bytes, Zip).items():
+        files[rel] = data
 
     files["oversized-line/events.jsonl"] = oversized_line
     files["too-many-jobs/events.jsonl"] = too_many_jobs

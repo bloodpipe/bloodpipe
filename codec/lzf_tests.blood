@@ -1,0 +1,23 @@
+namespace bloodpipe
+
+// compress-lzf's chunk framing (task T047; spec COD-06, COD-07;
+// research R9). Expected values come from tests/codec/make_vectors.py's
+// independent encoders, through codec/vectors/expected.tsv.
+
+test "the lzf vectors decode to their expected class and bytes at every chunk size" {
+    provide { std.sys.Host } {
+        for chunk in [1u64, 2, 3, 7, 64, 199, 4096, 65_536, 1_048_576] {
+            let problems = check_vectors("lzf", chunk)?
+            assert problems == []
+        }
+    }
+}
+
+test "the lzf decoder decodes the FX1 oracle vector of baseline B whole" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read("oracle/vectors/lzf-b/events.lzf")?
+        let plain = std.sys.Fs.read("oracle/vectors/baseline-b/events.jsonl")?
+        let (f, out, verified) = decode_all(.Lzf, data.view_of(), 4096, 68_719_476_736, 67_108_864)
+        assert f.is_none() && out == plain && verified == plain.len()
+    }
+}

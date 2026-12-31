@@ -350,7 +350,14 @@ pub fn list_directory(path: str, limits: Limits) -> DirInventory needs { std.sys
         })
     }
     let found = spark_inventory(entries, limits)?
-    let .Some((report, read)) = found else { fail OpenError { code: .UnsupportedLayout } }
+    let picked: Option<(InventoryReport, Vec<u64>)> = match found {
+        .Some(x) => Option.Some(x),
+        .None => {
+            let firsts = directory_first_records(path, entries, limits)?
+            rollover_inventory(entries, firsts, limits)?
+        },
+    }
+    let .Some((report, read)) = picked else { fail OpenError { code: .UnsupportedLayout } }
     for k in read {
         if entries[k].size > limits.max_input_bytes { fail OpenError { code: .ResourceLimit } }
     }

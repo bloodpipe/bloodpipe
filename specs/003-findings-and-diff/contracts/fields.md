@@ -1,6 +1,6 @@
 # JSON field dictionary, slice 003
 
-This file extends slice 001a's dictionary (`specs/001-analyse-plain-log/contracts/fields.md`), whose conventions, types, units and expansion rule apply, with one extension: the schema walker also follows the `then` and `else` branches of the 1.1 schema's `if` on `command`, so each command's shapes are compared separately. It adds the new `analyse` rows, which `analyse --help` prints after 001a's rows of the same section in the places shown, and the `diff` rows, which `diff --help` prints. `tests/contract/test_fields.py` fails if the help output, the two dictionaries and the 1.1 schema disagree.
+This file extends slice 001a's dictionary (`specs/001-analyse-plain-log/contracts/fields.md`), whose conventions, types, units and expansion rule apply, with two extensions: the schema walker also follows the `then` and `else` branches of the 1.1 schema's `if` on `command`, so each command's shapes are compared separately; and it follows every entry of a plain `allOf` (one without `if`), as in `diff_analysis`, so `result.baseline.*` and `result.candidate.*` expand to the `analysis` paths. It adds the new `analyse` rows, which `analyse --help` prints after 001a's rows of the same section in the places shown, and the `diff` rows, which `diff --help` prints. `tests/contract/test_fields.py` fails if the help output, the two dictionaries and the 1.1 schema disagree.
 
 New units: `ns` (nanoseconds), and `half` after `ms` or `bytes` means the exact string may end in `.5` (an exact median).
 
@@ -101,6 +101,10 @@ The two rows marked "replaces 001a's row" take the place of 001a's rows with the
 | `result.candidate.<analyse result path>` | as in analyse | as in analyse | Every field `bloodpipe analyse --help` lists under `result.`, for the candidate. |
 | `result.comparability` | string | enum | `unverified` or `changed`. |
 | `result.reasons` | array | enum | Comparison reason codes, sorted, without repeats. |
+| `result.settings_changes` | array | - | Allowlisted settings whose values differ in meaning (sizes as bytes, booleans ignoring case, numbers exactly), in allowlist order; empty when none. |
+| `result.settings_changes[].setting` | string | enum | The setting's key, one of the 11 allowlisted keys. |
+| `result.settings_changes[].before` | string | text | The baseline's value as written. |
+| `result.settings_changes[].after` | string | text | The candidate's value as written. |
 | `result.deltas.<delta>.before` | string? | ms or bytes | The baseline's value. |
 | `result.deltas.<delta>.after` | string? | ms or bytes | The candidate's value. |
 | `result.deltas.<delta>.absolute` | string? | ms or bytes | Candidate minus baseline, signed; null under `PARTIAL_INPUT` or `MISSING_METRIC`. |

@@ -23,7 +23,7 @@ The table lists how each argument is checked; any failure is a usage error (exit
 | --- | --- |
 | `--help`, `-h` | Must be the only argument after `diff`. |
 | `--json`, `--strict`, `--summary` | Flags; each at most once. |
-| `--fields NAMES` | NAMES is the next argument: one or more of `baseline`, `candidate`, `comparability`, `reasons`, `deltas`, separated by commas, with no spaces, no empty name and no repeat. At most once. Requires `--json`; not allowed with `--summary`. |
+| `--fields NAMES` | NAMES is the next argument: one or more of `baseline`, `candidate`, `comparability`, `reasons`, `settings_changes`, `deltas`, separated by commas, with no spaces, no empty name and no repeat. At most once. Requires `--json`; not allowed with `--summary`. |
 | `--top` | Not accepted: each side's result has five stage rows (brief section 6). |
 | Paths | Exactly two. Not glob-expanded. A lone `-` is a path; a `-` or `scheme://` path is refused when opened (exit 3, `UNSUPPORTED_INPUT`, with its side). |
 | Anything else beginning with `-` before `--` | Unknown option. |
@@ -42,7 +42,7 @@ The envelope, status, exit code, `--strict` and error handling are the same in e
 
 | View | Chosen by | `result` | `warnings` |
 | --- | --- | --- | --- |
-| Full | Default. | `baseline`, `candidate`, `comparability`, `reasons`, `deltas` (data-model.md `DiffResult`). | Both sides' groups, sorted by side then code, first 50 shown. |
+| Full | Default. | `baseline`, `candidate`, `comparability`, `reasons`, `settings_changes`, `deltas` (data-model.md `DiffResult`). | Both sides' groups, sorted by side then code, first 50 shown. |
 | Summary | `--summary`. | data-model.md `DiffSummaryResult`; the whole document at most 6,144 bytes. | Empty; `warnings_omitted` counts every group of both sides, and each side summary's `warning_counts` gives occurrences per code. |
 | Fields | `--fields NAMES`. | Only the named keys, each with its full-view value, in full-view order. | As in the full view. |
 

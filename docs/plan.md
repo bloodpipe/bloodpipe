@@ -35,6 +35,9 @@ verified it and committed it.
 | S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |
 | S009 | Slice 009: stage matching in `diff` with keyed plan hashes, evidence and confidence. | S003, S008. | todo |
 | S010 | Slice 010: critical-path and ideal-parallelism model, behind its own validation gate. | S007. | todo |
+| S011 | Slice 011: work per unit of input (`efficiency` section in `analyse` and `diff`). | S003; specified after S004. | todo |
+| S012 | Slice 012: physical plan changes in `diff` (`plan_changes`), behind a feasibility gate fixed before any capture. | S008, S009. | todo |
+| S013 | Slice 013: further opt-in `check` policies, with normalised limits across changed input only under an explicit opt-in. | S005, S011. | todo |
 | REL1 | Release pipeline: a tag-triggered workflow building macOS arm64 and Linux x86-64 binaries with SHA-256 checksums and provenance attestations on GitHub Releases; `install.sh` that picks the binary, verifies the checksum and installs to a chosen prefix; the `haemodynamics/homebrew-tap` formula updated by CI; README install section updated to lead with these. First release after S004's benchmarks and compatibility matrix. (pipeline built; dry run 52961009434 green end to end on 31 December 2026, nothing published; tap repository and HOMEBREW_TAP_TOKEN await the owner; dry-run attestation hardening in progress) | S001, S004. | pipeline done; first release waits |
 | S005 | Slice 005 (M3): `check` policy with runtime and opt-in metric limits, agent and CI recipes (T23 to T25). | S004. | todo |
 | S006 | Slice 006 (M4): terminal explorer (T26 to T28). | S004. | todo |
@@ -69,4 +72,5 @@ before slice 001's plan:
 * First release is 0.1.1, never 0.1.0 (owner decision, 31 December 2026; dry-run attestations exist for 0.1.0 files). Release preparation, after 001b and 002 merge and before the slice 004 binary freeze, bumps `0.1.0` to `0.1.1` across the tree (about 107 files, including oracle expectations and fixtures) in one commit; the release preflight refuses until it is done.
 * Before the first release, run one full release dry run with every change in place; the last complete one predates the tap write check (macOS runners were unavailable).
 * After 001b merges: add a scheduled and manually dispatchable Linux CI job (`ubuntu-24.04`, freeing preinstalled toolchains for disk) that measures every `api` ceiling at its real value with `measure_scale.py --warm 2` and fails on a memory or scratch regression. It supplements ADR 0009 with Linux figures; the budget verdict stays on the macOS reference host.
+* Slice 009's spec decides whether it provides SQL execution matching for slice 012, or slice 012 owns it; settle this before 009 is specified.
 * Published comparison scope (owner decision, 31 December 2026): up to 1M only, with a stopping rule of 5 to 10 warm repetitions fixed before the final session; estimated 2 to 4 idle hours. A community results page follows the first release (call drafted for owner approval).

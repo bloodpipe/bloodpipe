@@ -126,6 +126,10 @@ def main():
     for key in ("rule", "warm_used", "reason", "verdicts", "min_warm", "max_warm", "bootstrap_resamples", "level"):
         check(key in rec, "the stopping record lacks %s" % key)
     json.dumps(rec)
+    check(S.record("x", 2, "r", [], [], max_warm=2)["max_warm"] == 2 and
+          S.record("x", 2, "r", [], [], max_warm=2)["min_warm"] == 2, "the record states the bounds in force")
+    # The interval is the 2.5th and 97.5th nearest-rank percentiles: ranks 50 and 1950 of 2,000.
+    check(S.percentile_interval(list(range(1, 2001))) == (50, 1950), "nearest-rank percentiles of 2,000 statistics")
 
     if FAILS:
         for x in FAILS:

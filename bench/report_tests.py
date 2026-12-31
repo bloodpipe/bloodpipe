@@ -334,6 +334,7 @@ def e2e_checks(tmp):
                     check("](bench/results/raw/" in cell, "figure without a raw link: %r in %r" % (cell, line))
     nat = read(native)
     check("disk" in nat and "88.0 s" in nat, "native.md prints the disk-store cell's figures")
+    check("ten warm" not in nat and "ten warm" not in b, "no generated text claims ten warm repetitions for every cell")
     check("Why it stopped" in nat and "maximum of 10 warm repetitions reached" in nat,
           "native.md reports each cell's warm repetitions and why it stopped")
     untimed = os.path.join(tmp, "untimed")

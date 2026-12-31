@@ -292,6 +292,53 @@ def ref_parser_arm(e):
     check(p.returncode != 0 and "excluded" in (p.stdout + p.stderr), "an excluded arm is never measured")
 
 
+def pair_cell(e):
+    """Interleaved History Server and Bloodpipe api repetitions, stopped as a pair (research R53)."""
+    shutil.rmtree(os.path.join(e.out, "runs"), ignore_errors=True)
+    shutil.rmtree(os.path.join(e.out, "answers"), ignore_errors=True)
+    b, rec, _ = e.stub("ok")
+
+    def pair(mode, *args):
+        env = dict(os.environ, BLOODPIPE_BENCH_OUT=e.out, BLOODPIPE_HOST_PIN=e.host_pin,
+                   BLOODPIPE_SPARK_HOME=e.spark, BLOODPIPE_JAVA_HOME=e.java)
+        return subprocess.run([sys.executable, "-I", RUN, "pair", "tiny", "--lock", e.lock(mode), "--bin", b,
+                               "--binary-record", rec, "--rehearsal", "--timeout", "30", "--warm-passes", "1"]
+                              + list(args), capture_output=True, text=True, env=env, timeout=900)
+
+    # The stub History Server lists the application after 1.5 s, so criterion 6 is a clear pass, and its
+    # resident size is well over four times the stub binary's, so criterion 7 is a clear miss: both decide at 5.
+    p = pair("slow", "--reps", "10")
+    res = {r.get("arm"): r for _, r in e.results()}
+    s_, a_ = res.get("shs-native"), res.get("bloodpipe-api")
+    check(p.returncode == 0 and s_ and a_, "pair exits %d with both cells: %s %s" % (p.returncode, p.stdout[-600:],
+                                                                                  p.stderr[-600:]))
+    if s_ and a_:
+        sr, ar = s_["repetitions"], a_["repetitions"]
+        check([x["state"] for x in sr] == ["validated"] * 6 and [x["state"] for x in ar] == ["validated"] * 6,
+              "both cells stop after 5 warm pairs: %r %r" % ([x["state"] for x in sr], [x["state"] for x in ar]))
+        for r in (s_, a_):
+            st = r.get("stopping") or {}
+            check(st.get("cell_key") == "pair/tiny/plain" and st.get("warm_used") == 5 and
+                  st.get("reason", "").startswith("every verdict decided") and "criterion_6 pass" in st["reason"]
+                  and "criterion_7 miss" in st["reason"], "the pair's stopping record: %r" % st)
+        t = lambda x: x["started_utc"]  # noqa: E731
+        check(t(sr[0]) < t(ar[0]) < min(t(sr[1]), t(ar[1])), "first runs come first, the History Server's first")
+        for j in range(1, len(sr)):
+            first, second = (sr[j], ar[j]) if j % 2 else (ar[j], sr[j])
+            check(t(first) < t(second), "warm pair %d alternates its order" % j)
+            if j + 1 < len(sr):
+                check(t(second) < min(t(sr[j + 1]), t(ar[j + 1])), "warm pair %d completes before pair %d" % (j, j + 1))
+        check(s_.get("configuration") == "memory" and a_.get("session") == "rehearsal", "pair cells' headers")
+
+    # An in-memory failure on the History Server's first run: exit 4, and no api cell (no reference answers).
+    shutil.rmtree(os.path.join(e.out, "runs"), ignore_errors=True)
+    shutil.rmtree(os.path.join(e.out, "answers"), ignore_errors=True)
+    p = pair("oom-memory", "--reps", "10")
+    arms = [r.get("arm") for _, r in e.results()]
+    check(p.returncode == 4 and arms == ["shs-native"], "a failed in-memory first run ends the pair with exit 4: %d %r" %
+          (p.returncode, arms))
+
+
 def main():
     try:
         import native
@@ -492,6 +539,7 @@ def main():
 
         bloodpipe_arms(e)
         ref_parser_arm(e)
+        pair_cell(e)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

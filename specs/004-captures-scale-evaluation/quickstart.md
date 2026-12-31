@@ -41,7 +41,7 @@ Rehearsals validate the harness and are never published. To rehearse on the smok
 ```sh
 python3 -I bench/gen/generate.py smoke
 python3 -I bench/run.py shs smoke --native --reps 2 --rehearsal
-python3 -I bench/run.py bloodpipe smoke --mode api --reps 2 --rehearsal
+python3 -I bench/run.py pair smoke --reps 2 --rehearsal   # the History Server and api, interleaved
 python3 -I bench/run.py bloodpipe smoke --mode analyse --reps 2 --rehearsal
 python3 -I bench/report.py bench/.out/runs/*-smoke-*/results.json
 ```

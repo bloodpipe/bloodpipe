@@ -742,9 +742,12 @@ def partner_shs(case, variant, session):
 
 
 def cell_specs(results):
-    """The verdicts this cell contributes to, with its validated warm figures (contracts/stopping-rule.md)."""
+    """The verdicts this cell contributes to, with its validated warm figures (contracts/stopping-rule.md).
+    An unpinned host (a Linux runner, E1) publishes per-runner medians and spreads and no verdict, so none."""
     arm, case = results["arm"], results["case"]
     warm = warm_validated(results)
+    if pinned_path() is None:
+        return []
     if arm == "shs-native":
         if results.get("configuration") == "memory":
             return [{"name": "criteria_6_7", "kind": "pending",
@@ -767,15 +770,19 @@ def cell_specs(results):
         pw = warm_validated(p) if p else []
         if not pw:
             return []
+        results.setdefault("partner", {"arm": p["arm"], "started_utc": p.get("started_utc"),
+                                       "configuration": p.get("configuration")})
         return [{"name": "criterion_6", "kind": "ratio_le", "numerator": [r["wall_ms"] for r in warm],
                  "denominator": [r["first_answer_s"] * 1000 for r in pw], "threshold": 0.1},
                 {"name": "criterion_7", "kind": "ratio_le", "numerator": [r["peak_rss_bytes"] for r in warm],
                  "denominator": [r["memory"]["jvm_peak_rss_bytes"] for r in pw], "threshold": 0.25}]
     if arm == "bloodpipe-diff":
+        # bench/report.py judges SO-23 on every summarised run, the first included.
+        runs = [r for r in results["repetitions"] if r.get("state") == "validated"]
         return [{"name": "so23", "kind": "each_le",
                  "pairs": [(r["peak_rss_bytes"], max(r["sides"]["baseline"]["peak_rss_bytes"] or 0,
                                                      r["sides"]["candidate"]["peak_rss_bytes"] or 0) + 8 * MIB_)
-                           for r in warm]}]
+                           for r in runs]}]
     return []
 
 
@@ -784,16 +791,19 @@ def stop_now(results, key, max_warm):
     warm = [r for r in results["repetitions"] if r.get("kind") == "warm"]
     first = next((r for r in results["repetitions"] if r.get("kind") == "first"), None)
     if first is None or first.get("state") != "validated":
-        results["stopping"] = stopping.record(key, len(warm), "the first run did not validate", [], [])
+        results["stopping"] = stopping.record(key, len(warm), "the first run did not validate, so the cell stops",
+                                              [], [], max_warm=max_warm)
         return True
     if any(r.get("state") != "validated" for r in warm):
         results["stopping"] = stopping.record(
             key, len(warm), "a warm repetition did not validate, so the cell is not full protocol and runs "
-                            "to its maximum", [], [])
+                            "to its maximum", [], [], max_warm=max_warm)
         return len(warm) >= max_warm
     specs = cell_specs(results)
     stop, reason, ev = stopping.decide(key, len(warm), specs, max_warm=max_warm)
-    results["stopping"] = stopping.record(key, len(warm), reason, ev, specs)
+    results["stopping"] = stopping.record(key, len(warm), reason, ev, specs, max_warm=max_warm)
+    if results.get("partner"):
+        results["stopping"]["partner"] = results["partner"]
     return stop
 
 
@@ -940,77 +950,113 @@ def shs_native_once(a, cfg, exp, history, rep, kind):
         shutil.rmtree(base, ignore_errors=True)
 
 
+class NativeCell:
+    """One native History Server cell (arm, case, variant, configuration), one repetition at a time."""
+
+    def __init__(self, a, configuration, stage=None):
+        self.a = a
+        self.root, self.man, self.exp = load_case(a.case)
+        os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
+        lock = native.load_lock(a.lock)
+        plat, spark, java = native_homes(a.lock)
+        daemon = a.daemon_memory or (lock.get("config", {}).get("environment", {}).get("SPARK_DAEMON_MEMORY") or "2g")
+        self.cfg = {"configuration": configuration, "lock": lock, "platform": plat, "spark_home": spark,
+                    "java_home": java, "daemon_memory": daemon, "nice": a.nice, "timeout": a.timeout,
+                    "warm_passes": a.warm_passes}
+        self.key = "shs-native/%s/%s/%s" % (a.case, a.variant, configuration)
+        self.prog = Progress(a.resume)
+        prev = self.prog.cell(self.key)
+        self.reps = 1 + a.reps
+        if prev:
+            self.run_dir = os.path.join(OUT, prev["run_dir"])
+            self.results = json.load(open(os.path.join(self.run_dir, "results.json")))
+            self.done = set(prev["done"])
+        else:
+            self.run_dir = make_run_dir("shs-native", a.case, a.variant + "-" + configuration)
+            rec, name, ok, _ = host_record()
+            self.results = {"format": 2, "started_utc": started_utc(), "arm": "shs-native", "case": a.case,
+                            "variant": a.variant, "configuration": configuration, "session": session_name(a),
+                            "host": rec, "host_record": name, "host_match": ok,
+                            "native_lock": {"sha256": native.lock_digest(a.lock), "configuration": configuration},
+                            "config": {k: self.cfg[k] for k in ("daemon_memory", "nice", "timeout", "warm_passes",
+                                                                "platform")},
+                            "log": log_summary(self.man, a.variant), "queries": queries(self.exp), "repetitions": []}
+            self.done = set()
+        self.own_stage = stage is None
+        self.history = stage
+        print("native History Server, %s/%s (%s): up to %d run(s), heap %s, %s session" % (
+            a.case, a.variant, configuration, self.reps - len(self.done), daemon, session_name(a)), flush=True)
+
+    def complete(self):
+        return len(self.done) >= self.reps
+
+    def run_rep(self, i):
+        a = self.a
+        if self.history is None:
+            self.history = stage_case(self.root, self.man, a.variant)
+        kind = "first" if i == 0 else "warm"
+        idle_rec, host_ok, diffs = gate_repetition(a)
+        t_start = started_utc()
+        if not host_ok:
+            self.results["host_match"] = False
+        if not idle_rec["accepted"]:
+            rec = {"rep": i, "kind": kind, "state": "incomplete"}
+        elif not host_ok:
+            rec = {"rep": i, "kind": kind, "state": "failed", "reason": "host_mismatch", "host_differs": diffs}
+        else:
+            rec, canon = shs_native_once(a, self.cfg, self.exp, self.history, i, kind)
+            if rec["state"] == "validated" and load_reference_exact(a.case, a.variant) is None:
+                save_reference(a.case, a.variant, self.exp, canon)
+        rec["idle"] = idle_rec
+        rec["started_utc"] = t_start
+        self.results["repetitions"].append(rec)
+        self.results["repetitions"].sort(key=lambda r: r["rep"])
+        self.results["summary"] = summarise_native(self.results["repetitions"])
+        write_results(self.run_dir, self.results, quiet=True)
+        self.prog.update(self.key, self.run_dir, i)
+        self.done.add(i)
+        m = rec.get("memory") or {}
+        print("  shs run %d (%s): listed %s s, first answer %s s, all %s s, JVM peak %s, tree peak %s, %s" % (
+            i, kind, rec.get("listed_s"), rec.get("first_answer_s"), rec.get("all_answers_s"),
+            mib(m.get("jvm_peak_rss_bytes")), mib(m.get("tree_peak_rss_bytes")),
+            rec["state"] + ("" if rec["state"] == "validated" else ": %s" % (
+                rec.get("reason") or rec.get("error") or rec.get("validation_errors")))), flush=True)
+        return rec
+
+    @staticmethod
+    def ends_cell(rec, i):
+        return rec["state"] != "validated" and (i == 0 or rec.get("reason") in ("non_loopback_listener", "host_mismatch"))
+
+    def close(self):
+        if self.own_stage and self.history:
+            shutil.rmtree(self.history, ignore_errors=True)
+
+    def finish(self):
+        write_results(self.run_dir, self.results)
+        return self.results
+
+
 def run_shs_native(a, configuration):
-    root, man, exp = load_case(a.case)
-    os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
-    lock = native.load_lock(a.lock)
-    plat, spark, java = native_homes(a.lock)
-    daemon = a.daemon_memory or (lock.get("config", {}).get("environment", {}).get("SPARK_DAEMON_MEMORY") or "2g")
-    cfg = {"configuration": configuration, "lock": lock, "platform": plat, "spark_home": spark, "java_home": java,
-           "daemon_memory": daemon, "nice": a.nice, "timeout": a.timeout, "warm_passes": a.warm_passes}
-    key = "shs-native/%s/%s/%s" % (a.case, a.variant, configuration)
-    prog = Progress(a.resume)
-    prev = prog.cell(key)
-    reps = 1 + a.reps
-    if prev:
-        run_dir = os.path.join(OUT, prev["run_dir"])
-        results = json.load(open(os.path.join(run_dir, "results.json")))
-        done = set(prev["done"])
-    else:
-        run_dir = make_run_dir("shs-native", a.case, a.variant + "-" + configuration)
-        rec, name, ok, _ = host_record()
-        results = {"format": 2, "started_utc": started_utc(), "arm": "shs-native", "case": a.case, "variant": a.variant,
-                   "configuration": configuration, "session": session_name(a), "host": rec, "host_record": name,
-                   "host_match": ok, "native_lock": {"sha256": native.lock_digest(a.lock), "configuration": configuration},
-                   "config": {k: cfg[k] for k in ("daemon_memory", "nice", "timeout", "warm_passes", "platform")},
-                   "log": log_summary(man, a.variant), "queries": queries(exp), "repetitions": []}
-        done = set()
-    if len(done) >= reps:
-        print("%s: complete, nothing to resume" % key, flush=True)
-        return results
-    print("native History Server, %s/%s (%s): %d run(s), heap %s, %s session" % (
-        a.case, a.variant, configuration, reps - len(done), daemon, session_name(a)), flush=True)
-    history = stage_case(root, man, a.variant)
+    cell = NativeCell(a, configuration)
+    if cell.complete():
+        print("%s: complete, nothing to resume" % cell.key, flush=True)
+        return cell.results
     ran = 0
     try:
-        for i in range(reps):
-            if i in done:
+        for i in range(cell.reps):
+            if i in cell.done:
                 continue
-            if i >= 1 and stop_now(results, key, a.reps):
+            if i >= 1 and stop_now(cell.results, cell.key, a.reps):
                 break
-            kind = "first" if i == 0 else "warm"
-            idle_rec, host_ok, diffs = gate_repetition(a)
-            if not host_ok:
-                results["host_match"] = False
-            if not idle_rec["accepted"]:
-                rec = {"rep": i, "kind": kind, "state": "incomplete"}
-            elif not host_ok:
-                rec = {"rep": i, "kind": kind, "state": "failed", "reason": "host_mismatch", "host_differs": diffs}
-            else:
-                rec, canon = shs_native_once(a, cfg, exp, history, i, kind)
-                if rec["state"] == "validated" and load_reference_exact(a.case, a.variant) is None:
-                    save_reference(a.case, a.variant, exp, canon)
-            rec["idle"] = idle_rec
-            results["repetitions"].append(rec)
-            results["repetitions"].sort(key=lambda r: r["rep"])
-            results["summary"] = summarise_native(results["repetitions"])
-            write_results(run_dir, results, quiet=True)
-            prog.update(key, run_dir, i)
+            rec = cell.run_rep(i)
             ran += 1
-            m = rec.get("memory") or {}
-            print("  run %d (%s): listed %s s, first answer %s s, all %s s, JVM peak %s, tree peak %s, %s" % (
-                i, kind, rec.get("listed_s"), rec.get("first_answer_s"), rec.get("all_answers_s"),
-                mib(m.get("jvm_peak_rss_bytes")), mib(m.get("tree_peak_rss_bytes")),
-                rec["state"] + ("" if rec["state"] == "validated" else ": %s" % (
-                    rec.get("reason") or rec.get("error") or rec.get("validation_errors")))), flush=True)
-            if rec["state"] != "validated" and (i == 0 or rec.get("reason") in ("non_loopback_listener", "host_mismatch")):
+            if cell.ends_cell(rec, i):
                 break
             stop_after_hook(ran)
     finally:
-        shutil.rmtree(history, ignore_errors=True)
-    stop_now(results, key, a.reps)
-    write_results(run_dir, results)
-    return results
+        cell.close()
+    stop_now(cell.results, cell.key, a.reps)
+    return cell.finish()
 
 
 def load_reference_exact(case, variant):
@@ -1403,104 +1449,143 @@ def exit_status(reps):
     return 0 if reps and all(x["state"] == "validated" for x in reps) else 1
 
 
+class BpCell:
+    """One Bloodpipe cell (api, analyse or diff on a case and variant), one repetition at a time."""
+
+    def __init__(self, a, mode, stage=None):
+        self.a, self.mode = a, mode
+        self.root, self.man, self.exp = load_case(a.case)
+        os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
+        self.binary = os.path.abspath(a.bin)
+        prov = check_release(self.binary, a.binary_record)
+        arm = "bloodpipe-" + mode
+        self.qs = queries(self.exp)
+        self.ref, self.cand = None, None
+        if mode == "api":
+            self.ref = load_reference_exact(a.case, a.variant)
+            if self.ref is None:
+                sys.exit("no History Server reference answers for %s/%s: run `run.py shs %s --variant %s --native` "
+                         "first; no timing is accepted without them" % (a.case, a.variant, a.case, a.variant))
+        if mode == "diff":
+            if not a.candidate:
+                sys.exit("--mode diff needs --candidate CASE")
+            self.croot, self.cman, _ = load_case(a.candidate)
+        variant_key = a.variant + ("-vs-" + a.candidate if mode == "diff" else "")
+        self.key = "%s/%s/%s" % (arm, a.case, variant_key)
+        self.prog = Progress(a.resume)
+        prev = self.prog.cell(self.key)
+        self.reps = 1 + a.reps
+        if prev:
+            self.run_dir = os.path.join(OUT, prev["run_dir"])
+            self.results = json.load(open(os.path.join(self.run_dir, "results.json")))
+            self.done = set(prev["done"])
+        else:
+            self.run_dir = make_run_dir(arm, a.case, variant_key)
+            hrec, name, ok, _ = host_record()
+            self.results = {"format": 2, "started_utc": started_utc(), "arm": arm, "mode": mode, "case": a.case,
+                            "variant": a.variant, "session": session_name(a), "host": hrec, "host_record": name,
+                            "host_match": ok, "binary": prov, "nice": a.nice, "log": log_summary(self.man, a.variant),
+                            "repetitions": []}
+            if mode == "api":
+                self.results["queries"] = self.qs
+                self.results["reference"] = {"variant": self.ref["variant"],
+                                             "digests": {q: v["canonical_sha256"] for q, v in self.ref["answers"].items()}}
+            if mode == "diff":
+                self.results["candidate"] = {"case": a.candidate, "variant": a.variant,
+                                             "log": log_summary(self.cman, a.variant)}
+            self.done = set()
+        self.own_stage = stage is None
+        self.stage, self.cstage = stage, None
+        self.first_digest = next((r.get("output_sha256") for r in self.results["repetitions"]
+                                  if r["state"] == "validated"), None)
+        print("%s, %s/%s: up to %d run(s), %s session" % (arm, a.case, variant_key, self.reps - len(self.done),
+                                                        session_name(a)), flush=True)
+
+    def complete(self):
+        return len(self.done) >= self.reps
+
+    def paths(self):
+        a = self.a
+        staged = lambda d, m: os.path.join(d, case_files(m, a.variant)[0][1].split(os.sep)[0])  # noqa: E731
+        if self.stage is None:
+            self.stage = stage_case(self.root, self.man, a.variant)
+        if self.mode == "diff" and self.cstage is None:
+            self.cstage = stage_case(self.croot, self.cman, a.variant)
+            self.cand = {"path": staged(self.cstage, self.cman)}
+        return staged(self.stage, self.man)
+
+    def run_rep(self, i):
+        a = self.a
+        path = self.paths()
+        kind = "first" if i == 0 else "warm"
+        idle_rec, host_ok, diffs = gate_repetition(a)
+        t_start = started_utc()
+        if not host_ok:
+            self.results["host_match"] = False
+        if not idle_rec["accepted"]:
+            rec = {"state": "incomplete"}
+        elif not host_ok:
+            rec = {"state": "failed", "reason": "host_mismatch", "host_differs": diffs}
+        else:
+            rec = bp_repetition(a, [self.binary], self.mode, self.exp, path, self.ref, self.qs, self.cand)
+            if rec["state"] == "validated":
+                if self.first_digest is None:
+                    self.first_digest = rec["output_sha256"]
+                elif rec["output_sha256"] != self.first_digest:
+                    rec["state"], rec["reason"] = "failed_validation", "output_differs"
+                    rec["validation_errors"] = ["output differs from the cell's first validated output (SC-03)"]
+            if rec.get("wall_ms") and self.mode != "diff":
+                rec["throughput_decoded_mib_s"] = round(self.man["counts"]["decoded_bytes"] / 2**20 /
+                                                        (rec["wall_ms"] / 1000), 1)
+        rec.update(rep=i, kind=kind, idle=idle_rec, started_utc=t_start)
+        self.results["repetitions"].append(rec)
+        self.results["repetitions"].sort(key=lambda r: r["rep"])
+        self.results["summary"] = summarise_bp(self.results["repetitions"])
+        write_results(self.run_dir, self.results, quiet=True)
+        self.prog.update(self.key, self.run_dir, i)
+        self.done.add(i)
+        print("  %s run %d (%s): %s ms, peak RSS %s, scratch %s, exit %s, %s" % (
+            self.mode, i, kind, rec.get("wall_ms"), mib(rec.get("peak_rss_bytes")), mib(rec.get("scratch_peak_bytes")),
+            rec.get("exit"), rec["state"] + ("" if rec["state"] == "validated" else ": %s" % (
+                rec.get("reason") or rec.get("validation_errors")))), flush=True)
+        return rec
+
+    @staticmethod
+    def ends_cell(rec, i):
+        return rec["state"] != "validated" and (i == 0 or rec.get("reason") == "host_mismatch")
+
+    def close(self):
+        for d in ((self.stage if self.own_stage else None), self.cstage):
+            if d:
+                shutil.rmtree(d, ignore_errors=True)
+
+    def finish(self):
+        write_results(self.run_dir, self.results)
+        return self.results
+
+
 def run_bloodpipe(a):
     """The Bloodpipe arms in format 2: api, analyse or diff, with provenance, gate, host match and resume."""
-    root, man, exp = load_case(a.case)
-    os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
-    binary = os.path.abspath(a.bin)
-    prov = check_release(binary, a.binary_record)
-    mode, arm = a.mode, "bloodpipe-" + a.mode
-    qs = queries(exp)
-    ref, cand = None, None
-    if mode == "api":
-        ref = load_reference_exact(a.case, a.variant)
-        if ref is None:
-            sys.exit("no History Server reference answers for %s/%s: run `run.py shs %s --variant %s --native` first; "
-                     "no timing is accepted without them" % (a.case, a.variant, a.case, a.variant))
-    if mode == "diff":
-        if not a.candidate:
-            sys.exit("--mode diff needs --candidate CASE")
-        croot, cman, _ = load_case(a.candidate)
-    variant_key = a.variant + ("-vs-" + a.candidate if mode == "diff" else "")
-    key = "%s/%s/%s" % (arm, a.case, variant_key)
-    prog = Progress(a.resume)
-    prev = prog.cell(key)
-    reps = 1 + a.reps
-    if prev:
-        run_dir = os.path.join(OUT, prev["run_dir"])
-        results = json.load(open(os.path.join(run_dir, "results.json")))
-        done = set(prev["done"])
-    else:
-        run_dir = make_run_dir(arm, a.case, variant_key)
-        hrec, name, ok, _ = host_record()
-        results = {"format": 2, "started_utc": started_utc(), "arm": arm, "mode": mode, "case": a.case, "variant": a.variant,
-                   "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok, "binary": prov,
-                   "nice": a.nice, "log": log_summary(man, a.variant), "repetitions": []}
-        if mode == "api":
-            results["queries"] = qs
-            results["reference"] = {"variant": ref["variant"],
-                                    "digests": {q: v["canonical_sha256"] for q, v in ref["answers"].items()}}
-        if mode == "diff":
-            results["candidate"] = {"case": a.candidate, "variant": a.variant, "log": log_summary(cman, a.variant)}
-        done = set()
-    if len(done) >= reps:
-        print("%s: complete, nothing to resume" % key, flush=True)
-        return results
-    stage = stage_case(root, man, a.variant)
-    cstage = stage_case(croot, cman, a.variant) if mode == "diff" else None
-    staged = lambda d, m: os.path.join(d, case_files(m, a.variant)[0][1].split(os.sep)[0])  # noqa: E731
-    path = staged(stage, man)
-    if mode == "diff":
-        cand = {"path": staged(cstage, cman)}
-    decoded = man["counts"]["decoded_bytes"]
-    first_digest = next((r.get("output_sha256") for r in results["repetitions"] if r["state"] == "validated"), None)
+    cell = BpCell(a, a.mode)
+    if cell.complete():
+        print("%s: complete, nothing to resume" % cell.key, flush=True)
+        return cell.results
     ran = 0
-    print("%s, %s/%s: %d run(s), %s session" % (arm, a.case, variant_key, reps - len(done), session_name(a)), flush=True)
     try:
-        for i in range(reps):
-            if i in done:
+        for i in range(cell.reps):
+            if i in cell.done:
                 continue
-            if i >= 1 and stop_now(results, key, a.reps):
+            if i >= 1 and stop_now(cell.results, cell.key, a.reps):
                 break
-            kind = "first" if i == 0 else "warm"
-            idle_rec, host_ok, diffs = gate_repetition(a)
-            if not host_ok:
-                results["host_match"] = False
-            if not idle_rec["accepted"]:
-                rec = {"state": "incomplete"}
-            elif not host_ok:
-                rec = {"state": "failed", "reason": "host_mismatch", "host_differs": diffs}
-            else:
-                rec = bp_repetition(a, [binary], mode, exp, path, ref, qs, cand)
-                if rec["state"] == "validated":
-                    if first_digest is None:
-                        first_digest = rec["output_sha256"]
-                    elif rec["output_sha256"] != first_digest:
-                        rec["state"], rec["reason"] = "failed_validation", "output_differs"
-                        rec["validation_errors"] = ["output differs from the cell's first validated output (SC-03)"]
-                if rec.get("wall_ms") and mode != "diff":
-                    rec["throughput_decoded_mib_s"] = round(decoded / 2**20 / (rec["wall_ms"] / 1000), 1)
-            rec.update(rep=i, kind=kind, idle=idle_rec)
-            results["repetitions"].append(rec)
-            results["repetitions"].sort(key=lambda r: r["rep"])
-            results["summary"] = summarise_bp(results["repetitions"])
-            write_results(run_dir, results, quiet=True)
-            prog.update(key, run_dir, i)
+            rec = cell.run_rep(i)
             ran += 1
-            print("  run %d (%s): %s ms, peak RSS %s, scratch %s, exit %s, %s" % (
-                i, kind, rec.get("wall_ms"), mib(rec.get("peak_rss_bytes")), mib(rec.get("scratch_peak_bytes")),
-                rec.get("exit"), rec["state"] + ("" if rec["state"] == "validated" else ": %s" % (
-                    rec.get("reason") or rec.get("validation_errors")))), flush=True)
-            if rec["state"] != "validated" and (i == 0 or rec.get("reason") == "host_mismatch"):
+            if cell.ends_cell(rec, i):
                 break
             stop_after_hook(ran)
     finally:
-        for d in (stage, cstage):
-            if d:
-                shutil.rmtree(d, ignore_errors=True)
-    stop_now(results, key, a.reps)
-    write_results(run_dir, results)
-    return results
+        cell.close()
+    stop_now(cell.results, cell.key, a.reps)
+    return cell.finish()
 
 
 def summarise_bp(reps):
@@ -1773,6 +1858,97 @@ def run_capture(a):
     return results
 
 
+# ------------------------------------------------------------------ interleaved comparison pairs (research R53)
+
+def pair_specs(shs_res, api_res, k):
+    """Criteria 6 and 7 on the first k warm repetitions of each arm."""
+    sw, aw = warm_validated(shs_res)[:k], warm_validated(api_res)[:k]
+    return [{"name": "criterion_6", "kind": "ratio_le", "numerator": [r["wall_ms"] for r in aw],
+             "denominator": [r["first_answer_s"] * 1000 for r in sw], "threshold": 0.1},
+            {"name": "criterion_7", "kind": "ratio_le", "numerator": [r["peak_rss_bytes"] for r in aw],
+             "denominator": [r["memory"]["jvm_peak_rss_bytes"] for r in sw], "threshold": 0.25}]
+
+
+def pair_stop_now(shs, api, key, max_warm):
+    """The stopping rule for a History Server and Bloodpipe api pair, written into both cells' records."""
+    sr, ar = shs.results, api.results
+    firsts = [next((r for r in x["repetitions"] if r.get("kind") == "first"), None) for x in (sr, ar)]
+    warms = [[r for r in x["repetitions"] if r.get("kind") == "warm"] for x in (sr, ar)]
+    k = min(len(warms[0]), len(warms[1]))
+    if any(f is None or f.get("state") != "validated" for f in firsts):
+        stop, reason, ev, specs = True, "a first run did not validate, so the pair stops", [], []
+    elif any(r.get("state") != "validated" for w in warms for r in w):
+        stop, reason, ev, specs = k >= max_warm, ("a warm repetition did not validate, so the pair is not full "
+                                                  "protocol and runs to its maximum"), [], []
+    else:
+        specs = pair_specs(sr, ar, k) if pinned_path() is not None else []
+        stop, reason, ev = stopping.decide(key, k, specs, max_warm=max_warm)
+    for x, other in ((sr, api), (ar, shs)):
+        x["stopping"] = stopping.record(key, len([r for r in x["repetitions"] if r.get("kind") == "warm"]),
+                                        reason, ev, specs, max_warm=max_warm)
+        x["stopping"]["paired_with"] = {"arm": other.results["arm"], "run": os.path.basename(other.run_dir)}
+    return stop
+
+
+def run_pair(a):
+    """The History Server (memory store) and Bloodpipe api for one case and variant, interleaved: the History
+    Server's first run, then api's first run (validated against it), then warm pairs whose order alternates,
+    the History Server first in odd pairs; the stopping rule is applied to the pair after each warm pair from
+    the 5th. Each History Server repetition is still a fresh cold start, and each api repetition ten fresh
+    processes. Exit 4 when the History Server's in-memory first run fails, so bench/final.sh can run the disk
+    store and then api on its own."""
+    key = "pair/%s/%s" % (a.case, a.variant)
+    root, man, _ = load_case(a.case)
+    stage = stage_case(root, man, a.variant)
+    a.config = "memory"
+    shs, api = None, None
+    try:
+        shs = NativeCell(a, "memory", stage=stage)
+        if 0 not in shs.done:
+            rec = shs.run_rep(0)
+            if shs.ends_cell(rec, 0):
+                stop_now(shs.results, shs.key, a.reps)
+                shs.finish()
+                if rec.get("reason") == "host_mismatch":
+                    return EXIT_HOST_MISMATCH
+                return EXIT_MEMORY_FAILED if rec["state"] == "failed" and \
+                    rec.get("reason") != "non_loopback_listener" else 1
+        first = next((r for r in shs.results["repetitions"] if r["rep"] == 0), {})
+        if first.get("state") != "validated":
+            return EXIT_MEMORY_FAILED
+        api = BpCell(a, "api", stage=stage)
+        if 0 not in api.done:
+            rec = api.run_rep(0)
+            if api.ends_cell(rec, 0):
+                pair_stop_now(shs, api, key, a.reps)
+                return EXIT_HOST_MISMATCH if rec.get("reason") == "host_mismatch" else 1
+        ran = 0
+        for j in range(1, 1 + a.reps):
+            if j in shs.done and j in api.done:
+                continue
+            if pair_stop_now(shs, api, key, a.reps):
+                break
+            order = (shs, api) if j % 2 else (api, shs)
+            mismatch = False
+            for cell in order:
+                if j not in cell.done:
+                    rec = cell.run_rep(j)
+                    mismatch = mismatch or rec.get("reason") == "host_mismatch"
+            ran += 1
+            if mismatch:
+                break
+            stop_after_hook(ran)
+        pair_stop_now(shs, api, key, a.reps)
+        reps = shs.results["repetitions"] + api.results["repetitions"]
+        return exit_status(reps)
+    finally:
+        for cell in (shs, api):
+            if cell is not None:
+                cell.close()
+                cell.finish()
+        shutil.rmtree(stage, ignore_errors=True)
+
+
 # ------------------------------------------------------------------ results
 
 def mib(b):
@@ -1851,6 +2027,16 @@ def main():
     p.add_argument("--rehearsal", action="store_true", help="record the idle gate without refusing; never published")
     p.add_argument("--session", default=None, help="the final session's ID")
     p.add_argument("--resume", metavar="PROGRESS", default=None, help="skip repetitions the progress file records")
+    p = sub.add_parser("pair", help="the History Server (memory store) and Bloodpipe api, interleaved (R53)")
+    common(p)
+    p.add_argument("--lock", default=LOCK)
+    p.add_argument("--daemon-memory", default=None)
+    p.add_argument("--warm-passes", type=int, default=10)
+    p.add_argument("--bin", default=os.path.join(REPO, "bloodpipe"))
+    p.add_argument("--binary-record", default=BINARY_RECORD)
+    p.add_argument("--rehearsal", action="store_true")
+    p.add_argument("--session", default=None)
+    p.add_argument("--resume", metavar="PROGRESS", default=None)
     p = sub.add_parser("capture", help="Bloodpipe on one real capture (section 14's small fixtures; REF-05)")
     p.add_argument("path")
     p.add_argument("--name", required=True, help="the capture's input ID, as in the golden index")
@@ -1922,6 +2108,11 @@ def main():
     elif a.cmd == "shs":
         r = run_shs(a)
         sys.exit(0 if r["summary"]["invalid_runs"] == 0 and r["summary"]["valid_runs"] else 1)
+    elif a.cmd == "pair":
+        if a.nice == 10 and "--nice" not in sys.argv:
+            a.nice = 0
+        a.mode, a.candidate = "api", None
+        sys.exit(run_pair(a))
     elif a.cmd == "capture":
         r = run_capture(a)
         reps = r["repetitions"]

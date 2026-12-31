@@ -64,6 +64,10 @@ From `Popen` on the harness's monotonic clock:
 
 The server is stopped with SIGTERM after the warm passes; a server that has not exited after 30 seconds is killed, and the run records it.
 
+## Order
+
+In the final session, the memory-store cell runs interleaved with Bloodpipe `api` on the same case and variant ([stopping-rule.md](./stopping-rule.md)): the History Server's first run, `api`'s first run, then warm pairs in alternating order. Every repetition is still a cold start as above, started after the previous one, of either arm, has finished; the order between arms changes no step of this contract.
+
 ## Failure
 
 HTTP 500 on any query under the application, a server exit before the answers, or a validation failure ends the run as failed, keeping the last 4,000 bytes of the server's log after `scrub()`. An in-memory failure on the first run is followed by the same case and variant under configuration `disk`, reported as a separate configuration.

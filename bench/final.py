@@ -5,10 +5,12 @@ Started through bench/final.sh by the owner, with no agent, build, test or
 container running. It checks the machine (preflight), the native History
 Server against its lock and the generator's case list, then runs every cell
 in a fixed order: cases small to large; per case plain, Zstandard, rolling
-(and zstd21 for n100k); per variant the native History Server (memory, then
-the disk store after an in-memory failure, if free space allows), Bloodpipe
-`api`, Bloodpipe `analyse` and, on the plain variant, the reference parser's
-probe and, where it is measured, the parser; then the diff pairs, the small
+(and zstd21 for n100k); per variant the native History Server's memory store
+and Bloodpipe `api` as one interleaved pair (bench/run.py pair: the History
+Server's first run, then api's, then warm pairs whose order alternates), then,
+after an in-memory failure, the disk store (if free space allows) and `api`
+on its own; then Bloodpipe `analyse` and, on the plain variant, the reference
+parser's probe and, where it is measured, the parser; then the diff pairs, the small
 real captures, the level-21 capture, and the scripted eval/run.py arms.
 Each variant is generated just before its cells and deleted after them.
 Every cell has one first run and 5 to 10 warm repetitions under the stopping
@@ -120,8 +122,7 @@ def plan(only=None):
             cell = "%s/%s" % (case, v)
             steps.append((cell + "/gen", "gen", (case, v)))
             if case not in LIMIT_CASES:
-                steps.append((cell + "/shs", "shs", (case, v)))
-                steps.append((cell + "/api", "bloodpipe", (case, v, "api")))
+                steps.append((cell + "/pair", "pair", (case, v)))
             steps.append((cell + "/analyse", "bloodpipe", (case, v, "analyse")))
             if v == "plain" and case not in LIMIT_CASES:
                 steps.append((cell + "/ref-probe", "probe", (case, v)))
@@ -212,16 +213,20 @@ class Session:
             case, v = args
             shutil.rmtree(os.path.join(OUT, "gen", case, v), ignore_errors=True)
             return 0
-        if kind == "shs":
+        if kind == "pair":
             case, v = args
-            rc = self.run(RUN + ["shs", case, "--variant", v, "--native", "--config", "memory"] + common)
+            rc = self.run(RUN + ["pair", case, "--variant", v] + common)
             if rc != EXIT_MEMORY_FAILED:
                 return rc
             need, free = self.store_estimate(case), self.free_bytes()
             if free < need * 1.1:
                 self.note("%s/%s: disk store skipped: %d bytes free, about %d needed" % (case, v, free, need))
                 return 0
-            return self.run(RUN + ["shs", case, "--variant", v, "--native", "--config", "disk"] + common)
+            rc = self.run(RUN + ["shs", case, "--variant", v, "--native", "--config", "disk"] + common)
+            if rc == EXIT_HOST_MISMATCH:
+                return rc
+            # The disk store's validated answers become api's reference; api then runs alone, with no ratio verdict.
+            return self.run(RUN + ["bloodpipe", case, "--variant", v, "--mode", "api"] + common)
         if kind == "bloodpipe":
             case, v, mode = args
             return self.run(RUN + ["bloodpipe", case, "--variant", v, "--mode", mode] + common)

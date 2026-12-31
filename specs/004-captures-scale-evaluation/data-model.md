@@ -67,7 +67,7 @@ Produced by `bench/report.py` from runs: per host, arm, case, variant and config
 
 ## StoppingRecord
 
-Per cell, `stopping` in `results.json` ([contracts/stopping-rule.md](./contracts/stopping-rule.md); research R53): `rule` (`R53 v1`), `min_warm`, `max_warm`, `bootstrap_resamples`, `level`, `rss_margin`, `cell_key`, `warm_used`, `reason`, `verdicts` and `last_evaluation` (each verdict's statistic, interval and decision).
+Per cell, `stopping` in `results.json` ([contracts/stopping-rule.md](./contracts/stopping-rule.md); research R53): `rule` (`R53 v1`), `min_warm` and `max_warm` (the bounds in force), `bootstrap_resamples`, `level`, `rss_margin`, `cell_key` (a pair's is `pair/<case>/<variant>`), `warm_used`, `reason`, `verdicts`, `last_evaluation` (each verdict's statistic, interval and decision), and for a pair `paired_with` (the other cell's arm and run directory). Each repetition also records `started_utc`, so the interleaved order can be checked from the raw files.
 
 ## CompatibilityRow
 

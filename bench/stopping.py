@@ -53,13 +53,17 @@ def seed(cell_key, k):
     return int(hashlib.sha256(("%s|%s|%d" % (RULE, cell_key, k)).encode()).hexdigest()[:16], 16)
 
 
+def nearest_rank(sorted_values, p):
+    """The p-th percentile by the nearest-rank method: the value at rank ceil(p * n), counting from 1."""
+    n = len(sorted_values)
+    rank = max(1, min(n, -(-round(p * n * 1000) // 1000)))
+    return sorted_values[rank - 1]
+
+
 def percentile_interval(values):
-    """The 95% percentile interval of a list of bootstrap statistics."""
+    """The 2.5th and 97.5th nearest-rank percentiles of the bootstrap statistics (ranks 50 and 1950 of 2,000)."""
     s = sorted(values)
-    n = len(s)
-    lo = s[int((1 - LEVEL) / 2 * n)]
-    hi = s[min(n - 1, int((1 + LEVEL) / 2 * n))]
-    return lo, hi
+    return nearest_rank(s, (1 - LEVEL) / 2), nearest_rank(s, (1 + LEVEL) / 2)
 
 
 def bootstrap(samples, stat, rng):
@@ -128,9 +132,10 @@ def decide(cell_key, warm_validated, specs, max_warm=MAX_WARM, min_warm=MIN_WARM
     return False, "undecided: %s" % ", ".join(open_), evals
 
 
-def record(cell_key, warm_used, reason, evals, specs):
-    """The per-cell stopping record written into results.json (contracts/stopping-rule.md)."""
-    return {"rule": RULE, "min_warm": MIN_WARM, "max_warm": MAX_WARM, "bootstrap_resamples": B,
+def record(cell_key, warm_used, reason, evals, specs, max_warm=MAX_WARM, min_warm=MIN_WARM):
+    """The per-cell stopping record written into results.json (contracts/stopping-rule.md), with the bounds in
+    force: a rehearsal's lower maximum lowers the minimum to match."""
+    return {"rule": RULE, "min_warm": min(min_warm, max_warm), "max_warm": max_warm, "bootstrap_resamples": B,
             "level": LEVEL, "rss_margin": RSS_MARGIN, "cell_key": cell_key, "warm_used": warm_used,
             "reason": reason, "verdicts": [s["name"] for s in specs], "last_evaluation": evals}
 

@@ -49,7 +49,7 @@ if kind == "run":
     cell = "%s/%s" % (case, variant)
     if cell == os.environ.get("STUB_HOST_MISMATCH"):
         sys.exit(3)
-    if cmd == "shs" and "memory" in argv and cell == os.environ.get("STUB_FAIL_MEMORY"):
+    if cmd == "pair" and cell == os.environ.get("STUB_FAIL_MEMORY"):
         sys.exit(4)
     if cmd == "ref-parser" and "--probe" in argv:
         d = os.path.join(out, "ref-parser")
@@ -91,6 +91,8 @@ def cells(c):
     arm = c[1] + ("-" + c[c.index("--mode") + 1] if "--mode" in c else "")
     if c[1] == "shs":
         arm += "-" + c[c.index("--config") + 1]
+    if c[1] == "pair":
+        arm = "pair"
     if "--probe" in c:
         arm += "-probe"
     return (arm, c[2] if len(c) > 2 else "", variant)
@@ -110,12 +112,13 @@ if mode == "full":
         errs.append("a 5M or 10M case in the final session")
     i = seq.index(("gen", "n1m", "zstd"))
     block = [a for a, c, v in seq[i + 1:i + 5]]
-    if block != ["shs-memory", "bloodpipe-api", "bloodpipe-analyse", "ref-parser-probe"] and \
-            block[:3] != ["shs-memory", "bloodpipe-api", "bloodpipe-analyse"]:
+    if block[:2] != ["pair", "bloodpipe-analyse"]:
         errs.append("per-variant arm order %r" % block)
     n1m_plain = [a for a, c, v in seq if c == "n1m" and v == "plain"]
-    if n1m_plain[:5] != ["gen", "shs-memory", "bloodpipe-api", "bloodpipe-analyse", "ref-parser-probe"]:
+    if n1m_plain[:4] != ["gen", "pair", "bloodpipe-analyse", "ref-parser-probe"]:
         errs.append("plain variant: %r" % n1m_plain)
+    if any(a in ("shs-memory", "bloodpipe-api") for a, c, v in seq):
+        errs.append("the History Server and api run as an interleaved pair, never apart, unless memory fails")
     if ("ref-parser", "n100k", "plain") not in seq or ("ref-parser", "n1m", "plain") in seq:
         errs.append("the reference parser is measured only where its probe says so")
     if any(a == "shs-disk" for a, c, v in seq):
@@ -133,15 +136,15 @@ if mode == "full":
     if not any(c[0] == "fetch" and c[1] == "verify" for c in calls):
         errs.append("the lock was not verified")
 elif mode == "disk":
-    i = seq.index(("shs-memory", "n1m", "plain"))
-    if seq[i + 1] != ("shs-disk", "n1m", "plain"):
-        errs.append("an in-memory failure must be followed by the disk store: %r" % seq[i:i + 3])
+    i = seq.index(("pair", "n1m", "plain"))
+    if seq[i + 1:i + 3] != [("shs-disk", "n1m", "plain"), ("bloodpipe-api", "n1m", "plain")]:
+        errs.append("an in-memory failure must be followed by the disk store, then api alone: %r" % seq[i:i + 4])
 elif mode == "nodisk":
     if any(a == "shs-disk" for a, c, v in seq):
         errs.append("the disk store ran without enough free space")
 elif mode == "mismatch":
     last = seq[-1]
-    if last != ("bloodpipe-api", "n1m", "zstd") and last[1:] != ("n1m", "zstd"):
+    if last[1:] != ("n1m", "zstd"):
         errs.append("the session must stop at the host mismatch: last %r" % (last,))
     if any(c == "hot1m" for a, c, v in seq):
         errs.append("cells ran after a host mismatch")

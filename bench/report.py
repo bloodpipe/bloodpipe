@@ -588,7 +588,7 @@ def comparison(cells, ctx):
                      "took %s." % (label(a["case"], a["variant"]),
                                    link(fsecs(s_["warm"]["first_answer_ms"]["median"]), ctx.raw(s_)),
                                    link(fsecs(a["warm"]["wall_ms"]["median"]), ctx.raw(a))))
-    lines += ["", "The table below gives each log's medians over ten warm repetitions, the ratios (Bloodpipe "
+    lines += ["", "The table below gives each log's medians over its cells' warm repetitions (5 to 10 each, under the stopping rule), the ratios (Bloodpipe "
               "divided by the History Server) and gate 2's verdicts: criterion 6 needs a Q04 ratio of at most 0.100, "
               "criterion 7 a peak ratio of at most 0.250:", ""]
     rows = []
@@ -624,8 +624,8 @@ def budgets(cells, ctx):
                      link(fsecs(med), ctx.raw(c)) if med is not None else "n/a",
                      link(fmib(peak), ctx.raw(c)) if peak is not None else "n/a",
                      link(counts_text(c), ctx.raw(c)), verdict_text(c)])
-    return ["The table below judges every `analyse` cell against brief section 14's budgets, from the median of ten "
-            "warm repetitions and the largest peak RSS of all its summarised runs:", ""] + table(
+    return ["The table below judges every `analyse` cell against brief section 14's budgets, from the median of its 5 to "
+            "10 warm repetitions and the largest peak RSS of all its summarised runs:", ""] + table(
         ["Log", "Budget", "Median time", "Largest peak RSS", "Runs", "Verdict"], rows)
 
 
@@ -933,7 +933,7 @@ def linux_body(runs, out, full_link):
         f0 = rel(e["files"][0]["_path"], out)
         rows.append([e["label"], link(e["first"][:10] or "unrecorded", f0), link("; ".join(sorted(e["cpus"])), f0)])
     lines += table(["Runner", "First run (UTC date)", "CPU model"], rows)
-    lines += ["", "The table below gives each runner's median over ten warm repetitions, for full-protocol cells only, "
+    lines += ["", "The table below gives each runner's median over its warm repetitions (5 to 10 per cell), for full-protocol cells only, "
               "and the between-runner spread:", ""]
     groups = {}
     for c in cells:

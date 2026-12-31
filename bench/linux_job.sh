@@ -98,7 +98,7 @@ if ! "$py" -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["c
     "$here/shs-native/lock.json" | tee "$job/linux-x64-command.json"
 fi
 
-# 5. The cells. Each variant: free-space check, generate, History Server, api, analyse, delete.
+# 5. The cells. Each variant: free-space check, generate, the History Server and api pair, analyse, delete.
 session="linux-$(date -u +%Y%m%dT%H%M%SZ)"
 common=(--session "$session" --resume "$job/cells.json")
 free_bytes() { df -Pk "$out" | awk 'NR==2 { print $4 * 1024 }'; }
@@ -127,8 +127,14 @@ for cell in $cells; do
     continue
   fi
   "${GEN[@]}" "$c" --one-variant --variants "$v"
-  "${RUN[@]}" shs "$c" --variant "$v" --native --config memory "${common[@]}" || true
-  "${RUN[@]}" bloodpipe "$c" --variant "$v" --mode api --bin "$bin" --binary-record "$job/binary.json" "${common[@]}" || true
+  # The History Server and api interleaved (research R53); after an in-memory failure (exit 4), the disk
+  # store, whose answers become api's reference, then api on its own.
+  rc=0
+  "${RUN[@]}" pair "$c" --variant "$v" --bin "$bin" --binary-record "$job/binary.json" "${common[@]}" || rc=$?
+  if [ "$rc" = 4 ]; then
+    "${RUN[@]}" shs "$c" --variant "$v" --native --config disk "${common[@]}" || true
+    "${RUN[@]}" bloodpipe "$c" --variant "$v" --mode api --bin "$bin" --binary-record "$job/binary.json" "${common[@]}" || true
+  fi
   "${RUN[@]}" bloodpipe "$c" --variant "$v" --mode analyse --bin "$bin" --binary-record "$job/binary.json" "${common[@]}" || true
   rm -rf "$out/gen/$c/$v"
 done

@@ -10,7 +10,9 @@ host name, ZIP member names, and the file name. Slice 002 (task T036; spec
 PRV-04): also segment file names, set directory names, status file names
 and ZIP folder and member names of a rolling set, in complete, partial and
 refused runs; and (task T068) `api`'s stderr for every refusal of
-tests/api/test_sets.py. Runs text and JSON modes,
+tests/api/test_sets.py; and (task T068) analyse over every slice 002
+vector, set case and FX1 capture copied under canary names. Runs text and
+JSON modes,
 successful and failing, for `analyse` and for `diff` (slice 003 PRV-04, with
 a second canary in the candidate, complete, inconclusive and error), and asserts that no canary and no control byte other
 than LF appears on stdout or stderr, and that text output is printable ASCII
@@ -169,8 +171,94 @@ def main():
                 suite.check("%s, %s, %s: no second canary" % (label, mode, canary_label), CANARY_B.encode() not in data, data[:300])
             suite.check("%s, %s: some output" % (label, mode), run.out or run.err, run)
     api_refusals(suite, out, rolling, tag)
+    analyse_sweep(suite, out, tag)
     shutil.rmtree(out, ignore_errors=True)
     return suite.finish()
+
+
+def canary_copy(src, dst_parent, tag):
+    """A copy of input `src` under `dst_parent` whose names carry `tag`, placed
+    so classification does not change: a file keeps its own name (its codec
+    suffix and event-file grammar decide how it is read) inside a directory
+    named with the tag, and a ZIP's name gains the tag before `.zip`; in a
+    rolling set the tag follows each event file's index and starts the status
+    file's rest, and the set's directory name carries it; other entries of a
+    directory (Databricks parts, stray files) gain it as a prefix, and hidden
+    entries keep their names."""
+    holder = os.path.join(dst_parent, "in" + tag)
+    os.makedirs(holder, exist_ok=True)
+    base = os.path.basename(src.rstrip("/"))
+    if os.path.isfile(src):
+        name = ("zip" + tag + "-" + base) if base.lower().endswith(".zip") else base
+        dst = os.path.join(holder, name)
+        shutil.copy(src, dst)
+        return dst
+    import re
+    dst = os.path.join(holder, (base if base.startswith("eventlog_v2_") else "set") + tag)
+    if base.startswith("eventlog_v2_"):
+        dst = os.path.join(holder, "eventlog_v2_" + tag.lstrip("-") + base[len("eventlog_v2_"):])
+    os.makedirs(dst)
+    for n in sorted(os.listdir(src)):
+        p = os.path.join(src, n)
+        m = re.match(r"(events_\d+_)(.*)", n)
+        if n.startswith("."):
+            new = n
+        elif m:
+            new = m.group(1) + tag.lstrip("-") + m.group(2)
+        elif n.startswith("appstatus_"):
+            new = "appstatus_" + tag.lstrip("-") + n[len("appstatus_"):]
+        else:
+            new = tag.lstrip("-") + n
+        if os.path.isdir(p):
+            shutil.copytree(p, os.path.join(dst, new), symlinks=True)
+        else:
+            shutil.copy(p, os.path.join(dst, new))
+    return dst
+
+
+def analyse_sweep(suite, out, tag):
+    """Slice 002 (task T068; spec PRV-04; V07): `analyse`, text and JSON, over
+    every slice 002 vector, every set case of task T006 and every committed
+    FX1 capture, each copied under names carrying the canary and terminal
+    controls. Each copy must exit as its original does, so the renaming
+    changes nothing the run decides."""
+    import json
+    import subprocess
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "inputs"))
+    from test_rolling import ROLLING
+    from test_codecs import CODEC_VECTORS
+    from test_vendor import VENDOR
+    inputs = []
+    for name in sorted(set(ROLLING + CODEC_VECTORS + VENDOR)):
+        inputs.append(("vector " + name, harness.vector_input(name)))
+    sets = os.path.join(harness.OUT, "set-cases")
+    subprocess.run([sys.executable, "-I", os.path.join(harness.ROOT, "tests", "api", "make_set_cases.py")],
+                   check=True, stdout=subprocess.DEVNULL)
+    for case in sorted(n for n in os.listdir(sets) if n.startswith("set-")):
+        for n in sorted(os.listdir(os.path.join(sets, case))):
+            inputs.append(("set " + case, os.path.join(sets, case, n)))
+    spark = os.path.join(harness.ROOT, "fixtures", "spark")
+    for version in sorted(os.listdir(spark)):
+        for case in sorted(os.listdir(os.path.join(spark, version))):
+            ev = os.path.join(spark, version, case, "events")
+            if os.path.isdir(ev):
+                for n in sorted(os.listdir(ev)):
+                    inputs.append(("FX1 %s %s" % (version, case), os.path.join(ev, n)))
+    sweep = os.path.join(out, "sweep")
+    for k, (label, src) in enumerate(inputs):
+        if not os.path.exists(src):
+            suite.check("%s exists" % label, False, src)
+            continue
+        dst = canary_copy(src, os.path.join(sweep, str(k)), tag)
+        before = harness.run(["analyse", "--json", "--", src])
+        for mode in ("text", "json"):
+            run = harness.run(["analyse"] + (["--json"] if mode == "json" else []) + ["--", dst])
+            clean("%s, %s, stdout" % (label, mode), run.out, suite, mode == "text")
+            clean("%s, %s, stderr" % (label, mode), run.err, suite, True)
+            if mode == "json":
+                suite.equal("%s: the copy exits as the original" % label, run.code, before.code)
+        shutil.rmtree(os.path.join(sweep, str(k)), ignore_errors=True)
+    print("test_canaries: analyse sweep over %d inputs (vectors, sets, FX1 captures)" % len(inputs))
 
 
 def api_refusals(suite, out, rolling, tag):

@@ -183,7 +183,7 @@ The root Blood package `bloodpipe` with module folders at the repository root, u
 
 ## Phase 6: Polish and cross-cutting concerns
 
-- [ ] T068 [P] Run `tests/privacy/test_canaries.py` (extended by T036 and T053) on every new vector, set and FX1 capture in both JSON and text mode, and confirm that `api`'s stderr for every refusal of T061 holds no planted canary; fix any leak with a failing case first (spec PRV-04; V07; constitution II).
+- [X] T068 [P] Run `tests/privacy/test_canaries.py` (extended by T036 and T053) on every new vector, set and FX1 capture in both JSON and text mode, and confirm that `api`'s stderr for every refusal of T061 holds no planted canary; fix any leak with a failing case first (spec PRV-04; V07; constitution II).
 - [X] T069 [P] Extend `tests/determinism/run.sh` to run every new vector and set, in both directory creation orders, under two locales, two time zones, two terminal widths and a pseudo-terminal, requiring byte-identical output (spec SC-03; V08).
 - [X] T070 [P] Extend `tests/offline/run.sh` with a read-only copy of an FX1 rolling directory, a ZIP of it and a Zstandard file, run with the network disabled (constitution I).
 - [X] T071 [P] Extend `tests/cli/test_exit_codes.py`: SIGINT and SIGTERM while a multi-segment input is being read and while a codec is decoding leave no scratch directory and exit 130; a broken pipe exits 1; every new error code's exit matches the registry (spec SO-13; V07).

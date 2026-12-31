@@ -68,6 +68,7 @@ HARNESS_SUITES = [
     ("bench/report_tests.py", "python"),
     ("bench/final_tests.sh", "sh"),
     ("eval/agent/check_helper_tests.py", "python"),
+    ("bench/linux_job_tests.sh", "bash"),
 ]
 SUITES = SUITES + HARNESS_SUITES
 
@@ -93,6 +94,8 @@ def command(path, how):
     full = resolve(path)
     if how == "sh":
         return ["/bin/sh", full]
+    if how == "bash":
+        return ["bash", full]
     if how == "venv":
         return [os.path.join(ROOT, ".venv", "bin", "python"), "-I", full]
     return [sys.executable, "-I", full]

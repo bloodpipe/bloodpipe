@@ -333,14 +333,16 @@ class Gate:
             os.path.join(BENCH, "hosts", "macos-reference.json") if sys.platform == "darwin" else None)
         self.pin_name = os.path.basename(pin) if pin and os.path.exists(pin) else None
         self.pinned = host.load_pin(pin) if self.pin_name else None
-        self.host_match = self.pinned is not None
+        # Linux runners are not pinned hardware (E1): nothing to match there.
+        self.unpinned = pin is None
+        self.host_match = self.unpinned or self.pinned is not None
 
     def record(self):
         return self.host.collect()
 
     def before(self):
         rec = self.idle.gate(rehearsal=self.rehearsal)
-        ok = self.pinned is not None and self.host.match(self.pinned, self.host.collect())[0]
+        ok = self.unpinned or (self.pinned is not None and self.host.match(self.pinned, self.host.collect())[0])
         if not ok:
             self.host_match = False
         return rec, ok

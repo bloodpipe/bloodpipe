@@ -243,7 +243,10 @@ def host_record():
     """(record, pinned file name, match, differing fields) for this host, now."""
     rec = hostrec.collect(free_path=OUT if os.path.isdir(OUT) else HERE)
     path = pinned_path()
-    if not path or not os.path.exists(path):
+    if not path:
+        # Linux runners are secondary and not pinned hardware (E1): there is nothing to match.
+        return rec, None, True, []
+    if not os.path.exists(path):
         return rec, None, False, ["no pinned host record"]
     ok, diffs = hostrec.match(hostrec.load_pin(path), rec)
     return rec, os.path.basename(path), ok, diffs

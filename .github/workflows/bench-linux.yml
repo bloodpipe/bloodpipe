@@ -1,0 +1,74 @@
+# Linux x86-64 secondary benchmark figures (slice 004 T055, T056; research R49;
+# owner decision E1). Manual dispatch only, three times on separate days; each
+# job runs one group of cases through bench/linux_job.sh, which builds the
+# commit frozen in eval/agent/binary.json in its own worktree, quiets the
+# runner, and measures the native History Server and Bloodpipe under the same
+# idle gate. GitHub-hosted runners are not pinned hardware: these figures are
+# published as secondary, with the between-runner spread. Read-only.
+name: Bench (Linux, secondary)
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  BLOOD_INSTALLER_URL: https://raw.githubusercontent.com/anomalyco/blood/5e39bf1df33b6f948a10ad29dc8060682bf0233d/tools/install/install.sh
+  BLOOD_INSTALLER_SHA256: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
+  BLOOD_TOOLCHAIN_AUTO: "0"
+
+jobs:
+  bench:
+    name: Group ${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        group: [1, 2, 3, 4, 5]
+    steps:
+      # fetch-depth 0, so the frozen commit is present for the job's worktree.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h / | tee free-space.txt
+
+      - name: Install Blood
+        run: |
+          ver=$(tr -d '[:space:]' < BLOOD_VERSION)
+          installer="$RUNNER_TEMP/blood-install.sh"
+          curl -fsSL --proto '=https' --tlsv1.2 "$BLOOD_INSTALLER_URL" -o "$installer"
+          echo "$BLOOD_INSTALLER_SHA256  $installer" | sha256sum -c -
+          sh "$installer" --version "$ver"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Run the group
+        run: bash bench/linux_job.sh ${{ matrix.group }}
+
+      - name: Upload results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-linux-group-${{ matrix.group }}-run-${{ github.run_id }}
+          path: |
+            bench/.out/runs/*/results.json
+            bench/.out/linux/*.txt
+            bench/.out/linux/*.json
+            free-space.txt
+          if-no-files-found: warn
+          retention-days: 90

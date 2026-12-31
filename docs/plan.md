@@ -28,8 +28,8 @@ verified it and committed it.
 | BENCH1 | Benchmark tooling ahead of the Blood build: a deterministic scale generator (100k, 1M, 5M attempts; plain, Zstandard, rolling), the section 14 measurement harness, and a Spark History Server baseline for gate 2's resource criteria. | FX1. | done |
 | U1 | Utility evaluation on public data (first part done: 15 tasks, 42 instances, jq and History Server baselines) (accepted change, replacing interviews): a task set with ground truth fixed in advance, run with Bloodpipe and with `jq`/`grep` and the History Server REST API as baselines, by a person-style script and by a coding agent; measure correctness, steps, wall time and agent input tokens. Inputs: public corpora (SparkDoctor, Sync Computing, Apache spark-events) and FX1 captures with injected causes (skew, spill, extra shuffle, a slowdown outside any stage). Task set and baselines start now; Bloodpipe runs join after S001. | FX1; S001 for the Bloodpipe runs. | done |
 | U2 | Log availability survey from public vendor docs: how to obtain a Spark event log on Databricks (classic, serverless, SQL), EMR, Dataproc, Glue, Synapse, Fabric and Kubernetes. | K1. | done |
-| S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). | S001. | running |
-| S003 | Slice 003 (M2): findings and comparison (T15 to T18). | S001. | running |
+| S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). (specified; implementing on branch `002-rolling`) | S001. | running |
+| S003 | Slice 003 (M2): findings and comparison (T15 to T18). (specified; aligning to the 31 December decisions) | S001. | running |
 | S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | todo |
 | S007 | Slice 007: capacity (core-time, idle share, peak concurrent cores, tasks per core, tiny tasks). | S004. | todo |
 | S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |

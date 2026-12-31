@@ -9,8 +9,10 @@ says why.
 
 ## What is compared
 
-- **SHS:** the pinned Spark History Server 4.1.4 in a container, queried with
-  the `shs` helper used in U0.
+- **SHS:** the pinned Spark History Server 4.1.4, run natively from the pinned
+  Apache Spark binary distribution on a pinned JDK 21 (U0 and U3 ran it in a
+  container; slice 004 runs it natively, per the accepted changes of
+  31 December 2026), queried with the `shs` helper used in U0.
 - **Prototype API:** the Python prototype's `api` mode, queried with a helper
   of the same shape (`api PATH`), so the only difference an agent sees is the
   tool name.

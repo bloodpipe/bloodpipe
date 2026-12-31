@@ -10,7 +10,7 @@ Every arm's prompt is U0's template (`proto/agent/setup.py`: `eval/AGENT.md`'s f
 | --- | --- | --- | --- |
 | `jq` | `jq`, `grep`, `head`, `tail`, `wc`, `sort`, `ls`, `zstd`, the input paths. | None. | U0's `jq` section. |
 | `shs` | `shs PATH` (GET on the History Server) and `jq`. | Native History Server 4.1.4 from the lock, 4 GiB heap, one per log directory as U0. | U0's `shs` section. |
-| `api` | `api PATH` and `jq`. | `bloodpipe serve` per helper directory, loopback (E2 default). | U3's `api` section (`proto/agent/setup_u3.py`). |
+| `api` | `api PATH` and `jq`. | `bloodpipe serve` per helper directory, loopback (E2). | U3's `api` section (`proto/agent/setup_u3.py`). |
 | `analyse` | `bloodpipe` and `jq`, the input paths. | The release binary. | `eval/AGENT.md`'s `bloodpipe` row. |
 
 The binary is the release build frozen by task T039, recorded only in `eval/agent/binary.json` (the commit it was built from, SHA-256, build command, `blood --version`); the final session measures the same file.
@@ -18,7 +18,7 @@ The binary is the release build frozen by task T039, recorded only in `eval/agen
 ## Run plan
 
 - Tasks T01 to T15 from `eval/tasks.json`; instance rule: run *r* uses instance (*r* − 1) mod *n*.
-- Ten repetitions of T01 to T14 and three of T15 per arm (E3 default): 572 sessions.
+- Ten repetitions of T01 to T14 and three of T15 per arm (E3): 572 sessions.
 - Arms interleaved sequentially: for each task and repetition, the four arms' sessions run one after another, never concurrently, in an order that rotates by repetition.
 - One model for every session, named in `eval/agent/plan.json`; temperature and turn limit as U0.
 - Inputs copied read-only to opaque paths; the evaluation refuses to start if any digest differs from `eval/ground-truth.frozen.json`.

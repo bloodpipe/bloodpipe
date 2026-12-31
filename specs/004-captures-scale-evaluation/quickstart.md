@@ -89,7 +89,7 @@ python3 -I eval/agent/setup_t22.py eval/.out/t22
 python3 -I eval/agent/check_helper.py eval/.out/t22
 ```
 
-Expected: the plan lists 572 runs (E3 default) and every helper answer equals `bloodpipe api`'s. After the runs:
+Expected: the plan lists 572 runs (E3) and every helper answer equals `bloodpipe api`'s. After the runs:
 
 ```sh
 python3 -I eval/agent/score_t22.py eval/.out/t22 > eval/results/T22.md

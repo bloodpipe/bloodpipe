@@ -13,7 +13,7 @@
 
 ## Requirement completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain. Four product decisions are escalated with defaults (E1 to E4).
+- [x] No [NEEDS CLARIFICATION] markers remain. Four product decisions were escalated (E1 to E4); the owner decided all four on 31 December 2026.
 - [x] Requirements are testable and unambiguous.
 - [x] Success criteria are measurable.
 - [x] Success criteria are technology-agnostic where the brief allows; SC and SO items name brief artefacts only.

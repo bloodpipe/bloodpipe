@@ -24,7 +24,7 @@ This slice adds no product behaviour. It produces and publishes the evidence tha
 
 **Testing**: the slice's own checks are scripts with self-tests on small inputs (`bench/run.py` against the `smoke` case, `bench/idle.py --self-test`, `tools/compat/matrix.py --check`, `fixtures/capture/reproduce.py` on one case, `eval/agent/check_helper.py`), plus `tests/run.py` for the product and any regression test a found defect needs.
 
-**Target platform**: macOS arm64 reference host (pinned in `bench/hosts/macos-reference.json`, HST-06); Linux x86-64 GitHub-hosted `ubuntu-24.04` runners, secondary (E1 default).
+**Target platform**: macOS arm64 reference host (pinned in `bench/hosts/macos-reference.json`, HST-06); Linux x86-64 GitHub-hosted `ubuntu-24.04` runners, secondary (E1).
 
 **Project type**: Single native command-line program plus its verification harness.
 
@@ -32,7 +32,7 @@ This slice adds no product behaviour. It produces and publishes the evidence tha
 
 **Constraints**: offline test runs; fetches opt-in and digest-locked; the idle gate for every published macOS figure; no figure from a rejected repetition; no comparison across hosts, cases, variants or configurations; public-repository review of every raw result (PUB-09).
 
-**Scale/scope**: generated cases from 2,000 to 10,000,001 task attempts and up to about 64 GB decoded; 572 agent sessions under E3's default; an estimated 30 to 40 hours of idle macOS host time under E4's default (research R51).
+**Scale/scope**: generated cases from 2,000 to 10,000,001 task attempts and up to about 64 GB decoded; 572 agent sessions (E3); an estimated 30 to 40 hours of idle macOS host time (E4) (research R51).
 
 No item above is left as "NEEDS CLARIFICATION"; [research.md](./research.md) records each decision.
 
@@ -53,7 +53,7 @@ Each row answers the principle's **Check** line from `.specify/memory/constituti
 | VII. Native Blood builds | Pinned toolchain and every new dependency with its record; tasks end with the finish gate on both platforms. | Blood 0.0.26, no new product dependency. The benchmarked binary is the release build with its provenance recorded (SCL-10). The finish gate runs on both platforms in T057; `docs/build.md` is walked through by CI on both (PUB-05, T052). Harness-only JVM and parser are recorded in `bench/shs-native/lock.json`, not ADRs, because they are not product dependencies. | Pass |
 | VIII. Fixture-driven compatibility | Every input variant has a named fixture with a manifest entry and expected outcome; the spec lists what stays unsupported. | This slice turns the rule into a generated artefact: every matrix row cites its fixture, digest, test and run, and lapses to untested when the test does not pass (PUB-01 to PUB-03). Reproduction proves the captures still regenerate (REF-01). Unsupported inputs are listed with their refusal codes. | Pass |
 | IX. Independent test oracles | Each expected output names its oracle. | V09 expectations come from the pinned History Servers (4.1.4 and 3.5.10); reproduction expectations from the driver's own `expected/`; scale validation from the generator's `expected.json` and the History Server's validated answers; evaluation ground truth from `eval/ground-truth.frozen.json`. Bloodpipe's output never supplies an expectation. | Pass |
-| X. Reproducible performance claims | Any performance statement links to its raw measurement and host record. | Every published figure is produced by `bench/report.py` from committed raw results and links its host record and method (PUB-06, PUB-07); the README's block is script-written between markers (R52). The section 14 protocol is followed in full under E4's default, plus the accepted change's idle gate and native History Server. | Pass |
+| X. Reproducible performance claims | Any performance statement links to its raw measurement and host record. | Every published figure is produced by `bench/report.py` from committed raw results and links its host record and method (PUB-06, PUB-07); the README's block is script-written between markers (R52). The section 14 protocol is followed in full (E4), plus the accepted change's idle gate and native History Server. | Pass |
 
 **Gate result (pre-research)**: pass, with no exception.
 
@@ -61,12 +61,12 @@ Each row answers the principle's **Check** line from `.specify/memory/constituti
 
 ## Brief inconsistencies recorded before implementation
 
-Brief section 17 asks the plan to record these. None blocks the plan; items 1 to 4 need a brief edit by the owner or orchestrator.
+Brief section 17 asks the plan to record these. Items 1 to 4 are resolved: the owner's accepted changes on slice 004 (31 December 2026) settle items 1 to 3, and this slice's commit applies item 4's wording change.
 
-1. **Section 18, slice 004 row.** "T22 pilot the two-minute task" is replaced by the accepted change of 29 December 2026; the row should read "T22 run the utility evaluation and publish every result".
-2. **Section 14, reference hosts.** Section 14 names a Linux x86-64 reference host on equal footing and asks to "pin specific models before first publication". The owner's instruction for this slice makes Linux figures secondary, but no accepted change records it yet (the accepted change of 31 December 2026 is silent on Linux). Section 14 should say so, and should say whether GitHub-hosted runners (E1's default) satisfy "pin specific models" for secondary figures. T056 publishes no Linux figure until it does.
-3. **Section 14, History Server paragraph.** It says "measure cold launch ... include child process memory and disclose persistent caches", which the native method meets; it does not mention the idle gate or the native requirement, which live only in the accepted change. Section 14's body should absorb the accepted change.
-4. **`docs/utility-gate-2.md`, "What is compared", and `eval/AGENT.md`'s arm table.** Both name the History Server in a container ("the pinned container from `eval/run.py`"); this slice serves the `shs` arm natively. Changing either after a run starts needs an accepted change; no run has started, but the owner should confirm the native `shs` arm for both files before T044.
+1. **Section 18, slice 004 row.** "T22 pilot the two-minute task" is replaced by the accepted change of 29 December 2026; the row should read "T22 run the utility evaluation and publish every result". **Resolved**: the brief's row now names the utility evaluation.
+2. **Section 14, reference hosts.** Section 14 names a Linux x86-64 reference host on equal footing and asks to "pin specific models before first publication". The owner's instruction for this slice makes Linux figures secondary, but no accepted change records it yet (the accepted change of 31 December 2026 is silent on Linux). Section 14 should say so, and should say whether GitHub-hosted runners (E1) satisfy "pin specific models" for secondary figures. **Resolved**: the accepted changes on slice 004 make Linux secondary and say the runners do not count as pinned; Linux figures are labelled so.
+3. **Section 14, History Server paragraph.** It says "measure cold launch ... include child process memory and disclose persistent caches", which the native method meets; it does not mention the idle gate or the native requirement, which live only in the accepted change. **Resolved**: the accepted changes on slice 004 make the native, idle-machine comparison section 14's publication method.
+4. **`docs/utility-gate-2.md`, "What is compared", and `eval/AGENT.md`'s arm table.** Both name the History Server in a container ("the pinned container from `eval/run.py`"); this slice serves the `shs` arm natively. Changing either after a run starts needs an accepted change; no run has started, and the owner's accepted change on slice 004 makes the History Server arm native. **Resolved**: both files' arm descriptions now say native, with no criterion changed.
 5. **`eval/AGENT.md` and gate 2 run counts.** `eval/AGENT.md` fixes ten repetitions for SC-01; gate 2 fixes U0's three. Both are met by ten runs whose first three use U0's instances (spec Clarifications); no edit needed.
 6. **Section 13 and the 10M shapes.** Section 13's "10 million distinct task attempts" is enforced by 001a as separate counts of task ends and task starts, repeats included (001a plan item 6). The 10M cases are built to sit exactly at both counts; no edit needed.
 7. **`bench/README.md`.** Its History Server method describes the container arm, which becomes the superseded record; T015 updates it for the native arm and keeps the container method documented as history.
@@ -78,7 +78,7 @@ Brief section 17 asks the plan to record these. None blocks the plan; items 1 to
 ```text
 specs/004-captures-scale-evaluation/
 ├── plan.md                         # This file
-├── spec.md                         # Behaviour, with Clarifications and escalations E1 to E4
+├── spec.md                         # Behaviour, with Clarifications and the owner's decisions E1 to E4
 ├── research.md                     # Phase 0 decisions (R40 to R52)
 ├── data-model.md                   # Records the harness writes and reads
 ├── quickstart.md                   # How to run and check each part
@@ -146,9 +146,9 @@ The tasks follow research R51's order; the final idle session is the last measur
 
 These are for the owner or the owning agent; this slice does not edit them:
 
-1. **Brief**: items 1 to 3 of "Brief inconsistencies" above; and the owner's decisions on E1 to E4 recorded as an accepted change.
-2. **`docs/utility-gate-2.md` and `eval/AGENT.md`**: item 4 above, before any agent run.
-3. **`docs/plan.md`**: S004 gains a dependency on 001c (E2 default, before the V07 review and the binary freeze) and on 001b's and 002's merges; R1's benchmark section is produced by this slice; REL1's first release waits for T061.
+1. **Brief**: done (accepted changes on slice 004, 31 December 2026).
+2. **`docs/utility-gate-2.md` and `eval/AGENT.md`**: done (History Server arm described as native).
+3. **`docs/plan.md`**: done for S004's dependencies (001b, 001c and the last-run comparison). R1's benchmark section is produced by this slice; REL1's first release waits for T061.
 4. **Release pipeline (REL1)**: the CI drift check (PUB-03) and the build-docs walkthrough (PUB-05) add workflow files; REL1's agent owns `.github/workflows/release.yml` and should confirm no overlap. The release notes should link `docs/compatibility.md` and `docs/limitations.md`.
 5. **Slice 002**: `tests/golden/test_v09.py` gains `--goldens`; done after 002 merges, so 002's file is not edited on its branch.
 
@@ -159,6 +159,6 @@ No constitution exception is needed. The table records the heavier choices and t
 | Choice | Why needed | Simpler alternative rejected because |
 | --- | --- | --- |
 | Native History Server with a digest lock and signature check. | The accepted change requires it; the lock makes the comparator reproducible. | The container arm is the superseded record; Homebrew is unpinned. |
-| A resumable final session of 30 to 40 hours. | Section 14's full protocol on every cell, under a per-repetition idle gate (E4). | Fewer repetitions at 5M and 10M forfeit the protocol (E4's alternative). |
+| A resumable final session of 30 to 40 hours. | Section 14's full protocol on every cell, under a per-repetition idle gate (E4). | Fewer repetitions at 5M and 10M forfeit the protocol (E4's rejected alternative). |
 | 572 agent sessions with fresh baselines. | `eval/AGENT.md`'s ten repetitions and one batch for wall time (E3). | Reusing U0's baselines mixes batches; three runs leave SC-01 undecided. |
 | A generated compatibility matrix with a CI drift check. | Constitution VIII's lapse rule needs the matrix tied to tests. | A hand-written matrix drifts silently. |

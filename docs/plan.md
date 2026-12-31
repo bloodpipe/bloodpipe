@@ -30,12 +30,12 @@ verified it and committed it.
 | U2 | Log availability survey from public vendor docs: how to obtain a Spark event log on Databricks (classic, serverless, SQL), EMR, Dataproc, Glue, Synapse, Fabric and Kubernetes. | K1. | done |
 | S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). (specified; implementing on branch `002-rolling`) | S001. | running |
 | S003 | Slice 003 (M2): findings and comparison (T15 to T18). (done: 68 of 68 tasks, merged in PR #2) | S001. | done |
-| S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | running |
+| S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003, 001b and 001c merged; the History Server comparison (T061) runs last on an idle machine. | running |
 | S007 | Slice 007: capacity (core-time, idle share, peak concurrent cores, tasks per core, tiny tasks). | S004. | todo |
 | S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |
 | S009 | Slice 009: stage matching in `diff` with keyed plan hashes, evidence and confidence. | S003, S008. | todo |
 | S010 | Slice 010: critical-path and ideal-parallelism model, behind its own validation gate. | S007. | todo |
-| REL1 | Release pipeline: a tag-triggered workflow building macOS arm64 and Linux x86-64 binaries with SHA-256 checksums and provenance attestations on GitHub Releases; `install.sh` that picks the binary, verifies the checksum and installs to a chosen prefix; the `haemodynamics/homebrew-tap` formula updated by CI; README install section updated to lead with these. First release after S004's benchmarks and compatibility matrix. | S001, S004. | running |
+| REL1 | Release pipeline: a tag-triggered workflow building macOS arm64 and Linux x86-64 binaries with SHA-256 checksums and provenance attestations on GitHub Releases; `install.sh` that picks the binary, verifies the checksum and installs to a chosen prefix; the `haemodynamics/homebrew-tap` formula updated by CI; README install section updated to lead with these. First release after S004's benchmarks and compatibility matrix. (pipeline built; dry run 52961009434 green end to end on 31 December 2026, nothing published; tap repository and HOMEBREW_TAP_TOKEN await the owner; dry-run attestation hardening in progress) | S001, S004. | pipeline done; first release waits |
 | S005 | Slice 005 (M3): `check` policy with runtime and opt-in metric limits, agent and CI recipes (T23 to T25). | S004. | todo |
 | S006 | Slice 006 (M4): terminal explorer (T26 to T28). | S004. | todo |
 
@@ -64,3 +64,8 @@ before slice 001's plan:
 
 * Schema version: slice 003 merged first and took 1.1 (31 December 2026); slice 002 takes 1.2 (slice 002 research R16).
 * Slice 002 implement waits for: 001a reading-layer additions N6 to N13 (accepted 31 December 2026, to be implemented first), 001b and 001c accepting `specs/002-rolling-and-compressed/contracts/engine-additions.md`, and 001b merging for its phase 5.
+* Usage messages have one home: slice 003's `USAGE_MESSAGES` table, which 001b's `api` row joins after its merge (31 December 2026). The 001c build moves its `USAGE`/`serve` row there too, rather than keeping a per-command row. The 001c build also measures `max_paths` at its real value with `serve` and records it in ADR 0009, which 001b leaves as a stated gap.
+* Toolchain window (owner decision, 31 December 2026): after 001b and 002 merge and before the 001c build starts, quiesce every agent, have the owner install Command Line Tools for Xcode 27.3 (it needs his admin password), then rebuild and run the full suite on `main` before any agent resumes. This must precede slice 004's binary freeze. The macOS 27.3.1 update needs a restart and waits until no agent runs.
+* First release is 0.1.1, never 0.1.0 (owner decision, 31 December 2026; dry-run attestations exist for 0.1.0 files). Release preparation, after 001b and 002 merge and before the slice 004 binary freeze, bumps `0.1.0` to `0.1.1` across the tree (about 107 files, including oracle expectations and fixtures) in one commit; the release preflight refuses until it is done.
+* Before the first release, run one full release dry run with every change in place; the last complete one predates the tap write check (macOS runners were unavailable).
+* Published comparison scope (owner decision, 31 December 2026): up to 1M only, with a stopping rule of 5 to 10 warm repetitions fixed before the final session; estimated 2 to 4 idle hours. A community results page follows the first release (call drafted for owner approval).

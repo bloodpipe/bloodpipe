@@ -72,7 +72,7 @@ The table records the toolchain, linkage, size, and reproducibility on each targ
 | C toolchain | Apple clang 21.0.0. | Ubuntu clang 18.1.3, glibc 2.39. |
 | Install | Official installer into `~/.blood`. | The installer's smoke run fails under emulation (see [Linux x86-64](#linux-x86-64)), so the same release archive was installed after checking it against `SHA256SUMS.txt`. |
 | Package lock | `Lock { deps: [] }`. | Same. |
-| Target OS | Mach-O arm64, `LC_BUILD_VERSION` minos 15.0. | ELF x86-64 PIE, needs glibc 2.34 or later (highest symbol `GLIBC_2.34`). |
+| Target OS | Mach-O arm64, `LC_BUILD_VERSION` minos 15.0. | ELF x86-64 PIE. Recorded as needing glibc 2.34 or later (highest symbol `GLIBC_2.34`); see the [correction of 31 December 2026](#correction-31-december-2026-the-linux-glibc-floor): a default build needs 2.36, and release builds keep 2.34. |
 | Native linkage | `/usr/lib/libSystem.B.dylib` only (`otool -L`). Ad-hoc, linker-signed. | `libc.so.6` and `ld-linux-x86-64.so.2` only (`ldd`, `readelf -d`). Not static. |
 | `bloodpipe` size | 202,838 bytes. | 235,864 bytes (x86-64-v3); 166,232 bytes (`generic`). |
 | Spike size | 202,943 bytes. | 248,224 bytes (x86-64-v3); 174,496 bytes (`generic`). |
@@ -173,14 +173,145 @@ the default x86-64-v3 level: root 5 of 5, `spikes/file-summary` 11 of 11,
 caused by QEMU emulation, not the compiler, so Linux builds keep the default
 CPU level.
 
+### Correction, 31 December 2026: the Linux glibc floor
+
+The 2.34 floor in the table above was measured from symbol versions only (the
+highest `GLIBC_x.y` on a dynamic symbol). That check misses the ABI markers in
+the version-needs table (`.gnu.version_r`), which the dynamic loader also
+enforces. On Linux, Blood 0.0.26 links with `-z pack-relative-relocs` by
+default, so a default build carries `DT_RELR` relocations and needs
+`GLIBC_ABI_DT_RELR`, which glibc added in 2.36. The real floor of a default
+Linux build is therefore **glibc 2.36**, not 2.34.
+
+The release workflow's dry run (run 52940682285) found this: the tarball built
+on `ubuntu-24.04` failed in a stock `ubuntu:22.04` container (glibc 2.35) with
+``version `GLIBC_ABI_DT_RELR' not found``. `readelf -V` on the same tarball
+lists `GLIBC_ABI_DT_RELR` beside `GLIBC_2.2.5` to `GLIBC_2.34`, and
+`readelf -d` shows `RELR` entries.
+
+Release builds now set `BLOOD_NO_RELR=1` on Linux, which makes Blood link
+plain relocations, so the published floor stays at **glibc 2.34**. In run
+52944826708 the Linux release build with `BLOOD_NO_RELR=1` needed only
+`GLIBC_2.2.5` to `GLIBC_2.34`, had no `RELR` entries and passed all 17
+end-to-end suites. `BLOOD_NO_RELR` is not in Blood's documentation, so
+`.github/workflows/release.yml` does not rely on it silently. The build job
+reads every glibc version in the version-needs table and fails on any above
+2.34, on any `GLIBC_ABI_*` marker, and on any `RELR` entry. Then the
+`ubuntu:22.04` job runs the same tarball that is attested and published.
+
+A Linux binary built from source with plain `blood build` on a glibc 2.36 or
+later host, such as `ubuntu-24.04`, still needs glibc 2.36 wherever it runs.
+Building from source on an older host has not been tested.
+
+### Note, 31 December 2026: macOS release builds on macos-26
+
+GitHub's `macos-15` Apple silicon pool repeatedly failed to assign a runner to
+the release workflow's build, and `macos-14` is no longer offered. Release
+builds of the macOS binary therefore run on `macos-26` (macOS 26, Xcode 26.6).
+Blood 0.0.26 passes `-mmacosx-version-min=15.0` (target
+`arm64-apple-macosx15.0`) itself, so the deployment target stays **macOS
+15.0**; only the SDK changes, from the macOS 15 SDK of Xcode 16.4 to SDK 26.x.
+A local build on macOS 27 already shows the same pair: `LC_BUILD_VERSION`
+minos 15.0, SDK 26.5.
+
+A newer SDK can introduce a dependency on something added after macOS 15,
+which only fails when the binary loads on macOS 15. The release build logs the
+minos and SDK from `otool -l` and fails unless minos is 15.0, and a clean
+`macos-15` runner runs the published tarball through the full end-to-end
+suites as a hard gate before anything is attested or published. That job is
+the only proof of the macOS 15.0 minimum; a second clean verify runs on
+`macos-26`.
+
+### Note, 31 December 2026: dry-run attestations are not release attestations
+
+The release workflow's dry runs attest their files so that the attestation
+path stays tested, and for a public repository those attestations are
+permanent and public in the Sigstore transparency log. Until this note, dry
+runs named their files exactly like a release, `bloodpipe-0.1.0-<target>.tar.gz`,
+and `install.sh` checked only the repository and the signing workflow. Anyone
+running `gh attestation verify` on a dry-run tarball therefore saw it attested
+by this repository's release workflow, although it was never released. Runs
+52940682285 to 52961009434 left such attestations for `0.1.0` files built from
+`refs/heads/main`.
+
+Both ends are now fixed:
+
+- `install.sh` passes `--source-ref refs/tags/v<version>` and
+  `--signer-workflow` to `gh attestation verify`, so only an attestation made
+  while the release workflow ran on that version's tag passes. The README's
+  manual check uses the same options.
+- Dry runs name their files `bloodpipe-<version>-dryrun.<run id>-<target>.tar.gz`
+  and keep attesting them. Only a publishing run on a tag produces
+  release-named files, and the publish job refuses anything else.
+
+The attest job tests the check on every run: it serves its own files on
+loopback and runs `install.sh --require-attestation`, which must refuse a dry
+run's branch attestation and accept a release's tag attestation. The `0.1.0`
+dry-run attestations already published cannot be withdrawn; with the tag check
+they no longer pass `install.sh` or the documented manual check, but a bare
+`gh attestation verify --repo haemodynamics/bloodpipe` still accepts them.
+
+**Owner decision, 31 December 2026: 0.1.0 is never released.** So that no
+released file shares a name with those attestations, the first release is
+**0.1.1**. The release workflow's preflight refuses a `v0.1.0` tag outright,
+and refuses to publish while `package.blood` and `main.blood` still say
+`0.1.0`. `CHANGELOG.md` records the skip.
+
+The source version itself moves to 0.1.1 as a step of release preparation,
+after slices 001b and 002 merge, not now. `0.1.0` appears as the tool version
+in 107 files on `main`: `main.blood`, `package.blood`, the reference reducer
+(`oracle/reduce.py`, `oracle/check.py`), every oracle expectation, the contract
+examples, the schema fixtures and two tests. Branch `002-rolling` edits 45 of
+those files, mostly on the same lines as its schema 1.2 change, and adds 14
+more; `001b-api` edits 3. A bump today would conflict with both branches,
+whereas one mechanical replacement after they merge does not. Until then, dry
+runs from `main` name their files `bloodpipe-0.1.0-dryrun.<run id>-<target>`,
+which never matches a release name, and the preflight check stops any
+release that would carry 0.1.0.
+
+### Note, 31 December 2026: Homebrew tap access by deploy key
+
+The release workflow updates `haemodynamics/homebrew-tap` over SSH with a
+read-write ed25519 deploy key on that repository only, titled "bloodpipe
+release workflow", whose private key is the Actions secret
+`HOMEBREW_TAP_DEPLOY_KEY` in `haemodynamics/bloodpipe`. The owner chose it over
+a fine-grained token because it reaches one repository and nothing else.
+
+The key goes to `ssh-agent` on standard input in the two jobs that need it
+and is never written to a file. `github.com`'s Ed25519 host key is pinned in
+the workflow from GitHub's published known_hosts entry, and the job checks it
+against the documented fingerprint
+`SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`, so nothing is trusted on
+first use. If GitHub rotates that key, update `GITHUB_HOST_KEY` and
+`GITHUB_HOST_KEY_SHA256` together.
+
+Every run, dry runs included, proves both directions before anything is
+published, and publishing waits for it. It reads the tap with
+`git ls-remote`. Then it pushes a throwaway branch,
+`ci-access-check-<run id>`, holding one empty commit on top of `main`, and
+deletes it in the same step; a shell trap deletes it whatever fails in
+between, and the job checks that the branch is gone and `main` did not move.
+Only a publishing run pushes to `main`. Without the secret, both tap jobs post
+a notice and succeed.
+
+The tap's `main` had no branch protection and no rulesets. It now has one
+repository ruleset, "main: no force-push or deletion" (rules `deletion` and
+`non_fast_forward` on the default branch, no bypass actors). The release's
+fast-forward push is unaffected, but a leaked or misused deploy key can no
+longer rewrite or delete the tap's history. Pull requests and status checks
+are deliberately not required, because either would refuse the deploy key's
+direct push. Other branches, including the access-check branch, carry no
+rules.
+
 ## Consequences
 
 - A compiler upgrade means changing `BLOOD_VERSION`, every
   `toolchain:` field, the installer URL and hash in CI, and running
   `blood pkg update`. That keeps upgrades deliberate.
-- macOS binaries need macOS 15 or later, and Linux binaries need glibc 2.34
-  or later. The x86-64-v3 build also needs an AVX2 CPU, unless decision 5
-  falls back to v2. Both binaries link only the system C library, so there
+- macOS binaries need macOS 15 or later. Linux release binaries need glibc
+  2.34 or later because they are built with `BLOOD_NO_RELR=1`; a default
+  Linux build needs glibc 2.36 (see the correction above). The x86-64-v3
+  build also needs an AVX2 CPU, unless decision 5 falls back to v2. Both binaries link only the system C library, so there
   are no third-party native libraries to license yet.
 - Local Linux x86-64 testing on Apple silicon cannot test v3 code. Use the
   `--engine vm`, `BLOOD_CPU=x86-64-v2`, or CI results, and do not trust

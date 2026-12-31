@@ -18,7 +18,7 @@ Each arm gets the same tasks, prompt, model, temperature, and turn limit. Only t
 | Arm | Permitted tools | Not permitted |
 | --- | --- | --- |
 | `jq` | A shell with `jq`, `grep`, `head`, `tail`, `wc`, `sort`, `zstd`, and the input paths. | Network, Python, other parsers, the History Server, `bloodpipe`. |
-| `shs` | A shell with `curl` and `jq` against a running Spark History Server 4.1.4 REST API (the pinned container from `eval/run.py`), and the application IDs. | Reading the log files directly, network beyond the server, `bloodpipe`. |
+| `shs` | A shell with `curl` and `jq` against a running Spark History Server 4.1.4 REST API (run natively from the pinned Apache Spark 4.1.4 binary distribution on a pinned JDK 21, per the accepted changes of 31 December 2026; U0 and U3 used the pinned container from `eval/run.py`), and the application IDs. | Reading the log files directly, network beyond the server, `bloodpipe`. |
 | `bloodpipe` | A shell with `bloodpipe` and `jq`, and the input paths. | Reading the log files directly, the History Server, other parsers. |
 
 The `bloodpipe` arm runs only after slice 001 ships a binary that passes its own acceptance tests. Before that, nobody runs it. OR1's reference reducer is never an agent arm; it is not the product.

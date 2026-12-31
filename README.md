@@ -56,10 +56,49 @@ and the API endpoint list is in
 
 ## Install
 
-There are no release binaries yet, so for now you build Bloodpipe from source.
-It runs on macOS on Apple silicon (macOS 15 or later) and Linux on x86-64
-(glibc 2.34 or later), and needs a C toolchain (`clang`), which Blood uses to
-link.
+Bloodpipe runs on macOS on Apple silicon (macOS 15 or later) and Linux on
+x86-64 (glibc 2.34 or later, with an AVX2 CPU). There is no release yet, so
+for now you [build it from source](#build-from-source).
+
+### Release channels (available from the first release)
+
+From the first release, which follows slice 004's benchmarks and
+compatibility matrix, you can install Bloodpipe in three ways:
+
+- **Install script:** picks the binary for your machine, verifies its SHA-256
+  checksum (and its build attestation if the GitHub CLI is installed and
+  signed in), and installs it to `~/.local/bin` without `sudo`:
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/install.sh | sh
+  ```
+
+  To choose the version or directory, add `-s -- --version X.Y.Z --prefix DIR`
+  after `sh`. To uninstall, delete the binary it names.
+- **Homebrew:** `brew install haemodynamics/tap/bloodpipe`. To uninstall, run
+  `brew uninstall bloodpipe`.
+- **GitHub Releases:** download `bloodpipe-<version>-<target>.tar.gz` for
+  `aarch64-apple-darwin` or `x86_64-unknown-linux-gnu` from the
+  [releases page](https://github.com/haemodynamics/bloodpipe/releases), with
+  `SHA256SUMS`. To check a download of version `X.Y.Z`, run these commands,
+  then copy `bloodpipe` anywhere on your `PATH`:
+
+  ```sh
+  shasum -a 256 -c SHA256SUMS --ignore-missing
+  gh attestation verify bloodpipe-X.Y.Z-<target>.tar.gz \
+    --repo haemodynamics/bloodpipe \
+    --signer-workflow haemodynamics/bloodpipe/.github/workflows/release.yml \
+    --source-ref refs/tags/vX.Y.Z
+  ```
+
+  The `--source-ref` option matters: it accepts only an attestation made while
+  the release workflow ran on that version's tag, not one from a test run.
+
+Each release's notes are its section of [`CHANGELOG.md`](CHANGELOG.md).
+
+### Build from source
+
+Building needs a C toolchain (`clang`), which Blood uses to link.
 
 To install the pinned Blood toolchain, run:
 

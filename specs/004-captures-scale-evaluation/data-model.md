@@ -63,11 +63,11 @@ Produced by `bench/report.py` from runs: per host, arm, case, variant and config
 | `budget` | `pass` or `miss` against section 14's row for the case (time and peak RSS); `n100k`, `n1m`, `hot1m` and the small captures only. | SCL-07. |
 | `criterion_6` | `pass` when Bloodpipe `api` Q04 median ≤ History Server first-answer median ÷ 10. | SHC-07. |
 | `criterion_7` | `pass` when Bloodpipe `api` peak RSS median ≤ History Server JVM peak median ÷ 4. | SHC-07. |
-| `full_protocol` | True when the first run and every one of its K warm repetitions validated, 5 ≤ K ≤ 10, and the stopping record agrees: K is 10, or the rule decided every verdict, or the cell has none ([contracts/stopping-rule.md](./contracts/stopping-rule.md)). Verdicts are printed only when true; otherwise `not_full_protocol`. | Section 14; brief, accepted changes of 31 December 2026 (later). |
+| `full_protocol` | True when the first run and every one of its K warm repetitions validated, 5 ≤ K ≤ 10, and the stopping record agrees: K is 10, or the rule decided every verdict (a cell with no verdict always runs 10) ([contracts/stopping-rule.md](./contracts/stopping-rule.md)). Verdicts are printed only when true; otherwise `not_full_protocol`. | Section 14; brief, accepted changes of 31 December 2026 (later). |
 
 ## StoppingRecord
 
-Per cell, `stopping` in `results.json` ([contracts/stopping-rule.md](./contracts/stopping-rule.md); research R53): `rule` (`R53 v1`), `min_warm` and `max_warm` (the bounds in force), `bootstrap_resamples`, `level`, `rss_margin`, `cell_key` (a pair's is `pair/<case>/<variant>`), `warm_used`, `reason`, `verdicts`, `last_evaluation` (each verdict's statistic, interval and decision), and for a pair `paired_with` (the other cell's arm and run directory). Each repetition also records `started_utc`, so the interleaved order can be checked from the raw files.
+Per cell, `stopping` in `results.json` ([contracts/stopping-rule.md](./contracts/stopping-rule.md); research R53): `rule` (`R53 v1`), `min_warm` and `max_warm` (the bounds in force), `bootstrap_resamples`, `level`, `rss_margin`, `cell_key` (a pair's is `pair/<case>/<variant>`), `warm_used`, `reason`, `verdicts`, `last_evaluation` (each verdict's statistic, interval and decision), for a pair `paired_with` (the other cell's arm and run directory), and for an `api` cell run on its own with a History Server partner, `partner` (that cell's arm, configuration and start time). Each repetition also records `started_utc`, so the interleaved order can be checked from the raw files.
 
 ## CompatibilityRow
 

@@ -107,12 +107,12 @@ def main():
     k, why = run_cell(S, "diff/near", [(195 * mib, 200 * mib)] * 10, so23)
     check(k == 10, "SO-23 within the margin runs 10: %d %s" % (k, why))
 
-    # A History Server cell feeding a later Bloodpipe verdict runs 10; a cell with no verdict stops at 5.
+    # A History Server cell feeding a later Bloodpipe verdict runs 10; so does a cell with no verdict.
     k, why = run_cell(S, "shs/n1m/plain/memory", series(8, 50000, 0.02),
                       lambda xs: [{"name": "criteria_6_7", "kind": "pending"}])
     check(k == 10 and "maximum" in why, "a pending cell runs 10: %d %s" % (k, why))
     k, why = run_cell(S, "ref-parser/n100k/plain", series(9, 30000, 0.2), lambda xs: [])
-    check(k == 5 and "no published verdict" in why, "a cell with no verdict stops at 5: %d %s" % (k, why))
+    check(k == 10 and "maximum" in why, "a cell with no verdict, whose median is published, runs 10: %d %s" % (k, why))
 
     # A rehearsal's smaller maximum is honoured.
     k, why = run_cell(S, "analyse/short", straddle, budget(5000), max_warm=2)

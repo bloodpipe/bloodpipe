@@ -10,13 +10,13 @@ Every cell has one first run, then at least **5** and at most **10** warm repeti
 
 The two cells of each comparison, the native History Server with its in-memory store and Bloodpipe `api` on the same case, variant and session, run as one pair (`bench/run.py pair`), so slow drift in the host's state (temperature, caches, background work) reaches both arms alike:
 
-1. The History Server's first run. Its validated answers become `api`'s reference.
+1. The History Server's first run. When no reference exists yet for the case and variant, its validated answers are saved as the reference; `api` validates against the saved reference, created from the first validated History Server run on that log (its answers are deterministic, which every warm run's comparison with its first run checks).
 2. `api`'s first run, validated against them.
 3. Warm pairs *j* = 1, 2, … : in odd pairs the History Server then `api`, in even pairs `api` then the History Server.
 
 Each arm keeps its cold-start semantics: every History Server repetition is a fresh JVM with a fresh `SPARK_CONF_DIR`, local, store and home directory ([native-shs.md](./native-shs.md)), started after the previous one has stopped; every `api` repetition is ten fresh processes with private scratch. Both read the same hard-linked staged log. The idle gate and the host check run before every repetition of either arm. Nothing in the native History Server contract depends on the order of runs between arms.
 
-If the History Server's in-memory first run fails, the pair ends with exit 4 and no `api` repetition runs, because `api` has no reference yet. `bench/final.sh` then runs the disk store as its own cell (if free space allows), whose validated answers become the reference, and then `api` as its own cell; neither gets a ratio verdict (SHC-06, SHC-07). If either first run fails otherwise, the pair stops.
+If the History Server's in-memory first run fails, the pair ends with exit 4 and no `api` repetition runs, because `api` has no reference yet. `bench/final.sh` then runs the disk store as its own cell (if free space allows), whose validated answers become the reference, and then `api` as its own cell; neither gets a ratio verdict (SHC-06, SHC-07). If either first run fails otherwise (an invalid answer, an incomplete gate, a listener beyond loopback, a host mismatch), the pair stops, and the same test applies when a pair is resumed. A History Server run listening beyond loopback, or a host mismatch, also ends the pair during the warm pairs.
 
 ## When the rule is evaluated
 
@@ -24,7 +24,7 @@ Before each warm repetition (or warm pair) after the 5th, so after 5, 6, 7, 8 an
 
 ## Verdicts and statistics
 
-A cell or pair stops early only when every verdict it contributes to is decided under the stated statistic below. This is a stated 95% bootstrap rule, chosen in advance; it does not prove that more repetitions could not change a verdict (research R53, "Risk").
+A cell or pair stops early only when every verdict it contributes to is decided under the stated statistic below. As the brief's accepted change says (revised in 7ed398d), this is a stated 95% rule, not a proof that more repetitions could not change the verdict.
 
 | Cell | Verdicts | Statistic | Decided `pass` | Decided `miss` |
 | --- | --- | --- | --- | --- |
@@ -38,7 +38,7 @@ A cell or pair stops early only when every verdict it contributes to is decided 
 
 Every interval uses B = 2,000 resamples and the 2.5th and 97.5th nearest-rank percentiles of the resampled statistic (ranks 50 and 1,950). The resampling generator is seeded with the first 16 hexadecimal digits of the SHA-256 of `R53 v1|<cell key>|<warm repetitions so far>`, where a pair's key is `pair/<case>/<variant>`, so a series always gives the same decision. Peak memory uses a fixed 10% margin rather than an interval, because a maximum only grows with more repetitions: a miss is final at once, and a pass is accepted early only with that margin.
 
-A cell with no verdict stops at 5 warm repetitions, because no further repetition can change a verdict that does not exist; its medians are still published, from 5 repetitions (research R53 records this reading of "published comparison" for the owner). A cell whose verdicts are never all decided runs all 10.
+A cell whose median is published without a verdict runs all 10 warm repetitions (the owner's decision, in the brief since 7ed398d): the disk store, the reference parser, `api` on a capture or on its own, a capture with no budget row, and every cell on the Linux runners. A cell whose verdicts are never all decided runs all 10.
 
 ## Record
 
@@ -51,11 +51,11 @@ Every format-2 `results.json` carries `stopping`; both cells of a pair carry the
 | `bootstrap_resamples`, `level`, `rss_margin` | 2,000, 0.95 and 0.10. |
 | `cell_key` | The cell's key, or `pair/<case>/<variant>`. |
 | `warm_used` | Warm repetitions the cell ran. |
-| `reason` | Why it stopped: `every verdict decided after K warm repetitions: ...` with each verdict and its result, `no published verdict depends on this cell: stopped at the minimum of 5`, `maximum of 10 warm repetitions reached`, `the first run did not validate, so the cell stops` (or `a first run did not validate, so the pair stops`), or `a warm repetition did not validate, ...`. |
+| `reason` | Why it stopped: `every verdict decided after K warm repetitions: ...` with each verdict and its result, `maximum of 10 warm repetitions reached` (with `no verdict: the cell's median is published, so it runs all 10` at earlier evaluations), `the first run did not validate, so the cell stops` (or `a first run did not validate, so the pair stops`), or `a warm repetition did not validate, ...`. |
 | `verdicts`, `last_evaluation` | The verdicts evaluated and, for each, its statistic, interval and decision at the last evaluation. |
 | `paired_with` | For a pair: the other cell's arm and run directory. |
 | `partner` | For `api` run on its own with a History Server partner: that cell's arm, configuration and start time. |
 
 ## Use in reports
 
-`bench/report.py` counts a cell as full protocol only when its first run and every one of its K warm repetitions validated with accepted idle records on the pinned host, 5 ≤ K ≤ 10, the record's `warm_used` equals K, and either K is 10 or the reason is a decided stop or a cell with no verdict. `bench/results/native.md` prints, for every cell, the warm repetitions used and the reason. The verdicts and figures themselves are always computed from all the cell's summarised repetitions by `bench/report.py`, never from the rule's intervals.
+`bench/report.py` counts a cell as full protocol only when its first run and every one of its K warm repetitions validated with accepted idle records on the pinned host, 5 ≤ K ≤ 10, the record's `warm_used` equals K, and either K is 10 or the reason is a decided stop. `bench/results/native.md` prints, for every cell, the warm repetitions used and the reason. The verdicts and figures themselves are always computed from all the cell's summarised repetitions by `bench/report.py`, never from the rule's intervals.

@@ -292,7 +292,8 @@ def stats(vals):
 
 def full_protocol(r, reps, okreps, first, warm):
     """One validated first run, then 5 to 10 contiguous validated warm repetitions whose count the stopping
-    rule recorded: fewer than 10 only when it decided every verdict, or the cell had none (contracts/stopping-rule.md)."""
+    rule recorded: fewer than 10 only when it decided every verdict (contracts/stopping-rule.md); a cell with no
+    verdict always runs 10."""
     if first is None:
         return False
     k = len([x for x in reps if x.get("kind") == "warm"])
@@ -304,7 +305,7 @@ def full_protocol(r, reps, okreps, first, warm):
     reason = st.get("reason") or ""
     if k == FULL_WARM:
         return True
-    return reason.startswith("every verdict decided") or reason.startswith("no published verdict")
+    return reason.startswith("every verdict decided")
 
 
 def cell_summary(r, linux=False):

@@ -13,7 +13,8 @@ Modes: ok, slow (lists the application after 1.5 s), http500 (Q04 answers
 500), early-exit (prints an OutOfMemoryError with private-looking values and
 exits 3 before serving), nonloopback (binds every address), wrong (one job's
 status is wrong), oom-memory (early-exit unless spark.history.store.path is
-set, so the disk configuration succeeds).
+set, so the disk configuration succeeds), nonloopback-later (loopback on its
+first start for a given expected.json, every address after).
 """
 
 import getpass
@@ -82,6 +83,11 @@ def main(argv):
     c = conf()
     if mode == "oom-memory":
         mode = "ok" if c.get("spark.history.store.path") else "early-exit"
+    if mode == "nonloopback-later":
+        count = exp_path + ".starts"
+        n = int(open(count).read()) if os.path.exists(count) else 0
+        open(count, "w").write(str(n + 1))
+        mode = "ok" if n == 0 else "nonloopback"
     if mode == "early-exit":
         sys.stderr.write("INFO starting as %s on %s in %s\n" % (getpass.getuser(), socket.gethostname(),
                                                                os.path.expanduser("~")))

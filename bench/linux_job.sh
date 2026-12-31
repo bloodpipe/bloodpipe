@@ -14,7 +14,8 @@
 # the runner's docker, containerd and walinuxagent services and records it,
 # prints the process census by name, and ends without measuring if the idle
 # gate's preflight still refuses. Each variant is generated only when free
-# space covers its estimate, measured, and deleted. Figures are secondary:
+# space covers its estimate, measured (every cell runs all 10 warm repetitions:
+# Linux medians are published without a verdict), and deleted. Figures are secondary:
 # a GitHub-hosted runner is not pinned hardware.
 #
 # Usage: bench/linux_job.sh GROUP [--list]

@@ -346,9 +346,11 @@ History Server's memory store and Bloodpipe `api` on the same case and
 variant run as one interleaved pair (`run.py pair`): the History Server's
 first run, then `api`'s, then warm pairs whose order alternates, so slow
 drift in the host's state reaches both arms alike; the rule then applies to
-the pair. Every History Server repetition is still a fresh cold start. A cell
-with no verdict (the disk store, the reference parser, every cell on a Linux
-runner) stops at 5. Each
+the pair. Every History Server repetition is still a fresh cold start. The rule
+is a stated 95% rule, not a proof that more repetitions could not change a
+verdict. A cell whose median is published without a verdict (the disk store,
+the reference parser, `api` on its own, every cell on a Linux runner) runs
+all 10. Each
 `results.json` records `stopping`: the warm repetitions used and why. Summaries
 give the first run on its own and the median and range of the warm runs. Throughput is decoded
 bytes and terminal attempts per second of the first answer. Every run records

@@ -2,7 +2,7 @@
 
 **Feature directory**: `specs/004-captures-scale-evaluation` (on `main`) | **Date**: 2026-12-31 | **Spec**: [spec.md](./spec.md)
 
-**Governing revision**: `docs/brief.md` revision 1.0 with every accepted change through 31 December 2026, including **"Accepted changes, 31 December 2026, later (owner decisions on the scope of the published comparison)"** (timings for `n100k`, `n1m` and `hot1m` only; 10M ceilings tested untimed; 5 to 10 warm repetitions under a stopping rule fixed in advance; community results after the first release), which supersede E4; and, among the earlier ones, the utility evaluation in place of pilots (SC-01, SC-06 and T22 replaced), the History Server direction with `docs/utility-gate-2.md`, the release channels, and **"Accepted change, 31 December 2026 (owner decision on the History Server comparison, sections 14 and utility gate 2)"**: the comparison runs last on an idle machine (one-minute load at most 1.0 per repetition) with the History Server native on the same host and disk; results read "on this machine, the History Server took X and Bloodpipe took Y"; the container baseline is superseded. Constitution 1.4.0 (principle X amended on 31 December 2026 for the stopping rule and the narrowed published scope). **Input**: brief section 17's plan prompt applied to slice 004: sections 14 to 16 and 18 (T19 to T22), the release checklist, and section 9's reference platforms.
+**Governing revision**: `docs/brief.md` revision 1.0 with every accepted change through 31 December 2026, including **"Accepted changes, 31 December 2026, later (owner decisions on the scope of the published comparison)"** (timings for `n100k`, `n1m` and `hot1m` only; 10M ceilings tested untimed; 5 to 10 warm repetitions under a stopping rule fixed in advance; community results after the first release), which supersede E4; and, among the earlier ones, the utility evaluation in place of pilots (SC-01, SC-06 and T22 replaced), the History Server direction with `docs/utility-gate-2.md`, the release channels, and **"Accepted change, 31 December 2026 (owner decision on the History Server comparison, sections 14 and utility gate 2)"**: the comparison runs last on an idle machine (one-minute load at most 1.0 per repetition) with the History Server native on the same host and disk; results read "on this machine, the History Server took X and Bloodpipe took Y"; the container baseline is superseded. Constitution 1.4.1 (principle X amended on 31 December 2026 for the stopping rule, interleaved pairs and the narrowed published scope). **Input**: brief section 17's plan prompt applied to slice 004: sections 14 to 16 and 18 (T19 to T22), the release checklist, and section 9's reference platforms.
 
 ## Summary
 
@@ -33,7 +33,7 @@ This slice adds no product behaviour. It produces and publishes the evidence tha
 
 **Constraints**: offline test runs; fetches opt-in and digest-locked; the idle gate for every published macOS figure; no figure from a rejected repetition; no comparison across hosts, cases, variants or configurations; public-repository review of every raw result (PUB-09).
 
-**Scale/scope**: timed cases from 2,000 to 1,000,000 task attempts (about 6 GiB decoded); untimed ceiling checks up to 10,000,001 task attempts and about 64 GB decoded; 572 agent sessions (E3); an estimated 7 to 11 hours of idle macOS host time for the final session (research R51, revised with the narrowed scope and the stopping rule).
+**Scale/scope**: timed cases from 2,000 to 1,000,000 task attempts (about 6 GiB decoded); untimed ceiling checks up to 10,000,001 task attempts and about 64 GB decoded; 572 agent sessions (E3); an estimated 8 to 12 hours of idle macOS host time for the final session (research R51, revised with the narrowed scope and the stopping rule).
 
 No item above is left as "NEEDS CLARIFICATION"; [research.md](./research.md) records each decision.
 
@@ -41,7 +41,7 @@ No item above is left as "NEEDS CLARIFICATION"; [research.md](./research.md) rec
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Each row answers the principle's **Check** line from `.specify/memory/constitution.md` (version 1.4.0).
+Each row answers the principle's **Check** line from `.specify/memory/constitution.md` (version 1.4.1).
 
 | Principle | Check line | Answer | Result |
 | --- | --- | --- | --- |
@@ -71,7 +71,7 @@ Brief section 17 asks the plan to record these. Items 1 to 4 are resolved: the o
 5. **`eval/AGENT.md` and gate 2 run counts.** `eval/AGENT.md` fixes ten repetitions for SC-01; gate 2 fixes U0's three. Both are met by ten runs whose first three use U0's instances (spec Clarifications); no edit needed.
 6. **Section 13 and the 10M shapes.** Section 13's "10 million distinct task attempts" is enforced by 001a as separate counts of task ends and task starts, repeats included (001a plan item 6). The 10M cases are built to sit exactly at both counts; no edit needed.
 7. **`bench/README.md`.** Its History Server method describes the container arm, which becomes the superseded record; T015 updates it for the native arm and keeps the container method documented as history.
-8. **Section 14's 5M row and "ten warm repetitions".** The brief's section 14 still lists the 5M stress row and "one cold run and ten warm repetitions"; the accepted changes of 31 December 2026 (later) supersede both. Section 14's text should be edited to match at the next brief revision (section 17), and constitution principle X has been amended to 1.4.0 to match.
+8. **Section 14's 5M row and "ten warm repetitions".** The brief's section 14 still lists the 5M stress row and "one cold run and ten warm repetitions"; the accepted changes of 31 December 2026 (later) supersede both. Section 14's text should be edited to match at the next brief revision (section 17), and constitution principle X has been amended (1.4.0, wording aligned in 1.4.1) to match.
 
 ## Project structure
 
@@ -162,6 +162,6 @@ No constitution exception is needed. The table records the heavier choices and t
 | Choice | Why needed | Simpler alternative rejected because |
 | --- | --- | --- |
 | Native History Server with a digest lock and signature check. | The accepted change requires it; the lock makes the comparator reproducible. | The container arm is the superseded record; Homebrew is unpinned. |
-| A resumable final session of about 7 to 11 hours. | Every published cell under a per-repetition idle gate, with 5 to 10 warm repetitions decided by a rule fixed in advance. | A fixed 10 everywhere costs about 2 hours more and decides nothing more; fewer than 5 leaves too little for a bootstrap interval. |
+| A resumable final session of about 8 to 12 hours. | Every published cell under a per-repetition idle gate, with 5 to 10 warm repetitions decided by a rule fixed in advance. | A fixed 10 everywhere costs about 2 hours more and decides nothing more; fewer than 5 leaves too little for a bootstrap interval. |
 | 572 agent sessions with fresh baselines. | `eval/AGENT.md`'s ten repetitions and one batch for wall time (E3). | Reusing U0's baselines mixes batches; three runs leave SC-01 undecided. |
 | A generated compatibility matrix with a CI drift check. | Constitution VIII's lapse rule needs the matrix tied to tests. | A hand-written matrix drifts silently. |

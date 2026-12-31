@@ -726,7 +726,9 @@ def warm_validated(results):
 
 
 def partner_shs(case, variant, session):
-    """The History Server memory cell of the same case, variant and session, measured before the api cell."""
+    """The History Server memory cell of the same case, variant and session, for an api cell run on its own
+    (rehearsals; in the final session api runs in its pair, and on its own only after an in-memory failure,
+    when this finds no validated warm run, so the cell has no verdict)."""
     best = None
     for d in os.listdir(os.path.join(OUT, "runs")) if os.path.isdir(os.path.join(OUT, "runs")) else []:
         if "-shs-native-%s-%s-memory" % (case, variant) not in d:
@@ -743,7 +745,8 @@ def partner_shs(case, variant, session):
 
 def cell_specs(results):
     """The verdicts this cell contributes to, with its validated warm figures (contracts/stopping-rule.md).
-    An unpinned host (a Linux runner, E1) publishes per-runner medians and spreads and no verdict, so none."""
+    An unpinned host (a Linux runner, E1) publishes per-runner medians and spreads and no verdict, so none,
+    and such a cell runs all 10."""
     arm, case = results["arm"], results["case"]
     warm = warm_validated(results)
     if pinned_path() is None:
@@ -751,7 +754,8 @@ def cell_specs(results):
     if arm == "shs-native":
         if results.get("configuration") == "memory":
             return [{"name": "criteria_6_7", "kind": "pending",
-                     "why": "its figures are the denominators of criteria 6 and 7 for the Bloodpipe api cell measured next"}]
+                     "why": "run on its own, its figures are the denominators of criteria 6 and 7 for an api cell run "
+                            "apart; the final session runs it in a pair instead"}]
         return []
     if arm == "bloodpipe-analyse":
         if results.get("capture"):
@@ -1905,17 +1909,15 @@ def run_pair(a):
     try:
         shs = NativeCell(a, "memory", stage=stage)
         if 0 not in shs.done:
-            rec = shs.run_rep(0)
-            if shs.ends_cell(rec, 0):
-                stop_now(shs.results, shs.key, a.reps)
-                shs.finish()
-                if rec.get("reason") == "host_mismatch":
-                    return EXIT_HOST_MISMATCH
-                return EXIT_MEMORY_FAILED if rec["state"] == "failed" and \
-                    rec.get("reason") != "non_loopback_listener" else 1
+            shs.run_rep(0)
         first = next((r for r in shs.results["repetitions"] if r["rep"] == 0), {})
         if first.get("state") != "validated":
-            return EXIT_MEMORY_FAILED
+            # The same test fresh and on resume: only a server failure in memory leads to the disk store (SHC-06).
+            stop_now(shs.results, shs.key, a.reps)
+            if first.get("reason") == "host_mismatch":
+                return EXIT_HOST_MISMATCH
+            return EXIT_MEMORY_FAILED if first.get("state") == "failed" and \
+                first.get("reason") != "non_loopback_listener" else 1
         api = BpCell(a, "api", stage=stage)
         if 0 not in api.done:
             rec = api.run_rep(0)
@@ -1929,13 +1931,16 @@ def run_pair(a):
             if pair_stop_now(shs, api, key, a.reps):
                 break
             order = (shs, api) if j % 2 else (api, shs)
-            mismatch = False
+            ended = False
             for cell in order:
                 if j not in cell.done:
                     rec = cell.run_rep(j)
-                    mismatch = mismatch or rec.get("reason") == "host_mismatch"
+                    # A host mismatch, or a History Server listening beyond loopback, ends the pair at once.
+                    if cell.ends_cell(rec, j):
+                        ended = True
+                        break
             ran += 1
-            if mismatch:
+            if ended:
                 break
             stop_after_hook(ran)
         pair_stop_now(shs, api, key, a.reps)

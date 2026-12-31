@@ -25,8 +25,10 @@ Statistics, one per kind of verdict:
 - `pending` (a History Server cell whose figures feed a Bloodpipe verdict measured later): never
   decided, so the cell runs MAX_WARM.
 
-A cell with no verdict stops at MIN_WARM: no further repetition can change a verdict that does
-not exist. The bootstrap is deterministic: B resamples from a generator seeded by the rule
+This is a stated 95% rule, not a proof that more repetitions could not change a verdict (the
+brief's accepted change, as revised in 7ed398d). A cell with no verdict runs MAX_WARM, because its
+median is still published (the History Server's disk store, `api` on its own or on a capture, the
+reference parser, every cell on a Linux runner). The bootstrap is deterministic: B resamples from a generator seeded by the rule
 version, the cell key and the repetition count, so the same series always gives the same
 decision.
 
@@ -122,7 +124,7 @@ def decide(cell_key, warm_validated, specs, max_warm=MAX_WARM, min_warm=MIN_WARM
     if k < min_warm:
         return False, "minimum of %d warm repetitions not reached" % min_warm, []
     if not specs:
-        return True, "no published verdict depends on this cell: stopped at the minimum of %d" % min_warm, []
+        return False, "no verdict: the cell's median is published, so it runs all %d" % max_warm, []
     rng = random.Random(seed(cell_key, k))
     evals = [evaluate_one(s, rng) for s in specs]
     if all(e["decided"] for e in evals):

@@ -231,14 +231,14 @@ def bloodpipe_arms(e):
           "a real capture through analyse: %d %s" % (p.returncode, p.stderr[-300:]))
     check((r.get("log") or {}).get("decoded_bytes") == os.path.getsize(log), "the capture's decoded size is recorded")
 
-    # The stopping rule (R53): a cell with no verdict stops after 5 warm repetitions; a small capture
-    # well inside its 500 ms budget stops at 5 with the budget decided; each records why.
+    # The stopping rule (R53, as revised): a cell with no verdict, whose median is published, runs all 10;
+    # a small capture well inside its 500 ms budget stops at 5 with the budget decided; each records why.
     p = e.bp("tiny", "analyse", b, rec, "--reps", "10")
     r = last()
     st = r.get("stopping") or {}
-    check(len([x for x in r.get("repetitions") or [] if x.get("kind") == "warm"]) == 5 and st.get("warm_used") == 5 and
-          "no published verdict" in st.get("reason", "") and st.get("rule") == "R53 v1",
-          "a cell with no verdict stops at 5 and says why: %r" % st)
+    check(len([x for x in r.get("repetitions") or [] if x.get("kind") == "warm"]) == 10 and st.get("warm_used") == 10 and
+          "maximum" in st.get("reason", "") and st.get("rule") == "R53 v1",
+          "a cell with no verdict runs 10 and says why: %r" % st)
     p = subprocess.run([sys.executable, "-I", RUN, "capture", log, "--name", "tiny-capture-2", "--bin", b,
                         "--binary-record", rec, "--reps", "10", "--rehearsal"], capture_output=True, text=True, env=env)
     st = last().get("stopping") or {}
@@ -337,6 +337,32 @@ def pair_cell(e):
     arms = [r.get("arm") for _, r in e.results()]
     check(p.returncode == 4 and arms == ["shs-native"], "a failed in-memory first run ends the pair with exit 4: %d %r" %
           (p.returncode, arms))
+
+    # A wrong answer on the History Server's first run is not an in-memory failure: exit 1, fresh and on resume.
+    shutil.rmtree(os.path.join(e.out, "runs"), ignore_errors=True)
+    shutil.rmtree(os.path.join(e.out, "answers"), ignore_errors=True)
+    prog = os.path.join(e.tmp, "pair-progress.json")
+    p1 = pair("wrong", "--reps", "10", "--resume", prog)
+    p2 = pair("wrong", "--reps", "10", "--resume", prog)
+    check(p1.returncode == 1 and p2.returncode == 1,
+          "a first run that failed validation never leads to the disk store, fresh or resumed: %d %d" %
+          (p1.returncode, p2.returncode))
+
+    # A History Server listening beyond loopback in a warm pair ends the pair at once.
+    shutil.rmtree(os.path.join(e.out, "runs"), ignore_errors=True)
+    shutil.rmtree(os.path.join(e.out, "answers"), ignore_errors=True)
+    starts = e.exp_path + ".starts"
+    if os.path.exists(starts):
+        os.remove(starts)
+    p = pair("nonloopback-later", "--reps", "10")
+    res = {r.get("arm"): r for _, r in e.results()}
+    sr = (res.get("shs-native") or {}).get("repetitions") or []
+    ar = (res.get("bloodpipe-api") or {}).get("repetitions") or []
+    check(p.returncode == 1 and len(sr) == 2 and sr[-1].get("reason") == "non_loopback_listener" and len(ar) == 1,
+          "a non-loopback listener in warm pair 1 (History Server first) ends the pair: %d %r %d" %
+          (p.returncode, [(x.get("state"), x.get("reason")) for x in sr], len(ar)))
+    if os.path.exists(starts):
+        os.remove(starts)
 
 
 def main():

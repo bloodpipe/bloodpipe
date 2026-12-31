@@ -465,6 +465,6 @@ jobs:
           tmp=${TMPDIR:-/tmp}
           before=$(find "$tmp" -maxdepth 1 -name 'bloodpipe-*' | wc -l)
           expect_exit 0 python3 -I tests/limits/test_diff_memory.py
-          stdout_has "diff peak resident"
+          stdout_has "diff median peak resident"
           after=$(find "$tmp" -maxdepth 1 -name 'bloodpipe-*' | wc -l)
           [ "$after" -le "$before" ] || fail "a bloodpipe-* directory was left under $tmp"

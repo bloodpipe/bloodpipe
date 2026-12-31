@@ -5,8 +5,11 @@ Writes into tests/.out/ two synthetic logs of 100,000 terminal task attempts
 each (one stage attempt per 1,000 tasks, every attempt timed and measured,
 distinct seeds), then measures peak resident memory with /usr/bin/time (-l on
 macOS, -v on Linux) for `analyse --json` on each and `diff --json` on the
-pair. Because the baseline's store is released before the candidate is
-opened, the `diff` peak must be at most the larger `analyse` peak plus 8 MiB.
+pair, three times each, and takes each command's median: one reading on a
+shared CI runner varied by 7 MB between two same-shaped inputs, so a single
+sample is not a measurement (constitution X). Because the baseline's store is
+released before the candidate is opened, the median `diff` peak must be at
+most the larger median `analyse` peak plus 8 MiB.
 Every exit must be 0 and no `bloodpipe-*` directory may remain under the
 test TMPDIR. Every measurement is printed with the host.
 """
@@ -28,6 +31,7 @@ import harness  # noqa: E402
 TASKS = 100_000
 PER_STAGE = 1_000
 ALLOWANCE = 8 * 1024 ** 2
+REPEATS = 3
 
 
 def write_log(path, seed):
@@ -87,10 +91,19 @@ def peak_rss(stderr):
 
 
 def measured(args, env):
+    """The last run and the median peak of REPEATS runs, printing every sample."""
     flag = "-l" if platform.system() == "Darwin" else "-v"
-    proc = subprocess.run(["/usr/bin/time", flag, harness.binary()] + args, stdin=subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=1800)
-    return proc, peak_rss(proc.stderr)
+    peaks, proc = [], None
+    for _ in range(REPEATS):
+        proc = subprocess.run(["/usr/bin/time", flag, harness.binary()] + args, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=1800)
+        if proc.returncode != 0:
+            return proc, None
+        peaks.append(peak_rss(proc.stderr))
+    print("test_diff_memory: %s samples %s" % (args[0], peaks))
+    if None in peaks:
+        return proc, None
+    return proc, sorted(peaks)[REPEATS // 2]
 
 
 def main():
@@ -113,12 +126,12 @@ def main():
         suite.check("analyse %s peak measured" % name, peak is not None, proc.stderr[-300:])
         doc = json.loads(proc.stdout) if proc.returncode == 0 else {}
         suite.equal("analyse %s sees every attempt" % name, (doc.get("result") or {}).get("tasks", {}).get("success"), TASKS)
-        print("test_diff_memory: analyse %s peak resident %s bytes" % (name, peak))
+        print("test_diff_memory: analyse %s median peak resident %s bytes" % (name, peak))
         peaks.append(peak or 0)
     proc, peak = measured(["diff", "--json", a, b], env)
     suite.equal("diff exits 0", proc.returncode, 0)
-    print("test_diff_memory: diff peak resident %s bytes; limit %d bytes" % (peak, max(peaks) + ALLOWANCE))
-    suite.check("diff peak at most the larger analyse peak plus 8 MiB",
+    print("test_diff_memory: diff median peak resident %s bytes; limit %d bytes" % (peak, max(peaks) + ALLOWANCE))
+    suite.check("diff median peak at most the larger analyse median peak plus 8 MiB",
                 peak is not None and peak <= max(peaks) + ALLOWANCE, (peak, peaks))
     suite.equal("no scratch directory left", [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])
     shutil.rmtree(out, ignore_errors=True)

@@ -1,0 +1,111 @@
+{
+ "golden_version": 1,
+ "input_id": "set-plain-no-status",
+ "family": "set",
+ "refs": [
+  "set:set-plain-no-status"
+ ],
+ "aliases": [],
+ "origin": {
+  "source": "slice 002 synthetic set case",
+  "generator": "tests/api/make_set_cases.py",
+  "derived_from": {
+   "plain": "fixtures/spark/4.1.4/plain/events/local-1798569272368",
+   "zstd": "fixtures/spark/4.1.4/zstd/events/local-1798569118098.zstd",
+   "plain-rolling": "fixtures/spark/4.1.4/plain-rolling/events/eventlog_v2_local-1798569197405",
+   "zstd-rolling": "fixtures/spark/4.1.4/zstd-rolling/events/eventlog_v2_local-1798569004930",
+   "fx2": "fixtures/spark/4.1.4/zstd-rolling-compacted/events/eventlog_v2_local-1798569004930"
+  },
+  "purpose": "FX1 4.1.4 plain-rolling without its appstatus file.",
+  "refs": "INV-03; SHS-02",
+  "synthetic": true,
+  "licence": "MIT (this repository)",
+  "regenerable": true
+ },
+ "input_sha256": "d450f8b984ad19a8dbb283527336ecf63ea5a4cd0493faac1121703c775c50ce",
+ "input_sha256_scheme": "SHA-256 of sorted lines '<staged path> <file SHA-256>\\n'",
+ "input_bytes": 4757562,
+ "committed_input": false,
+ "staged_log_directory": [
+  {
+   "name": "eventlog_v2_local-1798569197405",
+   "kind": "directory",
+   "source": "tests/.out/set-cases/set-plain-no-status/eventlog_v2_local-1798569197405",
+   "renamed": false,
+   "files": [
+    {
+     "staged": "eventlog_v2_local-1798569197405/events_1_local-1798569197405",
+     "source": "tests/.out/set-cases/set-plain-no-status/eventlog_v2_local-1798569197405/events_1_local-1798569197405",
+     "bytes": 2104530,
+     "sha256": "6a5cdb48aa3b7d59462bbdfc07548644971bcaf4b3395afc3dbc7bbe606523cf"
+    },
+    {
+     "staged": "eventlog_v2_local-1798569197405/events_2_local-1798569197405",
+     "source": "tests/.out/set-cases/set-plain-no-status/eventlog_v2_local-1798569197405/events_2_local-1798569197405",
+     "bytes": 2093477,
+     "sha256": "592db48c3bc2abc03c416c80d08b49521a8a5af63ad6fee2aa3cab0ae5dceb0f"
+    },
+    {
+     "staged": "eventlog_v2_local-1798569197405/events_3_local-1798569197405",
+     "source": "tests/.out/set-cases/set-plain-no-status/eventlog_v2_local-1798569197405/events_3_local-1798569197405",
+     "bytes": 559555,
+     "sha256": "1aa32ea74b651a79dedcfb06468fd79ce3deb3f2701ffd97b151ebe345fbbe92"
+    }
+   ]
+  }
+ ],
+ "server": {
+  "spark_version": "4.1.4",
+  "image": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "settings": "-Dspark.history.fs.logDirectory=file:/logs -Dspark.history.fs.update.interval=1s -Dspark.history.ui.port=18080 -Dspark.history.retainedApplications=50 (all other settings default)",
+  "container": {
+   "memory": "3g",
+   "daemon_memory": "2g",
+   "network": "none",
+   "cpus": 2,
+   "tz": "UTC",
+   "mount": "the staged log directory only, read-only"
+  },
+  "request_headers": "Python urllib inside the container: Host, User-Agent Python-urllib/3.x, Accept-Encoding identity, Connection close.",
+  "volatile_headers": [
+   "Date"
+  ]
+ },
+ "captured_utc": "2026-12-31T10:02:34Z",
+ "load": {
+  "loaded": false,
+  "listed": false,
+  "listed_app_ids": [],
+  "listing_scan_finished": true,
+  "attempts_found_by_scan": null,
+  "ms_to_listing": 23719,
+  "entries": {},
+  "ui": {},
+  "server_warnings": []
+ },
+ "incomplete": false,
+ "wall_s": 24.4,
+ "location": "committed",
+ "files": {
+  "responses": "responses.jsonl",
+  "bodies": "bodies.bin"
+ },
+ "responses": 12,
+ "distinct_bodies_stored": 3,
+ "bodies_bytes_decoded": 50,
+ "bodies_sha256_decoded": "8682a4fd5ca89bfb54d0280fe27a1a4be0eb17962987d7141c0b7e9d4ce134b8",
+ "normalisations": {
+  "applies": {},
+  "documented_in": "docs/shs-compatibility.md#normalisations"
+ },
+ "endpoints": {
+  "count": 12,
+  "plan": "eval/parity/endpoints.py",
+  "list": "every request, in order, with its status and normalisations, is in responses.jsonl"
+ },
+ "scan": {
+  "passed": true,
+  "tool": "fixtures/capture/scan.py"
+ }
+}

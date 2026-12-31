@@ -1,0 +1,151 @@
+{
+ "golden_version": 1,
+ "input_id": "set-fx2-repeat-before-compacted",
+ "family": "set",
+ "refs": [
+  "set:set-fx2-repeat-before-compacted"
+ ],
+ "aliases": [],
+ "origin": {
+  "source": "slice 002 synthetic set case",
+  "generator": "tests/api/make_set_cases.py",
+  "derived_from": {
+   "plain": "fixtures/spark/4.1.4/plain/events/local-1798569272368",
+   "zstd": "fixtures/spark/4.1.4/zstd/events/local-1798569118098.zstd",
+   "plain-rolling": "fixtures/spark/4.1.4/plain-rolling/events/eventlog_v2_local-1798569197405",
+   "zstd-rolling": "fixtures/spark/4.1.4/zstd-rolling/events/eventlog_v2_local-1798569004930",
+   "fx2": "fixtures/spark/4.1.4/zstd-rolling-compacted/events/eventlog_v2_local-1798569004930"
+  },
+  "purpose": "FX2 with FX1's events_1 restored twice, as events_1_ and events_01_: one index repeated before the compacted file (index 5).",
+  "refs": "INV-06; SHS-02",
+  "synthetic": true,
+  "licence": "MIT (this repository)",
+  "regenerable": true
+ },
+ "input_sha256": "d0162e9b672ac3c9c3f1630f0c8fc163ae0b152a45e64d7bfb93575de8d05851",
+ "input_sha256_scheme": "SHA-256 of sorted lines '<staged path> <file SHA-256>\\n'",
+ "input_bytes": 926428,
+ "committed_input": false,
+ "staged_log_directory": [
+  {
+   "name": "eventlog_v2_local-1798569004930",
+   "kind": "directory",
+   "source": "tests/.out/set-cases/set-fx2-repeat-before-compacted/eventlog_v2_local-1798569004930",
+   "renamed": false,
+   "files": [
+    {
+     "staged": "eventlog_v2_local-1798569004930/.appstatus_local-1798569004930.crc",
+     "source": "tests/.out/set-cases/set-fx2-repeat-before-compacted/eventlog_v2_local-1798569004930/.appstatus_local-1798569004930.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "staged": "eventlog_v2_local-1798569004930/appstatus_local-1798569004930",
+     "source": "tests/.out/set-cases/set-fx2-repeat-before-compacted/eventlog_v2_local-1798569004930/appstatus_local-1798569004930",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "staged": "eventlog_v2_local-1798569004930/events_01_local-1798569004930.zstd",
+     "source": "tests/.out/set-cases/set-fx2-repeat-before-compacted/eventlog_v2_local-1798569004930/events_01_local-1798569004930.zstd",
+     "bytes": 272093,
+     "sha256": "43994e7aa2da303d8780c3a2ccafba6dd0801735e7b46b49b55e44208f85e08c"
+    },
+    {
+     "staged": "eventlog_v2_local-1798569004930/events_1_local-1798569004930.zstd",
+     "source": "tests/.out/set-cases/set-fx2-repeat-before-compacted/eventlog_v2_local-1798569004930/events_1_local-1798569004930.zstd",
+     "bytes": 272093,
+     "sha256": "43994e7aa2da303d8780c3a2ccafba6dd0801735e7b46b49b55e44208f85e08c"
+    },
+    {
+     "staged": "eventlog_v2_local-1798569004930/events_5_local-1798569004930.zstd.compact",
+     "source": "tests/.out/set-cases/set-fx2-repeat-before-compacted/eventlog_v2_local-1798569004930/events_5_local-1798569004930.zstd.compact",
+     "bytes": 162560,
+     "sha256": "2168fa463945f94319766a89f78e1bef6083dc6e16efb4a1d24822b3c81d5dcf"
+    },
+    {
+     "staged": "eventlog_v2_local-1798569004930/events_6_local-1798569004930.zstd",
+     "source": "tests/.out/set-cases/set-fx2-repeat-before-compacted/eventlog_v2_local-1798569004930/events_6_local-1798569004930.zstd",
+     "bytes": 187871,
+     "sha256": "6700c6d91e0a577b01214780ffdbe1ee985d4a2770a857f510ce0cb32a18c31d"
+    },
+    {
+     "staged": "eventlog_v2_local-1798569004930/events_7_local-1798569004930.zstd",
+     "source": "tests/.out/set-cases/set-fx2-repeat-before-compacted/eventlog_v2_local-1798569004930/events_7_local-1798569004930.zstd",
+     "bytes": 31803,
+     "sha256": "d41a5c597edb7868786450274ad0d5c6342bd50db6bf0e41a0fb2ca307ebe4df"
+    }
+   ]
+  }
+ ],
+ "server": {
+  "spark_version": "4.1.4",
+  "image": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "settings": "-Dspark.history.fs.logDirectory=file:/logs -Dspark.history.fs.update.interval=1s -Dspark.history.ui.port=18080 -Dspark.history.retainedApplications=50 (all other settings default)",
+  "container": {
+   "memory": "3g",
+   "daemon_memory": "2g",
+   "network": "none",
+   "cpus": 2,
+   "tz": "UTC",
+   "mount": "the staged log directory only, read-only"
+  },
+  "request_headers": "Python urllib inside the container: Host, User-Agent Python-urllib/3.x, Accept-Encoding identity, Connection close.",
+  "volatile_headers": [
+   "Date"
+  ]
+ },
+ "captured_utc": "2026-12-31T10:05:17Z",
+ "load": {
+  "loaded": true,
+  "listed": true,
+  "listed_app_ids": [
+   "local-1798569004930"
+  ],
+  "listing_scan_finished": true,
+  "attempts_found_by_scan": 1,
+  "ms_to_listing": 6475,
+  "entries": {
+   "eventlog_v2_local-1798569004930": {
+    "listing": "finished",
+    "errors": []
+   }
+  },
+  "ui": {
+   "/applications/local-1798569004930": {
+    "status": 200
+   }
+  },
+  "server_warnings": []
+ },
+ "incomplete": false,
+ "wall_s": 15.5,
+ "location": "committed",
+ "files": {
+  "responses": "responses.jsonl.zstd",
+  "bodies": "bodies.bin.zstd"
+ },
+ "responses": 1197,
+ "distinct_bodies_stored": 512,
+ "bodies_bytes_decoded": 8782234,
+ "bodies_sha256_decoded": "d76b5b8e1064411cc511df7e9a7d5d1ce045d5db192269f2bcc1799830fbc2eb",
+ "normalisations": {
+  "applies": {
+   "N1": 8,
+   "N6": 8,
+   "N5": 1,
+   "N3": 4
+  },
+  "documented_in": "docs/shs-compatibility.md#normalisations"
+ },
+ "endpoints": {
+  "count": 1197,
+  "plan": "eval/parity/endpoints.py",
+  "list": "every request, in order, with its status and normalisations, is in responses.jsonl.zstd"
+ },
+ "scan": {
+  "passed": true,
+  "tool": "fixtures/capture/scan.py"
+ }
+}

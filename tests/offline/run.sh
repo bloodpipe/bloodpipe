@@ -36,6 +36,24 @@ for version in ("3.5.10", "4.1.4"):
                          stdout=subprocess.PIPE, check=True).stdout
     with open(os.path.join(work, "expected", "fx1-" + version), "wb") as f:
         f.write(harness.compact(json.loads(out)))
+# Slice 002 (T070): an FX1 rolling directory, a ZIP of it and a Zstandard
+# file, each with the reducer's report.
+sys.path.insert(0, os.path.join(root, "tests", "inputs"))
+import make_sets  # noqa: E402
+spark = os.path.join(root, "fixtures", "spark", "4.1.4")
+rolling_src = os.path.join(spark, "zstd-rolling", "events")
+rolling_src = os.path.join(rolling_src, sorted(os.listdir(rolling_src))[0])
+zstd_src = os.path.join(spark, "zstd", "events")
+zstd_src = os.path.join(zstd_src, sorted(os.listdir(zstd_src))[0])
+staged = [("fx1-4.1.4-zstd-rolling", None), ("fx1-4.1.4-zstd-rolling.zip", None), ("fx1-4.1.4.zstd", None)]
+shutil.copytree(rolling_src, os.path.join(work, "inputs", staged[0][0]))
+make_sets.zip_of(rolling_src, os.path.join(work, "inputs", staged[1][0]))
+shutil.copy(zstd_src, os.path.join(work, "inputs", staged[2][0]))
+for name, _ in staged:
+    out = subprocess.run([sys.executable, "-I", os.path.join(root, "oracle", "reduce.py"), "analyse", "--",
+                          os.path.join(work, "inputs", name)], stdout=subprocess.PIPE, check=True).stdout
+    with open(os.path.join(work, "expected", name), "wb") as f:
+        f.write(harness.compact(json.loads(out)))
 # Slice 003 (T064): every oracle diff pair, on read-only copies of its inputs.
 os.makedirs(os.path.join(work, "diffs"))
 with open(os.path.join(work, "diffs", "pairs"), "w") as pairs:

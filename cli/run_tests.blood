@@ -342,3 +342,32 @@ test "SIGINT or SIGTERM during either side exits 130 with no stdout document and
         }
     }
 }
+
+// Slice 002 (task T071; spec SO-13): a signal arriving while one segment's
+// lines are being read stops a multi-segment read at the layer's next poll,
+// for plain segments and for Zstandard segments being decoded.
+test "a signal during a multi-segment read, plain or Zstandard, stops it with INTERRUPTED" {
+    provide { std.sys.Host } {
+        provide { std.sys.Signals.Test } {
+            for path in ["oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", "fixtures/spark/4.1.4/zstd-rolling/events/eventlog_v2_local-1798569004930"] {
+                let opened = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                let i = reading_open(path, Limits.brief(), .Some(opened)) catch { _ => fail NotFound {} }
+                let s = try i.select()
+                let first_segment_lines: u64 = 0
+                let later_segment_lines: u64 = 0
+                let injected = false
+                let r = try i.lines({ item, _ =>
+                    if item.segment == 1 { first_segment_lines += 1 } else { later_segment_lines += 1 }
+                    if !injected {
+                        std.sys.Signals.Test.inject(.Term)
+                        injected = true
+                    }
+                })
+                i.close()
+                assert s.is_ok()
+                assert r is .Err(OpenError { code: .Interrupted })
+                assert first_segment_lines > 0 && later_segment_lines == 0
+            }
+        }
+    }
+}

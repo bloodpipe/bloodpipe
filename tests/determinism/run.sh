@@ -5,6 +5,9 @@
 # COLUMNS=40 and COLUMNS=200; redirected and under a pseudo-terminal;
 # and fails unless every output for one vector and mode is byte-identical.
 # Slice 003 adds every oracle diff pair in JSON, text and summary views.
+# Slice 002 (T069) adds every directory vector (rolling and Databricks sets),
+# each in two copies whose files were created in name order and in reverse
+# name order; both copies must give the one reference output.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 bin="$root/bloodpipe"
@@ -29,12 +32,34 @@ runs=0
 for dir in "$root"/oracle/vectors/*/; do
   name=$(basename "$dir")
   input=$(python3 -I -c "import json,sys,os; s=json.load(open(sys.argv[1])); print(os.path.join(sys.argv[2], s.get('events','events.jsonl')))" "$dir/expected.json" "$dir" 2>/dev/null) || continue
-  [ -f "$input" ] || continue
+  if [ -d "$input" ]; then
+    copies="$out/orders/$name"
+    python3 -I - "$input" "$copies" <<'PY' || continue
+import os, shutil, sys
+src, dst = sys.argv[1], sys.argv[2]
+names = sorted(os.listdir(src))
+for order, seq in (("forward", names), ("reverse", list(reversed(names)))):
+    target = os.path.join(dst, order, os.path.basename(src))
+    os.makedirs(target)
+    for n in seq:
+        p = os.path.join(src, n)
+        if os.path.isdir(p):
+            shutil.copytree(p, os.path.join(target, n))
+        else:
+            shutil.copy2(p, os.path.join(target, n))
+PY
+    inputs="$copies/forward/$(basename "$input") $copies/reverse/$(basename "$input")"
+  elif [ -f "$input" ]; then
+    inputs="$input"
+  else
+    continue
+  fi
   for mode in json text; do
     flag=""
     [ "$mode" = json ] && flag="--json"
     ref="$out/$name.$mode.ref"
     first=1
+    for input in $inputs; do
     for loc in $locales; do
       for tz in UTC Asia/Kolkata; do
         for cols in 40 200; do
@@ -53,12 +78,13 @@ for dir in "$root"/oracle/vectors/*/; do
               mv "$got" "$ref"
               first=0
             elif ! cmp -s "$ref" "$got"; then
-              echo "determinism: $name $mode differs under LC_ALL=$loc TZ=$tz COLUMNS=$cols tty=$tty" >&2
+              echo "determinism: $name $mode differs under LC_ALL=$loc TZ=$tz COLUMNS=$cols tty=$tty ($input)" >&2
               fail=1
             fi
           done
         done
       done
+    done
     done
   done
 done

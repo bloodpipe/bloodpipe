@@ -1225,6 +1225,321 @@
    "not_loaded_because": []
   },
   {
+   "input_id": "fx1-4.1.4-zstd-rolling-compacted",
+   "family": "fx1",
+   "refs": [
+    "fx1:4.1.4/zstd-rolling-compacted",
+    "set:set-fx2"
+   ],
+   "input_sha256": "c7034ac48f2f1419f1b66816ac273fb98fa2a6023d1b3fa630c3df69c6885d76",
+   "input_bytes": 382242,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569004930"
+   ],
+   "incomplete": false,
+   "responses": 1197,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "set-dbc-rollover",
+   "family": "set",
+   "refs": [
+    "set:set-dbc-rollover"
+   ],
+   "input_sha256": "746a9c224cc853974d6631947ff6e9ea69d6e06b37692393e3c505aa426ba8a2",
+   "input_bytes": 2359609,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-fx2-repeat-before-compacted",
+   "family": "set",
+   "refs": [
+    "set:set-fx2-repeat-before-compacted"
+   ],
+   "input_sha256": "d0162e9b672ac3c9c3f1630f0c8fc163ae0b152a45e64d7bfb93575de8d05851",
+   "input_bytes": 926428,
+   "location": "committed",
+   "loaded": true,
+   "listed": true,
+   "listed_apps": [
+    "local-1798569004930"
+   ],
+   "incomplete": false,
+   "responses": 1197,
+   "normalisations": {
+    "N1": 8,
+    "N6": 8,
+    "N5": 1,
+    "N3": 4
+   },
+   "not_loaded_because": []
+  },
+  {
+   "input_id": "set-plain-gzip",
+   "family": "set",
+   "refs": [
+    "set:set-plain-gzip"
+   ],
+   "input_sha256": "00630adf37d13738d3590bbbcbe4bc9dd4ac5da5a0f642798de1c895c92dc46f",
+   "input_bytes": 2359285,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: org.apache.spark.SparkIllegalArgumentException [CODEC_NOT_AVAILABLE.WITH_CONF_SUGGESTION]"
+   ]
+  },
+  {
+   "input_id": "set-plain-leading-gap",
+   "family": "set",
+   "refs": [
+    "set:set-plain-leading-gap"
+   ],
+   "input_sha256": "c154f34a4685c16af63e45f3851cb1ab598c6e405ddecba5eeaed86f2c05a489",
+   "input_bytes": 2653040,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-plain-middle-gap",
+   "family": "set",
+   "refs": [
+    "set:set-plain-middle-gap"
+   ],
+   "input_sha256": "cac0c7076258a51b52ad04a699852d98ada55baba5cf282889dcc9eaa12b26e6",
+   "input_bytes": 2664093,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-plain-no-status",
+   "family": "set",
+   "refs": [
+    "set:set-plain-no-status"
+   ],
+   "input_sha256": "d450f8b984ad19a8dbb283527336ecf63ea5a4cd0493faac1121703c775c50ce",
+   "input_bytes": 4757562,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-plain-renamed-dir",
+   "family": "set",
+   "refs": [
+    "set:set-plain-renamed-dir"
+   ],
+   "input_sha256": "5cefeb289f19165f99cf2cf4d4dbc309e86ffa1c713f7b9c3917b32e34132178",
+   "input_bytes": 4757570,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-plain-repeated-index",
+   "family": "set",
+   "refs": [
+    "set:set-plain-repeated-index"
+   ],
+   "input_sha256": "f01e363c8368a6b9b57a6816df8b99e0fb06797674c40b66e01f83c2ae6f7cdf",
+   "input_bytes": 6851047,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-zstd-leading-gap",
+   "family": "set",
+   "refs": [
+    "set:set-zstd-leading-gap"
+   ],
+   "input_sha256": "fd0359b32b2b32f0dd6f12a78a7499bdb7ae1f2274302874cf96530b003fa6a4",
+   "input_bytes": 978380,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-zstd-middle-gap",
+   "family": "set",
+   "refs": [
+    "set:set-zstd-middle-gap"
+   ],
+   "input_sha256": "d607e07adceca6705a5eee385555b83b020e82fde3f8f3f7d0b6200c6a67e8ad",
+   "input_bytes": 1063341,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-zstd-no-status",
+   "family": "set",
+   "refs": [
+    "set:set-zstd-no-status"
+   ],
+   "input_sha256": "9157d93f35c66232ad9f624e6ba0246138257d92a5839b876dce333c160d9c6c",
+   "input_bytes": 1250465,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-zstd-no-suffix",
+   "family": "set",
+   "refs": [
+    "set:set-zstd-no-suffix"
+   ],
+   "input_sha256": "effbd296ba89a3ce6ac7116d2eb15db68492ec949e14d523420b3985365383fc",
+   "input_bytes": 299360,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: java.nio.charset.MalformedInputException"
+   ]
+  },
+  {
+   "input_id": "set-zstd-renamed-dir",
+   "family": "set",
+   "refs": [
+    "set:set-zstd-renamed-dir"
+   ],
+   "input_sha256": "f615f5b4f976f9a494a21af9b8305c2ac9e2477f3925ac51251be88c9a71cc63",
+   "input_bytes": 1250473,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-zstd-repeated-index",
+   "family": "set",
+   "refs": [
+    "set:set-zstd-repeated-index"
+   ],
+   "input_sha256": "10694c1712effd7a1494d58f626ec76629a0251ce15c53051d528f31802cbc55",
+   "input_bytes": 1437605,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: finished with no error, but no application was listed"
+   ]
+  },
+  {
+   "input_id": "set-zstd-zst",
+   "family": "set",
+   "refs": [
+    "set:set-zstd-zst"
+   ],
+   "input_sha256": "effbd296ba89a3ce6ac7116d2eb15db68492ec949e14d523420b3985365383fc",
+   "input_bytes": 299360,
+   "location": "committed",
+   "loaded": false,
+   "listed": false,
+   "listed_apps": [],
+   "incomplete": false,
+   "responses": 12,
+   "normalisations": {},
+   "not_loaded_because": [
+    "listing: org.apache.spark.SparkIllegalArgumentException [CODEC_NOT_AVAILABLE.WITH_CONF_SUGGESTION]"
+   ]
+  },
+  {
    "input_id": "sparkdoctor-failed-eventlog",
    "family": "fetched",
    "refs": [

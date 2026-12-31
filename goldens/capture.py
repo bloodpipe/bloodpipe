@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture the pinned History Server's answers for every golden input.
 
-Usage: capture.py [--family fx1|eval|fetched] [--skip-done] [--list] [ID-or-glob ...]
+Usage: capture.py [--family fx1|eval|fetched|synthetic|set] [--skip-done] [--list] [ID-or-glob ...]
 
 For each input (goldens/inputs.py), one fresh History Server 4.1.4 container
 serves only that input's log directory: FX1's image digest, --memory 3g, no
@@ -483,6 +483,14 @@ def write_index():
                 "normalisations": rec["normalisations"]["applies"],
                 "not_loaded_because": error_kind(rec) if not L["loaded"] else [],
             })
+    # Keep the records of inputs captured on another machine, whose goldens
+    # are not here (goldens/.local/ is never committed), so a partial capture
+    # never drops them; a record found here replaces its earlier version.
+    path = os.path.join(COMMITTED, "index.json")
+    if os.path.exists(path):
+        seen = {r["input_id"] for r in out}
+        with open(path, encoding="utf-8") as f:
+            out += [r for r in json.load(f)["inputs"] if r["input_id"] not in seen]
     out.sort(key=lambda r: r["input_id"])
     idx = {"server": {"spark_version": SHS_VERSION, "image": run.SHS_IMAGE},
            "note": "Every input's load outcome. Local inputs' goldens are under goldens/.local/ and are never committed; "

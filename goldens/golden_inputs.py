@@ -15,6 +15,11 @@ each file gets there, and where it came from. Families:
   by goldens/synthetic/make_cases.py under goldens/.local/synthetic/ and
   listed with their SHA-256 in goldens/synthetic/cases.json. Missing or
   changed inputs are regenerated before use.
+- `set`: slice 002's synthetic set inputs (gaps, repeats, missing status,
+  renamed directories, FX2, renamed and gzip codecs, a Databricks-style
+  rollover set), written by tests/api/make_set_cases.py under
+  tests/.out/set-cases/ and listed with their SHA-256 in
+  tests/api/set_cases.json (slice 002 task T006). Regenerated as `synthetic`.
 
 Identical inputs (same staged names and bytes) are captured once; every other
 reference to them is recorded as an alias.
@@ -199,6 +204,35 @@ def _synthetic(tracked):
     return out
 
 
+def _set_cases(tracked):
+    sys.path.insert(0, os.path.join(REPO, "tests", "api"))
+    import make_set_cases as SC  # noqa: E402
+    if not os.path.exists(SC.CASES_JSON):
+        return []
+    doc = SC.load_cases()
+    stale = [c["id"] for c in doc["cases"]
+             if any(not os.path.exists(os.path.join(SC.OUT, c["id"], f["name"]))
+                    or sha_file(os.path.join(SC.OUT, c["id"], f["name"])) != f["sha256"]
+                    for f in c["files"])]
+    if stale:
+        SC.generate(set(stale))
+    out = []
+    for c in doc["cases"]:
+        d = os.path.join(SC.OUT, c["id"])
+        tops = sorted({f["name"].split("/")[0] for f in c["files"]})
+        entries = [_entry(os.path.join(d, t), t if os.path.isdir(os.path.join(d, t)) else shs_name(t)) for t in tops]
+        got = sorted((f["staged"].split("/", 1)[-1] if "/" in f["staged"] else f["staged"], f["sha256"])
+                     for e in entries for f in e["files"])
+        want = sorted((f["name"].split("/", 1)[-1] if "/" in f["name"] else f["name"], f["sha256"]) for f in c["files"])
+        if [s for _, s in got] != [s for _, s in want]:
+            sys.exit("set case %s does not regenerate to the bytes in set_cases.json" % c["id"])
+        origin = {"source": "slice 002 synthetic set case", "generator": doc["generator"],
+                  "derived_from": doc["sources"], "purpose": c["purpose"], "refs": c["refs"],
+                  "synthetic": True, "licence": "MIT (this repository)", "regenerable": True}
+        out.append(_input(c["id"], "set", ["set:" + c["id"]], entries, origin, tracked))
+    return out
+
+
 def _skip_reason(rel):
     for rx, why in NOT_LOGS:
         if rx.search(rel):
@@ -285,7 +319,7 @@ def all_inputs():
     """Return (inputs, aliases, skipped). Inputs are deduplicated by staged content."""
     tracked = _tracked()
     skipped = []
-    raw = _fx1(tracked) + _fetched(tracked, skipped) + _eval(tracked) + _synthetic(tracked)
+    raw = _fx1(tracked) + _fetched(tracked, skipped) + _eval(tracked) + _synthetic(tracked) + _set_cases(tracked)
     by_sha, out = {}, []
     for it in raw:
         key = (it["input_sha256"], tuple(sorted(f["staged"] for e in it["entries"] for f in e["files"])))
@@ -308,7 +342,7 @@ def committable(it, lock=None):
     if it["committed_input"]:
         return True
     o = it["origin"]
-    if it["family"] == "synthetic":
+    if it["family"] in ("synthetic", "set"):
         return bool(o.get("regenerable"))  # checked against cases.json by _synthetic()
     if o.get("synthetic") or it["family"] != "fetched":
         return False  # synthetic but not committed (fixtures/generated): no input to test against.

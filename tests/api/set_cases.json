@@ -1,0 +1,535 @@
+{
+ "note": "Synthetic set inputs of slice 002 (task T006), written by tests/api/make_set_cases.py under tests/.out/set-cases/<id>/. Their History Server goldens come from goldens/capture.py.",
+ "generator": "tests/api/make_set_cases.py",
+ "sources": {
+  "plain": "fixtures/spark/4.1.4/plain/events/local-1798569272368",
+  "zstd": "fixtures/spark/4.1.4/zstd/events/local-1798569118098.zstd",
+  "plain-rolling": "fixtures/spark/4.1.4/plain-rolling/events/eventlog_v2_local-1798569197405",
+  "zstd-rolling": "fixtures/spark/4.1.4/zstd-rolling/events/eventlog_v2_local-1798569004930",
+  "fx2": "fixtures/spark/4.1.4/zstd-rolling-compacted/events/eventlog_v2_local-1798569004930"
+ },
+ "cases": [
+  {
+   "id": "set-plain-middle-gap",
+   "purpose": "FX1 4.1.4 plain-rolling with events_2 removed (a middle gap).",
+   "refs": "INV-05; SHS-02",
+   "files": [
+    {
+     "name": "eventlog_v2_local-1798569197405/.appstatus_local-1798569197405.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/appstatus_local-1798569197405",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/events_1_local-1798569197405",
+     "bytes": 2104530,
+     "sha256": "6a5cdb48aa3b7d59462bbdfc07548644971bcaf4b3395afc3dbc7bbe606523cf"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/events_3_local-1798569197405",
+     "bytes": 559555,
+     "sha256": "1aa32ea74b651a79dedcfb06468fd79ce3deb3f2701ffd97b151ebe345fbbe92"
+    }
+   ]
+  },
+  {
+   "id": "set-plain-repeated-index",
+   "purpose": "FX1 4.1.4 plain-rolling with a copy of events_2 named events_02_ (one index twice among the read files).",
+   "refs": "INV-06; SHS-02",
+   "files": [
+    {
+     "name": "eventlog_v2_local-1798569197405/.appstatus_local-1798569197405.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/appstatus_local-1798569197405",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/events_02_local-1798569197405",
+     "bytes": 2093477,
+     "sha256": "592db48c3bc2abc03c416c80d08b49521a8a5af63ad6fee2aa3cab0ae5dceb0f"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/events_1_local-1798569197405",
+     "bytes": 2104530,
+     "sha256": "6a5cdb48aa3b7d59462bbdfc07548644971bcaf4b3395afc3dbc7bbe606523cf"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/events_2_local-1798569197405",
+     "bytes": 2093477,
+     "sha256": "592db48c3bc2abc03c416c80d08b49521a8a5af63ad6fee2aa3cab0ae5dceb0f"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/events_3_local-1798569197405",
+     "bytes": 559555,
+     "sha256": "1aa32ea74b651a79dedcfb06468fd79ce3deb3f2701ffd97b151ebe345fbbe92"
+    }
+   ]
+  },
+  {
+   "id": "set-plain-leading-gap",
+   "purpose": "FX1 4.1.4 plain-rolling with events_1 removed (a leading gap, which Spark reads).",
+   "refs": "INV-05; SHS-02",
+   "files": [
+    {
+     "name": "eventlog_v2_local-1798569197405/.appstatus_local-1798569197405.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/appstatus_local-1798569197405",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/events_2_local-1798569197405",
+     "bytes": 2093477,
+     "sha256": "592db48c3bc2abc03c416c80d08b49521a8a5af63ad6fee2aa3cab0ae5dceb0f"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/events_3_local-1798569197405",
+     "bytes": 559555,
+     "sha256": "1aa32ea74b651a79dedcfb06468fd79ce3deb3f2701ffd97b151ebe345fbbe92"
+    }
+   ]
+  },
+  {
+   "id": "set-plain-no-status",
+   "purpose": "FX1 4.1.4 plain-rolling without its appstatus file.",
+   "refs": "INV-03; SHS-02",
+   "files": [
+    {
+     "name": "eventlog_v2_local-1798569197405/events_1_local-1798569197405",
+     "bytes": 2104530,
+     "sha256": "6a5cdb48aa3b7d59462bbdfc07548644971bcaf4b3395afc3dbc7bbe606523cf"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/events_2_local-1798569197405",
+     "bytes": 2093477,
+     "sha256": "592db48c3bc2abc03c416c80d08b49521a8a5af63ad6fee2aa3cab0ae5dceb0f"
+    },
+    {
+     "name": "eventlog_v2_local-1798569197405/events_3_local-1798569197405",
+     "bytes": 559555,
+     "sha256": "1aa32ea74b651a79dedcfb06468fd79ce3deb3f2701ffd97b151ebe345fbbe92"
+    }
+   ]
+  },
+  {
+   "id": "set-plain-renamed-dir",
+   "purpose": "FX1 4.1.4 plain-rolling in a directory renamed before/.",
+   "refs": "INV-02; SHS-09",
+   "files": [
+    {
+     "name": "before/.appstatus_local-1798569197405.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "name": "before/appstatus_local-1798569197405",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "name": "before/events_1_local-1798569197405",
+     "bytes": 2104530,
+     "sha256": "6a5cdb48aa3b7d59462bbdfc07548644971bcaf4b3395afc3dbc7bbe606523cf"
+    },
+    {
+     "name": "before/events_2_local-1798569197405",
+     "bytes": 2093477,
+     "sha256": "592db48c3bc2abc03c416c80d08b49521a8a5af63ad6fee2aa3cab0ae5dceb0f"
+    },
+    {
+     "name": "before/events_3_local-1798569197405",
+     "bytes": 559555,
+     "sha256": "1aa32ea74b651a79dedcfb06468fd79ce3deb3f2701ffd97b151ebe345fbbe92"
+    }
+   ]
+  },
+  {
+   "id": "set-zstd-middle-gap",
+   "purpose": "FX1 4.1.4 zstd-rolling with events_2 removed (a middle gap).",
+   "refs": "INV-05; SHS-02",
+   "files": [
+    {
+     "name": "eventlog_v2_local-1798569004930/.appstatus_local-1798569004930.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/appstatus_local-1798569004930",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_1_local-1798569004930.zstd",
+     "bytes": 272093,
+     "sha256": "43994e7aa2da303d8780c3a2ccafba6dd0801735e7b46b49b55e44208f85e08c"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_3_local-1798569004930.zstd",
+     "bytes": 198292,
+     "sha256": "af9b77ec72866cec8446f064b22567f76965b9d80aa1122c9aa9eecf2efbcb0a"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_4_local-1798569004930.zstd",
+     "bytes": 177547,
+     "sha256": "a42d0ad3b76ee70cff74b1748563ddbe15bc878dbf0e2dda2f0967f80e601319"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_5_local-1798569004930.zstd",
+     "bytes": 195727,
+     "sha256": "aaffe375c86f0d4f3d3c54deedcb0b177bdd40bec0af8ba2b60f10f8e4306dc1"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_6_local-1798569004930.zstd",
+     "bytes": 187871,
+     "sha256": "6700c6d91e0a577b01214780ffdbe1ee985d4a2770a857f510ce0cb32a18c31d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_7_local-1798569004930.zstd",
+     "bytes": 31803,
+     "sha256": "d41a5c597edb7868786450274ad0d5c6342bd50db6bf0e41a0fb2ca307ebe4df"
+    }
+   ]
+  },
+  {
+   "id": "set-zstd-repeated-index",
+   "purpose": "FX1 4.1.4 zstd-rolling with a copy of events_2 named events_02_ (one index twice among the read files).",
+   "refs": "INV-06; SHS-02",
+   "files": [
+    {
+     "name": "eventlog_v2_local-1798569004930/.appstatus_local-1798569004930.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/appstatus_local-1798569004930",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_02_local-1798569004930.zstd",
+     "bytes": 187132,
+     "sha256": "97653db6a9806e5980fb0e51c3ab7037500f9585e53dc0678b4d40b8bdf91a63"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_1_local-1798569004930.zstd",
+     "bytes": 272093,
+     "sha256": "43994e7aa2da303d8780c3a2ccafba6dd0801735e7b46b49b55e44208f85e08c"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_2_local-1798569004930.zstd",
+     "bytes": 187132,
+     "sha256": "97653db6a9806e5980fb0e51c3ab7037500f9585e53dc0678b4d40b8bdf91a63"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_3_local-1798569004930.zstd",
+     "bytes": 198292,
+     "sha256": "af9b77ec72866cec8446f064b22567f76965b9d80aa1122c9aa9eecf2efbcb0a"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_4_local-1798569004930.zstd",
+     "bytes": 177547,
+     "sha256": "a42d0ad3b76ee70cff74b1748563ddbe15bc878dbf0e2dda2f0967f80e601319"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_5_local-1798569004930.zstd",
+     "bytes": 195727,
+     "sha256": "aaffe375c86f0d4f3d3c54deedcb0b177bdd40bec0af8ba2b60f10f8e4306dc1"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_6_local-1798569004930.zstd",
+     "bytes": 187871,
+     "sha256": "6700c6d91e0a577b01214780ffdbe1ee985d4a2770a857f510ce0cb32a18c31d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_7_local-1798569004930.zstd",
+     "bytes": 31803,
+     "sha256": "d41a5c597edb7868786450274ad0d5c6342bd50db6bf0e41a0fb2ca307ebe4df"
+    }
+   ]
+  },
+  {
+   "id": "set-zstd-leading-gap",
+   "purpose": "FX1 4.1.4 zstd-rolling with events_1 removed (a leading gap, which Spark reads).",
+   "refs": "INV-05; SHS-02",
+   "files": [
+    {
+     "name": "eventlog_v2_local-1798569004930/.appstatus_local-1798569004930.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/appstatus_local-1798569004930",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_2_local-1798569004930.zstd",
+     "bytes": 187132,
+     "sha256": "97653db6a9806e5980fb0e51c3ab7037500f9585e53dc0678b4d40b8bdf91a63"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_3_local-1798569004930.zstd",
+     "bytes": 198292,
+     "sha256": "af9b77ec72866cec8446f064b22567f76965b9d80aa1122c9aa9eecf2efbcb0a"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_4_local-1798569004930.zstd",
+     "bytes": 177547,
+     "sha256": "a42d0ad3b76ee70cff74b1748563ddbe15bc878dbf0e2dda2f0967f80e601319"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_5_local-1798569004930.zstd",
+     "bytes": 195727,
+     "sha256": "aaffe375c86f0d4f3d3c54deedcb0b177bdd40bec0af8ba2b60f10f8e4306dc1"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_6_local-1798569004930.zstd",
+     "bytes": 187871,
+     "sha256": "6700c6d91e0a577b01214780ffdbe1ee985d4a2770a857f510ce0cb32a18c31d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_7_local-1798569004930.zstd",
+     "bytes": 31803,
+     "sha256": "d41a5c597edb7868786450274ad0d5c6342bd50db6bf0e41a0fb2ca307ebe4df"
+    }
+   ]
+  },
+  {
+   "id": "set-zstd-no-status",
+   "purpose": "FX1 4.1.4 zstd-rolling without its appstatus file.",
+   "refs": "INV-03; SHS-02",
+   "files": [
+    {
+     "name": "eventlog_v2_local-1798569004930/events_1_local-1798569004930.zstd",
+     "bytes": 272093,
+     "sha256": "43994e7aa2da303d8780c3a2ccafba6dd0801735e7b46b49b55e44208f85e08c"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_2_local-1798569004930.zstd",
+     "bytes": 187132,
+     "sha256": "97653db6a9806e5980fb0e51c3ab7037500f9585e53dc0678b4d40b8bdf91a63"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_3_local-1798569004930.zstd",
+     "bytes": 198292,
+     "sha256": "af9b77ec72866cec8446f064b22567f76965b9d80aa1122c9aa9eecf2efbcb0a"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_4_local-1798569004930.zstd",
+     "bytes": 177547,
+     "sha256": "a42d0ad3b76ee70cff74b1748563ddbe15bc878dbf0e2dda2f0967f80e601319"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_5_local-1798569004930.zstd",
+     "bytes": 195727,
+     "sha256": "aaffe375c86f0d4f3d3c54deedcb0b177bdd40bec0af8ba2b60f10f8e4306dc1"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_6_local-1798569004930.zstd",
+     "bytes": 187871,
+     "sha256": "6700c6d91e0a577b01214780ffdbe1ee985d4a2770a857f510ce0cb32a18c31d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_7_local-1798569004930.zstd",
+     "bytes": 31803,
+     "sha256": "d41a5c597edb7868786450274ad0d5c6342bd50db6bf0e41a0fb2ca307ebe4df"
+    }
+   ]
+  },
+  {
+   "id": "set-zstd-renamed-dir",
+   "purpose": "FX1 4.1.4 zstd-rolling in a directory renamed before/.",
+   "refs": "INV-02; SHS-09",
+   "files": [
+    {
+     "name": "before/.appstatus_local-1798569004930.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "name": "before/appstatus_local-1798569004930",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "name": "before/events_1_local-1798569004930.zstd",
+     "bytes": 272093,
+     "sha256": "43994e7aa2da303d8780c3a2ccafba6dd0801735e7b46b49b55e44208f85e08c"
+    },
+    {
+     "name": "before/events_2_local-1798569004930.zstd",
+     "bytes": 187132,
+     "sha256": "97653db6a9806e5980fb0e51c3ab7037500f9585e53dc0678b4d40b8bdf91a63"
+    },
+    {
+     "name": "before/events_3_local-1798569004930.zstd",
+     "bytes": 198292,
+     "sha256": "af9b77ec72866cec8446f064b22567f76965b9d80aa1122c9aa9eecf2efbcb0a"
+    },
+    {
+     "name": "before/events_4_local-1798569004930.zstd",
+     "bytes": 177547,
+     "sha256": "a42d0ad3b76ee70cff74b1748563ddbe15bc878dbf0e2dda2f0967f80e601319"
+    },
+    {
+     "name": "before/events_5_local-1798569004930.zstd",
+     "bytes": 195727,
+     "sha256": "aaffe375c86f0d4f3d3c54deedcb0b177bdd40bec0af8ba2b60f10f8e4306dc1"
+    },
+    {
+     "name": "before/events_6_local-1798569004930.zstd",
+     "bytes": 187871,
+     "sha256": "6700c6d91e0a577b01214780ffdbe1ee985d4a2770a857f510ce0cb32a18c31d"
+    },
+    {
+     "name": "before/events_7_local-1798569004930.zstd",
+     "bytes": 31803,
+     "sha256": "d41a5c597edb7868786450274ad0d5c6342bd50db6bf0e41a0fb2ca307ebe4df"
+    }
+   ]
+  },
+  {
+   "id": "set-fx2",
+   "purpose": "FX2 itself: FX1 4.1.4 zstd-rolling after the History Server compactor (task T005).",
+   "refs": "INV-04; SHS-02",
+   "files": [
+    {
+     "name": "eventlog_v2_local-1798569004930/.appstatus_local-1798569004930.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/appstatus_local-1798569004930",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_5_local-1798569004930.zstd.compact",
+     "bytes": 162560,
+     "sha256": "2168fa463945f94319766a89f78e1bef6083dc6e16efb4a1d24822b3c81d5dcf"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_6_local-1798569004930.zstd",
+     "bytes": 187871,
+     "sha256": "6700c6d91e0a577b01214780ffdbe1ee985d4a2770a857f510ce0cb32a18c31d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_7_local-1798569004930.zstd",
+     "bytes": 31803,
+     "sha256": "d41a5c597edb7868786450274ad0d5c6342bd50db6bf0e41a0fb2ca307ebe4df"
+    }
+   ]
+  },
+  {
+   "id": "set-fx2-repeat-before-compacted",
+   "purpose": "FX2 with FX1's events_1 restored twice, as events_1_ and events_01_: one index repeated before the compacted file (index 5).",
+   "refs": "INV-06; SHS-02",
+   "files": [
+    {
+     "name": "eventlog_v2_local-1798569004930/.appstatus_local-1798569004930.crc",
+     "bytes": 8,
+     "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/appstatus_local-1798569004930",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_01_local-1798569004930.zstd",
+     "bytes": 272093,
+     "sha256": "43994e7aa2da303d8780c3a2ccafba6dd0801735e7b46b49b55e44208f85e08c"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_1_local-1798569004930.zstd",
+     "bytes": 272093,
+     "sha256": "43994e7aa2da303d8780c3a2ccafba6dd0801735e7b46b49b55e44208f85e08c"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_5_local-1798569004930.zstd.compact",
+     "bytes": 162560,
+     "sha256": "2168fa463945f94319766a89f78e1bef6083dc6e16efb4a1d24822b3c81d5dcf"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_6_local-1798569004930.zstd",
+     "bytes": 187871,
+     "sha256": "6700c6d91e0a577b01214780ffdbe1ee985d4a2770a857f510ce0cb32a18c31d"
+    },
+    {
+     "name": "eventlog_v2_local-1798569004930/events_7_local-1798569004930.zstd",
+     "bytes": 31803,
+     "sha256": "d41a5c597edb7868786450274ad0d5c6342bd50db6bf0e41a0fb2ca307ebe4df"
+    }
+   ]
+  },
+  {
+   "id": "set-zstd-no-suffix",
+   "purpose": "The FX1 4.1.4 zstd file without its .zstd suffix.",
+   "refs": "COD-02; SHS-02",
+   "files": [
+    {
+     "name": "local-1798569118098",
+     "bytes": 299360,
+     "sha256": "effbd296ba89a3ce6ac7116d2eb15db68492ec949e14d523420b3985365383fc"
+    }
+   ]
+  },
+  {
+   "id": "set-zstd-zst",
+   "purpose": "The FX1 4.1.4 zstd file renamed with .zst.",
+   "refs": "COD-02; SHS-02",
+   "files": [
+    {
+     "name": "local-1798569118098.zst",
+     "bytes": 299360,
+     "sha256": "effbd296ba89a3ce6ac7116d2eb15db68492ec949e14d523420b3985365383fc"
+    }
+   ]
+  },
+  {
+   "id": "set-plain-gzip",
+   "purpose": "A gzip copy of the FX1 4.1.4 plain capture (stored blocks).",
+   "refs": "COD-01; SHS-02",
+   "files": [
+    {
+     "name": "local-1798569272368.gz",
+     "bytes": 2359285,
+     "sha256": "00630adf37d13738d3590bbbcbe4bc9dd4ac5da5a0f642798de1c895c92dc46f"
+    }
+   ]
+  },
+  {
+   "id": "set-dbc-rollover",
+   "purpose": "The FX1 4.1.4 plain capture as a Databricks-style rollover set in dbc-rollover/: metadata records numbered 0 to 2, part 0 gzip.",
+   "refs": "VEN-04; SHS-05",
+   "files": [
+    {
+     "name": "dbc-rollover/eventlog",
+     "bytes": 693241,
+     "sha256": "df234b035c551b30e0224643767b1b232eeea4f086631c791f7a88c8a7edce83"
+    },
+    {
+     "name": "dbc-rollover/eventlog-2026-12-31--10-00.gz",
+     "bytes": 985636,
+     "sha256": "ce9bc0e949ebc0e945a904ae7db701b3f4f270ab3bd21d1d887a3965fe75d00b"
+    },
+    {
+     "name": "dbc-rollover/eventlog-2026-12-31--11-00",
+     "bytes": 680732,
+     "sha256": "e245c5d8a15147221a901bf8ffda6e4ab01832eba97f0ab494f7e681bd4e733b"
+    }
+   ]
+  }
+ ]
+}

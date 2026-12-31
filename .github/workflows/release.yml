@@ -180,8 +180,12 @@ jobs:
           blood --frozen lint
           blood --frozen test
 
+      # On Linux, Blood links with -z pack-relative-relocs by default, which
+      # makes the binary need GLIBC_ABI_DT_RELR, that is glibc 2.36 or later.
+      # BLOOD_NO_RELR keeps plain relocations, so the 2.34 floor holds.
       - name: Build in release mode
         run: |
+          if [ "$RUNNER_OS" = Linux ]; then export BLOOD_NO_RELR=1; fi
           rm -f bloodpipe
           blood --frozen build --release
           got=$(./bloodpipe --version)
@@ -204,9 +208,18 @@ jobs:
             readelf -d bloodpipe | grep NEEDED
             needed=$(readelf -d bloodpipe | awk '/NEEDED/ { print $NF }' | tr -d '[]')
             [ "$needed" = libc.so.6 ] || fail "needs more than libc.so.6: $needed"
-            top=$(objdump -T bloodpipe | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
-            echo "highest glibc symbol version: $top"
-            [ "$(printf '%s\n' GLIBC_2.34 "$top" | sort -V | tail -n 1)" = GLIBC_2.34 ] || fail "needs $top, above the 2.34 floor"
+            # Every glibc version the loader checks, from the version-needs
+            # table, including ABI markers such as GLIBC_ABI_DT_RELR (2.36).
+            readelf -V bloodpipe | sed -n '/.gnu.version_r/,$p'
+            needs=$(readelf -V bloodpipe | sed -n '/.gnu.version_r/,$p' | grep -o 'Name: GLIBC_[A-Z0-9_.]*' | sed 's/^Name: //' | sort -uV)
+            for v in $needs; do
+              case "$v" in
+                GLIBC_[0-9]*) [ "$(printf '%s\n' GLIBC_2.34 "$v" | sort -V | tail -n 1)" = GLIBC_2.34 ] || fail "needs $v, above the 2.34 floor" ;;
+                *) fail "needs $v, which glibc 2.34 lacks" ;;
+              esac
+            done
+            if readelf -d bloodpipe | grep -q '(RELR'; then fail "the binary uses DT_RELR relocations"; fi
+            echo "glibc versions needed: $(echo "$needs" | tr '\n' ' ')"
           fi
 
       - name: Install the test harness
@@ -440,6 +453,10 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
           brew --version
           brew tap-new --no-git bloodpipe-ci/release
+          # Recent Homebrew (7.x) refuses formulae from untrusted taps. A
+          # user's `brew install haemodynamics/tap/bloodpipe` trusts the named
+          # formula itself; the scratch tap needs it said explicitly.
+          if brew trust --help > /dev/null 2>&1; then brew trust --tap bloodpipe-ci/release; fi
           tap="$(brew --repository bloodpipe-ci/release)"
           cp "$RUNNER_TEMP/formula/bloodpipe.rb" "$tap/Formula/bloodpipe.rb"
           brew audit --strict --formula bloodpipe-ci/release/bloodpipe

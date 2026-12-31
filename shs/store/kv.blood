@@ -265,6 +265,27 @@ pub fn ShsKv.set_rec(mut kv: ShsKv, key: StoreKey, rec: RecordRef) {
     }
 }
 
+/// Moves every entry of one kind out of the index, keys included, and
+/// rebuilds the index without them, so the old table's memory is freed: for
+/// kinds no answer looks up by key after load, whose ordered list then holds
+/// the only copy (ADR 0009, Measurements).
+pub fn ShsKv.take_kind(mut kv: ShsKv, kind: u8) -> Vec<(StoreKey, KvEntry)> {
+    let out: Vec<(StoreKey, KvEntry)> = []
+    let old = std.mem.replace(mut kv.index, Map.new())
+    for e in move Map.into_entries(move old) {
+        if e.0.kind == kind {
+            kv.counted -= 1
+            kv.text_bytes -= e.0.t.len()
+            out.push(e)
+        } else {
+            let (k, v) = e
+            kv.index.insert(k, v)
+        }
+    }
+    kv.kinds[(kind & 31).to_u64()] = 0
+    out
+}
+
 /// The latest version of `key`.
 pub fn ShsKv.get(kv: ShsKv, key: StoreKey) -> Option<KvEntry> {
     if kv.index.get_view(key) is .Some(e) { return .Some(e) }

@@ -165,10 +165,11 @@ priv fn finish_store(mut l: StatusListener, mut q: SqlListener, mut w: ShsWriter
     let execs = s.kv.of_kind(SK_EXECUTOR)
     execs.sort_by { a, b => jt_compare_java(a.0.t.view_of(), b.0.t.view_of()) }
     for e in move execs { s.executors.push(Ordered { key: e.0, rec: e.1.rec, m1: e.1.m1, m2: e.1.m2, flag: e.1.flag }) }
-    let procs = s.kv.of_kind(SK_PROCESS)
+    // No answer looks up a process or a resource profile by key after load.
+    let procs = s.kv.take_kind(SK_PROCESS)
     procs.sort_by { a, b => jt_compare_java(a.0.t.view_of(), b.0.t.view_of()) }
     for e in move procs { s.processes.push(Ordered { key: e.0, rec: e.1.rec, m1: 0, m2: 0, flag: 0 }) }
-    let rps = s.kv.of_kind(SK_RP)
+    let rps = s.kv.take_kind(SK_RP)
     rps.sort_by { a, b => a.0.a.cmp(b.0.a) }
     for e in move rps { s.profiles.push(Ordered { key: e.0, rec: e.1.rec, m1: 0, m2: 0, flag: 0 }) }
     // Cached RDDs with at least one cached partition, by ID.

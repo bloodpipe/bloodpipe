@@ -319,3 +319,24 @@ test "max_executors and max_resident_text_bytes lowered give RESOURCE_LIMIT; a s
         assert ls_code(q, ShsLimits.defaults()) == .Some(.ArithmeticOverflow)
     }
 }
+
+// AppStatusListener.onMiscellaneousProcessAdded at Spark 4.1.4: the first
+// event's time is the add time (getOrCreateOtherProcess); each event then sets
+// processLogs, hostPort, isActive and totalCores. No golden holds a process.
+test "a repeated process keeps its first add time and takes every other field from its last event" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("listener")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let ev = "org.apache.spark.scheduler.SparkListenerMiscellaneousProcessAdded"
+        let lines: Vec<str> = [LS_START,
+            "{\"Event\":\"${ev}\",\"time\":100600,\"processId\":\"p1\",\"info\":{\"hostPort\":\"h:1\",\"cores\":1,\"logUrlInfo\":{\"a\":\"x\"}}}",
+            "{\"Event\":\"${ev}\",\"time\":100700,\"processId\":\"p2\",\"info\":{\"hostPort\":\"h:3\",\"cores\":2,\"logUrlInfo\":{}}}",
+            "{\"Event\":\"${ev}\",\"time\":100900,\"processId\":\"p1\",\"info\":{\"hostPort\":\"h:2\",\"cores\":4,\"logUrlInfo\":{\"b\":\"y\"}}}"]
+        let p = ls_write(t.path(), lines.view_of(), 0)?
+        let b = ls_bodies(p, ["${LS_APP}/allmiscellaneousprocess"])
+        assert b.len() == 1
+        let want = "[ {\n  \"id\" : \"p1\",\n  \"hostPort\" : \"h:2\",\n  \"isActive\" : true,\n  \"totalCores\" : 4,\n  \"addTime\" : \"1970-01-01T00:01:40.600GMT\",\n  \"processLogs\" : {\n    \"b\" : \"y\"\n  }\n}, {\n  \"id\" : \"p2\",\n  \"hostPort\" : \"h:3\",\n  \"isActive\" : true,\n  \"totalCores\" : 2,\n  \"addTime\" : \"1970-01-01T00:01:40.700GMT\",\n  \"processLogs\" : { }\n} ]"
+        if b[0] != want { let _ = dbg(b[0].clone()) }
+        assert b[0] == want
+    }
+}

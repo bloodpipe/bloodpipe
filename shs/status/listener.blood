@@ -115,16 +115,6 @@ pub struct TaskSlot {
     pub has_metrics: bool
 }
 
-/// A living miscellaneous process.
-pub struct LiveMisc {
-    pub id: JText
-    pub add_time: i64
-    pub host_port: Option<JText>
-    pub active: bool
-    pub cores: i64
-    pub logs: Vec<(JText, Option<JText>)>
-}
-
 pub struct StatusListener {
     pub store: AttemptStore
     priv now: i64
@@ -145,7 +135,6 @@ pub struct StatusListener {
     priv live_rdds: Map<i64, LiveRdd>
     priv rdd_order: Vec<i64>
     priv rp_cpus: Map<i64, Option<f64>>
-    priv live_misc: Map<JText, LiveMisc>
     priv active_execs: i64
     priv env: Option<ShsEnv>
     priv profiles: Vec<(i64, Vec<u8>)>
@@ -171,7 +160,7 @@ pub fn StatusListener.new(now: i64) -> StatusListener {
         store: AttemptStore.new(std.u64.MAX, std.u64.MAX), now, default_cpus: 1, live_stages: Map.new(),
         stage_keys: Set.new(), jobs: [], live_jobs: Map.new(), job_ids: Set.new(), execs: [], live_execs: Map.new(),
         dead_execs: Map.new(), exec_owner: Map.new(), live_tasks: Map.new(), live_rdds: Map.new(), rdd_order: [],
-        rp_cpus: Map.new(), live_misc: Map.new(), active_execs: 0, env: .None, profiles: [], app_start: .None, app_end: -1, stopped: false,
+        rp_cpus: Map.new(), active_execs: 0, env: .None, profiles: [], app_start: .None, app_end: -1, stopped: false,
     }
 }
 
@@ -563,27 +552,24 @@ pub fn StatusListener.on_event(mut l: StatusListener, mut w: ShsWriter, ev: ShsE
         },
         .BlockUpdated { bm, block, level, mem, disk } => l.on_block_updated(mut w, bm, block, level, mem, disk)?,
         .MiscProcess { id, time, host_port, cores, logs } => {
+            // AppStatusListener keeps a LiveMiscellaneousProcess per ID, but
+            // each event replaces every field except the add time of the
+            // first; that time is the stored entry's m1, so nothing else is
+            // held per process (ADR 0009, Measurements).
             let pid = id.clone() ?? JText.empty()
-            if !l.live_misc.contains(pid) {
-                l.live_misc.insert(pid.clone(), LiveMisc { id: pid.clone(), add_time: time, host_port: .None, active: true, cores: 0, logs: [] })
-            }
-            let .Some(p) = l.live_misc.remove(pid) else { return }
-            p.logs = str_map_ordered(logs)
-            p.host_port = host_port.clone()
-            p.active = true
-            p.cores = cores
+            let key = StoreKey.text(SK_PROCESS, pid.view())
+            let add_time = if l.store.kv.get(key) is .Some(e) { e.m1 } else { time }
             let t = TokBuf.new()
             t.begin_object()
-            t.field_text("id", p.id.view())
-            t.field_opt_text("hostPort", p.host_port.clone())
-            t.field_bool("isActive", p.active)
-            t.field_long("totalCores", p.cores)
-            t.field_date("addTime", p.add_time)
+            t.field_text("id", pid.view())
+            t.field_opt_text("hostPort", host_port.clone())
+            t.field_bool("isActive", true)
+            t.field_long("totalCores", cores)
+            t.field_date("addTime", add_time)
             t.key("processLogs")
-            str_map_toks(mut t, p.logs)
+            str_map_toks(mut t, str_map_ordered(logs))
             t.end_object()
-            w.put(mut l.store, StoreKey.text(SK_PROCESS, pid.view()), t.view(), 0, 0, 0)?
-            l.live_misc.insert(pid, p)
+            w.put(mut l.store, move key, t.view(), add_time, 0, 0)?
         },
         _ => {},
     }

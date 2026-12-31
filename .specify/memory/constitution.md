@@ -214,9 +214,12 @@ reducer or History Server reconciliation).
 - No performance figure, speed-up, vendor certification or delivery date is claimed without
   measurement (brief preamble, §14).
 - Benchmarks follow the §14 protocol: pinned reference hosts and a captured environment, fixed
-  seeds and workload shapes, plain and Zstandard measured separately, one cold run and ten warm
-  repetitions, median, range, peak resident memory and scratch high-water mark. Output is
-  validated before any timing is accepted.
+  seeds and workload shapes, plain and Zstandard measured separately, one cold run and 5 to 10
+  warm repetitions whose count a stopping rule fixed before measurement decides and each result
+  reports, median, range, peak resident memory and scratch high-water mark. Output is validated
+  before any timing is accepted. Published timings cover only the cases the brief's accepted
+  changes name; ceilings beyond them are tested, never quoted as performance (accepted changes of
+  31 December 2026, later).
 - Raw measurements and methodology are published with the claim. A budget that is missed narrows
   the claim and records the limitation before release (§3 SC-05, §18 checklist).
 - History Server comparisons follow the §14 rules and never state a general speed-up from a cold
@@ -284,4 +287,4 @@ measurement and host record.
 - Runtime guidance for agents is in `AGENTS.md`. When it disagrees with the brief, the brief
   wins.
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-31
+**Version**: 1.4.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-31

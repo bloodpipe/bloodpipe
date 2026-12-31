@@ -237,6 +237,24 @@
 > `haemodynamics/tap`, updated by CI on each release. Linux packages are not
 > planned.
 
+> **Accepted change, 31 December 2026 (owner decision on the History Server
+> comparison, sections 14 and utility gate 2):**
+>
+> * **Run last, on an idle machine:** the published comparison with the History
+>   Server runs at the very end of slice 004, when no agent, build, test or
+>   container is running. Each repetition records the load average first and
+>   is rejected if the one-minute load is above 1.0. Measurements taken while
+>   other work ran are not published.
+> * **Same machine, History Server run natively:** the History Server runs on
+>   the same host as Bloodpipe, from the pinned Apache Spark 4.1.4 binary
+>   distribution on a pinned JDK 21, with its configuration recorded, reading
+>   the same files from the same disk. It does not run in a container, because
+>   on macOS a container adds a virtual machine that would penalise the History
+>   Server. Results are stated as "on this machine, the History Server took X
+>   and Bloodpipe took Y", with the host described.
+> * The container baseline in `bench/results/shs-baseline.md` stays as a
+>   recorded earlier measurement and is superseded by the native run.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

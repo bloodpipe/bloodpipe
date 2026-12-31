@@ -96,3 +96,57 @@ test "a frozen side at the schema maxima stays bounded" {
     assert f.result.stages.len() == 5 && f.result.findings.len() == 50
     assert j.len() < 65_536
 }
+
+// tasks.md T056 (CLI-13; SO-21; research R27): constructed worst cases of
+// `diff --summary` at the schema maxima stay within 6,144 bytes.
+
+priv fn worst_side(side: Side, codes: [Code], partial: bool) -> FrozenSide fails { ArithOverflow } {
+    let ws: Vec<WarningGroup> = []
+    for c in codes { ws.push(WarningGroup { code: c, line: .None, count: 9_007_199_254_740_991 }) }
+    let f = freeze(side_analysis(0, 0, move ws), side, Limits.brief())
+    f.status = if partial { Status.Partial } else { Status.Complete }
+    f.finding_count = 9_007_199_254_740_991
+    for i in 0..3 {
+        f.summary_rows.push(SummaryRow {
+            stage_id: std.u64.MAX - i, attempt_id: std.u64.MAX, outcome: .Unresolved, duration: .Some(std.u64.MAX),
+            codes: [Code.DiskSpill, Code.FailedAttempts, Code.LongTaskTail, Code.ShuffleReadTail],
+        })
+    }
+    f
+}
+
+priv fn worst(partial: bool, codes: [Code]) -> str fails { ArithOverflow } {
+    // The largest emittable delta: a baseline of 1 against 10^7 attempts of
+    // u64 maxima, giving the longest absolute and percentage.
+    let reach = Sum.of(std.u64.MAX).times(10_000_000)?
+    let deltas: Vec<Delta> = []
+    for k in 0..DELTA_KEYS.len() { deltas.push(delta_of(.Some(Sum.of(1)), .Some(reach), partial, false)?) }
+    let d = DiffResult {
+        status: if partial { Status.Inconclusive } else { Status.Complete },
+        baseline: worst_side(.Baseline, codes, partial)?, candidate: worst_side(.Candidate, codes, partial)?,
+        comparability: Comparability {
+            changed: true, changes: [],
+            reasons: [Code.InputBytesChanged, Code.SettingsChanged, Code.SourceChanged, Code.VersionChanged, Code.WorkloadUnverified],
+        },
+        deltas, warnings: [],
+    }
+    diff_summary_json(d)
+}
+
+test "constructed worst cases of diff --summary stay within 6,144 bytes" {
+    let info: Vec<Code> = []
+    let every: Vec<Code> = []
+    for row in REGISTRY {
+        if row.effect is .Info { info.push(row.code) }
+        if row.effect is .Info | .Partial { every.push(row.code) }
+    }
+    let complete = worst(false, info.view_of())?
+    let inconclusive = worst(true, every.view_of())?
+    let _ = dbg(complete.len())
+    let _ = dbg(inconclusive.len())
+    assert complete.len() <= 6144
+    assert inconclusive.len() <= 6144
+    // Every metric delta is listed in the complete case and none under PARTIAL_INPUT.
+    assert complete.contains("\"max_task_peak_execution_bytes\":{")
+    assert inconclusive.contains("\"deltas\":{},")
+}

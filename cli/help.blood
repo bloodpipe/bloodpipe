@@ -13,6 +13,7 @@ pub fn root_help() -> str {
     s.push("  bloodpipe --version\n")
     s.push("  bloodpipe --help\n")
     s.push("  $ANALYSE_SYNOPSIS\n")
+    s.push("  $DIFF_SYNOPSIS\n")
     for name in UNAVAILABLE_COMMANDS {
         s.push("  bloodpipe $name  (not available in this build)\n")
     }
@@ -42,8 +43,36 @@ pub fn analyse_help() -> str {
 
 pub const DIFF_SYNOPSIS: str = "bloodpipe diff [--json] [--summary | --fields NAME[,NAME...]] [--strict] [--] BASELINE CANDIDATE"
 
-/// The `diff --help` text (contracts/cli.md "Help text"); the field rows
-/// follow in slice 003's phase 5 (T060).
+/// The `diff --help` text (slice 003 contracts/cli.md "Help text"): the
+/// synopsis, the options, the inputs, the order of work, the exit codes, the
+/// reason meanings from the registry, the stage-ID note and the fields.
 pub fn diff_help() -> str {
-    "Usage: $DIFF_SYNOPSIS\n"
+    let s = "Usage: $DIFF_SYNOPSIS\n\n"
+    s.push("Compares two Spark application attempts, BASELINE then CANDIDATE, from their event logs.\n\n")
+    s.push("Options:\n")
+    s.push("  --json            Write one compact JSON document (schema 1.1) instead of text.\n")
+    s.push("  --summary         Write the short summary view; not with --fields.\n")
+    s.push("  --fields NAMES    Write only these top-level result keys, comma-separated; needs --json.\n")
+    s.push("  --strict          Refuse an input at its first defect instead of reporting inconclusive.\n")
+    s.push("  --                End options; a path that starts with '-' may follow.\n")
+    s.push("  -h, --help        Show this help.\n\n")
+    s.push("Inputs: each of BASELINE and CANDIDATE is one regular local file, a plain Spark listener\n")
+    s.push("JSON Lines event log or a ZIP archive holding one, as for analyse.\n\n")
+    s.push("The baseline is analysed completely and its scratch files are removed before the candidate\n")
+    s.push("is opened; an error on the baseline ends the run without opening the candidate.\n\n")
+    s.push("Exit codes: 0 both reports complete, whatever the direction of the change, 1 internal or\n")
+    s.push("output failure, 2 usage error, 3 either input unavailable, unsupported, unsafe, ambiguous,\n")
+    s.push("corrupt, without usable events or a strict rejection, 4 inconclusive (a report is partial),\n")
+    s.push("6 resource ceiling or overflow, 130 interrupted.\n\n")
+    s.push("Comparison reasons:\n")
+    for c in [Code.WorkloadUnverified, Code.InputBytesChanged, Code.InputUnknown, Code.VersionChanged, Code.VersionUnknown, Code.SourceChanged, Code.SettingsChanged] {
+        s.push("  ${c.name()}  ${c.message()}\n")
+    }
+    s.push("\nDelta reasons:\n")
+    for c in [Code.PartialInput, Code.MissingMetric, Code.UntimedIntervals, Code.ZeroBaseline] {
+        s.push("  ${c.name()}  ${c.message()}\n")
+    }
+    s.push("\nStage IDs are local to each run and are never matched across runs.\n")
+    s.push(diff_fields_help())
+    s
 }

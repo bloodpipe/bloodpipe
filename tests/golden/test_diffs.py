@@ -7,7 +7,10 @@ lists (tolerant, `--strict`, and each view or usage error) is made with
 followed by LF (or be empty where the expectation is none), stderr must be
 empty in JSON mode, and the exit code must be the expected one. Text mode is
 compared with the hand-derived goldens in tests/golden/text/. Summary sizes
-are printed and checked against SO-21. Expected values come only from
+are printed and checked against SO-21; the constructed worst cases at the
+schema maxima, which no input can produce through the command line, are the
+test "constructed worst cases of diff --summary stay within 6,144 bytes" in
+compare/diff_tests.blood (3,958 bytes complete, 3,758 inconclusive). Expected values come only from
 oracle/ and the slice 003 contracts, never from Bloodpipe.
 """
 

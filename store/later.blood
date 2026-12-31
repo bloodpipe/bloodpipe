@@ -1,0 +1,329 @@
+namespace bloodpipe
+
+// The five later sort orders of slice 003 (research R22): small records,
+// sorted spill runs and a k-way merge, as store/spill.blood does for task
+// records. Each order is produced where its population is known and consumed
+// in a pass of its own:
+//
+// - launch (16 bytes: launch, finish), every kept, timed distinct terminal
+//   task end clipped to the application window, for the busy-time sweep;
+// - disk spill and memory spill (32 bytes: stage, attempt, value, task ID),
+//   the measured ends with a non-zero spill counter, for the spill evidence;
+// - shuffle read and read bytes (40 bytes: stage, attempt, a U128 key in two
+//   halves, task ID), the winners measuring the counters, for
+//   SHUFFLE_READ_TAIL and the LONG_TASK_TAIL read evidence.
+//
+// The value orders are by stage attempt, then key descending, then task ID
+// ascending, so a stage attempt's largest value, with its lowest task ID,
+// comes first. Records are small in memory (48 bytes) so the five buffers
+// cost little beside the task-record sorters. The merge is the same binary
+// heap over runs read in 8,192-record blocks with pread.
+
+@derive(Copy, Eq, std.Show)
+pub enum LaterOrder {
+    Launch
+    DiskSpill
+    MemorySpill
+    ShuffleRead
+    ReadBytes
+}
+
+/// One later-order record. For the launch order, `stage_id` holds the
+/// launch and `attempt_id` the finish (OrderRec.launch).
+@derive(Copy, Eq)
+pub struct OrderRec {
+    pub stage_id: u64 = 0
+    pub attempt_id: u64 = 0
+    pub key: Sum = Sum.zero()
+    pub task_id: u64 = 0
+}
+
+/// A launch-order record for the task interval [launch, finish].
+pub fn OrderRec.launch(launch: u64, finish: u64) -> OrderRec { OrderRec { stage_id: launch, attempt_id: finish } }
+
+pub fn OrderRec.start(r: OrderRec) -> u64 { r.stage_id }
+
+pub fn OrderRec.end(r: OrderRec) -> u64 { r.attempt_id }
+
+pub fn later_bytes(order: LaterOrder) -> u64 {
+    match order {
+        .Launch => 16,
+        .DiskSpill | .MemorySpill => 32,
+        _ => 40,
+    }
+}
+
+pub fn cmp_later(order: LaterOrder, a: OrderRec, b: OrderRec) -> Ordering {
+    if a.stage_id != b.stage_id { return cmp_u64(a.stage_id, b.stage_id) }
+    if a.attempt_id != b.attempt_id { return cmp_u64(a.attempt_id, b.attempt_id) }
+    if order is .Launch { return .Equal }
+    if a.key != b.key { return if a.key.lt(b.key) { .Greater } else { .Less } }
+    cmp_u64(a.task_id, b.task_id)
+}
+
+pub fn encode_later(order: LaterOrder, r: OrderRec, mut out: std.bytes.Bytes) {
+    out.push_u64_le(r.stage_id)
+    out.push_u64_le(r.attempt_id)
+    match order {
+        .Launch => {},
+        .DiskSpill | .MemorySpill => {
+            out.push_u64_le(r.key.low())
+            out.push_u64_le(r.task_id)
+        },
+        _ => {
+            out.push_u64_le(r.key.high())
+            out.push_u64_le(r.key.low())
+            out.push_u64_le(r.task_id)
+        },
+    }
+}
+
+pub fn decode_later(order: LaterOrder, b: [u8], at: u64) -> OrderRec {
+    let r = OrderRec { stage_id: std.bytes.load_u64_le(b, at), attempt_id: std.bytes.load_u64_le(b, at + 8) }
+    match order {
+        .Launch => {},
+        .DiskSpill | .MemorySpill => {
+            r.key = Sum.of(std.bytes.load_u64_le(b, at + 16))
+            r.task_id = std.bytes.load_u64_le(b, at + 24)
+        },
+        _ => {
+            r.key = Sum.from_halves(std.bytes.load_u64_le(b, at + 16), std.bytes.load_u64_le(b, at + 24))
+            r.task_id = std.bytes.load_u64_le(b, at + 32)
+        },
+    }
+    r
+}
+
+pub struct KeySorter {
+    priv order: LaterOrder
+    priv cap: u64
+    priv buf: Vec<OrderRec>
+    priv run_files: Vec<RunFile>
+    priv total: u64
+}
+
+pub fn KeySorter.new(order: LaterOrder, cap: u64) -> KeySorter {
+    KeySorter { order, cap, buf: [], run_files: [], total: 0 }
+}
+
+pub fn KeySorter.total(s: KeySorter) -> u64 { s.total }
+
+/// Runs written so far (tests).
+priv fn key_sorter_runs(s: KeySorter) -> u64 { s.run_files.len() }
+
+priv fn KeySorter.spill(mut s: KeySorter, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let order = s.order
+    s.buf.sort_by { a, b => cmp_later(order, a, b) }
+    let rb = later_bytes(order)
+    let bytes = s.buf.len() * rb
+    sc.charge(bytes)?
+    sc.release(bytes)
+    let w = sc.new_run()?
+    let blk = std.bytes.Bytes.with_capacity(BLOCK_RECORDS * rb)
+    let failed: Option<StoreError> = .None
+    for r in s.buf {
+        encode_later(order, r, mut blk)
+        if blk.len() >= BLOCK_RECORDS * rb {
+            let wrote = try w.write(blk.view_of(), mut sc)
+            if wrote is .Err(e) {
+                failed = .Some(e)
+                break
+            }
+            blk.clear()
+        }
+    }
+    if failed.is_none() && blk.len() > 0 {
+        let wrote = try w.write(blk.view_of(), mut sc)
+        if wrote is .Err(e) { failed = .Some(e) }
+    }
+    if failed is .Some(e) {
+        sc.abandon_run(move w)
+        fail e
+    }
+    let f = sc.finish_run(move w)?
+    s.run_files.push(f)
+    s.buf.clear()
+}
+
+pub fn KeySorter.push(mut s: KeySorter, r: OrderRec, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    if s.buf.len() >= s.cap { s.spill(mut sc)? }
+    s.buf.push(r)
+    s.total += 1
+}
+
+priv struct KeySource {
+    is_mem: bool
+    mem_pos: u64 = 0
+    path: str = ""
+    len: u64 = 0
+    fd_index: u64 = 0
+    off: u64 = 0
+    blk: std.bytes.Bytes = std.bytes.Bytes.new()
+    pos: u64 = 0
+    head: OrderRec = OrderRec {}
+    live: bool = false
+}
+
+/// A k-way merge in one later order. Linear: it holds the runs' descriptors,
+/// so it must be closed, which also removes its run files.
+pub linear struct KeyMerger {
+    priv order: LaterOrder
+    priv fds: Vec<std.os.Fd>
+    priv srcs: Vec<KeySource>
+    priv mem: Vec<OrderRec>
+    priv heap: Vec<u64>
+    priv blocks: u64
+}
+
+/// Opens the merge over every run and the in-memory tail. Refuses with Limit
+/// before opening more runs than `max_open`.
+pub fn KeySorter.merge(move s: KeySorter, max_open: u64, mut sc: Scratch) -> KeyMerger needs { std.sys.Fs } fails { StoreError } {
+    let KeySorter { order, buf, run_files, .. } = s
+    if run_files.len() > max_open { fail StoreError.Limit }
+    let fds = Vec.new_linear<std.os.Fd>()
+    let srcs: Vec<KeySource> = []
+    let failed = false
+    for f in run_files {
+        if !failed {
+            let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(f.path), .Read)
+            match move opened {
+                .Ok(fd) => {
+                    srcs.push(KeySource { is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len() })
+                    fds.push_linear(move fd)
+                },
+                .Err(_) => failed = true,
+            }
+        }
+    }
+    let mem = buf
+    mem.sort_by { a, b => cmp_later(order, a, b) }
+    srcs.push(KeySource { is_mem: true })
+    sc.note_open(fds.len(), 0)
+    let m = KeyMerger { order, fds, srcs, mem, heap: [], blocks: 0 }
+    if failed {
+        m.close(mut sc)
+        fail StoreError.Io
+    }
+    let r = try m.prime()
+    if r.is_err() {
+        m.close(mut sc)
+        fail StoreError.Io
+    }
+    m
+}
+
+priv fn KeyMerger.load(mut m: KeyMerger, i: u64) needs { std.sys.Fs } fails { StoreError } {
+    if m.srcs[i].is_mem {
+        let p = m.srcs[i].mem_pos
+        if p < m.mem.len() {
+            m.srcs[i].head = m.mem[p]
+            m.srcs[i].mem_pos = p + 1
+            m.srcs[i].live = true
+        } else {
+            m.srcs[i].live = false
+        }
+        return
+    }
+    let rb = later_bytes(m.order)
+    if m.srcs[i].pos >= m.srcs[i].blk.len() {
+        let off = m.srcs[i].off
+        let len = m.srcs[i].len
+        if off >= len {
+            m.srcs[i].live = false
+            return
+        }
+        let want = std.num.min(BLOCK_RECORDS * rb, len - off)
+        let blk = std.mem.replace(mut m.srcs[i].blk, std.bytes.Bytes.new())
+        blk.clear()
+        let fi = m.srcs[i].fd_index
+        let res = try std.sys.Fs.read_at(m.fds[fi], off, want, mut blk)
+        m.srcs[i].blk = blk
+        let .Ok(got) = res else { fail StoreError.Io }
+        if got != want { fail StoreError.Io }
+        m.srcs[i].off = off + got
+        m.srcs[i].pos = 0
+        m.blocks += 1
+    }
+    let pos = m.srcs[i].pos
+    m.srcs[i].head = decode_later(m.order, m.srcs[i].blk.view_of(), pos)
+    m.srcs[i].pos = pos + rb
+    m.srcs[i].live = true
+}
+
+priv fn KeyMerger.less(m: KeyMerger, a: u64, b: u64) -> bool {
+    let c = cmp_later(m.order, m.srcs[a].head, m.srcs[b].head)
+    if c is .Less { return true }
+    if c is .Greater { return false }
+    a < b
+}
+
+priv fn KeyMerger.sift_up(mut m: KeyMerger, at: u64) {
+    let i = at
+    while i > 0 {
+        let parent = (i - 1) / 2
+        if m.less(m.heap[i], m.heap[parent]) {
+            let t = m.heap[i]
+            m.heap[i] = m.heap[parent]
+            m.heap[parent] = t
+            i = parent
+        } else {
+            break
+        }
+    }
+}
+
+priv fn KeyMerger.sift_down(mut m: KeyMerger, at: u64) {
+    let i = at
+    let n = m.heap.len()
+    loop {
+        let l = 2 * i + 1
+        let r = l + 1
+        let best = i
+        if l < n && m.less(m.heap[l], m.heap[best]) { best = l }
+        if r < n && m.less(m.heap[r], m.heap[best]) { best = r }
+        if best == i { break }
+        let t = m.heap[i]
+        m.heap[i] = m.heap[best]
+        m.heap[best] = t
+        i = best
+    }
+}
+
+priv fn KeyMerger.prime(mut m: KeyMerger) needs { std.sys.Fs } fails { StoreError } {
+    for i in 0..m.srcs.len() {
+        m.load(i)?
+        if m.srcs[i].live {
+            m.heap.push(i)
+            m.sift_up(m.heap.len() - 1)
+        }
+    }
+}
+
+/// The next record in order, or `.None` at the end.
+pub fn KeyMerger.next(mut m: KeyMerger) -> Option<OrderRec> needs { std.sys.Fs } fails { StoreError } {
+    if m.heap.is_empty() { return .None }
+    let top = m.heap[0]
+    let r = m.srcs[top].head
+    m.load(top)?
+    if !m.srcs[top].live {
+        let last = m.heap.len() - 1
+        m.heap[0] = m.heap[last]
+        m.heap.truncate(last)
+    }
+    if !m.heap.is_empty() { m.sift_down(0) }
+    .Some(r)
+}
+
+/// Blocks read from disk so far: callers poll for signals when it changes.
+pub fn KeyMerger.blocks_read(m: KeyMerger) -> u64 { m.blocks }
+
+/// Closes every descriptor and removes the merged run files.
+pub fn KeyMerger.close(move m: KeyMerger, mut sc: Scratch) needs { std.sys.Fs } {
+    let KeyMerger { fds, srcs, .. } = m
+    let n = fds.len()
+    close_fds(move fds)
+    sc.note_open(0, n)
+    for s in srcs {
+        if !s.is_mem { sc.remove_run(s.path, s.len) }
+    }
+}

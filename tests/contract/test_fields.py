@@ -26,16 +26,49 @@ KEYS = {"coverage": ["records", "ignored", "invalid", "unknown"], "jobs": ["succ
 SCALARS = {"string", "integer", "boolean", "null", "number"}
 
 
-def rows():
+def rows(contracts=None):
     """[(section, path, type, unit, meaning)] in file order."""
     out, section = [], None
-    with open(os.path.join(harness.CONTRACTS, "fields.md"), encoding="utf-8") as f:
+    with open(os.path.join(contracts or harness.CONTRACTS, "fields.md"), encoding="utf-8") as f:
         for line in f:
             if line.startswith("## "):
                 section = line[3:].strip().split(" ")[0]
             elif line.startswith("| `"):
                 cells = [c.strip() for c in line.strip().strip("|").split("|")]
                 out.append((section, cells[0].strip("`"), cells[1], cells[2], cells[3]))
+    return out
+
+
+def analyse_rows():
+    """`analyse --help`'s rows: 001a's dictionary with slice 003's additions
+    placed as specs/003-findings-and-diff/contracts/fields.md says. Rows with
+    the same path replace 001a's (the envelope changes, `findings[].code` and
+    `evidence.ratio`); `error.side` is diff only, so analyse leaves it out;
+    the new evidence rows follow 001a's evidence rows, the stage `task_time`
+    rows follow `result.stages[].slowest_tasks[].speculative`, and the
+    `wall_time`, `task_time`, `counters` and `counter_samples` rows follow the
+    evidence rows."""
+    base = rows()
+    new = rows(harness.CONTRACTS_003)
+    envelope = {p: r for r in new if r[0] == "Envelope" for p in [r[1]] if p != "error.side"}
+    additions = [r for r in new if r[0] == "Full"]
+    replaced = {r[1]: r for r in additions if r[1] in {b[1] for b in base if b[0] == "Full"}}
+    evidence = [r for r in additions if r[1].startswith("result.findings[].evidence.") and r[1] not in replaced]
+    stage_tt = [r for r in additions if r[1].startswith("result.stages[].task_time.")]
+    keys = [r for r in additions if r[1].split(".")[1] in ("wall_time", "task_time", "counters", "counter_samples")]
+    out = []
+    last_evidence = max(i for i, r in enumerate(base) if r[1].startswith("result.findings[].evidence."))
+    for i, r in enumerate(base):
+        if r[0] == "Envelope" and r[1] in envelope:
+            r = (r[0],) + envelope[r[1]][1:]
+        elif r[0] == "Full" and r[1] in replaced:
+            r = (r[0],) + replaced[r[1]][1:]
+        out.append(r)
+        if r[1] == "result.stages[].slowest_tasks[].speculative":
+            out.extend(("Full",) + x[1:] for x in stage_tt)
+        if i == last_evidence:
+            out.extend(("Full",) + x[1:] for x in evidence)
+            out.extend(("Full",) + x[1:] for x in keys)
     return out
 
 
@@ -143,7 +176,7 @@ def main():
     heading = "JSON fields (path, type, unit, meaning):\n"
     suite.check("help has the JSON fields heading", heading in help_text, help_text[-300:])
     listed = help_text.split(heading, 1)[-1].splitlines()
-    expected = ["%s  %s  %s  %s" % (p, t, u, m) for _, p, t, u, m in all_rows]
+    expected = ["%s  %s  %s  %s" % (p, t, u, m) for _, p, t, u, m in analyse_rows()]
     suite.equal("help rows equal fields.md, in order", listed, expected)
     return suite.finish()
 

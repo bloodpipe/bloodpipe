@@ -157,11 +157,14 @@ priv fn analyse_bytes(cl: CommandLine, limits: Limits, data: [u8], cuts: [u64]) 
     if r.fatal.is_none() { reader.feed(data[from..data.len()], { item, body => r.feed(item, body) }) }
     if r.fatal.is_none() { reader.finish({ item, body => r.feed(item, body) }) }
     let none: Option<std.sys.SignalWatcher> = .None
-    let result = try complete(cl, limits, mut r, none)
+    let result = try complete(cl.strict, mut r, none)
     close_watcher(move none)
     r.scratch.cleanup()
     match result {
-        .Ok(out) => out,
+        .Ok(a) => {
+            let rendered: Option<str> = try render(cl, a, limits)
+            Outcome { code: exit_for_status(a.status), out: rendered ?? "", err: "" }
+        },
         .Err(f) => error_outcome(f.code, cl.json),
     }
 }
@@ -238,5 +241,104 @@ test "a broken pipe on stdout is OUTPUT_FAILED with exit 1" {
     provide { std.sys.Stdio.BrokenPipe } {
         assert write_outcome(Outcome { code: 0, out: "report\n", err: "" }) == 1
         assert write_outcome(Outcome { code: 4, out: "report\n", err: "" }) == 1
+    }
+}
+
+// Slice 003 (tasks.md T046; LIM-05, LIM-06, CMP-10; SO-23; research R20):
+// the order of work of `diff` and its memory discipline.
+
+priv fn diff_args(json: bool, strict: bool, b: str, c: str) -> CommandLine {
+    CommandLine { command: .Diff, path: b.clone(), path2: c.clone(), json, strict }
+}
+
+priv fn vec_path(name: str) -> str { "oracle/vectors/$name/events.jsonl" }
+
+priv fn created(log: Vec<ScratchEvent>) -> u64 {
+    let n: u64 = 0
+    for e in log {
+        if e is .Created(_) { n += 1 }
+    }
+    n
+}
+
+test "a fatal baseline ends the run with side baseline and the candidate is never opened" {
+    provide { std.sys.Host } {
+        // A missing candidate would fail INPUT_NOT_FOUND; only the baseline's
+        // NO_USABLE_EVENTS is reported.
+        let (o, log) = run_diff(diff_args(true, false, vec_path("empty"), "oracle/vectors/does-not-exist.jsonl"), Limits.brief())
+        assert o.code == 3
+        assert o.out == diff_error_envelope(.NoUsableEvents, .Some(.Baseline))
+        assert log.is_empty()
+        let (t, _) = run_diff(diff_args(false, false, vec_path("empty"), "oracle/vectors/does-not-exist.jsonl"), Limits.brief())
+        assert t.out == "" && t.err == "bloodpipe: baseline: NO_USABLE_EVENTS: The input holds no usable Spark listener events.\n"
+    }
+}
+
+test "a fatal candidate wins over a partial baseline, and strict stops at the baseline's first defect" {
+    provide { std.sys.Host } {
+        let (o, _) = run_diff(diff_args(true, false, vec_path("truncated-last"), vec_path("two-applications")), Limits.brief())
+        assert o.code == 3
+        assert o.out == diff_error_envelope(.MultipleApplications, .Some(.Candidate))
+        let (s, _) = run_diff(diff_args(true, true, vec_path("truncated-last"), "oracle/vectors/does-not-exist.jsonl"), Limits.brief())
+        assert s.code == 3
+        assert s.out == diff_error_envelope(.TruncatedRecord, .Some(.Baseline))
+        let (p, _) = run_diff(diff_args(true, false, BASELINE_B, vec_path("truncated-last")), Limits.brief())
+        assert p.code == 4
+        assert p.out.contains("\"status\":\"inconclusive\"")
+    }
+}
+
+test "the baseline's scratch directory is removed before the candidate's is created" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("diff")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            // variant-r spills 9 task ends and 9 starts at four records per
+            // run: 2 end runs of 576 B with their tails and 2 start runs of
+            // 256 B, well over half of a 3,000-byte budget on each side.
+            let limits = Limits { spill_buffer_records: 4, max_scratch_bytes: 3000, ..Limits.brief() }
+            let (o, log) = run_diff(diff_args(true, false, vec_path("variant-r"), vec_path("variant-r")), limits)
+            assert o.code == 0
+            assert created(log) == 2
+            assert log.len() == 4
+            assert log[0] is .Created(_) && log[1] is .Removed(_) && log[2] is .Created(_) && log[3] is .Removed(_)
+            if log[0] is .Created(a) && log[1] is .Removed(b) { assert a == b }
+            assert scratch_dirs(t.path())? == 0
+        }
+    }
+}
+
+test "SIGINT or SIGTERM during either side exits 130 with no stdout document and no scratch left" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("diff")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            provide { std.sys.Signals.Test } {
+                let limits = Limits { spill_buffer_records: 4, ..Limits.brief() }
+                for sig in [std.sys.Signal.Int, std.sys.Signal.Term] {
+                    for during_candidate in [false, true] {
+                        let opened = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                        let w: Option<std.sys.SignalWatcher> = .Some(opened)
+                        if !during_candidate { std.sys.Signals.Test.inject(sig) }
+                        let (o, log) = diff_sides(diff_args(true, false, vec_path("variant-r"), vec_path("variant-r")), limits, mut w, { =>
+                            if during_candidate { std.sys.Signals.Test.inject(sig) }
+                        })
+                        close_watcher(move w)
+                        assert o.code == 130
+                        assert o.out == ""
+                        assert o.err == "bloodpipe: INTERRUPTED: Interrupted; no report was written.\n"
+                        // Every directory created was removed; a signal raised
+                        // between the sides came after the baseline finished.
+                        assert created(log) * 2 == log.len()
+                        if during_candidate {
+                            assert log.len() >= 2 && log[0] is .Created(_) && log[1] is .Removed(_)
+                        } else {
+                            assert created(log) <= 1
+                        }
+                        assert scratch_dirs(t.path())? == 0
+                    }
+                }
+            }
+        }
     }
 }

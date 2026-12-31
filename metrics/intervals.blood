@@ -1,0 +1,100 @@
+namespace bloodpipe
+
+// Exact interval unions for the wall-time split (spec WT-02, WT-03;
+// data-model.md WallTime; research R22). Every interval is clipped to the
+// application window first; a union is computed by sorting starts and merging
+// overlaps, never by summing durations (brief AC-02). Stage and job intervals
+// are in memory (at most 100,000 each); task intervals arrive start-ordered
+// from the store's launch order and meet the jobs in one sweep.
+
+/// The part of [s, e] inside the window [ws, we], or `.None` when nothing of
+/// positive length is left.
+pub fn clip(s: u64, e: u64, ws: u64, we: u64) -> Option<(u64, u64)> {
+    let a = std.num.max(s, ws)
+    let b = std.num.min(e, we)
+    if a >= b { .None } else { .Some((a, b)) }
+}
+
+/// A running union over intervals fed in non-decreasing start order.
+pub struct UnionSweep {
+    priv open: bool
+    priv cs: u64
+    priv ce: u64
+    priv total: u64
+}
+
+pub fn UnionSweep.new() -> UnionSweep { UnionSweep { open: false, cs: 0, ce: 0, total: 0 } }
+
+priv fn UnionSweep.close_run(mut u: UnionSweep) fails { ArithOverflow } {
+    if !u.open { return }
+    let r = try std.u64.checked_add(u.total, u.ce - u.cs)
+    let .Ok(t) = r else { fail ArithOverflow {} }
+    u.total = t
+    u.open = false
+}
+
+/// Adds [s, e]; `s` must not be below the previous start.
+pub fn UnionSweep.feed(mut u: UnionSweep, s: u64, e: u64) fails { ArithOverflow } {
+    if e < s { return }
+    if u.open && s <= u.ce {
+        if e > u.ce { u.ce = e }
+        return
+    }
+    u.close_run()?
+    u.open = true
+    u.cs = s
+    u.ce = e
+}
+
+/// The union's length so far, closing the current run.
+pub fn UnionSweep.total(mut u: UnionSweep) -> u64 fails { ArithOverflow } {
+    u.close_run()?
+    u.total
+}
+
+/// The length of the union of `v`, in any order.
+pub fn union_length(move v: Vec<(u64, u64)>) -> u64 fails { ArithOverflow } {
+    let w = v
+    w.sort_by { a, b => if a.0 != b.0 { cmp_u64(a.0, b.0) } else { cmp_u64(a.1, b.1) } }
+    let u = UnionSweep.new()
+    for x in w { u.feed(x.0, x.1)? }
+    u.total()?
+}
+
+/// One sweep over the jobs (in memory) and the tasks (start-ordered from the
+/// store), giving |T| and |J u T| (data-model.md WallTime).
+pub struct JobTaskSweep {
+    priv jobs: Vec<(u64, u64)>
+    priv next_job: u64
+    priv tasks: UnionSweep
+    priv both: UnionSweep
+}
+
+pub fn JobTaskSweep.new(move jobs: Vec<(u64, u64)>) -> JobTaskSweep {
+    let j = jobs
+    j.sort_by { a, b => if a.0 != b.0 { cmp_u64(a.0, b.0) } else { cmp_u64(a.1, b.1) } }
+    JobTaskSweep { jobs: j, next_job: 0, tasks: UnionSweep.new(), both: UnionSweep.new() }
+}
+
+/// Feeds the jobs that start at or before `upto` into the combined union.
+priv fn JobTaskSweep.drain_jobs(mut sw: JobTaskSweep, upto: u64, all: bool) fails { ArithOverflow } {
+    while sw.next_job < sw.jobs.len() {
+        let j = sw.jobs[sw.next_job]
+        if !all && j.0 > upto { break }
+        sw.both.feed(j.0, j.1)?
+        sw.next_job += 1
+    }
+}
+
+/// Adds one task interval; tasks must arrive in non-decreasing start order.
+pub fn JobTaskSweep.feed_task(mut sw: JobTaskSweep, s: u64, e: u64) fails { ArithOverflow } {
+    sw.drain_jobs(s, false)?
+    sw.tasks.feed(s, e)?
+    sw.both.feed(s, e)?
+}
+
+/// (|T|, |J u T|) once every task has been fed.
+pub fn JobTaskSweep.finish(mut sw: JobTaskSweep) -> (u64, u64) fails { ArithOverflow } {
+    sw.drain_jobs(0, true)?
+    (sw.tasks.total()?, sw.both.total()?)
+}

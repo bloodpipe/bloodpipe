@@ -7,10 +7,14 @@
     "Stage metrics are unchanged from B; the extra 3000 ms falls outside the measured stage."
   ],
   "hand_derived": [
-    "Everything else equals baseline-b's hand-written expectation."
+    "Everything else equals baseline-b's hand-written expectation.",
+    "Slice 003 spec US3 scenario 4: W = [100000, 115000], runtime 15000; the stage, task and job intervals are B's, so stage_covered 9000, busy 8000 and job_without_task 1000 stay; outside_stages 15000 - 9000 = 6000, idle 15000 - 8000 = 7000, no_job 15000 - 9000 = 6000."
   ],
   "same_as": "baseline-b",
   "set": {
-    "result.runtime_ms": "15000"
+    "result.runtime_ms": "15000",
+    "result.wall_time.outside_stages_ms": "6000",
+    "result.wall_time.idle_ms": "7000",
+    "result.wall_time.no_job_ms": "6000"
   }
 }

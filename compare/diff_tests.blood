@@ -1,0 +1,98 @@
+namespace bloodpipe
+
+// The comparison of two frozen sides (tasks.md T042; spec CMP-01, CMP-09,
+// CMP-12; research R20, R30). Hand-built sides; expected values by hand.
+
+priv fn side_analysis(stages: u64, findings: u64, move warnings: Vec<WarningGroup>) -> Analysis {
+    let a = Analysis {
+        status: .Complete, spark_version: .None, settings: Settings.none(), coverage: Coverage {},
+        runtime: .Some(1000), jobs: JobCounts {}, tasks: TaskCounts {}, metrics: Metrics {}, stages: [], findings: [], warnings,
+    }
+    for i in 0..stages {
+        a.stages.push(StageRow {
+            stage_id: 7, attempt_id: i, outcome: .Succeeded, duration: .Some(1000 - i), tasks: TaskCounts {},
+            metrics: Metrics {}, duration_samples: 0, median_twice: .None, max: .None, slowest: [],
+        })
+    }
+    for i in 0..findings {
+        a.findings.push(Finding { code: .FailedAttempts, stage_id: 7, attempt_id: i % 3, evidence: .FailedAttempts { failed_count: 1, total_attempts: 1 } })
+    }
+    a
+}
+
+test "a frozen side keeps five stage rows and 50 findings and counts what it cut" {
+    let f = freeze(side_analysis(8, 60, []), .Baseline, Limits.brief())
+    assert f.result.stages.len() == 5 && f.result.stages_cut == 3
+    assert f.result.findings.len() == 50 && f.result.findings_cut == 10
+    assert f.finding_count == 60
+    assert f.summary_rows.len() == 3
+    // Summary rows carry codes over every finding, the capped ones included.
+    assert f.summary_rows[0].codes == [Code.FailedAttempts]
+    let j = report_json(f.result, ALL_RESULT_KEYS, 5, Limits.brief())?
+    assert j.contains("\"stage_count\":8,\"stages_omitted\":3,")
+    assert j.contains("\"findings_omitted\":10,")
+}
+
+test "the full result keys and the 15 deltas come in data-model order" {
+    let d = compare_sides(freeze(side_analysis(1, 0, []), .Baseline, Limits.brief()), freeze(side_analysis(1, 0, []), .Candidate, Limits.brief()))?
+    let j = diff_json(d, ALL_DIFF_KEYS, Limits.brief())?
+    let at: u64 = 0
+    for k in ["\"baseline\":", "\"candidate\":", "\"comparability\":", "\"reasons\":", "\"settings_changes\":", "\"deltas\":"] {
+        let i = j.find_from(k, at)?
+        at = i
+    }
+    let dt: u64 = j.find("\"deltas\":")?
+    for k in DELTA_KEYS {
+        let i = j.find_from("\"$k\":{\"before\"", dt)?
+        dt = i
+    }
+    assert d.deltas.len() == 15
+    assert d.status == Status.Complete
+}
+
+test "warnings of both sides are grouped by side, baseline first, and capped at 50 across both" {
+    let bw: Vec<WarningGroup> = []
+    let cw: Vec<WarningGroup> = []
+    // 30 groups a side (codes repeat, which a real tally never does, but
+    // the cap counts groups whatever they hold).
+    for i in 0..30 {
+        bw.push(WarningGroup { code: .InvalidRecord, line: .Some(i + 1), count: 1 })
+        cw.push(WarningGroup { code: .DuplicateEvent, line: .None, count: 2 })
+    }
+    let d = compare_sides(freeze(side_analysis(0, 0, move bw), .Baseline, Limits.brief()), freeze(side_analysis(0, 0, move cw), .Candidate, Limits.brief()))?
+    assert d.warnings.len() == 60
+    assert d.warnings[0].side == Side.Baseline && d.warnings[29].side == Side.Baseline && d.warnings[30].side == Side.Candidate
+    let j = diff_json(d, ALL_DIFF_KEYS, Limits.brief())?
+    assert j.contains("\"warnings_omitted\":10,")
+    assert j.contains("{\"code\":\"INVALID_RECORD\",\"side\":\"baseline\",\"segment\":1,\"line\":1,\"count\":1}")
+    assert j.contains("{\"code\":\"DUPLICATE_EVENT\",\"side\":\"candidate\",\"segment\":null,\"line\":null,\"count\":2}")
+}
+
+test "no output field relates a baseline stage to a candidate stage" {
+    // Both sides hold stage 7 attempt 0; each appears only inside its own side.
+    let d = compare_sides(freeze(side_analysis(1, 1, []), .Baseline, Limits.brief()), freeze(side_analysis(1, 1, []), .Candidate, Limits.brief()))?
+    let j = diff_json(d, ALL_DIFF_KEYS, Limits.brief())?
+    let tail_at: u64 = j.find("\"comparability\":")?
+    let tail: view str = j[tail_at..]
+    assert !tail.contains("\"stage_id\"")
+    assert !tail.contains("\"7\"")
+    let s = diff_summary_json(d)
+    let top_at: u64 = s.find("\"baseline\":{\"status\"")?
+    let top: view str = s[0..top_at]
+    assert !top.contains("\"stage_id\"")
+}
+
+test "a frozen side at the schema maxima stays bounded" {
+    // Five rows, 50 findings and a group for every warning code (research R30).
+    let ws: Vec<WarningGroup> = []
+    for row in REGISTRY {
+        if row.effect is .Partial | .Info { ws.push(WarningGroup { code: row.code, line: .Some(std.u64.MAX), count: std.u64.MAX }) }
+    }
+    let f = freeze(side_analysis(100, 400, move ws), .Baseline, Limits.brief())
+    let j = report_json(f.result, ALL_RESULT_KEYS, 5, Limits.brief())?
+    // Recorded in the test output with --show-output (no file system or
+    // stdio service under compare/, tasks.md T065).
+    let _ = dbg(j.len())
+    assert f.result.stages.len() == 5 && f.result.findings.len() == 50
+    assert j.len() < 65_536
+}

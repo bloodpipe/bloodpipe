@@ -1,0 +1,50 @@
+Coverage: complete, 15 records, 0 ignored, 0 invalid, 0 unknown
+Source: spark, Spark version n/a, 1 segment
+Wall time: 9.00 s
+Wall time split: stages 3.00 s, outside stages 6.00 s; tasks running 1.50 s, no task running 7.50 s (in a job 3.00 s, no job 4.50 s); inexact, left out: 1 untimed stage attempt, 1 untimed task attempt, 1 untimed job
+Jobs: 2 succeeded, 0 failed, 0 unresolved
+Tasks: 2 success, 1 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
+
+Resource metrics:
+  executor run time: 1.60 s (3 samples)
+  JVM GC time: 0 ms (3 samples)
+  input: 0 B (3 samples)
+  shuffle read: 0 B (3 samples)
+  shuffle write: 0 B (3 samples)
+  disk spill: 0 B (3 samples)
+  memory spill: 0 B (3 samples)
+  max task peak execution memory: 0 B (3 samples)
+
+Task time (each over executor run time, overlapping): GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay n/a
+
+Settings:
+  spark.memory.fraction: n/a
+  spark.memory.storageFraction: n/a
+  spark.sql.shuffle.partitions: n/a
+  spark.default.parallelism: n/a
+  spark.executor.memory: n/a
+  spark.executor.cores: n/a
+  spark.executor.instances: n/a
+  spark.driver.memory: n/a
+  spark.speculation: n/a
+  spark.sql.adaptive.enabled: n/a
+  spark.dynamicAllocation.enabled: n/a
+
+Stage attempts: 2 shown of 2, longest first
+  stage 0 attempt 0: succeeded, 3.00 s
+    tasks: 1 success, 1 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
+    durations: median 1.00 s, max 1.00 s (1 sample)
+    executor run time 1.10 s, shuffle read 0 B, shuffle write 0 B, disk spill 0 B, memory spill 0 B
+    task time: GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay n/a
+    slowest: task 0 1.00 s
+  stage 1 attempt 0: succeeded, n/a
+    tasks: 1 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
+    durations: median 500 ms, max 500 ms (1 sample)
+    executor run time 500 ms, shuffle read 0 B, shuffle write 0 B, disk spill 0 B, memory spill 0 B
+    task time: GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay 0 ms
+    slowest: task 2 500 ms
+
+Findings: 1
+  stage 0 attempt 0, FAILED_ATTEMPTS: 1 failed of 2 task attempts, taking n/a (executor run time 100 ms); 0 killed, taking n/a (executor run time n/a)
+
+Warnings: none

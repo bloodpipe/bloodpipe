@@ -343,3 +343,62 @@ priv fn contains_bytes(hay: [u8], needle: [u8]) -> bool {
     false
 }
 
+
+// Slice 003 (tasks.md T013; data-model.md Approved keys addition, Counters;
+// research R26): Getting Result Time is projected on task ends, and the 27
+// further counters are kept in data-model.md Counters order with presence.
+
+/// One further counter of a projection, by Counters index.
+priv fn counter_of(p: Projection, i: u64) -> Option<u64> {
+    if (p.extra_mask >> i) & 1 == 1 { .Some(p.extra_values[i]) } else { .None }
+}
+
+priv fn task_end_with_info(info: str) -> str {
+    "{\"Event\":\"SparkListenerTaskEnd\",\"Stage ID\":1,\"Stage Attempt ID\":0,\"Task Info\":$info,\"Task End Reason\":{\"Reason\":\"Success\"}}"
+}
+
+test "a task end's Getting Result Time is decoded as u64 and refused when malformed or repeated" {
+    let p = proj(TASK_END)?
+    assert p.getting_result == .Some(0)
+    let q = proj(task_end_with_info(r#"{"Task ID":1,"Getting Result Time":108500}"#))?
+    assert q.getting_result == .Some(108500)
+    let top = proj(task_end_with_info(r#"{"Task ID":1,"Getting Result Time":18446744073709551615}"#))?
+    assert top.getting_result == .Some(std.u64.MAX)
+    let none = proj(task_end_with_info(r#"{"Task ID":1}"#))?
+    assert none.getting_result.is_none()
+    assert issue_of(task_end_with_info(r#"{"Task ID":1,"Getting Result Time":-1}"#)) is .Some(.BadNumber { why: .Negative, .. })
+    assert issue_of(task_end_with_info(r#"{"Task ID":1,"Getting Result Time":1.5}"#)) is .Some(.BadNumber { why: .Fraction, .. })
+    assert issue_of(task_end_with_info(r#"{"Task ID":1,"Getting Result Time":18446744073709551616}"#)) is .Some(.BadNumber { why: .OutOfRange, .. })
+    assert issue_of(task_end_with_info(r#"{"Task ID":1,"Getting Result Time":1,"Getting Result Time":1}"#)) is .Some(.DuplicateKey { key: .GettingResultTime })
+    assert issue_of(task_end_with_info(r#"{"Task ID":1,"Getting Result Time":"1"}"#)) is .Some(.WrongType { key: .GettingResultTime })
+}
+
+test "a task start's Getting Result Time is left unread" {
+    let s = proj(r#"{"Event":"SparkListenerTaskStart","Stage ID":1,"Stage Attempt ID":0,"Task Info":{"Task ID":1,"Getting Result Time":-1.5}}"#)?
+    assert s.kind == EventKind.TaskStart
+    assert s.getting_result.is_none()
+}
+
+test "the 27 further counters are kept in Counters order with their presence" {
+    let p = proj(TASK_END)?
+    // TASK_END: deserialize 1, deserialize CPU 2, CPU 9007199254740993, result
+    // size 10, result serialization 0, peaks 0 and 0, remote blocks 1, local
+    // blocks 1, fetch wait 0, to disk 10, records read 1, requests 0, nine
+    // push-based zeros, write time 1, records written 1, input records 0,
+    // output bytes 0, output records 0.
+    let want: [u64; 27] = [1, 2, 9_007_199_254_740_993, 10, 0, 0, 0, 1, 1, 0, 10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0]
+    for i in 0..N_COUNTERS_EXTRA {
+        assert counter_of(p, i) == .Some(want[i])
+    }
+    assert p.extra_mask == (1 << N_COUNTERS_EXTRA) - 1
+    // Only the counters written are present.
+    let q = proj(task_end_with_metrics(r#"{"Executor CPU Time":5,"Shuffle Read Metrics":{"Fetch Wait Time":7,"Push Based Shuffle":{"Merged Local Bytes Read":9}},"Output Metrics":{"Records Written":3}}"#))?
+    assert counter_of(q, C_EXECUTOR_CPU_NS) == .Some(5)
+    assert counter_of(q, C_SHUFFLE_FETCH_WAIT_MS) == .Some(7)
+    assert counter_of(q, C_PUSH_MERGED_LOCAL_BYTES_READ) == .Some(9)
+    assert counter_of(q, C_OUTPUT_RECORDS_WRITTEN) == .Some(3)
+    assert q.extra_mask == (1 << C_EXECUTOR_CPU_NS) | (1 << C_SHUFFLE_FETCH_WAIT_MS) | (1 << C_PUSH_MERGED_LOCAL_BYTES_READ) | (1 << C_OUTPUT_RECORDS_WRITTEN)
+    // u64 maxima are kept exactly.
+    let m = proj(task_end_with_metrics(r#"{"Peak Off Heap Execution Memory":18446744073709551615}"#))?
+    assert counter_of(m, C_MAX_TASK_PEAK_OFF_HEAP_EXECUTION_BYTES) == .Some(std.u64.MAX)
+}

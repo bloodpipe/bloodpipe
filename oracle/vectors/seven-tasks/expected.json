@@ -11,7 +11,9 @@
     "Median of seven sorted values is the fourth: 1000; max 8000. The row keeps them; only the finding is suppressed.",
     "DISK_SPILL still fires, with measured_attempts 7.",
     "slowest_tasks: task 6, then tasks 0, 1, 2, 3.",
-    "coverage.records 20: six lifecycle records plus 7 task starts and 7 task ends."
+    "coverage.records 20: six lifecycle records plus 7 task starts and 7 task ends.",
+    "Slice 003: seven measured tasks with 1 remote and 1 local block and 10 bytes to disk each: counters 7, 7 and 70, 7 samples each. Intervals: six of [101000, 102000] and [101000, 109000], so wall time is B's; task time is B's (run equals duration).",
+    "DISK_SPILL evidence over seven attempts (six 0s and 4096): max 4096, median v[4] = 0; memory 0, 0, 0."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -42,7 +44,13 @@
     ],
     "result.findings": [
       {"code": "DISK_SPILL", "stage_id": "7", "attempt_id": "0",
-       "evidence": {"disk_spill_bytes": "4096", "measured_attempts": 7}}
-    ]
+       "evidence": {"disk_spill_bytes": "4096", "measured_attempts": 7, "memory_spill_bytes": "0",
+                    "max_task_disk_spill_bytes": "4096", "median_task_disk_spill_bytes": "0",
+                    "max_task_memory_spill_bytes": "0", "median_task_memory_spill_bytes": "0"}}
+    ],
+    "result.counters.shuffle_remote_blocks_fetched": "7",
+    "result.counters.shuffle_local_blocks_fetched": "7",
+    "result.counters.shuffle_remote_bytes_read_to_disk": "70",
+    "result.counter_samples": {"executor_deserialize_ms": 7, "executor_deserialize_cpu_ns": 7, "executor_cpu_ns": 7, "result_size_bytes": 7, "result_serialization_ms": 7, "max_task_peak_on_heap_execution_bytes": 7, "max_task_peak_off_heap_execution_bytes": 7, "shuffle_remote_blocks_fetched": 7, "shuffle_local_blocks_fetched": 7, "shuffle_fetch_wait_ms": 7, "shuffle_remote_bytes_read_to_disk": 7, "shuffle_records_read": 7, "shuffle_remote_requests_ms": 7, "push_corrupt_merged_block_chunks": 7, "push_merged_fetch_fallback_count": 7, "push_merged_remote_blocks_fetched": 7, "push_merged_local_blocks_fetched": 7, "push_merged_remote_chunks_fetched": 7, "push_merged_local_chunks_fetched": 7, "push_merged_remote_bytes_read": 7, "push_merged_local_bytes_read": 7, "push_merged_remote_requests_ms": 7, "shuffle_write_time_ns": 7, "shuffle_records_written": 7, "input_records_read": 7, "output_bytes_written": 7, "output_records_written": 7}
   }
 }

@@ -1,0 +1,85 @@
+namespace bloodpipe
+
+// Exact interval unions (tasks.md T010; spec WT-02, WT-03; research R22).
+// Expected values are hand computed from the intervals written in each test.
+
+priv fn pairs(xs: [(u64, u64)]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for x in xs { out.push(x) }
+    out
+}
+
+test "union length of disjoint, touching, nested and overlapping intervals" {
+    // Disjoint: 10 + 5.
+    assert union_length(pairs([(0, 10), (20, 25)]))? == 15
+    // Touching at 10: one interval [0, 20].
+    assert union_length(pairs([(10, 20), (0, 10)]))? == 20
+    // Nested: [0, 100] holds [10, 20].
+    assert union_length(pairs([(10, 20), (0, 100)]))? == 100
+    // Overlapping, in any input order: [0, 15] and [10, 30] give [0, 30].
+    assert union_length(pairs([(10, 30), (0, 15)]))? == 30
+    // Section 12's B: seven [101000, 102000] and one [101000, 109000] give 8000.
+    assert union_length(pairs([(101000, 102000), (101000, 109000), (101000, 102000), (101000, 102000)]))? == 8000
+    assert union_length([])? == 0
+}
+
+test "intervals are clipped to the window and empty ones contribute nothing" {
+    // A task starting before the application start keeps only its part inside.
+    assert clip(90, 110, 100, 200) == .Some((100, 110))
+    assert clip(150, 250, 100, 200) == .Some((150, 200))
+    // Wholly outside, on either side.
+    assert clip(10, 50, 100, 200).is_none()
+    assert clip(250, 300, 100, 200).is_none()
+    // Zero length after clipping, and zero length to begin with.
+    assert clip(50, 100, 100, 200).is_none()
+    assert clip(150, 150, 100, 200).is_none()
+    // An interval covering the whole window is the window.
+    assert clip(0, std.u64.MAX, 100, 200) == .Some((100, 200))
+}
+
+test "the start-ordered sweep gives the union exactly" {
+    let s = UnionSweep.new()
+    s.feed(0, 10)?
+    s.feed(5, 12)?
+    s.feed(12, 20)?
+    s.feed(30, 31)?
+    assert s.total()? == 21
+    let empty = UnionSweep.new()
+    assert empty.total()? == 0
+}
+
+test "the job-and-task sweep gives |T| and |J u T| on hand-built streams" {
+    // Jobs [0, 100] and [200, 300]; tasks [10, 20], [50, 150] (running past
+    // its job) and [400, 410] (outside every job). |T| = 10 + 100 + 10 = 120;
+    // J u T = [0, 150] u [200, 300] u [400, 410] = 150 + 100 + 10 = 260.
+    let jobs = pairs([(200, 300), (0, 100)])
+    let sw = JobTaskSweep.new(jobs)
+    sw.feed_task(10, 20)?
+    sw.feed_task(50, 150)?
+    sw.feed_task(400, 410)?
+    let (tasks, both) = sw.finish()?
+    assert tasks == 120
+    assert both == 260
+    // Section 12's B: job [101000, 110000], tasks give 8000; J u T = 9000.
+    let b = JobTaskSweep.new(pairs([(101000, 110000)]))
+    b.feed_task(101000, 102000)?
+    b.feed_task(101000, 109000)?
+    let (bt, bj) = b.finish()?
+    assert bt == 8000
+    assert bj == 9000
+    // No tasks at all: |T| = 0 and the union is the jobs'.
+    let n = JobTaskSweep.new(pairs([(5, 10)]))
+    let (nt, nj) = n.finish()?
+    assert nt == 0
+    assert nj == 5
+}
+
+test "intervals at 0 and at u64 maximum are exact" {
+    assert union_length(pairs([(0, std.u64.MAX)]))? == std.u64.MAX
+    assert union_length(pairs([(0, 1), (std.u64.MAX - 1, std.u64.MAX)]))? == 2
+    let sw = JobTaskSweep.new(pairs([(0, std.u64.MAX)]))
+    sw.feed_task(0, std.u64.MAX)?
+    let (t, both) = sw.finish()?
+    assert t == std.u64.MAX
+    assert both == std.u64.MAX
+}

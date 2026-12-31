@@ -14,10 +14,14 @@
     "Application: success 2, failed 1; executor_run_ms 1000 + 1500 + 2000 = 4500; every other counter a measured 0; samples 3.",
     "Rows rank attempt 1 (3000 ms) before attempt 0 (2000 ms).",
     "Attempt 0: executor 2500, samples 2, one winner (task 0): median and max 1000; FAILED_ATTEMPTS failed_count 1, total_attempts 2.",
-    "coverage.records 14."
+    "coverage.records 14.",
+    "Slice 003 FND-03: attempt 0's failed set is task 1 alone: failed_duration 2500 - 1000 = 1500, failed_executor_run 1500. No killed attempt: killed_count 0, killed_duration and killed_executor_run null (empty set).",
+    "Slice 003 wall time: W = [1000, 9000]; stage intervals [1000, 3000] and [4000, 7000], 2000 + 3000 = 5000, outside 3000; task intervals [1000, 2000], [1000, 2500] and [4000, 6000], 1500 + 2000 = 3500 busy, idle 4500; job [1000, 8000] covers every task, so J union T = 7000, job_without_task 7000 - 3500 = 3500, no_job 8000 - 7000 = 1000.",
+    "Task time: every further counter and JVM GC Time are 0, so each ratio is 0.00 (over 4500, 2000 and 2500); run equals duration for every task, so the scheduler delay is 0 at both scopes.",
+    "Counters: every further counter 0 and no shuffle bytes, so all 0 with 3 samples."
   ],
   "expect": {
-    "schema_version": "1.0",
+    "schema_version": "1.1",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",
@@ -128,7 +132,14 @@
               "duration_ms": "2000",
               "speculative": false
             }
-          ]
+          ],
+          "task_time": {
+            "gc_ratio": "0.00",
+            "fetch_wait_ratio": "0.00",
+            "shuffle_write_ratio": "0.00",
+            "cpu_ratio": "0.00",
+            "scheduler_delay_ms": "0"
+          }
         },
         {
           "stage_id": "3",
@@ -174,7 +185,14 @@
               "duration_ms": "1000",
               "speculative": false
             }
-          ]
+          ],
+          "task_time": {
+            "gc_ratio": "0.00",
+            "fetch_wait_ratio": "0.00",
+            "shuffle_write_ratio": "0.00",
+            "cpu_ratio": "0.00",
+            "scheduler_delay_ms": "0"
+          }
         }
       ],
       "findings_omitted": 0,
@@ -185,10 +203,91 @@
           "attempt_id": "0",
           "evidence": {
             "failed_count": 1,
-            "total_attempts": 2
+            "total_attempts": 2,
+            "killed_count": 0,
+            "failed_duration_ms": "1500",
+            "failed_executor_run_ms": "1500",
+            "killed_duration_ms": null,
+            "killed_executor_run_ms": null
           }
         }
-      ]
+      ],
+      "wall_time": {
+        "stage_covered_ms": "5000",
+        "outside_stages_ms": "3000",
+        "busy_ms": "3500",
+        "idle_ms": "4500",
+        "job_without_task_ms": "3500",
+        "no_job_ms": "1000",
+        "untimed_stage_attempts": 0,
+        "untimed_task_attempts": 0,
+        "untimed_jobs": 0
+      },
+      "task_time": {
+        "gc_ratio": "0.00",
+        "fetch_wait_ratio": "0.00",
+        "shuffle_write_ratio": "0.00",
+        "cpu_ratio": "0.00",
+        "scheduler_delay_ms": "0"
+      },
+      "counters": {
+        "executor_deserialize_ms": "0",
+        "executor_deserialize_cpu_ns": "0",
+        "executor_cpu_ns": "0",
+        "result_size_bytes": "0",
+        "result_serialization_ms": "0",
+        "max_task_peak_on_heap_execution_bytes": "0",
+        "max_task_peak_off_heap_execution_bytes": "0",
+        "shuffle_remote_blocks_fetched": "0",
+        "shuffle_local_blocks_fetched": "0",
+        "shuffle_fetch_wait_ms": "0",
+        "shuffle_remote_bytes_read_to_disk": "0",
+        "shuffle_records_read": "0",
+        "shuffle_remote_requests_ms": "0",
+        "push_corrupt_merged_block_chunks": "0",
+        "push_merged_fetch_fallback_count": "0",
+        "push_merged_remote_blocks_fetched": "0",
+        "push_merged_local_blocks_fetched": "0",
+        "push_merged_remote_chunks_fetched": "0",
+        "push_merged_local_chunks_fetched": "0",
+        "push_merged_remote_bytes_read": "0",
+        "push_merged_local_bytes_read": "0",
+        "push_merged_remote_requests_ms": "0",
+        "shuffle_write_time_ns": "0",
+        "shuffle_records_written": "0",
+        "input_records_read": "0",
+        "output_bytes_written": "0",
+        "output_records_written": "0"
+      },
+      "counter_samples": {
+        "executor_deserialize_ms": 3,
+        "executor_deserialize_cpu_ns": 3,
+        "executor_cpu_ns": 3,
+        "result_size_bytes": 3,
+        "result_serialization_ms": 3,
+        "max_task_peak_on_heap_execution_bytes": 3,
+        "max_task_peak_off_heap_execution_bytes": 3,
+        "shuffle_remote_blocks_fetched": 3,
+        "shuffle_local_blocks_fetched": 3,
+        "shuffle_fetch_wait_ms": 3,
+        "shuffle_remote_bytes_read_to_disk": 3,
+        "shuffle_records_read": 3,
+        "shuffle_remote_requests_ms": 3,
+        "push_corrupt_merged_block_chunks": 3,
+        "push_merged_fetch_fallback_count": 3,
+        "push_merged_remote_blocks_fetched": 3,
+        "push_merged_local_blocks_fetched": 3,
+        "push_merged_remote_chunks_fetched": 3,
+        "push_merged_local_chunks_fetched": 3,
+        "push_merged_remote_bytes_read": 3,
+        "push_merged_local_bytes_read": 3,
+        "push_merged_remote_requests_ms": 3,
+        "shuffle_write_time_ns": 3,
+        "shuffle_records_written": 3,
+        "input_records_read": 3,
+        "output_bytes_written": 3,
+        "output_records_written": 3
+      }
     },
     "warnings": [],
     "warnings_omitted": 0,
@@ -201,7 +300,7 @@
       ],
       "note": "Standout keeps only non-zero values: attempt 0 has failed 1 and no non-zero byte values; attempt 1 has none.",
       "expect": {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "tool_version": "0.1.0",
         "command": "analyse",
         "status": "complete",

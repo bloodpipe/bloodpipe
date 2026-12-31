@@ -1,6 +1,7 @@
 Coverage: complete, 14 records, 0 ignored, 0 invalid, 0 unknown
 Source: spark, Spark version n/a, 1 segment
 Wall time: 8.00 s
+Wall time split: stages 5.00 s, outside stages 3.00 s; tasks running 3.50 s, no task running 4.50 s (in a job 3.50 s, no job 1.00 s)
 Jobs: 1 succeeded, 0 failed, 0 unresolved
 Tasks: 2 success, 1 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
 
@@ -13,6 +14,8 @@ Resource metrics:
   disk spill: 0 B (3 samples)
   memory spill: 0 B (3 samples)
   max task peak execution memory: 0 B (3 samples)
+
+Task time (each over executor run time, overlapping): GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay 0 ms
 
 Settings:
   spark.memory.fraction: n/a
@@ -32,14 +35,16 @@ Stage attempts: 2 shown of 2, longest first
     tasks: 1 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
     durations: median 2.00 s, max 2.00 s (1 sample)
     executor run time 2.00 s, shuffle read 0 B, shuffle write 0 B, disk spill 0 B, memory spill 0 B
+    task time: GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay 0 ms
     slowest: task 2 2.00 s
   stage 3 attempt 0: FAILED, 2.00 s
     tasks: 1 success, 1 failed, 0 killed, 0 other; 0 speculative; 0 without metrics
     durations: median 1.00 s, max 1.00 s (1 sample)
     executor run time 2.50 s, shuffle read 0 B, shuffle write 0 B, disk spill 0 B, memory spill 0 B
+    task time: GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay 0 ms
     slowest: task 0 1.00 s
 
 Findings: 1
-  stage 3 attempt 0, FAILED_ATTEMPTS: 1 failed of 2 task attempts
+  stage 3 attempt 0, FAILED_ATTEMPTS: 1 failed of 2 task attempts, taking 1.50 s (executor run time 1.50 s); 0 killed, taking n/a (executor run time n/a)
 
 Warnings: none

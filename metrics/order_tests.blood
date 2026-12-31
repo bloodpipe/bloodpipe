@@ -1,0 +1,110 @@
+namespace bloodpipe
+
+// Order statistics from sorted streams (tasks.md T011; FR-05.5, FND-01,
+// FND-02; data-model.md Order statistics). Expected values are hand computed.
+
+/// Feeds `vals` (already in descending order) and answers the statistics.
+priv fn stats_of(vals: [u64], zeros: u64) -> OrderStats fails { ArithOverflow } {
+    let o = OrderStats.new(vals.len() + zeros, zeros)?
+    for v in vals { o.feed(Sum.of(v)) }
+    o
+}
+
+test "median ranks are the two middle positions" {
+    assert median_ranks(1) == (1, 1)
+    assert median_ranks(2) == (1, 2)
+    assert median_ranks(7) == (4, 4)
+    assert median_ranks(8) == (4, 5)
+}
+
+test "the median of 1 to 20 values from a descending stream, odd and even" {
+    // Values 3, 6, ..., 3n: the median is 3 (n + 1) / 2, so median_twice is
+    // 3 (n + 1); for even n it is odd, a half value.
+    for n in 1..21 {
+        let o = OrderStats.new(n, 0)?
+        let i = n
+        while i > 0 {
+            o.feed(Sum.of(3 * i))
+            i -= 1
+        }
+        assert o.median_twice() == .Some(Sum.of(3 * (n + 1)))
+        assert o.max() == .Some(Sum.of(3 * n))
+    }
+    let half = stats_of([4, 1], 0)?
+    assert half_ms(half.median_twice() ?? Sum.zero()) == "2.5"
+}
+
+test "the nearest-rank p95 rank matches the hand table" {
+    // ceil(0.95 n): 1 -> 1, 8 -> 8 (7.6), 19 -> 19 (18.05), 20 -> 19, 21 -> 20
+    // (19.95), 100 -> 95, 200 -> 190.
+    assert p95_rank(1)? == 1
+    assert p95_rank(8)? == 8
+    assert p95_rank(19)? == 19
+    assert p95_rank(20)? == 19
+    assert p95_rank(21)? == 20
+    assert p95_rank(100)? == 95
+    assert p95_rank(200)? == 190
+    // (95 n + 99) / 100 is ceil(95 n / 100) for every n from 1 to 200.
+    for n in 1..201 {
+        let k = p95_rank(n)?
+        assert 100 * k >= 95 * n
+        assert 100 * (k - 1) < 95 * n
+    }
+    let r = try p95_rank(std.u64.MAX)
+    assert r.is_err()
+}
+
+test "a descending stream gives the p95 at position n - rank + 1" {
+    // Twenty winners 20, 19, ..., 1 ascending ranks 1..20: rank 19 is 19.
+    let o = OrderStats.new(20, 0)?
+    let i: u64 = 20
+    while i > 0 {
+        o.feed(Sum.of(i))
+        i -= 1
+    }
+    assert order_p95(o) == .Some(Sum.of(19))
+    // Eight winners, section 12's B: the p95 is the 8th, the maximum 8000.
+    let b = stats_of([8000, 1000, 1000, 1000, 1000, 1000, 1000, 1000], 0)?
+    assert order_p95(b) == .Some(Sum.of(8000))
+    assert b.median_twice() == .Some(Sum.of(2000))
+}
+
+test "zero-padded spill populations for every split of six values" {
+    // Population: z zeros, then the first 6 - z of 10, 20, ..., 60 ascending.
+    // Median ranks 3 and 4; max the largest non-zero value or 0.
+    let want_twice: [u64; 7] = [70, 50, 30, 10, 0, 0, 0]
+    let want_max: [u64; 7] = [60, 50, 40, 30, 20, 10, 0]
+    let all: [u64; 6] = [10, 20, 30, 40, 50, 60]
+    for z in 0..7 {
+        let m = 6 - z
+        let o = OrderStats.new(6, z)?
+        let i = m
+        while i > 0 {
+            o.feed(Sum.of(all[i - 1]))
+            i -= 1
+        }
+        assert o.median_twice() == .Some(Sum.of(want_twice[z]))
+        assert o.max() == .Some(Sum.of(want_max[z]))
+    }
+    // A half-byte median: 0, 0, 101 over four values with one more zero: 0 0 0 101
+    // gives 0; three values 0, 50, 51 and a fourth 60 give (50 + 51) / 2 = 50.5.
+    let h = stats_of([60, 51, 50], 1)?
+    assert half_ms(h.median_twice() ?? Sum.zero()) == "50.5"
+}
+
+test "an empty population has no statistics" {
+    let o = OrderStats.new(0, 0)?
+    assert o.median_twice().is_none()
+    assert order_p95(o).is_none()
+    assert o.max().is_none()
+}
+
+test "values above u64 maximum stay exact" {
+    // Shuffle-read keys are sums of two u64 counters.
+    let big = Sum.of(std.u64.MAX).times(2)?
+    let o = OrderStats.new(2, 0)?
+    o.feed(big)
+    o.feed(big)
+    assert o.max() == .Some(big)
+    assert (o.median_twice() ?? Sum.zero()).to_dec() == "73786976294838206460"
+}

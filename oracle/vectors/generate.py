@@ -115,12 +115,12 @@ def job_start(job_id, ts, stages):
 
 
 def job_end(job_id, ts, result="JobSucceeded"):
-    return {
-        "Event": "SparkListenerJobEnd",
-        "Job ID": job_id,
-        "Completion Time": ts,
-        "Job Result": {"Result": result},
-    }
+    """ts None omits Completion Time (slice 003 wall-time-untimed)."""
+    event = {"Event": "SparkListenerJobEnd", "Job ID": job_id}
+    if ts is not None:
+        event["Completion Time"] = ts
+    event["Job Result"] = {"Result": result}
+    return event
 
 
 def stage_submitted(stage_id, attempt, num_tasks, ts):
@@ -150,7 +150,7 @@ def task_info(t, finished):
         "Host": "localhost",
         "Locality": "PROCESS_LOCAL",
         "Speculative": t.get("speculative", False),
-        "Getting Result Time": 0,
+        "Getting Result Time": t.get("getting_result", 0),
         "Finish Time": t["finish"] if finished else 0,
         "Failed": failed if finished else False,
         "Killed": killed if finished else False,
@@ -171,7 +171,7 @@ def task_metrics(t):
     read = {
         "Remote Blocks Fetched": 1 if t.get("remote", 0) else 0,
         "Local Blocks Fetched": 1 if t.get("local", 0) else 0,
-        "Fetch Wait Time": 0,
+        "Fetch Wait Time": t.get("fetch_wait", 0),
         "Remote Bytes Read": t.get("remote", 0),
         "Remote Bytes Read To Disk": t.get("remote_to_disk", 0),
         "Local Bytes Read": t.get("local", 0),
@@ -191,29 +191,35 @@ def task_metrics(t):
     }
     for key in t.get("drop_shuffle_read_keys", []):
         del read[key]
-    return {
-        "Executor Deserialize Time": 0,
+    metrics = {
+        "Executor Deserialize Time": t.get("deser", 0),
         "Executor Deserialize CPU Time": 0,
         "Executor Run Time": t["run"],
-        "Executor CPU Time": 0,
+        "Executor CPU Time": t.get("cpu", 0),
         "Peak Execution Memory": 0,
         "Peak On Heap Execution Memory": 0,
         "Peak Off Heap Execution Memory": 0,
         "Result Size": 0,
-        "JVM GC Time": 0,
-        "Result Serialization Time": 0,
-        "Memory Bytes Spilled": 0,
+        "JVM GC Time": t.get("gc", 0),
+        "Result Serialization Time": t.get("ser", 0),
+        "Memory Bytes Spilled": t.get("memory_spill", 0),
         "Disk Bytes Spilled": t.get("disk_spill", 0),
         "Shuffle Read Metrics": read,
         "Shuffle Write Metrics": {
             "Shuffle Bytes Written": t.get("shuffle_write", 0),
-            "Shuffle Write Time": 0,
+            "Shuffle Write Time": t.get("write_time", 0),
             "Shuffle Records Written": 0,
         },
         "Input Metrics": {"Bytes Read": t.get("input", 0), "Records Read": 0},
         "Output Metrics": {"Bytes Written": 0, "Records Written": 0},
         "Updated Blocks": [],
     }
+    # Slice 003: Spark 3.5.10 writes neither peak; some vectors drop Bytes Read.
+    for key in t.get("drop_metric_keys", []):
+        del metrics[key]
+    for key in t.get("drop_input_keys", []):
+        del metrics["Input Metrics"][key]
+    return metrics
 
 
 def end_reason(reason):
@@ -579,13 +585,16 @@ SETTINGS_PROPERTIES = {
 }
 
 
-def settings(conflict=False):
-    second = dict(SETTINGS_PROPERTIES)
+def settings(conflict=False, overrides=None):
+    """overrides (slice 003) apply to both environment updates, so the second stays
+    equal to the first in every allowlisted value and is used silently."""
+    first = dict(SETTINGS_PROPERTIES, **(overrides or {}))
+    second = dict(first)
     if conflict:
         second["spark.sql.shuffle.partitions"] = "200"
     else:
         second["spark.app.name"] = "CANARY-SECOND-NAME"
-    return [dump(env_update(SETTINGS_PROPERTIES))] + b_lines() + [dump(env_update(second))]
+    return [dump(env_update(first))] + b_lines() + [dump(env_update(second))]
 
 
 # ------------------------------------------------------------------ slice 001: US2 damaged inputs
@@ -960,6 +969,212 @@ def zips():
     return v
 
 
+# ------------------------------------------------------------------ slice 003
+
+def one_stage(tasks, app=(500, 4000), stage=(1000, 3000), job=None, stage_id=0):
+    """One job running one stage attempt; tasks start and end in list order."""
+    job = job or stage
+    n = len(tasks)
+    return ([app_start(app[0]), job_start(0, job[0], [(stage_id, 0, n)]),
+             stage_submitted(stage_id, 0, n, stage[0])]
+            + [task_start(stage_id, 0, t) for t in tasks]
+            + [task_end(stage_id, 0, t) for t in tasks]
+            + [stage_completed(stage_id, 0, n, stage[0], stage[1]), job_end(0, job[1]), app_end(app[1])])
+
+
+def winner(i, task_id=None, launch=1000, duration=1000, **extra):
+    t = {"id": i if task_id is None else task_id, "index": i, "launch": launch,
+         "finish": launch + duration, "run": duration}
+    t.update(extra)
+    return t
+
+
+def shuffle_read_tail():
+    """12 winners of 1000 ms; 11 read 600,000 local + 400,000 remote, task 11 reads
+    200,000,000 + 100,000,000."""
+    tasks = [winner(i, local=600000, remote=400000) for i in range(11)]
+    tasks.append(winner(11, local=200000000, remote=100000000))
+    return one_stage(tasks)
+
+
+def shuffle_read_tail_edges():
+    """Stages 1 to 4 in one job, each [1000k, 1000k + 1000], tasks launched at 1000k
+    for 1000 ms, local bytes only. The last index of each holds the largest read."""
+    designs = [
+        (1, [100000000] * 9 + [500000000]),   # exactly 5 x median
+        (2, [1000000] * 9 + [268435456]),     # exactly the threshold
+        (3, [1000000] * 8 + [300000000]),     # nine winners
+        (4, [0] * 9 + [300000000]),           # median 0
+    ]
+    events = [app_start(1000), job_start(0, 1000, [(s, 0, len(r)) for s, r in designs])]
+    next_id = 0
+    for stage_id, reads in designs:
+        start = 1000 * stage_id
+        tasks = []
+        for i, value in enumerate(reads):
+            tasks.append(winner(i, task_id=next_id, launch=start, local=value))
+            next_id += 1
+        events.append(stage_submitted(stage_id, 0, len(tasks), start))
+        events += [task_start(stage_id, 0, t) for t in tasks]
+        events += [task_end(stage_id, 0, t) for t in tasks]
+        events.append(stage_completed(stage_id, 0, len(tasks), start, start + 1000))
+    return events + [job_end(0, 5000), app_end(6000)]
+
+
+def shuffle_read_tail_withheld():
+    """Stage 1.0: task 11 of 12 winners reads 300,000,000 (others 1,000,000), plus an
+    untimed success (task 12, index 12, Finish Time 0). Stage 2.0: the same reads on
+    tasks 13 to 24, but task 13 has no Local Bytes Read."""
+    s1 = [winner(i, local=1000000) for i in range(11)] + [winner(11, local=300000000)]
+    s1.append({"id": 12, "index": 12, "launch": 1000, "finish": 0, "run": 1000, "local": 1000000})
+    s2 = [winner(i, task_id=13 + i, launch=2000, local=1000000) for i in range(11)]
+    s2.append(winner(11, task_id=24, launch=2000, local=300000000))
+    s2[0]["drop_shuffle_read_keys"] = ["Local Bytes Read"]
+    events = [app_start(1000), job_start(0, 1000, [(1, 0, 13), (2, 0, 12)]),
+              stage_submitted(1, 0, 13, 1000)]
+    events += [task_start(1, 0, t) for t in s1] + [task_end(1, 0, t) for t in s1]
+    events += [stage_completed(1, 0, 13, 1000, 2000), stage_submitted(2, 0, 12, 2000)]
+    events += [task_start(2, 0, t) for t in s2] + [task_end(2, 0, t) for t in s2]
+    return events + [stage_completed(2, 0, 12, 2000, 3000), job_end(0, 3000), app_end(4000)]
+
+
+def spill_tails():
+    """Six attempts of stage 0.0: five successes and a failed attempt of index 5.
+    Disk and memory spill on tasks 3, 4 (successes) and 5 (failed)."""
+    tasks = [winner(i) for i in range(3)]
+    tasks.append(winner(3, disk_spill=101, memory_spill=1))
+    tasks.append(winner(4, disk_spill=200, memory_spill=2))
+    tasks.append(winner(5, duration=500, reason="ExceptionFailure", disk_spill=300, memory_spill=3))
+    return one_stage(tasks, app=(500, 3500), stage=(1000, 2500))
+
+
+def failed_attempts_cost():
+    tasks = [
+        {"id": 0, "index": 0, "launch": 1000, "finish": 2000, "run": 1000},
+        {"id": 1, "index": 1, "launch": 1000, "finish": 1600, "run": 500, "reason": "ExceptionFailure"},
+        {"id": 2, "index": 2, "launch": 1000, "finish": 1300, "run": 250, "reason": "FetchFailed"},
+        {"id": 3, "index": 1, "attempt": 1, "launch": 1600, "finish": 2600, "run": 1000},
+        {"id": 4, "index": 2, "attempt": 1, "launch": 1300, "finish": 2300, "run": 1000},
+        {"id": 5, "index": 0, "attempt": 1, "speculative": True, "reason": "TaskKilled",
+         "launch": 1500, "finish": 2000, "run": 400},
+        {"id": 6, "index": 3, "launch": 1000, "finish": 2000, "run": 1000},
+        {"id": 7, "index": 3, "attempt": 1, "speculative": True, "reason": "TaskKilled",
+         "launch": 1500, "finish": 0, "run": 300},
+    ]
+    return one_stage(tasks, app=(500, 4000), stage=(1000, 3000))
+
+
+def task_time_vector():
+    tasks = [
+        {"id": 0, "index": 0, "launch": 1000, "finish": 3000, "run": 1500, "deser": 100, "ser": 50,
+         "getting_result": 2900, "gc": 300, "fetch_wait": 200, "write_time": 400000000,
+         "cpu": 1000000000},
+        {"id": 1, "index": 1, "launch": 1000, "finish": 2000, "run": 1000, "deser": 100, "ser": 0,
+         "getting_result": 0, "gc": 100, "fetch_wait": 50, "write_time": 100000000, "cpu": 500000000},
+        {"id": 2, "index": 2, "launch": 1000, "finish": 1000, "run": 10, "deser": 5, "ser": 5,
+         "getting_result": 0, "gc": 0, "fetch_wait": 0, "write_time": 1000000, "cpu": 3000000},
+    ]
+    return one_stage(tasks, app=(500, 4000), stage=(1000, 3000))
+
+
+def wall_time_vector():
+    t0 = {"id": 0, "index": 0, "launch": 500, "finish": 2500, "run": 2000}
+    t1 = {"id": 1, "index": 1, "launch": 2000, "finish": 4000, "run": 2000}
+    t2 = {"id": 2, "index": 0, "launch": 3000, "finish": 5500, "run": 2500}
+    t3 = {"id": 3, "index": 1, "launch": 3500, "finish": 4500, "run": 1000}
+    t4 = {"id": 4, "index": 0, "launch": 8000, "finish": 9000, "run": 1000}
+    return [
+        app_start(1000),
+        job_start(0, 2000, [(0, 0, 2), (1, 0, 2)]),
+        stage_submitted(0, 0, 2, 2000),
+        task_start(0, 0, t0), task_start(0, 0, t1),
+        stage_submitted(1, 0, 2, 3000),
+        task_start(1, 0, t2), task_start(1, 0, t3),
+        task_end(0, 0, t0), task_end(0, 0, t1), task_end(1, 0, t3), task_end(1, 0, t2),
+        stage_completed(0, 0, 2, 2000, 5000),
+        stage_completed(1, 0, 2, 3000, 6000),
+        job_end(0, 6000),
+        job_start(1, 8000, [(2, 0, 1)]),
+        stage_submitted(2, 0, 1, 8000),
+        task_start(2, 0, t4), task_end(2, 0, t4),
+        stage_completed(2, 0, 1, 8000, 9500),
+        job_end(1, 10000),
+        job_start(2, 12000, []),
+        job_end(2, 13000),
+        app_end(20000),
+    ]
+
+
+def wall_time_untimed():
+    t0 = {"id": 0, "index": 0, "launch": 2000, "finish": 3000, "run": 1000}
+    t1 = {"id": 1, "index": 1, "launch": 2500, "finish": 0, "run": 100, "reason": "ExceptionFailure"}
+    t2 = {"id": 2, "index": 0, "launch": 6500, "finish": 7000, "run": 500}
+    return [
+        app_start(1000),
+        job_start(0, 2000, [(0, 0, 2)]),
+        stage_submitted(0, 0, 2, 2000),
+        task_start(0, 0, t0), task_start(0, 0, t1),
+        task_end(0, 0, t0), task_end(0, 0, t1),
+        stage_completed(0, 0, 2, 2000, 5000),
+        job_end(0, 6000),
+        job_start(1, 6500, [(1, 0, 1)]),
+        task_start(1, 0, t2), task_end(1, 0, t2),
+        stage_completed(1, 0, 1, None, 7000),
+        job_end(1, None),
+        app_end(10000),
+    ]
+
+
+def counters_3_5():
+    tasks = [dict(t, drop_metric_keys=["Peak On Heap Execution Memory", "Peak Off Heap Execution Memory"])
+             for t in b_tasks()]
+    return [dump(log_start("3.5.10"))] + [dump(e) for e in section_12(tasks=tasks)]
+
+
+def p95_twenty():
+    durations = [1000] * 17 + [3000, 5000, 9000]
+    return one_stage([winner(i, duration=d) for i, d in enumerate(durations)],
+                     app=(500, 11000), stage=(1000, 10000))
+
+
+def slice_003():
+    v = {}
+    v["shuffle-read-tail"] = events_bytes(shuffle_read_tail())
+    v["shuffle-read-tail-edges"] = events_bytes(shuffle_read_tail_edges())
+    v["shuffle-read-tail-withheld"] = events_bytes(shuffle_read_tail_withheld())
+    v["spill-tails"] = events_bytes(spill_tails())
+    v["failed-attempts-cost"] = events_bytes(failed_attempts_cost())
+    v["task-time"] = events_bytes(task_time_vector())
+    v["wall-time"] = events_bytes(wall_time_vector())
+    v["wall-time-untimed"] = events_bytes(wall_time_untimed())
+    v["counters-3-5"] = lines_to_bytes(counters_3_5())
+    v["p95-twenty"] = events_bytes(p95_twenty())
+    v["bad-getting-result-time"] = lines_to_bytes(b_with(extra=[
+        task_99_replacing(b'"Getting Result Time":0', b'"Getting Result Time":-5')]))
+    repeat3 = dump(task_end(7, 0, b_task(3)))
+    assert repeat3.count(b'"Executor CPU Time":0') == 1
+    v["conflicting-extra-counter"] = lines_to_bytes(b_with(extra=[
+        repeat3.replace(b'"Executor CPU Time":0', b'"Executor CPU Time":1')]))
+    v["read-bytes-tail"] = events_bytes(section_12(tasks=[
+        dict(t, local=360, remote=240) if t["id"] == 7 else t for t in b_tasks()]))
+    v["memory-spill-b"] = events_bytes(section_12(tasks=[dict(t, memory_spill=512) if t["id"] == 7 else t
+                                                         for t in b_tasks()]))
+    v["input-bytes-b"] = events_bytes(section_12(tasks=[dict(t, input=1000) for t in b_tasks()]))
+    v["input-bytes-missing"] = events_bytes(section_12(tasks=[
+        dict(t, drop_input_keys=["Bytes Read"]) if t["id"] == 3 else t for t in b_tasks()]))
+    for folder, overrides in [
+        ("settings-b2", {"spark.executor.memory": "8g"}),
+        ("settings-same-meaning", {"spark.executor.memory": "4096m", "spark.speculation": "true",
+                                   "spark.memory.storageFraction": "0.5"}),
+        ("settings-512mb", {"spark.driver.memory": "512mb"}),
+        ("settings-512m", {"spark.driver.memory": "512m"}),
+        ("settings-malformed-size", {"spark.executor.memory": "4 g"}),
+        ("settings-bare-number", {"spark.executor.memory": "4096"}),
+    ]:
+        v[folder] = lines_to_bytes(settings(overrides=overrides))
+    return v
+
+
 # ------------------------------------------------------------------ registry of inputs
 
 def build_all():
@@ -996,6 +1211,8 @@ def build_all():
     jsonl("settings-conflict", lines_to_bytes(settings(conflict=True)))
 
     for folder, data in damaged().items():
+        jsonl(folder, data)
+    for folder, data in slice_003().items():
         jsonl(folder, data)
     for folder, name, data in input_refusals():
         files["%s/%s" % (folder, name)] = data

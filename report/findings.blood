@@ -1,32 +1,59 @@
 namespace bloodpipe
 
-// The three section 11 findings (FR-04; data-model.md Finding). Observations,
-// never causes. All comparisons are exact: the median is held doubled, so
+// The section 11 findings and slice 003's SHUFFLE_READ_TAIL (FR-04; spec
+// FND-01 to FND-05; data-model.md Finding evidence). Observations, never
+// causes. All comparisons are exact: a median is held doubled, so
 // `max >= 3 × median` is `2 × max >= 3 × twice` and `max - median >= 1000` is
 // `2 × max - twice >= 2000`.
 
 /// The findings of one stage attempt, in code byte order.
-pub fn stage_findings(row: StageRow, untimed_success: bool) -> Vec<Finding> fails { ArithOverflow } {
+pub fn stage_findings(row: StageRow, untimed_success: bool, limits: Limits) -> Vec<Finding> fails { ArithOverflow } {
     let out: Vec<Finding> = []
+    let x = row.extra
     if row.metrics.value(K_DISK_SPILL) is .Some(spill) && spill.is_positive() {
+        let memory = row.metrics.value(K_MEMORY_SPILL)
         out.push(Finding {
             code: .DiskSpill, stage_id: row.stage_id, attempt_id: row.attempt_id,
-            evidence: .DiskSpill { bytes: spill, measured_attempts: row.metrics.samples[K_DISK_SPILL] },
+            evidence: .DiskSpill {
+                bytes: spill, measured_attempts: row.metrics.samples[K_DISK_SPILL],
+                memory,
+                max_disk: x.disk_max ?? Sum.zero(), median_disk_twice: x.disk_median_twice ?? Sum.zero(),
+                max_memory: if memory.is_some() { x.memory_max } else { .None },
+                median_memory_twice: if memory.is_some() { x.memory_median_twice } else { .None },
+            },
         })
     }
     if row.tasks.failed > 0 {
         out.push(Finding {
             code: .FailedAttempts, stage_id: row.stage_id, attempt_id: row.attempt_id,
-            evidence: .FailedAttempts { failed_count: row.tasks.failed, total_attempts: row.tasks.total() },
+            evidence: .FailedAttempts {
+                failed_count: row.tasks.failed, total_attempts: row.tasks.total(),
+                killed_count: x.killed_cost.count,
+                failed_duration: x.failed_cost.duration_total(), failed_run: x.failed_cost.run_total(),
+                killed_duration: x.killed_cost.duration_total(), killed_run: x.killed_cost.run_total(),
+            },
         })
     }
     if long_task_tail(row, untimed_success)? {
         let twice = row.median_twice ?? Sum.zero()
+        let reads = x.read_readers == row.duration_samples
         out.push(Finding {
             code: .LongTaskTail, stage_id: row.stage_id, attempt_id: row.attempt_id,
             evidence: .LongTaskTail {
                 duration_samples: row.duration_samples, median_twice: twice,
                 max: row.max ?? 0, slowest_task_id: row.slowest[0].task_id,
+                p95: x.p95 ?? 0,
+                slowest_read: if reads { x.slowest_read } else { .None },
+                median_read_twice: if reads { x.read_median_twice } else { .None },
+            },
+        })
+    }
+    if shuffle_read_tail(row, untimed_success, limits)? {
+        out.push(Finding {
+            code: .ShuffleReadTail, stage_id: row.stage_id, attempt_id: row.attempt_id,
+            evidence: .ShuffleReadTail {
+                readers: row.duration_samples, median_twice: x.shuffle_median_twice ?? Sum.zero(),
+                max: x.shuffle_max ?? Sum.zero(), largest_task_id: x.shuffle_largest_task,
             },
         })
     }
@@ -46,7 +73,35 @@ pub fn long_task_tail(row: StageRow, untimed_success: bool) -> bool fails { Arit
     !max2.minus(twice)?.lt(Sum.of(2000))
 }
 
+/// SHUFFLE_READ_TAIL (spec FND-04): no untimed success, at least
+/// `shuffle_tail_min_readers` winners, every winner measuring shuffle read,
+/// and the largest read strictly above both `shuffle_tail_factor` × median
+/// (`2 × max > factor × median_twice`) and `shuffle_tail_threshold_bytes`.
+pub fn shuffle_read_tail(row: StageRow, untimed_success: bool, limits: Limits) -> bool fails { ArithOverflow } {
+    let x = row.extra
+    if untimed_success || row.duration_samples < limits.shuffle_tail_min_readers { return false }
+    if x.shuffle_readers != row.duration_samples { return false }
+    let .Some(twice) = x.shuffle_median_twice else { return false }
+    let .Some(max) = x.shuffle_max else { return false }
+    if !Sum.of(limits.shuffle_tail_threshold_bytes).lt(max) { return false }
+    twice.times(limits.shuffle_tail_factor)?.lt(max.times(2)?)
+}
+
 /// The ratio evidence, `max / median` to two places.
 pub fn tail_ratio(max: u64, median_twice: Sum) -> str fails { std.DivByZero, ArithOverflow } {
     ratio_2dp(double_u64(max), median_twice, false)?
+}
+
+/// `value / median` to two places with the median held doubled, or `.None`
+/// when the median is 0 (spec FND-01, FND-04).
+pub fn ratio_over_median(value: Sum, median_twice: Sum) -> Option<str> fails { ArithOverflow } {
+    if !median_twice.is_positive() { return .None }
+    let r: Option<str> = try ratio_2dp(value.times(2)?, median_twice, false)
+    let .Some(s) = r else { fail ArithOverflow {} }
+    .Some(s)
+}
+
+/// `max - median` from the doubled median, as a half value (FND-01).
+pub fn drag_twice(max: u64, median_twice: Sum) -> Sum fails { ArithOverflow } {
+    double_u64(max).minus(median_twice)?
 }

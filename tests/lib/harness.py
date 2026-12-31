@@ -15,6 +15,7 @@ ROOT = os.path.dirname(TESTS)
 ORACLE = os.path.join(ROOT, "oracle")
 VECTORS = os.path.join(ORACLE, "vectors")
 CONTRACTS = os.path.join(ROOT, "specs", "001-analyse-plain-log", "contracts")
+CONTRACTS_003 = os.path.join(ROOT, "specs", "003-findings-and-diff", "contracts")
 OUT = os.path.join(TESTS, ".out")
 
 sys.path.insert(0, ORACLE)
@@ -92,6 +93,28 @@ def error_envelope(code):
     import check  # noqa: E402
 
     return check.error_expectation(code)
+
+
+def diff(args, env=None, timeout=600, cwd=None):
+    """Runs `./bloodpipe diff` with `args` (options and both paths) and
+    returns a Run with stdout and stderr as bytes and the exit code."""
+    return run(["diff"] + list(args), env=env, timeout=timeout, cwd=cwd)
+
+
+def diff_names():
+    """The oracle's hand-written diff pairs, oracle/diffs/<name>.json."""
+    import check  # noqa: E402
+
+    return check.diff_names()
+
+
+def diff_runs(name):
+    """Every run of one oracle diff pair, through oracle/check.py's loader:
+    dicts with `label`, `args` (after `diff`), `expect` (the whole envelope,
+    or None when nothing is printed on stdout) and `exit`."""
+    import check  # noqa: E402
+
+    return check.diff_runs(name)
 
 
 def nonblank_lines(path):

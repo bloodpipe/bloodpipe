@@ -60,6 +60,30 @@ pub fn bytes_text(v: Sum) -> str fails { ArithOverflow, std.DivByZero } {
     "${hundredths(h)?} ${BYTE_UNITS[k]}"
 }
 
+/// A byte value given as twice its bytes (an exact median): `50.5 B` below
+/// 1 KiB, else as bytes_text from the exact half value (contracts/text-output.md).
+pub fn bytes_text_twice(twice: Sum) -> str fails { ArithOverflow, std.DivByZero } {
+    if twice.lt(Sum.of(2048)) { return "${half_ms(twice)} B" }
+    let unit = Sum.of(1024)
+    let k: u64 = 0
+    while k < 7 {
+        let next = unit.times(1024)?
+        if twice.lt(next.times(2)?) { break }
+        unit = next
+        k += 1
+    }
+    // round(v * 100 / unit) with v = twice / 2 is floor((100 twice + unit) / (2 unit)).
+    let h = sum_div(twice.times(100)?.plus(unit)?, unit.times(2)?)?
+    "${hundredths(h)?} ${BYTE_UNITS[k]}"
+}
+
+priv fn opt_bytes_twice(v: Option<Sum>) -> str fails { ArithOverflow, std.DivByZero } {
+    match v {
+        .Some(x) => bytes_text_twice(x)?,
+        .None => "n/a",
+    }
+}
+
 pub fn plural(n: u64, word: str) -> str {
     if n == 1 { "1 $word" } else { "$n ${word}s" }
 }
@@ -102,14 +126,22 @@ pub fn outcome_label(o: StageOutcome) -> str {
 
 pub fn finding_sentence(f: Finding) -> str fails { ArithOverflow, std.DivByZero } {
     match f.evidence {
-        .LongTaskTail { duration_samples, median_twice, max, slowest_task_id } => {
-            "slowest task $slowest_task_id took ${duration_text_u64(max)?}, ${tail_ratio(max, median_twice)?} times the median ${duration_text_twice(median_twice)?}, across ${plural(duration_samples, "sample")}"
+        .LongTaskTail { duration_samples, median_twice, max, slowest_task_id, p95, slowest_read, median_read_twice } => {
+            let rr: Option<str> = match (slowest_read, median_read_twice) {
+                (.Some(v), .Some(m)) => ratio_over_median(v, m)?,
+                _ => .None,
+            }
+            "slowest task $slowest_task_id took ${duration_text_u64(max)?}, ${tail_ratio(max, median_twice)?} times the median ${duration_text_twice(median_twice)?}, across ${plural(duration_samples, "sample")}; ${duration_text_twice(drag_twice(max, median_twice)?)?} above the median, p95 ${duration_text_u64(p95)?}; it read ${opt_bytes(slowest_read)?} against a median of ${opt_bytes_twice(median_read_twice)?} (ratio ${rr ?? "n/a"})"
         },
-        .DiskSpill { bytes, measured_attempts } => {
-            "disk spill ${bytes_text(bytes)?} (${bytes.to_dec()} B) across $measured_attempts measured attempts"
+        .DiskSpill { bytes, measured_attempts, memory, max_disk, median_disk_twice, max_memory, median_memory_twice } => {
+            "disk spill ${bytes_text(bytes)?} (${bytes.to_dec()} B) across $measured_attempts measured attempts; largest per attempt ${bytes_text(max_disk)?}, median ${bytes_text_twice(median_disk_twice)?}; memory spill ${opt_bytes(memory)?}, largest ${opt_bytes(max_memory)?}, median ${opt_bytes_twice(median_memory_twice)?}"
         },
-        .FailedAttempts { failed_count, total_attempts } => {
-            "$failed_count failed of $total_attempts task attempts"
+        .FailedAttempts { failed_count, total_attempts, killed_count, failed_duration, failed_run, killed_duration, killed_run } => {
+            "$failed_count failed of $total_attempts task attempts, taking ${opt_duration(failed_duration)?} (executor run time ${opt_duration(failed_run)?}); $killed_count killed, taking ${opt_duration(killed_duration)?} (executor run time ${opt_duration(killed_run)?})"
+        },
+        .ShuffleReadTail { readers, median_twice, max, largest_task_id } => {
+            let r = ratio_over_median(max, median_twice)?
+            "task $largest_task_id read ${bytes_text(max)?} of shuffle data, ${r ?? "n/a"} times the median ${bytes_text_twice(median_twice)?}, across $readers winners; Spark's skew thresholds are 5 times the median and 256.00 MiB"
         },
     }
 }
@@ -125,6 +157,32 @@ pub fn wall_time_line(a: Analysis) -> str fails { ArithOverflow, std.DivByZero }
         .None => "n/a",
     }
     "Wall time: $w\n"
+}
+
+priv fn opt_ms(v: Option<u64>) -> str fails { ArithOverflow, std.DivByZero } {
+    match v {
+        .Some(ms) => duration_text_u64(ms)?,
+        .None => "n/a",
+    }
+}
+
+/// The wall-time split line (contracts/text-output.md "analyse additions").
+pub fn wall_split_line(a: Analysis) -> str fails { ArithOverflow, std.DivByZero } {
+    let w = a.wall_time
+    if a.runtime.is_none() { return "Wall time split: n/a\n" }
+    let s = "Wall time split: stages ${opt_ms(w.stage_covered)?}, outside stages ${opt_ms(w.outside_stages)?}; tasks running ${opt_ms(w.busy)?}, no task running ${opt_ms(w.idle)?} (in a job ${opt_ms(w.job_without_task)?}, no job ${opt_ms(w.no_job)?})"
+    let parts: Vec<str> = []
+    if w.untimed_stage_attempts > 0 { parts.push(plural(w.untimed_stage_attempts, "untimed stage attempt")) }
+    if w.untimed_task_attempts > 0 { parts.push(plural(w.untimed_task_attempts, "untimed task attempt")) }
+    if w.untimed_jobs > 0 { parts.push(plural(w.untimed_jobs, "untimed job")) }
+    if !parts.is_empty() { s.push("; inexact, left out: ${std.text.join(parts, ", ")}") }
+    s.push("\n")
+    s
+}
+
+/// The four task-time ratios and the scheduler delay of one scope.
+pub fn task_time_text(t: TaskTimeAgg) -> str fails { ArithOverflow, std.DivByZero } {
+    "GC ${t.gc_ratio()? ?? "n/a"}, fetch wait ${t.fetch_wait_ratio()? ?? "n/a"}, shuffle write ${t.shuffle_write_ratio()? ?? "n/a"}, CPU ${t.cpu_ratio()? ?? "n/a"}; scheduler delay ${opt_duration(t.scheduler_delay())?}"
 }
 
 pub fn jobs_line(a: Analysis) -> str {
@@ -149,6 +207,7 @@ priv fn stage_block(mut s: str, row: StageRow) fails { ArithOverflow, std.DivByZ
     s.push("    durations: median $median, max $max (${plural(row.duration_samples, "sample")})\n")
     let m = row.metrics
     s.push("    executor run time ${metric_text(m, K_RUN)?}, shuffle read ${metric_text(m, K_SHUFFLE_READ)?}, shuffle write ${metric_text(m, K_SHUFFLE_WRITE)?}, disk spill ${metric_text(m, K_DISK_SPILL)?}, memory spill ${metric_text(m, K_MEMORY_SPILL)?}\n")
+    s.push("    task time: ${task_time_text(row.extra.task_time)?}\n")
     if !row.slowest.is_empty() {
         let parts: Vec<str> = []
         for t in row.slowest {
@@ -166,11 +225,13 @@ pub fn report_text(a: Analysis, top: u64, limits: Limits) -> str fails { ArithOv
     let v = a.spark_version.clone() ?? "n/a"
     s.push("Source: spark, Spark version $v, 1 segment\n")
     s.push(wall_time_line(a)?)
+    s.push(wall_split_line(a)?)
     s.push(jobs_line(a))
     s.push("Tasks: ${tasks_line(a.tasks, a.metrics.unmeasured)}\n\nResource metrics:\n")
     for k in 0..N_METRICS {
         s.push("  ${METRIC_LABELS[k]}: ${metric_text(a.metrics, k)?} (${plural(a.metrics.samples[k], "sample")})\n")
     }
+    s.push("\nTask time (each over executor run time, overlapping): ${task_time_text(a.task_time)?}\n")
     s.push("\nSettings:\n")
     for i in 0..N_SETTINGS {
         s.push("  ${SETTING_KEYS[i]}: ${a.settings.get(i) ?? "n/a"}\n")

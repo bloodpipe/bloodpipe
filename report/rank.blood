@@ -23,11 +23,13 @@ pub fn rank_stages(mut rows: Vec<StageRow>) {
 }
 
 priv fn code_rank(c: Code) -> u64 {
-    // Finding codes in byte order: DISK_SPILL, FAILED_ATTEMPTS, LONG_TASK_TAIL.
+    // Finding codes in byte order: DISK_SPILL, FAILED_ATTEMPTS, LONG_TASK_TAIL,
+    // SHUFFLE_READ_TAIL.
     match c {
         .DiskSpill => 0,
         .FailedAttempts => 1,
-        _ => 2,
+        .LongTaskTail => 2,
+        _ => 3,
     }
 }
 

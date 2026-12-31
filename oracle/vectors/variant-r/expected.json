@@ -13,7 +13,9 @@
     "DISK_SPILL measured_attempts 9; disk_spill_bytes stays 4096 because the killed attempt spills 0.",
     "The killed attempt is not successful, so slowest_tasks, max and LONG_TASK_TAIL are as in B.",
     "coverage.records 24: B's 22 plus one task start and one task end.",
-    "tasks.speculative 1 at both scopes: task 8's Speculative flag is true (FR-01.3a); it is also counted in killed."
+    "tasks.speculative 1 at both scopes: task 8's Speculative flag is true (FR-01.3a); it is also counted in killed.",
+    "Slice 003 spec US3 scenario 9: the killed attempt is in the counters (9 samples: 9 remote blocks, 9 local blocks, 9 x 10 = 90 bytes to disk), in the task time (its run 4000 equals its duration, so its scheduler delay is 0, and every ratio is 0 / 19000 = 0.00) and in busy time ([105000, 109000] lies inside [101000, 109000], so busy stays 8000).",
+    "It is not a winner, so drag, p95 and the read-bytes figures of LONG_TASK_TAIL are B's; DISK_SPILL over nine measured attempts (eight 0s and 4096): max 4096, median v[5] = 0; memory 0, 0, 0."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -36,6 +38,10 @@
       "shuffle_read_bytes": 9, "shuffle_write_bytes": 9,
       "disk_spill_bytes": 9, "memory_spill_bytes": 9, "max_task_peak_execution_bytes": 9
     },
-    "result.findings.0.evidence.measured_attempts": 9
+    "result.findings.0.evidence.measured_attempts": 9,
+    "result.counters.shuffle_remote_blocks_fetched": "9",
+    "result.counters.shuffle_local_blocks_fetched": "9",
+    "result.counters.shuffle_remote_bytes_read_to_disk": "90",
+    "result.counter_samples": {"executor_deserialize_ms": 9, "executor_deserialize_cpu_ns": 9, "executor_cpu_ns": 9, "result_size_bytes": 9, "result_serialization_ms": 9, "max_task_peak_on_heap_execution_bytes": 9, "max_task_peak_off_heap_execution_bytes": 9, "shuffle_remote_blocks_fetched": 9, "shuffle_local_blocks_fetched": 9, "shuffle_fetch_wait_ms": 9, "shuffle_remote_bytes_read_to_disk": 9, "shuffle_records_read": 9, "shuffle_remote_requests_ms": 9, "push_corrupt_merged_block_chunks": 9, "push_merged_fetch_fallback_count": 9, "push_merged_remote_blocks_fetched": 9, "push_merged_local_blocks_fetched": 9, "push_merged_remote_chunks_fetched": 9, "push_merged_local_chunks_fetched": 9, "push_merged_remote_bytes_read": 9, "push_merged_local_bytes_read": 9, "push_merged_remote_requests_ms": 9, "shuffle_write_time_ns": 9, "shuffle_records_written": 9, "input_records_read": 9, "output_bytes_written": 9, "output_records_written": 9}
   }
 }

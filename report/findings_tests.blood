@@ -35,16 +35,107 @@ test "LONG_TASK_TAIL needs eight samples, a positive median and no untimed succe
 
 test "DISK_SPILL needs a non-null total above zero, and FAILED_ATTEMPTS carries its counts" {
     let r = row_with(2, 1, 1)
-    assert stage_findings(r, false)?.is_empty()
+    assert stage_findings(r, false, Limits.brief())?.is_empty()
     r.metrics.measured = 2
     r.metrics.samples[K_DISK_SPILL] = 2
-    assert stage_findings(r, false)?.is_empty()
+    assert stage_findings(r, false, Limits.brief())?.is_empty()
     r.metrics.totals[K_DISK_SPILL] = Sum.of(4096)
     r.tasks.failed = 1
-    let fs = stage_findings(r, false)?
+    let fs = stage_findings(r, false, Limits.brief())?
     assert fs.len() == 2
     assert fs[0].evidence == Evidence.DiskSpill { bytes: Sum.of(4096), measured_attempts: 2 }
     assert fs[1].evidence == Evidence.FailedAttempts { failed_count: 1, total_attempts: 3 }
     r.metrics.samples[K_DISK_SPILL] = 1
-    assert stage_findings(r, false)?.len() == 1
+    assert stage_findings(r, false, Limits.brief())?.len() == 1
+}
+
+// Slice 003 (tasks.md T029; FND-01 to FND-05). Boundaries are hand computed.
+
+/// Twelve winners whose shuffle reads have median `median` and maximum `max`.
+priv fn shuffle_row(readers: u64, median_twice: u64, max: u64) -> StageRow {
+    let r = row_with(readers, 1000, 1000)
+    r.extra.shuffle_readers = readers
+    r.extra.shuffle_median_twice = .Some(Sum.of(median_twice))
+    r.extra.shuffle_max = .Some(Sum.of(max))
+    r.extra.shuffle_largest_task = 4
+    r
+}
+
+priv fn srt(r: StageRow) -> bool { shuffle_read_tail(r, false, Limits.brief()) ?? false }
+
+test "SHUFFLE_READ_TAIL fires just above both thresholds and not at either" {
+    // 300,000,000 against a median of 1,000,000 fires.
+    assert srt(shuffle_row(12, 2_000_000, 300_000_000))
+    // Exactly 5 x the median (median 60,000,000, max 300,000,000) does not.
+    assert !srt(shuffle_row(12, 120_000_000, 300_000_000))
+    assert srt(shuffle_row(12, 120_000_000, 300_000_001))
+    // Exactly 268,435,456 bytes does not; one byte more does.
+    assert !srt(shuffle_row(12, 2, 268_435_456))
+    assert srt(shuffle_row(12, 2, 268_435_457))
+    // A zero median still fires on the byte threshold.
+    assert srt(shuffle_row(12, 0, 300_000_000))
+}
+
+test "SHUFFLE_READ_TAIL needs ten winners, every one measuring shuffle read, and no untimed success" {
+    assert !srt(shuffle_row(9, 2, 300_000_000))
+    assert srt(shuffle_row(10, 2, 300_000_000))
+    let missing = shuffle_row(12, 2, 300_000_000)
+    missing.extra.shuffle_readers = 11
+    assert !srt(missing)
+    assert !(shuffle_read_tail(shuffle_row(12, 2, 300_000_000), true, Limits.brief()) ?? true)
+}
+
+test "SHUFFLE_READ_TAIL evidence names the largest reader and a null ratio for a zero median" {
+    let fs = stage_findings(shuffle_row(12, 2_000_000, 300_000_000), false, Limits.brief())?
+    assert fs.len() == 1
+    assert fs[0].code == Code.ShuffleReadTail
+    assert fs[0].evidence == Evidence.ShuffleReadTail { readers: 12, median_twice: Sum.of(2_000_000), max: Sum.of(300_000_000), largest_task_id: 4 }
+    assert ratio_over_median(Sum.of(300_000_000), Sum.of(2_000_000))? == .Some("300.00")
+    assert ratio_over_median(Sum.of(300_000_000), Sum.zero())?.is_none()
+}
+
+test "LONG_TASK_TAIL evidence carries drag, p95 and the read fields under their null rules" {
+    let r = row_with(8, 1000, 8000)
+    r.extra.p95 = .Some(8000)
+    r.extra.read_readers = 8
+    r.extra.slowest_read = .Some(Sum.of(600))
+    r.extra.read_median_twice = .Some(Sum.of(201))
+    let fs = stage_findings(r, false, Limits.brief())?
+    assert fs[0].evidence is .LongTaskTail { p95: 8000, slowest_read: .Some(_), median_read_twice: .Some(_), .. }
+    // drag 8000 - 1000.5 = 6999.5; read ratio 600 / 100.5 = 5.97.
+    assert half_ms(drag_twice(8000, Sum.of(2001))?) == "6999.5"
+    assert ratio_over_median(Sum.of(600), Sum.of(201))? == .Some("5.97")
+    // One winner lacking a read counter nulls the read fields.
+    r.extra.read_readers = 7
+    let gs = stage_findings(r, false, Limits.brief())?
+    assert gs[0].evidence is .LongTaskTail { slowest_read: .None, median_read_twice: .None, .. }
+}
+
+test "DISK_SPILL memory fields are null when the memory total is null" {
+    let r = row_with(2, 1, 1)
+    r.metrics.measured = 2
+    r.metrics.samples[K_DISK_SPILL] = 2
+    r.metrics.totals[K_DISK_SPILL] = Sum.of(4096)
+    r.extra.disk_max = .Some(Sum.of(4096))
+    r.extra.disk_median_twice = .Some(Sum.of(4096))
+    r.extra.memory_max = .Some(Sum.of(1))
+    r.extra.memory_median_twice = .Some(Sum.of(1))
+    r.metrics.samples[K_MEMORY_SPILL] = 1
+    let fs = stage_findings(r, false, Limits.brief())?
+    assert fs[0].evidence is .DiskSpill { memory: .None, max_memory: .None, median_memory_twice: .None, .. }
+    r.metrics.samples[K_MEMORY_SPILL] = 2
+    r.metrics.totals[K_MEMORY_SPILL] = Sum.of(1)
+    let gs = stage_findings(r, false, Limits.brief())?
+    assert gs[0].evidence is .DiskSpill { memory: .Some(_), max_memory: .Some(_), .. }
+}
+
+test "the four codes sort in byte order within a stage attempt" {
+    let a = Finding { code: .ShuffleReadTail, stage_id: 1, attempt_id: 0, evidence: .FailedAttempts { failed_count: 1, total_attempts: 1 } }
+    let b = Finding { code: .LongTaskTail, stage_id: 1, attempt_id: 0, evidence: .FailedAttempts { failed_count: 1, total_attempts: 1 } }
+    let c = Finding { code: .DiskSpill, stage_id: 1, attempt_id: 0, evidence: .FailedAttempts { failed_count: 1, total_attempts: 1 } }
+    let d = Finding { code: .FailedAttempts, stage_id: 1, attempt_id: 0, evidence: .FailedAttempts { failed_count: 1, total_attempts: 1 } }
+    let v: Vec<Finding> = [a, b, c, d]
+    sort_findings(mut v)
+    assert v[0].code == Code.DiskSpill && v[1].code == Code.FailedAttempts
+    assert v[2].code == Code.LongTaskTail && v[3].code == Code.ShuffleReadTail
 }

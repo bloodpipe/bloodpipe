@@ -1,0 +1,72 @@
+namespace bloodpipe
+
+// Order statistics over sorted streams (data-model.md Order statistics;
+// FR-05.5; research R22). The size n of every population is known before its
+// sorted order is consumed, so the median and the p95 are positions, not
+// searches. Streams arrive in descending order; a spill population's zeros are
+// left out of its run and stand at the bottom (ascending ranks 1 to z).
+
+/// The one-based ascending ranks whose values make the median: ceil(n / 2)
+/// and floor(n / 2) + 1 (equal for odd n).
+pub fn median_ranks(n: u64) -> (u64, u64) { ((n + 1) / 2, n / 2 + 1) }
+
+/// The nearest-rank 95th percentile's ascending rank, ceil(0.95 n), as
+/// (95 n + 99) / 100 in checked arithmetic.
+pub fn p95_rank(n: u64) -> u64 fails { ArithOverflow } {
+    let a = try std.u64.checked_mul(n, 95)
+    let .Ok(x) = a else { fail ArithOverflow {} }
+    let b = try std.u64.checked_add(x, 99)
+    let .Ok(y) = b else { fail ArithOverflow {} }
+    y / 100
+}
+
+/// Statistics of n values fed in descending order, of which the smallest
+/// `zeros` are zeros that are not fed.
+pub struct OrderStats {
+    priv n: u64
+    priv zeros: u64
+    priv fed: u64
+    priv lo: u64
+    priv hi: u64
+    priv p95: u64
+    priv lo_val: Sum
+    priv hi_val: Sum
+    priv p95_val: Sum
+    priv max_val: Sum
+}
+
+pub fn OrderStats.new(n: u64, zeros: u64) -> OrderStats fails { ArithOverflow } {
+    let (lo, hi) = median_ranks(n)
+    OrderStats {
+        n, zeros: std.num.min(zeros, n), fed: 0, lo, hi, p95: p95_rank(n)?,
+        lo_val: Sum.zero(), hi_val: Sum.zero(), p95_val: Sum.zero(), max_val: Sum.zero(),
+    }
+}
+
+/// The next value, no larger than the previous one. Values beyond the
+/// population are ignored.
+pub fn OrderStats.feed(mut o: OrderStats, v: Sum) {
+    if o.fed >= o.n - o.zeros { return }
+    o.fed += 1
+    let rank = o.n - o.fed + 1
+    if o.fed == 1 { o.max_val = v }
+    if rank == o.lo { o.lo_val = v }
+    if rank == o.hi { o.hi_val = v }
+    if rank == o.p95 { o.p95_val = v }
+}
+
+/// Twice the median, or `.None` for an empty population.
+pub fn OrderStats.median_twice(o: OrderStats) -> Option<Sum> {
+    if o.n == 0 { return .None }
+    .Some(o.lo_val.plus(o.hi_val) ?? Sum.max_value())
+}
+
+/// The p95 of the population (tests; the duration pass takes its p95 in
+/// DurationStats, metrics/aggregate.blood).
+priv fn order_p95(o: OrderStats) -> Option<Sum> {
+    if o.n == 0 { .None } else { .Some(o.p95_val) }
+}
+
+pub fn OrderStats.max(o: OrderStats) -> Option<Sum> {
+    if o.n == 0 { .None } else { .Some(o.max_val) }
+}

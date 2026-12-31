@@ -52,8 +52,10 @@ pub enum ProjectKey {
     ShuffleWriteMetrics
     ShuffleBytesWritten
     OutputMetrics
-    /// One of the 27 further counters (CNT-01): decoded and validated, not stored.
+    /// One of the 27 further counters (CNT-01, CNT-02): decoded, validated and kept.
     Counter
+    /// `Task Info.Getting Result Time` on a task end (slice 003, research R26).
+    GettingResultTime
     /// One of the eleven allowlisted settings, by its index in SETTING_KEYS.
     Setting { i: u8 }
 }
@@ -90,6 +92,37 @@ pub const M_MEMORY: u64 = 7
 pub const M_PEAK: u64 = 8
 pub const N_COUNTERS: u64 = 9
 
+// The 27 further counters of Projection.extra_values, in data-model.md
+// Counters order (slice 003, spec CNT-02).
+pub const N_COUNTERS_EXTRA: u64 = 27
+pub const C_EXECUTOR_DESERIALIZE_MS: u64 = 0
+pub const C_EXECUTOR_DESERIALIZE_CPU_NS: u64 = 1
+pub const C_EXECUTOR_CPU_NS: u64 = 2
+pub const C_RESULT_SIZE_BYTES: u64 = 3
+pub const C_RESULT_SERIALIZATION_MS: u64 = 4
+pub const C_MAX_TASK_PEAK_ON_HEAP_EXECUTION_BYTES: u64 = 5
+pub const C_MAX_TASK_PEAK_OFF_HEAP_EXECUTION_BYTES: u64 = 6
+pub const C_SHUFFLE_REMOTE_BLOCKS_FETCHED: u64 = 7
+pub const C_SHUFFLE_LOCAL_BLOCKS_FETCHED: u64 = 8
+pub const C_SHUFFLE_FETCH_WAIT_MS: u64 = 9
+pub const C_SHUFFLE_REMOTE_BYTES_READ_TO_DISK: u64 = 10
+pub const C_SHUFFLE_RECORDS_READ: u64 = 11
+pub const C_SHUFFLE_REMOTE_REQUESTS_MS: u64 = 12
+pub const C_PUSH_CORRUPT_MERGED_BLOCK_CHUNKS: u64 = 13
+pub const C_PUSH_MERGED_FETCH_FALLBACK_COUNT: u64 = 14
+pub const C_PUSH_MERGED_REMOTE_BLOCKS_FETCHED: u64 = 15
+pub const C_PUSH_MERGED_LOCAL_BLOCKS_FETCHED: u64 = 16
+pub const C_PUSH_MERGED_REMOTE_CHUNKS_FETCHED: u64 = 17
+pub const C_PUSH_MERGED_LOCAL_CHUNKS_FETCHED: u64 = 18
+pub const C_PUSH_MERGED_REMOTE_BYTES_READ: u64 = 19
+pub const C_PUSH_MERGED_LOCAL_BYTES_READ: u64 = 20
+pub const C_PUSH_MERGED_REMOTE_REQUESTS_MS: u64 = 21
+pub const C_SHUFFLE_WRITE_TIME_NS: u64 = 22
+pub const C_SHUFFLE_RECORDS_WRITTEN: u64 = 23
+pub const C_INPUT_RECORDS_READ: u64 = 24
+pub const C_OUTPUT_BYTES_WRITTEN: u64 = 25
+pub const C_OUTPUT_RECORDS_WRITTEN: u64 = 26
+
 /// The projected record: a flat value. Strings (identity, version, settings)
 /// stay in the Projector's own bounded buffers.
 @derive(Copy, Eq, std.Show)
@@ -120,11 +153,21 @@ pub struct Projection {
     pub metrics_present: bool = false
     pub metric_mask: u64 = 0
     pub metric_values: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    /// `Task Info.Getting Result Time`, task ends only.
+    pub getting_result: Option<u64> = .None
+    /// The further counters present: bit i is Counters index i.
+    pub extra_mask: u64 = 0
+    pub extra_values: [u64; 27] = [0; 27]
 }
 
 priv fn Projection.put_metric(mut p: Projection, slot: u64, v: u64) {
     p.metric_values[slot] = v
     p.metric_mask |= 1 << slot
+}
+
+priv fn Projection.put_extra(mut p: Projection, i: u64, v: u64) {
+    p.extra_values[i] = v
+    p.extra_mask |= 1 << i
 }
 
 /// Reusable buffers for one reader. Every buffer is reserved once, at its
@@ -190,7 +233,7 @@ const T_END_REASON: u64 = 15
 const T_METRICS: u64 = 16
 
 const STAGE_NAMES: [str; 5] = ["Stage ID", "Stage Attempt ID", "Submission Time", "Completion Time", "Failure Reason"]
-const TASK_NAMES: [str; 6] = ["Task ID", "Index", "Attempt", "Launch Time", "Finish Time", "Speculative"]
+const TASK_NAMES: [str; 7] = ["Task ID", "Index", "Attempt", "Launch Time", "Finish Time", "Speculative", "Getting Result Time"]
 
 const METRIC_NAMES: [str; 16] = [
     "Executor Run Time", "JVM GC Time", "Peak Execution Memory", "Memory Bytes Spilled",
@@ -218,6 +261,29 @@ const WRITE_SLOTS: [u64; 1] = [M_WRITE]
 const WRITE_KEYS: [ProjectKey; 1] = [ProjectKey.ShuffleBytesWritten]
 const NO_SLOTS: [u64; 0] = []
 const NO_KEYS: [ProjectKey; 0] = []
+
+// Further-counter indexes for each parent's names (NO_KEY: not a further counter).
+const METRIC_EXTRAS: [u64; 16] = [
+    NO_KEY, NO_KEY, NO_KEY, NO_KEY, NO_KEY, NO_KEY, NO_KEY, NO_KEY, NO_KEY,
+    C_EXECUTOR_DESERIALIZE_MS, C_EXECUTOR_DESERIALIZE_CPU_NS, C_EXECUTOR_CPU_NS,
+    C_MAX_TASK_PEAK_ON_HEAP_EXECUTION_BYTES, C_MAX_TASK_PEAK_OFF_HEAP_EXECUTION_BYTES,
+    C_RESULT_SIZE_BYTES, C_RESULT_SERIALIZATION_MS,
+]
+const SHUFFLE_READ_EXTRAS: [u64; 9] = [
+    NO_KEY, NO_KEY, NO_KEY, C_SHUFFLE_REMOTE_BLOCKS_FETCHED, C_SHUFFLE_LOCAL_BLOCKS_FETCHED,
+    C_SHUFFLE_FETCH_WAIT_MS, C_SHUFFLE_REMOTE_BYTES_READ_TO_DISK, C_SHUFFLE_RECORDS_READ,
+    C_SHUFFLE_REMOTE_REQUESTS_MS,
+]
+const PUSH_EXTRAS: [u64; 9] = [
+    C_PUSH_CORRUPT_MERGED_BLOCK_CHUNKS, C_PUSH_MERGED_FETCH_FALLBACK_COUNT,
+    C_PUSH_MERGED_REMOTE_BLOCKS_FETCHED, C_PUSH_MERGED_LOCAL_BLOCKS_FETCHED,
+    C_PUSH_MERGED_REMOTE_CHUNKS_FETCHED, C_PUSH_MERGED_LOCAL_CHUNKS_FETCHED,
+    C_PUSH_MERGED_REMOTE_BYTES_READ, C_PUSH_MERGED_LOCAL_BYTES_READ,
+    C_PUSH_MERGED_REMOTE_REQUESTS_MS,
+]
+const SHUFFLE_WRITE_EXTRAS: [u64; 3] = [NO_KEY, C_SHUFFLE_WRITE_TIME_NS, C_SHUFFLE_RECORDS_WRITTEN]
+const INPUT_EXTRAS: [u64; 2] = [NO_KEY, C_INPUT_RECORDS_READ]
+const OUTPUT_EXTRAS: [u64; 2] = [C_OUTPUT_BYTES_WRITTEN, C_OUTPUT_RECORDS_WRITTEN]
 
 priv fn key_index(raw: [u8], names: [str]) -> u64 {
     for i in 0..names.len() {
@@ -379,9 +445,13 @@ priv fn task_info(mut p: std.json.Pull, mut out: Projection) fails { std.json.Ba
                 mark(mut seen, k, .FinishTime)?
                 out.finish = .Some(read_u64(mut p, .FinishTime)?)
             },
-            _ => {
+            5 => {
                 mark(mut seen, k, .Speculative)?
                 out.speculative = .Some(read_bool(mut p, .Speculative)?)
+            },
+            _ => {
+                mark(mut seen, k, .GettingResultTime)?
+                out.getting_result = .Some(read_u64(mut p, .GettingResultTime)?)
             },
         }
     }
@@ -389,8 +459,9 @@ priv fn task_info(mut p: std.json.Pull, mut out: Projection) fails { std.json.Ba
 }
 
 /// The counters of one simple parent object: each approved name is validated,
-/// and slot `slots[i]` (or none, for a further counter) keeps its value.
-priv fn counters(mut p: std.json.Pull, names: [str], slots: [u64], keys: [ProjectKey], mut out: Projection) fails { std.json.Bad, ProjectError } {
+/// and slot `slots[i]` keeps a reported counter's value, or further-counter
+/// index `extras[i]` a further counter's.
+priv fn counters(mut p: std.json.Pull, names: [str], slots: [u64], keys: [ProjectKey], extras: [u64], mut out: Projection) fails { std.json.Bad, ProjectError } {
     let seen: u64 = 0
     while p.next_field_key()? is .Some(raw) {
         let k = key_index(raw, names)
@@ -401,7 +472,7 @@ priv fn counters(mut p: std.json.Pull, names: [str], slots: [u64], keys: [Projec
         let key = if k < keys.len() { keys[k] } else { ProjectKey.Counter }
         mark(mut seen, k, key)?
         let v = read_u64(mut p, key)?
-        if k < slots.len() { out.put_metric(slots[k], v) }
+        if k < slots.len() { out.put_metric(slots[k], v) } else if extras[k] != NO_KEY { out.put_extra(extras[k], v) }
     }
 }
 
@@ -422,11 +493,11 @@ priv fn shuffle_read(mut p: std.json.Pull, mut out: Projection) fails { std.json
         } else if k == 2 {
             mark(mut seen, k, .PushBasedShuffle)?
             if enter_parent(mut p)? {
-                counters(mut p, PUSH_NAMES, NO_SLOTS, NO_KEYS, mut out)?
+                counters(mut p, PUSH_NAMES, NO_SLOTS, NO_KEYS, PUSH_EXTRAS, mut out)?
             }
         } else {
             mark(mut seen, k, .Counter)?
-            let _ = read_u64(mut p, .Counter)?
+            out.put_extra(SHUFFLE_READ_EXTRAS[k], read_u64(mut p, .Counter)?)
         }
     }
 }
@@ -463,7 +534,7 @@ priv fn task_metrics(mut p: std.json.Pull, mut out: Projection) fails { std.json
             5 => {
                 mark(mut seen, k, .InputMetrics)?
                 if enter_parent(mut p)? {
-                    counters(mut p, INPUT_NAMES, INPUT_SLOTS, INPUT_KEYS, mut out)?
+                    counters(mut p, INPUT_NAMES, INPUT_SLOTS, INPUT_KEYS, INPUT_EXTRAS, mut out)?
                 }
             },
             6 => {
@@ -473,18 +544,18 @@ priv fn task_metrics(mut p: std.json.Pull, mut out: Projection) fails { std.json
             7 => {
                 mark(mut seen, k, .ShuffleWriteMetrics)?
                 if enter_parent(mut p)? {
-                    counters(mut p, SHUFFLE_WRITE_NAMES, WRITE_SLOTS, WRITE_KEYS, mut out)?
+                    counters(mut p, SHUFFLE_WRITE_NAMES, WRITE_SLOTS, WRITE_KEYS, SHUFFLE_WRITE_EXTRAS, mut out)?
                 }
             },
             8 => {
                 mark(mut seen, k, .OutputMetrics)?
                 if enter_parent(mut p)? {
-                    counters(mut p, OUTPUT_NAMES, NO_SLOTS, NO_KEYS, mut out)?
+                    counters(mut p, OUTPUT_NAMES, NO_SLOTS, NO_KEYS, OUTPUT_EXTRAS, mut out)?
                 }
             },
             _ => {
                 mark(mut seen, k, .Counter)?
-                let _ = read_u64(mut p, .Counter)?
+                out.put_extra(METRIC_EXTRAS[k], read_u64(mut p, .Counter)?)
             },
         }
     }

@@ -139,3 +139,173 @@ test "a stage completion before its submission leaves the duration null with CON
         assert a.status == Status.Partial
     }
 }
+
+// Slice 003 (tasks.md T028; WT-01 to WT-04, TT-01 to TT-03, CNT-02, FR-05,
+// LIM-04). Every expected value is hand computed from the lines written here.
+
+priv fn replayed(lines: [str]) -> (Analysis, Tally) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { std.sys.IoError, NotFound } {
+    let got = replay(lines, Limits { spill_buffer_records: 4, ..Limits.brief() })?
+    let .Some(a) = got.analysis else { fail NotFound {} }
+    (a, got.tally)
+}
+
+test "the wall-time split clips to the application and counts overlaps once" {
+    provide { std.sys.Host } {
+        // Application [1000, 8000]; job [1000, 5000]; stage [1500, 4000];
+        // tasks [500, 2000] (clipped to [1000, 2000]), [1800, 2500] and
+        // [6000, 7000], outside every job. Stage union 2500, outside 4500;
+        // |T| = 1500 + 1000 = 2500, idle 4500; |J u T| = 4000 + 1000 = 5000,
+        // so 2500 in a job with no task and 2000 with no job.
+        let lines = [app_start_line(1000), job_start_line(1, 1000),
+            stage_line("Submitted", 1, .Some(0), ",\"Submission Time\":1500"),
+            timed_end(1, 0, 500, 2000), timed_end(2, 1, 1800, 2500), timed_end(3, 2, 6000, 7000),
+            stage_line("Completed", 1, .Some(0), ",\"Submission Time\":1500,\"Completion Time\":4000"),
+            job_end_line(1, "JobSucceeded"), app_end_line(8000)]
+        let (a, _) = replayed(lines)?
+        let w = a.wall_time
+        assert w.stage_covered == .Some(2500) && w.outside_stages == .Some(4500)
+        assert w.busy == .Some(2500) && w.idle == .Some(4500)
+        assert w.job_without_task == .Some(2500) && w.no_job == .Some(2000)
+        assert w.untimed_stage_attempts == 0 && w.untimed_task_attempts == 0 && w.untimed_jobs == 0
+    }
+}
+
+test "untimed intervals are counted and left out, and a null runtime nulls the split" {
+    provide { std.sys.Host } {
+        // A stage completed without any submission time, a failed task whose
+        // Finish Time is 0, and a job end without Completion Time.
+        let job_end = "{\"Event\":\"SparkListenerJobEnd\",\"Job ID\":2,\"Job Result\":{\"Result\":\"JobSucceeded\"}}"
+        let failed = te(5, ",\"Index\":0", "ExceptionFailure", ",\"Launch Time\":10", ",\"Finish Time\":0", "", "")
+        let lines = [app_start_line(0), stage_line("Completed", 1, .Some(0), ",\"Completion Time\":50"), failed.clone(), job_end, app_end_line(100)]
+        let (a, _) = replayed(lines)?
+        let w = a.wall_time
+        assert w.untimed_stage_attempts == 1 && w.untimed_task_attempts == 1 && w.untimed_jobs == 1
+        assert w.stage_covered == .Some(0) && w.busy == .Some(0) && w.no_job == .Some(100)
+        let (b, _) = replayed([app_start_line(0), stage_line("Completed", 1, .Some(0), ",\"Completion Time\":50"), failed])?
+        assert b.wall_time.stage_covered.is_none() && b.wall_time.idle.is_none() && b.wall_time.no_job.is_none()
+        assert b.wall_time.untimed_stage_attempts == 1 && b.wall_time.untimed_task_attempts == 1
+    }
+}
+
+priv fn tt_metrics(run: u64, gc: u64, cpu: u64, fetch: u64, write: u64) -> str {
+    ",\"Task Metrics\":{\"Executor Run Time\":$run,\"JVM GC Time\":$gc,\"Executor Deserialize Time\":100,\"Result Serialization Time\":50,\"Executor CPU Time\":$cpu,\"Shuffle Read Metrics\":{\"Fetch Wait Time\":$fetch,\"Local Bytes Read\":0,\"Remote Bytes Read\":0},\"Shuffle Write Metrics\":{\"Shuffle Write Time\":$write}}"
+}
+
+test "task time is summed at both scopes, and counters keep their null rule" {
+    provide { std.sys.Host } {
+        // Delays: 1000 - 600 - 100 - 50 = 250; with Getting Result Time 900,
+        // 1000 - 400 - 100 - 50 - (1000 - 900) = 350. Run 1000, GC 100 (0.10),
+        // fetch 40 (0.04), write 20 ms (0.02), CPU 400 ms (0.40), delay 600.
+        let one = te(1, ",\"Index\":0", "Success", ",\"Launch Time\":0", ",\"Finish Time\":1000", ",\"Getting Result Time\":0", tt_metrics(600, 60, 300_000_000, 30, 12_000_000))
+        let two = te(2, ",\"Index\":1", "Success", ",\"Launch Time\":0", ",\"Finish Time\":1000", ",\"Getting Result Time\":900", tt_metrics(400, 40, 100_000_000, 10, 8_000_000))
+        let (a, _) = analysed([one.clone(), two.clone()])?
+        for t in [a.task_time, a.stages[0].extra.task_time] {
+            assert t.gc_ratio()? == .Some("0.10")
+            assert t.fetch_wait_ratio()? == .Some("0.04")
+            assert t.shuffle_write_ratio()? == .Some("0.02")
+            assert t.cpu_ratio()? == .Some("0.40")
+            assert t.scheduler_delay() == .Some(Sum.of(600))
+        }
+        assert a.counters.value(C_EXECUTOR_DESERIALIZE_MS) == .Some(Sum.of(200))
+        assert a.counters.value(C_EXECUTOR_CPU_NS) == .Some(Sum.of(400_000_000))
+        assert a.counters.value(C_SHUFFLE_FETCH_WAIT_MS) == .Some(Sum.of(40))
+        assert a.counters.samples[C_SHUFFLE_FETCH_WAIT_MS] == 2
+        // Absent on both measured attempts: null with 0 samples.
+        assert a.counters.value(C_EXECUTOR_DESERIALIZE_CPU_NS).is_none()
+        assert a.counters.samples[C_EXECUTOR_DESERIALIZE_CPU_NS] == 0
+        // A third measured attempt without Executor CPU Time nulls that counter
+        // and the CPU ratio; an unmeasured attempt changes nothing.
+        let three = te(3, ",\"Index\":2", "Success", ",\"Launch Time\":0", ",\"Finish Time\":1000", ",\"Getting Result Time\":0", ",\"Task Metrics\":{\"Executor Run Time\":1}")
+        let four = te(4, ",\"Index\":3", "Success", ",\"Launch Time\":0", ",\"Finish Time\":1000", "", "")
+        let (b, _) = analysed([one, two, three, four])?
+        assert b.counters.value(C_EXECUTOR_CPU_NS).is_none()
+        assert b.counters.samples[C_EXECUTOR_CPU_NS] == 2
+        assert b.task_time.cpu_ratio()?.is_none()
+        assert b.counters.measured == 3
+    }
+}
+
+test "failed and killed attempt costs are summed separately" {
+    provide { std.sys.Host } {
+        // Failed: [0, 300] with run 200, and an untimed one with run 50:
+        // duration null, run 250. Killed: [10, 110] unmeasured: duration 100,
+        // run null.
+        let f1 = te(1, ",\"Index\":0", "ExceptionFailure", ",\"Launch Time\":0", ",\"Finish Time\":300", "", ",\"Task Metrics\":{\"Executor Run Time\":200}")
+        let f2 = te(2, ",\"Index\":0", "ExceptionFailure", ",\"Launch Time\":0", ",\"Finish Time\":0", "", ",\"Task Metrics\":{\"Executor Run Time\":50}")
+        let k = te(3, ",\"Index\":0", "TaskKilled", ",\"Launch Time\":10", ",\"Finish Time\":110", "", "")
+        let (a, _) = analysed([f1, f2, k, timed_end(4, 0, 0, 50)])?
+        let x = a.stages[0].extra
+        assert x.failed_cost.count == 2
+        assert x.failed_cost.duration_total().is_none()
+        assert x.failed_cost.run_total() == .Some(Sum.of(250))
+        assert x.killed_cost.count == 1
+        assert x.killed_cost.duration_total() == .Some(Sum.of(100))
+        assert x.killed_cost.run_total().is_none()
+        let f = a.findings[0]
+        assert f.code == Code.FailedAttempts
+        assert f.evidence is .FailedAttempts { killed_count: 1, failed_duration: .None, .. }
+    }
+}
+
+test "a killed speculative attempt counts in counters, task time and busy time, never in a winner statistic" {
+    provide { std.sys.Host } {
+        // Winner [0, 100]; the killed speculative copy [0, 500] is measured.
+        let killed = te(2, ",\"Index\":0", "TaskKilled", ",\"Launch Time\":0", ",\"Finish Time\":500", ",\"Speculative\":true", ",\"Task Metrics\":{\"Executor Run Time\":7,\"Executor CPU Time\":3}")
+        let (a, _) = analysed([timed_end(1, 0, 0, 100), killed])?
+        assert a.stages[0].duration_samples == 1
+        assert a.stages[0].max == .Some(100)
+        assert a.stages[0].extra.p95 == .Some(100)
+        assert a.wall_time.busy == .Some(500)
+        assert a.counters.measured == 2
+        assert a.counters.samples[C_EXECUTOR_CPU_NS] == 1
+        assert a.stages[0].extra.task_time.measured == 2
+    }
+}
+
+priv fn spill(task: u64, reason: str, disk: u64, memory: u64) -> str {
+    te(task, ",\"Index\":$task", reason, ",\"Launch Time\":0", ",\"Finish Time\":10", "", ",\"Task Metrics\":{\"Disk Bytes Spilled\":$disk,\"Memory Bytes Spilled\":$memory}")
+}
+
+test "spill populations take every measured attempt, zeros included" {
+    provide { std.sys.Host } {
+        // Disk 0, 0, 0, 100, 101, 4096 (one failed): median (0 + 100) / 2 = 50,
+        // max 4096. Memory 0, 0, 0, 0, 1, 0: median 0, max 1.
+        let (a, _) = analysed([spill(1, "Success", 0, 0), spill(2, "Success", 0, 0), spill(3, "Success", 0, 0),
+            spill(4, "Success", 100, 0), spill(5, "ExceptionFailure", 101, 1), spill(6, "Success", 4096, 0)])?
+        let x = a.stages[0].extra
+        assert x.disk_max == .Some(Sum.of(4096))
+        assert x.disk_median_twice == .Some(Sum.of(100))
+        assert x.memory_max == .Some(Sum.of(1))
+        assert x.memory_median_twice == .Some(Sum.zero())
+        assert a.findings[0].evidence is .DiskSpill { measured_attempts: 6, .. }
+        // Without any spill the populations are all zeros.
+        let (b, _) = analysed([spill(1, "Success", 0, 0), spill(2, "Success", 0, 0)])?
+        assert b.stages[0].extra.disk_max == .Some(Sum.zero())
+        assert b.stages[0].extra.memory_median_twice == .Some(Sum.zero())
+    }
+}
+
+test "a repeat differing only in a further counter is a conflict and the first values are kept" {
+    provide { std.sys.Host } {
+        let first = te(1, ",\"Index\":0", "Success", ",\"Launch Time\":0", ",\"Finish Time\":10", "", ",\"Task Metrics\":{\"Executor CPU Time\":5}")
+        let other = te(1, ",\"Index\":0", "Success", ",\"Launch Time\":0", ",\"Finish Time\":10", "", ",\"Task Metrics\":{\"Executor CPU Time\":6}")
+        let (a, t) = analysed([first.clone(), other, first.clone()])?
+        assert tally_count(t, .ConflictingEvent) == 1
+        assert tally_count(t, .DuplicateEvent) == 1
+        assert a.counters.value(C_EXECUTOR_CPU_NS) == .Some(Sum.of(5))
+        let grt = te(1, ",\"Index\":0", "Success", ",\"Launch Time\":0", ",\"Finish Time\":10", ",\"Getting Result Time\":3", ",\"Task Metrics\":{\"Executor CPU Time\":5}")
+        let (_, t2) = analysed([first.clone(), grt])?
+        assert tally_count(t2, .ConflictingEvent) == 1
+    }
+}
+
+test "u64 maxima through the new aggregates are exact" {
+    provide { std.sys.Host } {
+        let big = ",\"Task Metrics\":{\"Executor CPU Time\":18446744073709551615,\"Executor Run Time\":18446744073709551615,\"Peak On Heap Execution Memory\":18446744073709551615}"
+        let (a, _) = analysed([te(1, ",\"Index\":0", "Success", ",\"Launch Time\":0", ",\"Finish Time\":10", "", big),
+            te(2, ",\"Index\":1", "Success", ",\"Launch Time\":0", ",\"Finish Time\":10", "", big)])?
+        assert (a.counters.value(C_EXECUTOR_CPU_NS) ?? Sum.zero()).to_dec() == "36893488147419103230"
+        assert a.counters.value(C_MAX_TASK_PEAK_ON_HEAP_EXECUTION_BYTES) == .Some(Sum.of(std.u64.MAX))
+        assert a.task_time.cpu_ratio()? == .Some("0.00")
+    }
+}

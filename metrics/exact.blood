@@ -158,3 +158,49 @@ pub fn half_ms(twice: Sum) -> str {
     if rem == 1 { s.push(".5") }
     s
 }
+
+// Slice 003 (research R23; data-model.md Delta, TaskTime): signed values, signed
+// percentages and nanosecond ratios, all exact and checked.
+
+/// A signed exact value: a sign and a U128 magnitude (data-model.md `Signed`).
+/// Zero is never negative.
+@derive(Copy, Eq)
+pub struct Signed {
+    priv negative: bool
+    priv mag: Sum
+}
+
+/// `after - before`, computed by comparing first, so it cannot overflow.
+pub fn Signed.diff(after: Sum, before: Sum) -> Signed {
+    if after.lt(before) {
+        Signed { negative: true, mag: before.minus(after) ?? Sum.zero() }
+    } else {
+        Signed { negative: false, mag: after.minus(before) ?? Sum.zero() }
+    }
+}
+
+pub fn Signed.is_negative(s: Signed) -> bool { s.negative }
+
+pub fn Signed.is_zero(s: Signed) -> bool { !s.mag.is_positive() }
+
+pub fn Signed.magnitude(s: Signed) -> Sum { s.mag }
+
+/// Exact base-10 text with a leading `-` when negative and no sign otherwise.
+pub fn Signed.to_dec(s: Signed) -> str {
+    let t = ""
+    if s.negative { t.push("-") }
+    t.push(s.mag.to_dec())
+    t
+}
+
+/// `100 × diff / before` to two places, rounded half away from zero, with a
+/// `-` only when the rounded value is not zero (spec CMP-03).
+pub fn signed_percent(diff: Signed, before: Sum) -> str fails { std.DivByZero, ArithOverflow } {
+    ratio_2dp(diff.mag.times(100)?, before, diff.negative)?
+}
+
+/// `ns / (10^6 × ms)` to two places: a nanosecond sum over a millisecond sum
+/// (spec TT-01). Every intermediate stays below 2^128 at the ceilings.
+pub fn ns_ratio_2dp(ns: Sum, ms: Sum) -> str fails { std.DivByZero, ArithOverflow } {
+    ratio_2dp(ns, ms.times(1_000_000)?, false)?
+}

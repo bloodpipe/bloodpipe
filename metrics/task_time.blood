@@ -1,0 +1,112 @@
+namespace bloodpipe
+
+// Task time (spec TT-01 to TT-03; data-model.md TaskTimeAggregate, TaskTime;
+// research R23). Four separate ratios over executor run time, never scaled to
+// a whole, and the summed scheduler delay by Spark's formula
+// (`AppStatusUtils.schedulerDelay` at tag v4.1.0), with no clock read: an
+// attempt with zero duration contributes 0. Only measured attempts (those with
+// `Task Metrics`) take part; a ratio is null unless every measured attempt in
+// scope carried both its counters and at least one did.
+
+/// One measured attempt's inputs to task time.
+@derive(Copy, Eq, std.Show)
+pub struct TaskTimeInput {
+    /// A launch, a non-zero finish no earlier than the launch (001a "Timed").
+    pub timed: bool = false
+    pub launch: u64 = 0
+    pub finish: u64 = 0
+    pub run: Option<u64> = .None
+    pub gc: Option<u64> = .None
+    pub fetch_wait: Option<u64> = .None
+    pub write_ns: Option<u64> = .None
+    pub cpu_ns: Option<u64> = .None
+    pub deser: Option<u64> = .None
+    pub ser: Option<u64> = .None
+    pub getting_result: Option<u64> = .None
+}
+
+/// Spark's scheduler delay for one attempt, or `.None` when it is untimed or
+/// lacks an input (data-model.md TaskTimeAggregate.scheduler_delay_total).
+pub fn scheduler_delay_of(t: TaskTimeInput) -> Option<Sum> fails { ArithOverflow } {
+    if !t.timed { return .None }
+    let .Some(run) = t.run else { return .None }
+    let .Some(deser) = t.deser else { return .None }
+    let .Some(ser) = t.ser else { return .None }
+    let .Some(grt) = t.getting_result else { return .None }
+    let d = t.finish - t.launch
+    if d == 0 { return .Some(Sum.zero()) }
+    // delay = max(0, d - run - deser - ser - g), g = finish - grt when grt > 0.
+    let plus = Sum.of(d)
+    let minus = Sum.of(run).plus(Sum.of(deser))?.plus(Sum.of(ser))?
+    if grt > 0 {
+        if grt > t.finish { plus = plus.plus(Sum.of(grt - t.finish))? } else { minus = minus.plus(Sum.of(t.finish - grt))? }
+    }
+    if plus.lt(minus) { .Some(Sum.zero()) } else { .Some(plus.minus(minus)?) }
+}
+
+/// One scope's task-time totals, each with its sample count.
+@derive(Copy, Eq)
+pub struct TaskTimeAgg {
+    pub measured: u64 = 0
+    pub run: Sum = Sum.zero()
+    pub run_n: u64 = 0
+    pub gc: Sum = Sum.zero()
+    pub gc_n: u64 = 0
+    pub fetch_wait: Sum = Sum.zero()
+    pub fetch_wait_n: u64 = 0
+    pub write_ns: Sum = Sum.zero()
+    pub write_ns_n: u64 = 0
+    pub cpu_ns: Sum = Sum.zero()
+    pub cpu_ns_n: u64 = 0
+    pub delay: Sum = Sum.zero()
+    pub delay_n: u64 = 0
+}
+
+priv fn add_opt(mut total: Sum, mut n: u64, v: Option<u64>) fails { ArithOverflow } {
+    if v is .Some(x) {
+        total.add(x)?
+        n += 1
+    }
+}
+
+/// Accounts one measured attempt.
+pub fn TaskTimeAgg.add(mut a: TaskTimeAgg, t: TaskTimeInput) fails { ArithOverflow } {
+    a.measured += 1
+    add_opt(mut a.run, mut a.run_n, t.run)?
+    add_opt(mut a.gc, mut a.gc_n, t.gc)?
+    add_opt(mut a.fetch_wait, mut a.fetch_wait_n, t.fetch_wait)?
+    add_opt(mut a.write_ns, mut a.write_ns_n, t.write_ns)?
+    add_opt(mut a.cpu_ns, mut a.cpu_ns_n, t.cpu_ns)?
+    if scheduler_delay_of(t)? is .Some(d) {
+        a.delay = a.delay.plus(d)?
+        a.delay_n += 1
+    }
+}
+
+priv fn TaskTimeAgg.complete(a: TaskTimeAgg, n: u64) -> bool { n == a.measured && n > 0 }
+
+/// The denominator, when complete and above 0.
+priv fn TaskTimeAgg.denominator(a: TaskTimeAgg) -> Option<Sum> {
+    if a.complete(a.run_n) && a.run.is_positive() { .Some(a.run) } else { .None }
+}
+
+priv fn TaskTimeAgg.ratio(a: TaskTimeAgg, num: Sum, n: u64, ns: bool) -> Option<str> fails { ArithOverflow } {
+    let .Some(den) = a.denominator() else { return .None }
+    if !a.complete(n) { return .None }
+    let r: Option<str> = try { if ns { ns_ratio_2dp(num, den)? } else { ratio_2dp(num, den, false)? } }
+    let .Some(s) = r else { fail ArithOverflow {} }
+    .Some(s)
+}
+
+pub fn TaskTimeAgg.gc_ratio(a: TaskTimeAgg) -> Option<str> fails { ArithOverflow } { a.ratio(a.gc, a.gc_n, false)? }
+
+pub fn TaskTimeAgg.fetch_wait_ratio(a: TaskTimeAgg) -> Option<str> fails { ArithOverflow } { a.ratio(a.fetch_wait, a.fetch_wait_n, false)? }
+
+pub fn TaskTimeAgg.shuffle_write_ratio(a: TaskTimeAgg) -> Option<str> fails { ArithOverflow } { a.ratio(a.write_ns, a.write_ns_n, true)? }
+
+pub fn TaskTimeAgg.cpu_ratio(a: TaskTimeAgg) -> Option<str> fails { ArithOverflow } { a.ratio(a.cpu_ns, a.cpu_ns_n, true)? }
+
+/// TaskTime.scheduler_delay_ms: the sum when every measured attempt had its inputs.
+pub fn TaskTimeAgg.scheduler_delay(a: TaskTimeAgg) -> Option<Sum> {
+    if a.complete(a.delay_n) { .Some(a.delay) } else { .None }
+}

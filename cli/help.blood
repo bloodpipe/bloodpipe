@@ -26,7 +26,7 @@ pub fn analyse_help() -> str {
     let s = "Usage: $ANALYSE_SYNOPSIS\n\n"
     s.push("Reports where one Spark application attempt spent its time, from its event log.\n\n")
     s.push("Options:\n")
-    s.push("  --json            Write one compact JSON document (schema 1.0) instead of text.\n")
+    s.push("  --json            Write one compact JSON document (schema 1.1) instead of text.\n")
     s.push("  --top N           Return the N longest stage attempts, 1 to 100 (default 5).\n")
     s.push("  --summary         Write the short summary view; not with --top or --fields.\n")
     s.push("  --fields NAMES    Write only these top-level result keys, comma-separated; needs --json.\n")
@@ -38,4 +38,12 @@ pub fn analyse_help() -> str {
     s.push(EXIT_SUMMARY)
     s.push(analyse_fields_help())
     s
+}
+
+pub const DIFF_SYNOPSIS: str = "bloodpipe diff [--json] [--summary | --fields NAME[,NAME...]] [--strict] [--] BASELINE CANDIDATE"
+
+/// The `diff --help` text (contracts/cli.md "Help text"); the field rows
+/// follow in slice 003's phase 5 (T060).
+pub fn diff_help() -> str {
+    "Usage: $DIFF_SYNOPSIS\n"
 }

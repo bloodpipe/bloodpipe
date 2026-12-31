@@ -9,7 +9,12 @@
     "Task 20 (stage 9 attempt 0, index 0, 110000 to 111000, run time 1000, other counters 0) starts and ends at lines 22 and 23; coverage.records 24.",
     "Application: success 9; executor_run_ms 15000 + 1000 = 16000; shuffle_read_bytes 800 + 0 = 800; disk 4096; samples 9.",
     "Stage 7 is unchanged (DISK_SPILL measured_attempts 8 at stage scope). Stage 9 is untimed, so it ranks after stage 7: unresolved, success 1, executor 1000, samples 1, median and max 1000.",
-    "--strict gives UNRESOLVED_STAGE."
+    "--strict gives UNRESOLVED_STAGE.",
+    "Slice 003 wall time: stage 9.0 has no submission or completion, so it is untimed: untimed_stage_attempts 1, and the stage union is B's 9000 (outside 3000).",
+    "Task 20 runs [110000, 111000]; T = [101000, 109000] and [110000, 111000], 8000 + 1000 = 9000 busy, idle 12000 - 9000 = 3000.",
+    "J union T = [101000, 110000] (job 0) joined at 110000 by [110000, 111000] = 10000; job_without_task 10000 - 9000 = 1000; no_job 12000 - 10000 = 2000; 9000 + 1000 + 2000 = 12000.",
+    "Counters: task 20 reads 0 local and 0 remote bytes, so its blocks fetched are 0 and its Remote Bytes Read To Disk 0: totals stay 8, 8 and 80, and every counter has 9 samples.",
+    "Stage 9.0's task_time: GC, fetch wait, shuffle write and CPU 0 over run 1000 give 0.00; scheduler delay 1000 - 1000 = 0. The application's stays 0.00 and 0 over run 16000."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -72,7 +77,14 @@
           "duration_ms": "1000",
           "speculative": false
         }
-      ]
+      ],
+      "task_time": {
+        "gc_ratio": "0.00",
+        "fetch_wait_ratio": "0.00",
+        "shuffle_write_ratio": "0.00",
+        "cpu_ratio": "0.00",
+        "scheduler_delay_ms": "0"
+      }
     },
     "warnings": [
       {
@@ -82,7 +94,76 @@
         "line": null,
         "count": 1
       }
-    ]
+    ],
+    "result.wall_time": {
+      "stage_covered_ms": "9000",
+      "outside_stages_ms": "3000",
+      "busy_ms": "9000",
+      "idle_ms": "3000",
+      "job_without_task_ms": "1000",
+      "no_job_ms": "2000",
+      "untimed_stage_attempts": 1,
+      "untimed_task_attempts": 0,
+      "untimed_jobs": 0
+    },
+    "result.counters": {
+      "executor_deserialize_ms": "0",
+      "executor_deserialize_cpu_ns": "0",
+      "executor_cpu_ns": "0",
+      "result_size_bytes": "0",
+      "result_serialization_ms": "0",
+      "max_task_peak_on_heap_execution_bytes": "0",
+      "max_task_peak_off_heap_execution_bytes": "0",
+      "shuffle_remote_blocks_fetched": "8",
+      "shuffle_local_blocks_fetched": "8",
+      "shuffle_fetch_wait_ms": "0",
+      "shuffle_remote_bytes_read_to_disk": "80",
+      "shuffle_records_read": "0",
+      "shuffle_remote_requests_ms": "0",
+      "push_corrupt_merged_block_chunks": "0",
+      "push_merged_fetch_fallback_count": "0",
+      "push_merged_remote_blocks_fetched": "0",
+      "push_merged_local_blocks_fetched": "0",
+      "push_merged_remote_chunks_fetched": "0",
+      "push_merged_local_chunks_fetched": "0",
+      "push_merged_remote_bytes_read": "0",
+      "push_merged_local_bytes_read": "0",
+      "push_merged_remote_requests_ms": "0",
+      "shuffle_write_time_ns": "0",
+      "shuffle_records_written": "0",
+      "input_records_read": "0",
+      "output_bytes_written": "0",
+      "output_records_written": "0"
+    },
+    "result.counter_samples": {
+      "executor_deserialize_ms": 9,
+      "executor_deserialize_cpu_ns": 9,
+      "executor_cpu_ns": 9,
+      "result_size_bytes": 9,
+      "result_serialization_ms": 9,
+      "max_task_peak_on_heap_execution_bytes": 9,
+      "max_task_peak_off_heap_execution_bytes": 9,
+      "shuffle_remote_blocks_fetched": 9,
+      "shuffle_local_blocks_fetched": 9,
+      "shuffle_fetch_wait_ms": 9,
+      "shuffle_remote_bytes_read_to_disk": 9,
+      "shuffle_records_read": 9,
+      "shuffle_remote_requests_ms": 9,
+      "push_corrupt_merged_block_chunks": 9,
+      "push_merged_fetch_fallback_count": 9,
+      "push_merged_remote_blocks_fetched": 9,
+      "push_merged_local_blocks_fetched": 9,
+      "push_merged_remote_chunks_fetched": 9,
+      "push_merged_local_chunks_fetched": 9,
+      "push_merged_remote_bytes_read": 9,
+      "push_merged_local_bytes_read": 9,
+      "push_merged_remote_requests_ms": 9,
+      "shuffle_write_time_ns": 9,
+      "shuffle_records_written": 9,
+      "input_records_read": 9,
+      "output_bytes_written": 9,
+      "output_records_written": 9
+    }
   },
   "strict": "UNRESOLVED_STAGE"
 }

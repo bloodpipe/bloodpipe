@@ -8,7 +8,8 @@
   "hand_derived": [
     "Task 3's end (line 15) has reason SomethingNew: success 7, other 1. Its metrics still count: totals and samples are B's, DISK_SPILL measured_attempts 8.",
     "Seven winners: median 1000, max 8000, duration_samples 7, so no LONG_TASK_TAIL; slowest_tasks 7, 0, 1, 2, 4.",
-    "--strict gives UNKNOWN_TASK_END_REASON."
+    "--strict gives UNKNOWN_TASK_END_REASON.",
+    "DISK_SPILL evidence: task 3 ends with an unknown reason but is measured, so the spill population is B's (seven 0s and 4096): max 4096, median 0, memory 0, 0, 0. Wall time, task time and counters are B's, because task 3 is timed and measured."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -62,7 +63,12 @@
         "attempt_id": "0",
         "evidence": {
           "disk_spill_bytes": "4096",
-          "measured_attempts": 8
+          "measured_attempts": 8,
+          "memory_spill_bytes": "0",
+          "max_task_disk_spill_bytes": "4096",
+          "median_task_disk_spill_bytes": "0",
+          "max_task_memory_spill_bytes": "0",
+          "median_task_memory_spill_bytes": "0"
         }
       }
     ],

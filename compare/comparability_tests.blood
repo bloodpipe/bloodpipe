@@ -1,0 +1,49 @@
+namespace bloodpipe
+
+// Comparability and reasons (tasks.md T041; spec CMP-05, CMP-06; FR-07).
+
+priv fn inputs(bytes: Option<u64>, version: Option<str>) -> CompareInputs {
+    CompareInputs { input_bytes: bytes.map { move b => Sum.of(b) }, spark_version: version.clone(), family: "spark", settings: Settings.none() }
+}
+
+priv fn names(c: Comparability) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in c.reasons { out.push(r.name()) }
+    out
+}
+
+test "an ordinary diff is unverified with WORKLOAD_UNVERIFIED, and unknowns do not change it" {
+    let c = comparability(inputs(.Some(0), .None), inputs(.Some(0), .None))
+    assert !c.changed
+    assert names(c) == ["VERSION_UNKNOWN", "WORKLOAD_UNVERIFIED"]
+    let u = comparability(inputs(.None, .Some("4.1.4")), inputs(.Some(1), .Some("4.1.4")))
+    assert !u.changed
+    assert names(u) == ["INPUT_UNKNOWN", "WORKLOAD_UNVERIFIED"]
+}
+
+test "each changing reason is raised by its condition and sets comparability to changed" {
+    let v = comparability(inputs(.Some(5), .Some("3.5.10")), inputs(.Some(5), .Some("4.1.4")))
+    assert v.changed && names(v) == ["VERSION_CHANGED", "WORKLOAD_UNVERIFIED"]
+    let i = comparability(inputs(.Some(5), .Some("4.1.4")), inputs(.Some(6), .Some("4.1.4")))
+    assert i.changed && names(i) == ["INPUT_BYTES_CHANGED", "WORKLOAD_UNVERIFIED"]
+    let f = inputs(.Some(5), .Some("4.1.4"))
+    f.family = "emr"
+    let s = comparability(inputs(.Some(5), .Some("4.1.4")), f)
+    assert s.changed && names(s) == ["SOURCE_CHANGED", "WORKLOAD_UNVERIFIED"]
+    let g = inputs(.Some(5), .Some("4.1.4"))
+    g.settings.set(4, std.bytes.of_str("8g").view_of())
+    let h = inputs(.Some(5), .Some("4.1.4"))
+    h.settings.set(4, std.bytes.of_str("4g").view_of())
+    let t = comparability(h, g)
+    assert t.changed && names(t) == ["SETTINGS_CHANGED", "WORKLOAD_UNVERIFIED"]
+    assert t.changes.len() == 1
+}
+
+test "reasons sort in byte order without repeats and never hold PARTIAL_INPUT" {
+    let a = inputs(.None, .None)
+    let b = inputs(.Some(1), .Some("4.1.4"))
+    b.family = "emr"
+    let c = comparability(a, b)
+    assert names(c) == ["INPUT_UNKNOWN", "SOURCE_CHANGED", "VERSION_UNKNOWN", "WORKLOAD_UNVERIFIED"]
+    for r in c.reasons { assert r != Code.PartialInput }
+}

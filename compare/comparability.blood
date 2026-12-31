@@ -1,0 +1,54 @@
+namespace bloodpipe
+
+// Comparability and its reasons (brief section 7; spec CMP-05 to CMP-07;
+// data-model.md Comparability). Comparability starts unverified; a changed
+// input size, Spark version, source family or allowlisted setting marks it
+// changed. PARTIAL_INPUT is a delta reason only, never a comparison reason.
+
+/// What one frozen side contributes to the comparison.
+pub struct CompareInputs {
+    pub input_bytes: Option<Sum>
+    pub spark_version: Option<str>
+    pub family: str
+    pub settings: Settings
+}
+
+pub struct Comparability {
+    pub changed: bool
+    /// Byte order, without repeats.
+    pub reasons: Vec<Code>
+    pub changes: Vec<SettingChange>
+}
+
+pub fn Comparability.name(c: Comparability) -> str { if c.changed { "changed" } else { "unverified" } }
+
+pub fn comparability(a: CompareInputs, b: CompareInputs) -> Comparability {
+    let reasons: Vec<Code> = [Code.WorkloadUnverified]
+    match (a.input_bytes, b.input_bytes) {
+        (.Some(x), .Some(y)) => if x != y { reasons.push(.InputBytesChanged) },
+        _ => reasons.push(.InputUnknown),
+    }
+    match (a.spark_version.clone(), b.spark_version.clone()) {
+        (.Some(x), .Some(y)) => if x != y { reasons.push(.VersionChanged) },
+        _ => reasons.push(.VersionUnknown),
+    }
+    if a.family != b.family { reasons.push(.SourceChanged) }
+    let changes = setting_changes(a.settings, b.settings)
+    if !changes.is_empty() { reasons.push(.SettingsChanged) }
+    reasons.sort_by { x, y => compare_code_names(x, y) }
+    let changed = false
+    for r in reasons {
+        if REGISTRY[r.order()].effect is .ChangingReason { changed = true }
+    }
+    Comparability { changed, reasons, changes }
+}
+
+pub fn compare_code_names(a: Code, b: Code) -> Ordering {
+    let x = a.name()
+    let y = b.name()
+    let n = std.num.min(x.len(), y.len())
+    for i in 0..n {
+        if x.byte(i) != y.byte(i) { return cmp_u64(x.byte(i).to_u64(), y.byte(i).to_u64()) }
+    }
+    cmp_u64(x.len(), y.len())
+}

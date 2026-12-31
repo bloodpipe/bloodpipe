@@ -76,9 +76,9 @@ Research R27 sizes the worst case with every metric delta at `U128` maxima (4,80
 
 Spec CMP-11 gives an error `side` when it is "raised while reading that input". A signal belongs to neither input, so Bloodpipe gives `INTERRUPTED` no side. `INTERRUPTED` writes no stdout document and its stderr line is 001a's, so the reading is not visible in any output (task T066 reading).
 
-### OQ-36: how SO-23's peak resident memory is measured
+### OQ-36: how SO-23's peak memory is measured on macOS
 
-SO-23 compares one `diff` peak with the larger of two `analyse` peaks plus 8 MiB. On a shared macOS CI runner (quickstart run 52923928225) two `analyse` runs on identically shaped inputs peaked 7 MB apart, and the single `diff` reading came out 10.9 MB above the larger one, while CI's own macOS job on the same commit passed. Locally `diff` sits a steady 3 to 4 MiB above `analyse` over four repetitions, with RSS and the macOS peak footprint agreeing. `tests/limits/test_diff_memory.py` therefore takes the median of three runs of each command, prints every sample, and holds the median to SO-23's unchanged bound (task T068 reading).
+SO-23 compares the peak resident memory of `diff` with the larger of two `analyse` peaks plus 8 MiB. On the macOS 15 runners (Darwin 24.6) the maximum resident set of `diff` came out 15 to 20 MB above `analyse` in every sample, while Linux agreed to within 50 KB. The same runs' peak physical footprint (CI run 52927670349 and quickstart run 52927662894) put `diff` at about 60.0 MB against `analyse` at 57.1 to 59.0 MB, within 1 MB: on macOS 15 the resident set also counts 35 to 55 MB of pages the allocator has freed and marked reusable, which the kernel's footprint leaves out. The excess is therefore not memory `diff` holds, and no product change was made. `tests/limits/test_diff_memory.py` takes the median of three runs of each command, compares the footprint on macOS and the maximum resident set on Linux, prints both for every sample, and keeps SO-23's bound unchanged (task T068 reading).
 
 ## Open
 

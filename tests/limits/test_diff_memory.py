@@ -3,13 +3,15 @@
 
 Writes into tests/.out/ two synthetic logs of 100,000 terminal task attempts
 each (one stage attempt per 1,000 tasks, every attempt timed and measured,
-distinct seeds), then measures peak resident memory with /usr/bin/time (-l on
-macOS, -v on Linux) for `analyse --json` on each and `diff --json` on the
-pair, three times each, and takes each command's median: one reading on a
-shared CI runner varied by 7 MB between two same-shaped inputs, so a single
-sample is not a measurement (constitution X). Because the baseline's store is
-released before the candidate is opened, the median `diff` peak must be at
-most the larger median `analyse` peak plus 8 MiB.
+distinct seeds), then measures peak memory with /usr/bin/time (-l on macOS,
+-v on Linux) for `analyse --json` on each and `diff --json` on the pair,
+three times each, and takes each command's median (constitution X). The
+memory compared is the maximum resident set on Linux and the peak physical
+footprint on macOS: on macOS 15 the resident set also counts 35 to 55 MB of
+pages the allocator has freed and marked reusable, which the footprint
+leaves out (oracle OQ-36); both are printed for every sample. Because the
+baseline's store is released before the candidate is opened, the median
+`diff` peak must be at most the larger median `analyse` peak plus 8 MiB.
 Every exit must be 0 and no `bloodpipe-*` directory may remain under the
 test TMPDIR. Every measurement is printed with the host.
 """
@@ -32,6 +34,7 @@ TASKS = 100_000
 PER_STAGE = 1_000
 ALLOWANCE = 8 * 1024 ** 2
 REPEATS = 3
+KIND = "footprint" if platform.system() == "Darwin" else "resident"
 
 
 def write_log(path, seed):
@@ -109,9 +112,10 @@ def measured(args, env):
         peaks.append(peak_rss(proc.stderr))
         prints.append(peak_footprint(proc.stderr))
     print("test_diff_memory: %s samples %s; peak footprint %s" % (args[0], peaks, prints))
-    if None in peaks:
+    chosen = prints if platform.system() == "Darwin" else peaks
+    if None in chosen:
         return proc, None
-    return proc, sorted(peaks)[REPEATS // 2]
+    return proc, sorted(chosen)[REPEATS // 2]
 
 
 def main():
@@ -134,11 +138,11 @@ def main():
         suite.check("analyse %s peak measured" % name, peak is not None, proc.stderr[-300:])
         doc = json.loads(proc.stdout) if proc.returncode == 0 else {}
         suite.equal("analyse %s sees every attempt" % name, (doc.get("result") or {}).get("tasks", {}).get("success"), TASKS)
-        print("test_diff_memory: analyse %s median peak resident %s bytes" % (name, peak))
+        print("test_diff_memory: analyse %s median peak %s %s bytes" % (name, KIND, peak))
         peaks.append(peak or 0)
     proc, peak = measured(["diff", "--json", a, b], env)
     suite.equal("diff exits 0", proc.returncode, 0)
-    print("test_diff_memory: diff median peak resident %s bytes; limit %d bytes" % (peak, max(peaks) + ALLOWANCE))
+    print("test_diff_memory: diff median peak %s %s bytes; limit %d bytes" % (KIND, peak, max(peaks) + ALLOWANCE))
     suite.check("diff median peak at most the larger analyse median peak plus 8 MiB",
                 peak is not None and peak <= max(peaks) + ALLOWANCE, (peak, peaks))
     suite.equal("no scratch directory left", [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])

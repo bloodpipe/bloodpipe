@@ -144,7 +144,10 @@ the tests show graceful exit 6 at each ceiling the feature introduces.
   infinity (§5, §6).
 - Every document carries `schema_version` and `tool_version`. JSON Schema 2020-12 and fixtures
   are published for every command and error variant. A schema major change needs a migration note
-  and a new golden suite; a minor release may only add optional fields (§6).
+  and a new golden suite; a minor release may add optional fields, registry codes, and values or
+  ranges of an existing field that the brief already defines or implies (such as `source.family`'s
+  three families and `source.segments` counting the files consumed), and republishes the schema
+  beside the earlier file (§6).
 - Exit codes follow the §5 table exactly. Syntax is evaluated before I/O, then baseline before
   candidate. A broken pipe is an output failure, never a successful check (§5).
 - Sorting and tie-breaking rules for stages, slow tasks, findings and warnings are fixed (§5, §6).
@@ -281,4 +284,4 @@ measurement and host record.
 - Runtime guidance for agents is in `AGENTS.md`. When it disagrees with the brief, the brief
   wins.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-30
+**Version**: 1.3.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-31

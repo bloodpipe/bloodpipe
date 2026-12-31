@@ -30,7 +30,7 @@ verified it and committed it.
 | U2 | Log availability survey from public vendor docs: how to obtain a Spark event log on Databricks (classic, serverless, SQL), EMR, Dataproc, Glue, Synapse, Fabric and Kubernetes. | K1. | done |
 | S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). (specified; implementing on branch `002-rolling`) | S001. | running |
 | S003 | Slice 003 (M2): findings and comparison (T15 to T18). (done: 68 of 68 tasks, merged in PR #2) | S001. | done |
-| S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | running |
+| S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003, 001b and 001c merged; the History Server comparison (T061) runs last on an idle machine. | running |
 | S007 | Slice 007: capacity (core-time, idle share, peak concurrent cores, tasks per core, tiny tasks). | S004. | todo |
 | S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |
 | S009 | Slice 009: stage matching in `diff` with keyed plan hashes, evidence and confidence. | S003, S008. | todo |
@@ -65,3 +65,4 @@ before slice 001's plan:
 * Schema version: slice 003 merged first and took 1.1 (31 December 2026); slice 002 takes 1.2 (slice 002 research R16). Slice 002 renumbered its schema to `schema/report-1.2.schema.json` when it merged main on 31 December 2026: 1.2 is 1.1 with slice 002's `source` changes (SRC-03).
 * Decision record numbers: slice 002 uses `docs/decisions/0010-codecs.md` (accepted, tasks T015, T016 and T048) and takes the next free number after it for the directory-entry ceiling record (task T073).
 * Slice 002 implement waits for: 001a reading-layer additions N6 to N13 (accepted 31 December 2026, to be implemented first), 001b and 001c accepting `specs/002-rolling-and-compressed/contracts/engine-additions.md`, and 001b merging for its phase 5.
+* Usage messages have one home: slice 003's `USAGE_MESSAGES` table, which 001b's `api` row joins after its merge (31 December 2026). The 001c build moves its `USAGE`/`serve` row there too, rather than keeping a per-command row.

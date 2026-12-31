@@ -5,6 +5,6 @@
     {"sha256": "2d393a23940d59f39a363cc588ff9dd94b1529f4ec1d130593b31c2588cff4ec", "rollover_number": 1},
     {"sha256": "b0dea666701fa977b4d2c7229f08c714057f32bd21fde8b5c8af596d3311393c", "rollover_number": 2}
   ],
-  "approved_by": null,
-  "approved_on": null
+  "approved_by": "coordinator (independent check: rollover numbers, timestamps, SparkContext Id, checksums)",
+  "approved_on": "2026-12-31"
 }

@@ -232,3 +232,200 @@ priv fn flip_byte(path: str, at: u64, mtime: std.time.Timestamp) needs { std.sys
     let ft = std.sys.FileTime.At { value: mtime }
     std.sys.Fs.set_times(path, ft, ft)?
 }
+
+// ---------------------------------------------------------------- slice 002 (task T028; RL-04 to RL-07)
+
+/// One recorded read: every event in order, as text, with the end facts.
+priv struct Trace {
+    events: Vec<str>
+    end: ReadFinish
+}
+
+priv fn event_text(ev: ReadEvent, body: [u8]) -> str {
+    match ev {
+        .SegmentStart { ordinal } => "start $ordinal",
+        .Line(item) => "line ${item.segment}:${item.line} ${std.text.show(item.kind)} ${body.len()}",
+        .SegmentEnd { boundary, last } => "end ${boundary.segment} ${std.text.show(boundary.kind)} last=$last",
+    }
+}
+
+/// Reads `path`, answering `answer` at every segment end.
+priv fn trace(path: str, answer: SegmentAnswer, limits: Limits) -> Trace needs { std.sys.Fs, std.sys.Signals } fails { OpenError } {
+    let i = reading_open(path, limits, .None)?
+    let s = try i.select()
+    if s is .Err(e) {
+        i.close()
+        fail e
+    }
+    let events: Vec<str> = []
+    let r = try i.read({ ev, body =>
+        events.push(event_text(ev, body))
+        answer
+    })
+    let end = i.finish()
+    if r is .Err(e) { fail e }
+    Trace { events, end }
+}
+
+priv fn lines_only(t: Trace) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in t.events {
+        if e.starts_with("line ") { out.push(e.clone()) }
+    }
+    out
+}
+
+priv fn count_prefix(xs: Vec<str>, prefix: str) -> u64 {
+    let n: u64 = 0
+    for x in xs {
+        if x.starts_with(prefix) { n += 1 }
+    }
+    n
+}
+
+test "a rolling set's lines are numbered from 1 in each segment, located by ordinal" {
+    provide { std.sys.Host } {
+        let t = trace("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", .Continue, Limits.brief())?
+        assert t.events[0] == "start 1"
+        assert t.events[1].starts_with("line 1:1 LineKind.Line ")
+        assert count_prefix(t.events, "start ") == 3
+        assert count_prefix(t.events, "end ") == 3
+        assert count_prefix(t.events, "line 1:") == 7
+        assert count_prefix(t.events, "line 2:") == 8
+        assert count_prefix(t.events, "line 3:") == 7
+        assert t.events[10].starts_with("line 2:1 LineKind.Line ")
+        // Each segment start precedes its lines; each end follows them.
+        assert t.events[8] == "end 1 BoundaryKind.Clean last=false"
+        assert t.events[9] == "start 2"
+        assert t.events[t.events.len() - 1] == "end 3 BoundaryKind.Clean last=true"
+        assert !t.end.changed && !t.end.in_progress && t.end.boundaries.is_empty() && t.end.segments_read == 3
+    }
+}
+
+test "a Zstandard set and its plain twin give the same lines" {
+    provide { std.sys.Host } {
+        let plain = trace("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", .Continue, Limits.brief())?
+        let zstd = trace("oracle/vectors/zstd-rolling/eventlog_v2_app-synthetic-0001", .Continue, Limits.brief())?
+        assert lines_only(plain) == lines_only(zstd)
+        let zipped = trace("oracle/vectors/zip-set-folder/events.zip", .Continue, Limits.brief())?
+        assert lines_only(plain) == lines_only(zipped)
+    }
+}
+
+test "a truncated last segment reports its boundary before its unterminated text" {
+    provide { std.sys.Host } {
+        let t = trace("oracle/vectors/zstd-truncated/events.zstd", .Continue, Limits.brief())?
+        let n = t.events.len()
+        assert t.events[n - 2] == "end 1 BoundaryKind.Truncated last=true"
+        assert t.events[n - 1] == "line 1:23 LineKind.Unterminated 44"
+        assert t.end.boundaries.len() == 1 && t.end.boundaries[0].kind == BoundaryKind.Truncated
+        let dropped = trace("oracle/vectors/zstd-truncated/events.zstd", .DropAndStop, Limits.brief())?
+        assert dropped.events[dropped.events.len() - 1] == "end 1 BoundaryKind.Truncated last=true"
+        assert count_prefix(dropped.events, "line 1:23") == 0
+    }
+}
+
+test "a corrupt boundary always drops the text after the last LF and stops" {
+    provide { std.sys.Host } {
+        let t = trace("oracle/vectors/zstd-corrupt-late/events.zstd", .Continue, Limits.brief())?
+        assert t.events[t.events.len() - 1] == "end 1 BoundaryKind.Corrupt last=true"
+        assert count_prefix(t.events, "line 1:") == 22
+    }
+}
+
+test "after DropAndStop no later segment is read" {
+    provide { std.sys.Host } {
+        let t = trace("oracle/vectors/zstd-rolling-cut-middle/eventlog_v2_app-synthetic-0001", .DropAndStop, Limits.brief())?
+        assert t.events[t.events.len() - 1] == "end 1 BoundaryKind.Truncated last=false"
+        assert count_prefix(t.events, "start 2") == 0
+        assert t.end.segments_read == 1
+        let kept = trace("oracle/vectors/zstd-rolling-cut-middle/eventlog_v2_app-synthetic-0001", .Continue, Limits.brief())?
+        assert count_prefix(kept.events, "line 2:1") == 1
+    }
+}
+
+test "the decoded budget spans every segment" {
+    provide { std.sys.Host } {
+        let whole = trace("oracle/vectors/zstd-rolling/eventlog_v2_app-synthetic-0001", .Continue, Limits.brief())?
+        assert whole.end.segments_read == 3
+        let lowered = try trace("oracle/vectors/zstd-rolling/eventlog_v2_app-synthetic-0001", .Continue, Limits { max_decoded_bytes: 12_000 })
+        assert lowered.is_err()
+        if lowered is .Err(e) { assert e.code == Code.ResourceLimit }
+    }
+}
+
+priv fn copy_set(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.create_dir(to)?
+    for e in std.sys.Fs.list(from)? {
+        let data = std.sys.Fs.read(std.path.join(from, e.name))?
+        std.sys.Fs.write(std.path.join(to, e.name), data)?
+    }
+}
+
+test "a segment replaced after inventory is not read and gives changed" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = std.path.join(t.path(), "set")
+        copy_set("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", d)?
+        let i = reading_open(d, Limits.brief(), .None)?
+        let s = try i.select()
+        if s.is_err() {
+            i.close()
+            fail NotFound {}
+        }
+        // Replace segment 2 with a new file of the same name.
+        let p = std.path.join(d, "events_2_app-synthetic-0001")
+        let replaced = try { std.sys.Fs.remove(p)?; std.sys.write_text(p, "{}\n")? }
+        let starts: u64 = 0
+        let r = try i.read({ ev, _ =>
+            if ev is .SegmentStart { .. } { starts += 1 }
+            SegmentAnswer.Continue
+        })
+        let end = i.finish()
+        assert replaced.is_ok() && r.is_ok()
+        assert starts == 2
+        assert end.changed
+    }
+}
+
+test "an entry added to the directory while it is read gives changed" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = std.path.join(t.path(), "set")
+        copy_set("oracle/vectors/rolling-inprogress/eventlog_v2_app-synthetic-0001", d)?
+        let i = reading_open(d, Limits.brief(), .None)?
+        let s = try i.select()
+        if s.is_err() {
+            i.close()
+            fail NotFound {}
+        }
+        let r = try i.read({ _, _ => SegmentAnswer.Continue })
+        // The writer finishes: the status file loses .inprogress.
+        let renamed = try std.sys.Fs.rename(std.path.join(d, "appstatus_app-synthetic-0001.inprogress"), std.path.join(d, "appstatus_app-synthetic-0001"))
+        let end = i.finish()
+        assert renamed.is_ok() && r.is_ok()
+        assert end.in_progress
+        assert end.changed
+    }
+}
+
+test "every member of a ZIP set is verified before the first line" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        // zip-set-folder stores its members (method 0) in reverse index order:
+        // the status member, then segments 3, 2 and 1. Flipping a byte of the
+        // last member's data (segment 1) breaks its CRC.
+        let data = std.sys.Fs.read("oracle/vectors/zip-set-folder/events.zip")?
+        let cd = std.bytes.rfind(data.view_of(), b"PK\x01\x02") ?? 0
+        let at = std.bytes.rfind(data.view_of()[0..cd], b"\"Event\"") ?? 0
+        data[at + 2] = data[at + 2] ^ 1
+        let p = std.path.join(t.path(), "bad.zip")
+        std.sys.Fs.write(p, data)?
+        let r = try trace(p, .Continue, Limits.brief())
+        assert r.is_err()
+        if r is .Err(e) { assert e.code == Code.CorruptArchive }
+    }
+}

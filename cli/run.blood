@@ -63,19 +63,54 @@ pub fn analyse(cl: CommandLine, limits: Limits) -> Outcome needs { std.sys.Env, 
 
 priv fn source_fatal(code: Code) -> Fatal { Fatal { code, phase: .Source, line: 0 } }
 
+/// `analyse`'s reading of the layer's layout facts (slice 002 data-model.md
+/// InventoryReport; research R3): the refusals in this order, then the
+/// inventory warnings, which come before any line.
+priv fn map_report(report: InventoryReport, mut r: Reducer) -> Option<Code> {
+    if report.form is .SparkRolling {
+        if report.unrelated_entries > 0 || report.sub_directories > 0 || report.status_files != 1 { return .Some(.UnsupportedLayout) }
+        if report.event_files == 0 { return .Some(.NoUsableEvents) }
+        if !(report.duplicate_index is .None) { return .Some(.DuplicateSegment) }
+        if report.compacted {
+            r.compacted = true
+            r.tally.add_inventory(.CompactedSource, 1)
+        }
+        for g in report.gaps { r.tally.add_inventory(.MissingSegment, g.ordinal) }
+    }
+    if report.isolated_segment { r.tally.add_inventory(.IsolatedSegment, 1) }
+    .None
+}
+
 /// Reads the input through the shared reading layer (contracts/reading-layer.md)
-/// and replays its lines. The layer reports a ZIP member's damage boundary;
-/// `analyse` decides what it means (spec IN-12).
+/// and replays its lines. The layer reports layout facts, a ZIP member's
+/// damage boundary and each segment's codec boundary; `analyse` decides what
+/// they mean (spec IN-12; slice 002 research R3 and R4).
 priv fn read_input(path: str, limits: Limits, mut r: Reducer, mut w: Option<std.sys.SignalWatcher>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let i = reading_open(path, limits, std.mem.replace(mut w, .None)) catch { OpenError { code } => fail source_fatal(code) }
     let selected = try i.select()
-    if selected is .Err(OpenError { code }) {
+    let refused: Option<Code> = match selected {
+        .Err(OpenError { code }) => .Some(code),
+        .Ok(_) => map_report(i.report(), mut r),
+    }
+    if refused is .Some(code) {
         let previous = std.mem.replace(mut w, i.take_watcher())
         close_watcher(move previous)
         i.close()
         fail source_fatal(code)
     }
-    let replayed = try i.lines({ item, body => r.feed(item, body) })
+    let replayed = try i.read({ ev, body =>
+        match ev {
+            .SegmentStart { ordinal } => {
+                r.start_segment(ordinal)
+                SegmentAnswer.Continue
+            },
+            .Line(item) => {
+                r.feed(item, body)
+                SegmentAnswer.Continue
+            },
+            .SegmentEnd { boundary, last } => r.segment_end(boundary, last),
+        }
+    })
     let previous = std.mem.replace(mut w, i.take_watcher())
     close_watcher(move previous)
     if replayed is .Err(OpenError { code }) {

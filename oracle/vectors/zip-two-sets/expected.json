@@ -1,0 +1,12 @@
+{
+  "vector": "zip-two-sets",
+  "events": "events.zip",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec ARC-01: a ZIP holding two sets (two attempts) is AMBIGUOUS_ARCHIVE."
+  ],
+  "hand_derived": [
+    "Folders eventlog_v2_a/ and eventlog_v2_b/, each a complete set."
+  ],
+  "error": "AMBIGUOUS_ARCHIVE"
+}

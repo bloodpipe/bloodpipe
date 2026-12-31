@@ -1,0 +1,17 @@
+{
+  "vector": "rolling-b3",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec INV-02, INV-04, SRC-01 and AC-04: a rolling set is read in index order and reports what the plain log reports, with source.segments counting the files read."
+  ],
+  "hand_derived": [
+    "Segments 1 (lines 1 to 7), 2 (8 to 15) and 3 (16 to 22), and an empty appstatus_ file.",
+    "B's 22 lines split across the segments in order; every value is B's except the ones set here.",
+    "source.segments 3."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.segments": 3
+  }
+}

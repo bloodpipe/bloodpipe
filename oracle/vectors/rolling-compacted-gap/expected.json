@@ -1,0 +1,35 @@
+{
+  "vector": "rolling-compacted-gap",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec INV-05 and INV-06: after a compacted file at index k the next must be k + 1, else MISSING_SEGMENT; detection order puts COMPACTED_SOURCE first."
+  ],
+  "hand_derived": [
+    "Compacted 3 (lines 1 to 11), then 5 (12 to 22): index 4 is missing, so segment 2 carries MISSING_SEGMENT.",
+    "source.segments 2, compacted true; --strict gives COMPACTED_SOURCE (registry detection order)."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.source.segments": 2,
+    "result.source.compacted": true,
+    "warnings": [
+      {
+        "code": "COMPACTED_SOURCE",
+        "side": "input",
+        "segment": 1,
+        "line": null,
+        "count": 1
+      },
+      {
+        "code": "MISSING_SEGMENT",
+        "side": "input",
+        "segment": 2,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "COMPACTED_SOURCE"
+}

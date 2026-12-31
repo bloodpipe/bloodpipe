@@ -36,6 +36,8 @@ SUITES = [
     ("determinism/run.sh", "sh"),
     ("offline/run.sh", "sh"),
     ("policy/test_source_policy.py", "python"),
+    ("inputs/test_rolling.py", "python"),
+    ("inputs/test_codecs.py", "python"),
 ]
 
 

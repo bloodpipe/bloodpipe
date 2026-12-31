@@ -4,11 +4,14 @@ namespace bloodpipe
 // data-model.md ArchiveMember). Nothing is extracted to disk. The end record
 // is found in the last 65,557 bytes and a ZIP64 locator is followed; the
 // central directory is checked against its ceilings before it is read, then
-// scanned in 1 MiB windows, keeping only the event member's record. Every
-// member's name and features are checked in directory order; candidates are
-// checked for layout before they are counted (oracle OQ-16, OQ-17). The event
-// member is decoded twice: a verification pass that discards its output, then
-// the replay. Stored data is checked with std.hash.crc32_from; Deflate data
+// scanned in 1 MiB windows, keeping the candidate members' records (at most
+// the 10,000-entry ceiling). Every member's name and features are checked in
+// directory order; candidates are checked for layout before they are counted
+// (oracle OQ-16, OQ-17). Slice 002 (ARC-01 to ARC-06): the candidates must
+// share one folder (or the root) and form one single file or one Spark v2
+// set, classified as a directory's entries are. Each member read is decoded
+// twice: a verification pass that discards its output, for every member
+// before any line is replayed, then the replay. Stored data is checked with std.hash.crc32_from; Deflate data
 // goes through std.compress.gzip.Decoder behind a synthetic gzip header and a
 // trailer built from the central directory's CRC and size, with max_out one
 // byte past the declared size, and staged input drained above
@@ -43,6 +46,9 @@ pub struct ZipVerified {
     pub replay_bytes: u64
     /// The CRC-32 of those bytes, for the replay's change check.
     pub replay_crc: u32
+    /// Every byte the decoder emitted before any damage (slice 002: a
+    /// compressed member's codec stream is replayed up to here).
+    pub decoded_bytes: u64 = 0
 }
 
 priv fn zip_refuse(code: Code) -> OpenError { OpenError { code } }
@@ -116,22 +122,25 @@ priv fn final_component(name: str) -> str {
     tail.to_owned()
 }
 
-/// data-model.md ArchiveMember.role: ignored members.
+/// data-model.md ArchiveMember.role: ignored members. From slice 002 a
+/// status member is no longer ignored: it takes its role in a set (ARC-01).
 priv fn ignored_member(name: str) -> bool {
     let last = final_component(name)
-    name.ends_with("/") || name.starts_with("__MACOSX/") || last.starts_with(".") || last.starts_with("appstatus_")
+    name.ends_with("/") || name.starts_with("__MACOSX/") || last.starts_with(".")
 }
 
-/// A rolling layout or a candidate deeper than one folder.
-priv fn bad_layout(name: str) -> bool {
-    let parts = name.split("/")
-    if parts.len() > 2 { return true }
-    if parts[0].starts_with("eventlog_v2_") { return true }
-    let last = parts[parts.len() - 1]
-    if !last.starts_with("events_") { return false }
-    let i: u64 = 7
-    while i < last.len() && last.byte(i) >= '0' && last.byte(i) <= '9' { i += 1 }
-    i > 7 && i < last.len() && last.byte(i) == '_'
+/// A candidate deeper than one folder (spec IN-09).
+priv fn too_deep(name: str) -> bool { name.split("/").len() > 2 }
+
+/// The folder a candidate sits in: the text before its last `/`, or empty.
+priv fn member_folder(name: str) -> str {
+    let cut: Option<u64> = .None
+    for i in 0..name.len() {
+        if name.byte(i) == '/' { cut = .Some(i) }
+    }
+    let .Some(at) = cut else { return "" }
+    let head: view str = name[0..at]
+    head.to_owned()
 }
 
 priv fn lower_ascii(s: str) -> str {
@@ -170,8 +179,51 @@ priv fn zip64_fields(extra: [u8], usize: u64, csize: u64, offset: u64) -> (u64, 
     (usize, csize, offset)
 }
 
-/// Finds the one event member and checks its local header.
+/// What the central directory holds for one input (slice 002 ARC-01): a
+/// single file or a Spark v2 set, with the members read in read order, each
+/// with its local header checked.
+@derive(Eq, std.Show)
+pub struct ZipSet {
+    pub report: InventoryReport
+    pub members: Vec<ZipMember>
+}
+
+/// N5 for 001b: the one event member of a single-file archive.
 pub fn zip_locate(inp: OpenInput, limits: Limits) -> ZipMember needs { std.sys.Fs } fails { OpenError } {
+    let set = zip_scan(inp, limits)?
+    if !(set.report.form is .SingleFile) || set.members.len() != 1 { fail zip_refuse(.UnsupportedLayout) }
+    set.members[0].clone()
+}
+
+priv fn read_member(inp: OpenInput, rec: (Vec<u8>, u16, u16, u32, u64, u64, u64), cd_offset: u64, limits: Limits) -> ZipMember needs { std.sys.Fs } fails { OpenError } {
+    let (name, flags, method, crc, csize, usize, offset) = rec
+    let text = std.text.from_utf8_slice(name.view_of()) ?? ""
+    let last = final_component(text)
+    if usize > limits.max_decoded_bytes { fail zip_refuse(.ResourceLimit) }
+    if offset > cd_offset || cd_offset - offset < 30 { fail zip_refuse(.CorruptArchive) }
+    let lh = std.bytes.Bytes.new()
+    let lg = inp.read_at(offset, 30, mut lh)?
+    let l = lh.view_of()
+    if lg != 30 || !sig_at(l, 0, 3, 4) { fail zip_refuse(.CorruptArchive) }
+    let l_flags = le16(l, 6)
+    let l_method = le16(l, 8)
+    let l_name_len = le16(l, 26)
+    let l_extra_len = le16(l, 28)
+    let ln = std.bytes.Bytes.new()
+    let _ = inp.read_at(offset + 30, l_name_len, mut ln)?
+    let start = offset + 30 + l_name_len + l_extra_len
+    let same_name = ln.view_of() == name.view_of()
+    if !same_name || l_method != method.to_u64() || (l_flags & 0x41) != (flags.to_u64() & 0x41) || start > cd_offset || cd_offset - start < csize {
+        fail zip_refuse(.CorruptArchive)
+    }
+    ZipMember { final_name: last, method, crc32: crc, compressed_size: csize, uncompressed_size: usize, data_offset: start }
+}
+
+/// Scans the central directory: every member's name and features in
+/// directory order, then the candidates' layout, folder and roles, then
+/// each member read: its nested-archive suffix and declared size, then its
+/// local header.
+pub fn zip_scan(inp: OpenInput, limits: Limits) -> ZipSet needs { std.sys.Fs } fails { OpenError } {
     let size = inp.snapshot.size
     let tail_start = if size > EOCD_SEARCH_BYTES { size - EOCD_SEARCH_BYTES } else { 0 }
     let tail = std.bytes.Bytes.new()
@@ -227,8 +279,7 @@ pub fn zip_locate(inp: OpenInput, limits: Limits) -> ZipMember needs { std.sys.F
     let w = CdWindow { off: cd_offset, end: cd_offset + cd_size }
     let first_refusal: Option<Code> = .None
     let layout = false
-    let candidates: u64 = 0
-    let chosen: Option<(Vec<u8>, u16, u16, u32, u64, u64, u64)> = .None
+    let chosen: Vec<(Vec<u8>, u16, u16, u32, u64, u64, u64)> = []
     for _ in 0..total {
         if !w.ensure(inp, 46)? { fail zip_refuse(.CorruptArchive) }
         let h = w.buf.view_of()[w.pos..w.pos + 46]
@@ -262,42 +313,67 @@ pub fn zip_locate(inp: OpenInput, limits: Limits) -> ZipMember needs { std.sys.F
         if first_refusal.is_none() {
             let text = std.text.from_utf8_slice(name.view_of()) ?? ""
             if !ignored_member(text) {
-                if bad_layout(text) { layout = true }
-                candidates += 1
-                if chosen.is_none() { chosen = .Some((name, flags.to_u16(), method.to_u16(), crc.to_u32(), csize, usize, offset)) }
+                if too_deep(text) { layout = true }
+                chosen.push((name, flags.to_u16(), method.to_u16(), crc.to_u32(), csize, usize, offset))
             }
         }
     }
     if w.pos != w.buf.len() || w.off != w.end { fail zip_refuse(.CorruptArchive) }
     if first_refusal is .Some(code) { fail zip_refuse(code) }
     if layout { fail zip_refuse(.UnsupportedLayout) }
-    if candidates == 0 { fail zip_refuse(.NoUsableEvents) }
-    if candidates > 1 { fail zip_refuse(.AmbiguousArchive) }
-    let .Some((name, flags, method, crc, csize, usize, offset)) = chosen else { fail zip_refuse(.NoUsableEvents) }
-    let text = std.text.from_utf8_slice(name.view_of()) ?? ""
-    let last = final_component(text)
-    let lower = lower_ascii(last)
-    for s in NESTED_SUFFIXES {
-        if lower.ends_with(s) { fail zip_refuse(.NestedArchive) }
+    if chosen.is_empty() { fail zip_refuse(.NoUsableEvents) }
+    let folder0 = member_folder(std.text.from_utf8_slice(chosen[0].0.view_of()) ?? "")
+    for c in chosen {
+        if member_folder(std.text.from_utf8_slice(c.0.view_of()) ?? "") != folder0 { fail zip_refuse(.AmbiguousArchive) }
     }
-    if usize > limits.max_decoded_bytes { fail zip_refuse(.ResourceLimit) }
-    if offset > cd_offset || cd_offset - offset < 30 { fail zip_refuse(.CorruptArchive) }
-    let lh = std.bytes.Bytes.new()
-    let lg = inp.read_at(offset, 30, mut lh)?
-    let l = lh.view_of()
-    if lg != 30 || !sig_at(l, 0, 3, 4) { fail zip_refuse(.CorruptArchive) }
-    let l_flags = le16(l, 6)
-    let l_method = le16(l, 8)
-    let l_name_len = le16(l, 26)
-    let l_extra_len = le16(l, 28)
-    let ln = std.bytes.Bytes.new()
-    let _ = inp.read_at(offset + 30, l_name_len, mut ln)?
-    let start = offset + 30 + l_name_len + l_extra_len
-    let same_name = ln.view_of() == name.view_of()
-    if !same_name || l_method != method.to_u64() || (l_flags & 0x41) != (flags.to_u64() & 0x41) || start > cd_offset || cd_offset - start < csize {
-        fail zip_refuse(.CorruptArchive)
+    let entries: Vec<InventoryEntry> = []
+    for c in chosen {
+        let last = final_component(std.text.from_utf8_slice(c.0.view_of()) ?? "")
+        let role = classify_entry(last, .Regular, std.u64.MAX)?
+        entries.push(InventoryEntry {
+            name: last.clone(), kind: .Regular, role, size: c.5, mtime: std.time.Timestamp { ns: 0 }, device: 0, inode: 0,
+            suffix: codec_suffix(last),
+        })
     }
-    ZipMember { final_name: last, method, crc32: crc, compressed_size: csize, uncompressed_size: usize, data_offset: start }
+    // Classification sorts names bytewise, as a directory listing does.
+    let order: Vec<u64> = []
+    for k in 0..entries.len() { order.push(k) }
+    order.sort_by { a, b => compare_member_names(entries[a].name, entries[b].name) }
+    let sorted: Vec<InventoryEntry> = []
+    for k in order { sorted.push(entries[k].clone()) }
+    let found = spark_inventory(sorted, limits)?
+    let picked: Vec<u64> = []
+    let report = InventoryReport {}
+    match found {
+        .Some((r, read)) => {
+            report = r
+            for k in read { picked.push(order[k]) }
+        },
+        .None => {
+            if chosen.len() > 1 { fail zip_refuse(.AmbiguousArchive) }
+            report.in_progress = is_in_progress_name(entries[0].name)
+            picked.push(0)
+        },
+    }
+    for k in picked {
+        let lower = lower_ascii(entries[k].name)
+        for s in NESTED_SUFFIXES {
+            if lower.ends_with(s) { fail zip_refuse(.NestedArchive) }
+        }
+        if chosen[k].5 > limits.max_decoded_bytes { fail zip_refuse(.ResourceLimit) }
+    }
+    let members: Vec<ZipMember> = []
+    for k in picked { members.push(read_member(inp, chosen[k].clone(), cd_offset, limits)?) }
+    ZipSet { report, members }
+}
+
+priv fn compare_member_names(a: str, b: str) -> Ordering {
+    let n = std.num.min(a.len(), b.len())
+    for i in 0..n {
+        if a.byte(i) < b.byte(i) { return .Less }
+        if a.byte(i) > b.byte(i) { return .Greater }
+    }
+    if a.len() < b.len() { .Less } else if a.len() > b.len() { .Greater } else { .Equal }
 }
 
 /// How a member's decoding ended.
@@ -429,8 +505,8 @@ pub fn zip_verify(inp: OpenInput, m: ZipMember, limits: Limits, w: Option<std.sy
         total += n
     })?
     match ended {
-        .Clean => ZipVerified { member: m.clone(), damaged: false, replay_bytes: total, replay_crc: crc },
-        .Damaged => ZipVerified { member: m.clone(), damaged: true, replay_bytes: last_lf_end, replay_crc: crc_at_lf },
+        .Clean => ZipVerified { member: m.clone(), damaged: false, replay_bytes: total, replay_crc: crc, decoded_bytes: total },
+        .Damaged => ZipVerified { member: m.clone(), damaged: true, replay_bytes: last_lf_end, replay_crc: crc_at_lf, decoded_bytes: total },
         _ => fail zip_refuse(.CorruptArchive),
     }
 }

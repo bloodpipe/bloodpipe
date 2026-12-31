@@ -1,0 +1,12 @@
+{
+  "vector": "rolling-status-only",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec INV-03 and the registry's NO_USABLE_EVENTS: a set with only a status file has no event file."
+  ],
+  "hand_derived": [
+    "Only appstatus_."
+  ],
+  "error": "NO_USABLE_EVENTS"
+}

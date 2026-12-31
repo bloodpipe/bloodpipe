@@ -21,6 +21,26 @@ pub fn root_help() -> str {
     s
 }
 
+/// Slice 002's PATH paragraph (contracts/cli.md "Help"): only the codecs
+/// this build decodes are named (spec COD-06).
+pub fn path_help() -> str {
+    let names: Vec<str> = ["plain"]
+    let codecs: Vec<(Codec, str)> = [(.Zstd, "Zstandard"), (.Gzip, "gzip"), (.Lz4, "LZ4"), (.Snappy, "Snappy"), (.Lzf, "LZF")]
+    for (c, n) in codecs {
+        if codec_enabled(c) { names.push(n.clone()) }
+    }
+    let list = ""
+    for k in 0..names.len() {
+        if k > 0 { list.push(if k + 1 == names.len() { " or " } else { ", " }) }
+        list.push(names[k])
+    }
+    let s = "PATH is one event log: a file ($list),\n"
+    s.push("a Spark rolling directory, a Databricks rollover directory, or a ZIP holding\n")
+    s.push("one of these. Give the directory of one application attempt, not a directory\n")
+    s.push("of many.\n\n")
+    s
+}
+
 /// The `analyse --help` text.
 pub fn analyse_help() -> str {
     let s = "Usage: $ANALYSE_SYNOPSIS\n\n"
@@ -33,8 +53,7 @@ pub fn analyse_help() -> str {
     s.push("  --strict          Refuse the input at its first defect instead of reporting partial.\n")
     s.push("  --                End options; a PATH that starts with '-' may follow.\n")
     s.push("  -h, --help        Show this help.\n\n")
-    s.push("Inputs: one regular local file, either a plain Spark listener JSON Lines event log or a\n")
-    s.push("ZIP archive holding one. Compressed logs, directories, standard input and URLs are refused.\n\n")
+    s.push(path_help())
     s.push(EXIT_SUMMARY)
     s.push(analyse_fields_help())
     s

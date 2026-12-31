@@ -76,6 +76,13 @@ pub struct Reducer {
     pub fatal: Option<Fatal>
     /// The ZIP member's replay stopped at structural damage (spec IN-12).
     pub archive_damaged: bool
+    /// Slice 002: the segment being read, the segments whose reading began,
+    /// the last line number seen in the current segment, and whether the
+    /// set starts from a compacted file.
+    pub segment: u64 = 1
+    pub segments_read: u64 = 1
+    pub segment_lines: u64 = 0
+    pub compacted: bool = false
 }
 
 pub fn Reducer.new(limits: Limits) -> Reducer needs { std.sys.Random } fails { std.sys.IoError } {
@@ -108,13 +115,41 @@ pub fn Reducer.new(limits: Limits) -> Reducer needs { std.sys.Random } fails { s
 }
 
 priv fn Reducer.stop(mut r: Reducer, code: Code, line: u64) {
-    if r.fatal.is_none() { r.fatal = .Some(Fatal { code, phase: .Read, line }) }
+    if r.fatal.is_none() { r.fatal = .Some(Fatal { code, phase: .Read, line: record_key(line) }) }
 }
 
-/// Reads one physical line. After a fatal condition, further lines are ignored.
+/// N13 for `analyse` (spec COD-03, COD-04; research R4): a `Truncated` last
+/// segment is TRUNCATED_STREAM and replay goes on to its unterminated text;
+/// damage, or truncation of an earlier segment, is CORRUPT_STREAM_DATA and
+/// stops; either with no useful event before it is CORRUPT_STREAM. Shown at
+/// the segment with a null line; detected after its last complete line.
+pub fn Reducer.segment_end(mut r: Reducer, b: StreamBoundary, last: bool) -> SegmentAnswer {
+    if b.kind is .Clean { return .Continue }
+    let stop = b.kind is .Corrupt || !last
+    let answer = if stop { SegmentAnswer.DropAndStop } else { SegmentAnswer.Continue }
+    if r.fatal.is_some() { return answer }
+    let key = boundary_key(b.segment, r.segment_lines)
+    if r.usable == 0 {
+        r.fatal = .Some(Fatal { code: .CorruptStream, phase: .Read, line: key })
+        return .DropAndStop
+    }
+    r.tally.add_at(if stop { Code.CorruptStreamData } else { Code.TruncatedStream }, location(b.segment, 0), key)
+    answer
+}
+
+/// Starts segment `ordinal` (slice 002, N10).
+pub fn Reducer.start_segment(mut r: Reducer, ordinal: u64) {
+    r.segment = ordinal
+    r.segments_read = ordinal
+    r.segment_lines = 0
+}
+
+/// Reads one physical line. After a fatal condition, further lines are
+/// ignored. Its location is its segment and line (see `location`).
 pub fn Reducer.feed(mut r: Reducer, item: LineItem, body: [u8]) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    if item.segment == r.segment && item.line > r.segment_lines { r.segment_lines = item.line }
     if r.fatal.is_some() { return }
-    let line = item.line
+    let line = location(item.segment, item.line)
     match item.kind {
         .Blank => return,
         .Oversized { .. } => {

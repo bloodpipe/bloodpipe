@@ -1,0 +1,16 @@
+{
+  "vector": "zip-set-zstd",
+  "events": "events.zip",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec ARC-03: a member's decoded bytes pass through the codec its signature names."
+  ],
+  "hand_derived": [
+    "Members events_1_....zstd (Deflate over a Zstandard frame of lines 1 to 11) and events_2_....zstd (stored, lines 12 to 22), and appstatus_.",
+    "source.segments 2."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.segments": 2
+  }
+}

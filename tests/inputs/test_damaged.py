@@ -40,13 +40,17 @@ DAMAGED = [
     "codec-conflict", "gzip-content", "json-array", "pretty-printed", "zstd-content",
 ]
 
+# Slice 002 decodes gzip and Zstandard (and LZ4, Snappy and LZF once their
+# gate passes), so plain.gz and the FX1 compressed captures are no longer
+# refused here: tests/inputs/test_codecs.py checks them against the oracle.
+# A directory is now read as a possible set; one that is not a set is
+# UNSUPPORTED_LAYOUT (slice 002 spec INV-01, INV-12).
 REFUSED = {
     "array.json": "UNSUPPORTED_FORMAT", "pretty.json": "UNSUPPORTED_FORMAT",
-    "plain.gz": "UNSUPPORTED_CODEC", "x.zstd": "CODEC_CONFLICT", "x.lz4": "CODEC_CONFLICT",
-    "directory": "UNSUPPORTED_INPUT", "fifo": "UNSUPPORTED_INPUT", "socket": "UNSUPPORTED_INPUT",
+    "x.zstd": "CODEC_CONFLICT", "x.lz4": "CODEC_CONFLICT",
+    "directory": "UNSUPPORTED_LAYOUT", "fifo": "UNSUPPORTED_INPUT", "socket": "UNSUPPORTED_INPUT",
     "dev-null": "UNSUPPORTED_INPUT", "missing": "INPUT_NOT_FOUND",
-    "unreadable.jsonl": "INPUT_UNREADABLE", "fx1-zstd": "UNSUPPORTED_CODEC",
-    "fx1-lz4": "UNSUPPORTED_CODEC", "fx1-snappy": "UNSUPPORTED_CODEC", "fx1-lzf": "UNSUPPORTED_CODEC",
+    "unreadable.jsonl": "INPUT_UNREADABLE",
 }
 
 EXIT_FOR_STATUS = {"complete": 0, "partial": 4}

@@ -164,7 +164,7 @@ priv fn stage_block(mut s: str, row: StageRow) fails { ArithOverflow, std.DivByZ
 pub fn report_text(a: Analysis, top: u64, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
     let s = coverage_line(a)
     let v = a.spark_version.clone() ?? "n/a"
-    s.push("Source: spark, Spark version $v, 1 segment\n")
+    s.push("Source: spark, Spark version $v, ${plural(a.segments, "segment")}${if a.compacted { ", compacted" } else { "" }}\n")
     s.push(wall_time_line(a)?)
     s.push(jobs_line(a))
     s.push("Tasks: ${tasks_line(a.tasks, a.metrics.unmeasured)}\n\nResource metrics:\n")
@@ -204,7 +204,14 @@ pub fn report_text(a: Analysis, top: u64, limits: Limits) -> str fails { ArithOv
         s.push("Warnings: ${a.warnings.len()}\n")
         for i in 0..wshown {
             let g = a.warnings[i]
-            let where_at = if g.line is .Some(l) { " (first at line $l)" } else { "" }
+            let where_at = match g.line {
+                .Some(loc) => {
+                    let seg = location_segment(loc)
+                    let line = location_line(loc)
+                    if line == 0 { " (segment $seg)" } else if seg == 1 { " (first at line $line)" } else { " (first at segment $seg, line $line)" }
+                },
+                .None => "",
+            }
             s.push("  ${g.code.name()}: ${plural(g.count, "occurrence")}$where_at\n")
         }
         if womitted > 0 { s.push("  and $womitted more warning groups\n") }

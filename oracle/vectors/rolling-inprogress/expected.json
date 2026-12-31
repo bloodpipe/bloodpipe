@@ -1,0 +1,27 @@
+{
+  "vector": "rolling-inprogress",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec INV-09: a status file ending .inprogress gives IN_PROGRESS_INPUT (partial)."
+  ],
+  "hand_derived": [
+    "Segments 1 (lines 1 to 11) and 2 (12 to 22), status appstatus_.inprogress.",
+    "source.segments 2; --strict gives IN_PROGRESS_INPUT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.source.segments": 2,
+    "warnings": [
+      {
+        "code": "IN_PROGRESS_INPUT",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "IN_PROGRESS_INPUT"
+}

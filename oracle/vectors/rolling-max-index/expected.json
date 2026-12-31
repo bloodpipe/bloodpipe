@@ -1,0 +1,27 @@
+{
+  "vector": "rolling-max-index",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec INV-02 and LIM-06: an index of 2^63 - 1 is valid and index arithmetic is checked; a first index above 1 is a leading gap."
+  ],
+  "hand_derived": [
+    "Indices 9223372036854775806 (lines 1 to 11) and 9223372036854775807 (12 to 22): consecutive, so the only break is before the first.",
+    "source.segments 2; MISSING_SEGMENT at segment 1; --strict gives MISSING_SEGMENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.source.segments": 2,
+    "warnings": [
+      {
+        "code": "MISSING_SEGMENT",
+        "side": "input",
+        "segment": 1,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "MISSING_SEGMENT"
+}

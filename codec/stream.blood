@@ -241,3 +241,13 @@ pub fn Decoder.verified(d: Decoder) -> u64 {
         .Lzf => if d.lzf is .Some(s) { s.verified } else { 0 },
     }
 }
+
+/// Whether this build decodes `c`. LZ4, Snappy and LZF stay off until their
+/// framing gate passes (spec COD-06; docs/decisions/0010-codecs.md); a codec
+/// that is off keeps UNSUPPORTED_CODEC.
+pub fn codec_enabled(c: Codec) -> bool {
+    match c {
+        .Plain | .Zstd | .Gzip => true,
+        .Lz4 | .Snappy | .Lzf => false,
+    }
+}

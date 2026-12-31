@@ -1,0 +1,16 @@
+{
+  "vector": "zstd-rolling",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec AC-04: a Zstandard rolling set gives what the plain log gives."
+  ],
+  "hand_derived": [
+    "Segments 1 to 3 as in rolling-b3, each one Zstandard frame.",
+    "source.segments 3."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.segments": 3
+  }
+}

@@ -3,14 +3,16 @@
 
 A small, readable implementation of brief sections 7 (deltas only), 10 and 11,
 as clarified by slice 001 (specs/001-analyse-plain-log: spec.md,
-data-model.md and contracts/), for one plain Spark listener JSON Lines file
-or a ZIP archive holding one. It emits the `analyse` envelope in the full,
+data-model.md and contracts/) and slice 002 (specs/002-rolling-and-compressed),
+for one Spark listener JSON Lines log: a plain or compressed file, a Spark v2
+rolling directory, or a ZIP archive holding one of these. It emits the `analyse` envelope in the full,
 `--summary` and `--fields` views, with `--strict`, and the comparability,
 reasons and deltas of a `diff`.
 
 Python 3 standard library only. It shares no code with Bloodpipe or with any
 existing Spark log or ZIP parser: the ZIP reader below parses the central
-directory itself and uses only `zlib` for Deflate. Where the spec leaves a
+directory itself and uses only `zlib` for Deflate, and the codec decoders in
+oracle/streams.py are written from each format's description. Where the spec leaves a
 reading open, the choice is listed in oracle/OPEN-QUESTIONS.md as "OQ-n".
 
 Usage:
@@ -28,6 +30,9 @@ import zlib
 from decimal import Decimal
 from fractions import Fraction
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import streams  # noqa: E402
+
 SCHEMA_VERSION = "1.0"
 TOOL_VERSION = "0.1.0"
 
@@ -39,6 +44,10 @@ MAX_DECODED_BYTES = 64 * 1024 ** 3
 MAX_ARCHIVE_ENTRIES = 10000
 MAX_CENTRAL_DIRECTORY_BYTES = 16 * 1024 * 1024
 MAX_MEMBER_NAME_BYTES = 1024
+MAX_SEGMENTS = 10000
+MAX_DIRECTORY_ENTRIES = 32768
+MAX_ENTRY_NAME_BYTES = 1024
+MAX_INDEX = 2 ** 63 - 1
 MAX_JOBS = 100000
 MAX_STAGE_ATTEMPTS = 100000
 MAX_TASK_ENDS = 10000000
@@ -140,7 +149,9 @@ CODEC_SIGNATURES = [
     b"\x82\x53\x4e\x41\x50\x50\x59\x00", b"\x5a\x56",
 ]
 ZIP_SIGNATURES = [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"]
-CODEC_SUFFIXES = (".zstd", ".zst", ".lz4", ".lzf", ".snappy", ".gz")
+# Spark's codecName suffixes (slice 002 spec INV-02); any other suffix is ignored.
+SUFFIX_CODECS = {"zstd": "zstd", "zst": "zstd", "lz4": "lz4", "lzf": "lzf", "snappy": "snappy",
+                 "gz": "gzip"}
 NESTED_SUFFIXES = (".zip", ".jar", ".tar", ".tgz", ".7z", ".rar")
 
 # contracts/registry.md, typed by hand. Errors: code -> (exit, message).
@@ -393,7 +404,9 @@ class Reducer:
         self.task_start_records = 0
         self.carried_attempt_id = False
         self.legacy = []          # (line, kind, payload) held until end of input
-        self.occurrences = []     # (code, line or None, phase)
+        self.occurrences = []     # (code, location or None, phase)
+        self.segments_read = 1
+        self.compacted = False
 
     # ---------------------------------------------------------------- helpers
 
@@ -936,7 +949,7 @@ def finish(r, top_n):
 
     result = {
         "source": {"family": "spark", "spark_version": r.spark_version,
-                   "segments": 1, "compacted": False},
+                   "segments": r.segments_read, "compacted": r.compacted},
         "settings": dict(r.settings) if r.settings is not None else {k: None for k in SETTING_KEYS},
         "coverage": {"records": r.records, "ignored": r.ignored,
                      "invalid": r.invalid, "unknown": r.unknown},
@@ -958,13 +971,18 @@ def finish(r, top_n):
 # ================================================================ warnings and strict
 
 def warning_groups(occurrences):
-    groups = {}
-    for code, line, _ in occurrences:
+    """Locations are (segment, line) for a record, (segment, line + 0.5) for a
+    codec boundary after that line, and (segment, 0) for an inventory fact;
+    the last two show a null line (slice 002 spec SRC-02)."""
+    groups, first = {}, {}
+    for code, loc, _ in occurrences:
         g = groups.setdefault(code, {"code": code, "side": "input", "segment": None,
                                      "line": None, "count": 0})
         g["count"] += 1
-        if line is not None and (g["line"] is None or line < g["line"]):
-            g["segment"], g["line"] = 1, line
+        if loc is not None and (code not in first or loc < first[code]):
+            first[code] = loc
+            g["segment"] = loc[0]
+            g["line"] = loc[1] if isinstance(loc[1], int) and loc[1] > 0 else None
     return [groups[c] for c in sorted(groups)]
 
 
@@ -979,6 +997,12 @@ def first_strict_defect(occurrences, fatal):
     partial = [o for o in occurrences if WARNINGS[o[0]][0]]
     if fatal is not None and fatal.phase == "source":
         return fatal.code
+    # Slice 002: inventory facts precede every line, COMPACTED_SOURCE, then
+    # MISSING_SEGMENT, then ISOLATED_SEGMENT (registry row order).
+    inventory = sorted((o for o in partial if o[2] == "inventory"),
+                       key=lambda o: (WARNING_ORDER.index(o[0]), o[1]))
+    if inventory:
+        return inventory[0][0]
     read = sorted((o for o in partial if o[2] == "read"),
                   key=lambda o: (o[1], WARNING_ORDER.index(o[0])))
     if fatal is not None and fatal.phase == "read":
@@ -997,8 +1021,109 @@ def first_strict_defect(occurrences, fatal):
 
 # ================================================================ input
 
-def open_input(path):
-    """The input's final name component and bytes, or a source-phase Fatal."""
+class Segment:
+    """One file read (slice 002 data-model.md Segment): its final name, stored
+    bytes and, for a ZIP member, whether the verification pass found
+    structural Deflate damage that limits its replay."""
+
+    def __init__(self, name, raw, damaged=False):
+        self.name = name
+        self.raw = raw
+        self.damaged = damaged
+        self.codec = None
+
+
+class Source:
+    """What select found (slice 002 data-model.md InventoryReport)."""
+
+    def __init__(self, form, segments, facts=None, in_progress=False, isolated=False):
+        self.form = form                  # "file" or "spark"
+        self.segments = segments          # read order
+        self.facts = facts or {}
+        self.in_progress = in_progress
+        self.isolated = isolated
+
+
+def event_index(name):
+    """Spark's index of an `events_` name, as a number up to 2^63 - 1, or None."""
+    text = name[len("events_"):].split("_", 1)[0]
+    if not text or any(c < "0" or c > "9" for c in text):
+        return None
+    value = int(text)
+    return value if value <= MAX_INDEX else None
+
+
+def suffix_codec(name):
+    """Spark's codecName: the last dot part after removing `.compact` and
+    `.inprogress`, as a codec, or None when it names no codec."""
+    base = name[:-len(".compact")] if name.endswith(".compact") else name
+    base = base[:-len(".inprogress")] if base.endswith(".inprogress") else base
+    if "." not in base:
+        return None
+    return SUFFIX_CODECS.get(base.rsplit(".", 1)[1])
+
+
+def classify(entries):
+    """Spark v2 roles for (name, kind) entries, kind "file" or "dir" (INV-02, INV-03).
+
+    Returns None when no visible regular file has a Spark name; otherwise the
+    facts and the event files, for ordering."""
+    facts = {"unrelated": 0, "subdirs": 0, "events": 0, "status": 0, "in_progress": False}
+    events = []
+    spark = False
+    for name, kind in entries:
+        if name.startswith("."):
+            continue
+        if kind == "dir":
+            facts["subdirs"] += 1
+        elif name.startswith("events_"):
+            index = event_index(name)
+            if index is None:
+                raise Fatal("UNSUPPORTED_LAYOUT")
+            events.append((index, name.endswith(".compact"), name))
+            spark = True
+        elif name.startswith("appstatus_"):
+            facts["status"] += 1
+            facts["in_progress"] = facts["in_progress"] or name.endswith(".inprogress")
+            spark = True
+        else:
+            facts["unrelated"] += 1
+    if not spark:
+        return None, None
+    if len(events) > MAX_SEGMENTS:
+        raise Fatal("RESOURCE_LIMIT")
+    facts["events"] = len(events)
+    return facts, events
+
+
+def order(facts, events):
+    """INV-04 and INV-05: the names read, in order, with duplicates, gaps and compaction."""
+    events = sorted(events, key=lambda e: (e[0], e[1], e[2].encode("utf-8")))
+    keys = [(i, c) for i, c, _ in events]
+    last_compact = max((k for k, (_, c, _) in enumerate(events) if c), default=None)
+    start = last_compact if last_compact is not None else 0
+    read = events[start:]
+    duplicate = None
+    for k in range(1, len(events)):
+        if keys[k] == keys[k - 1]:
+            in_read = k - 1 >= start
+            duplicate = "in_read" if in_read or duplicate == "in_read" else "before_read"
+    gaps = []
+    previous = None
+    for ordinal, (index, compacted, _) in enumerate(read, start=1):
+        if previous is None:
+            if not compacted and index != 1:
+                gaps.append((ordinal, True))
+        elif index != previous and index != previous + 1:
+            gaps.append((ordinal, False))
+        previous = index
+    facts.update({"duplicate": duplicate, "gaps": gaps, "compacted": last_compact is not None})
+    return [name for _, _, name in read]
+
+
+def load_source(path):
+    """select (slice 002 contracts/reading-layer.md N6, N7), with every refusal
+    the layer makes for every command."""
     if path == "-" or re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", path):
         raise Fatal("UNSUPPORTED_INPUT")
     try:
@@ -1007,6 +1132,8 @@ def open_input(path):
         raise Fatal("INPUT_NOT_FOUND")
     except OSError:
         raise Fatal("INPUT_UNREADABLE")
+    if stat.S_ISDIR(info.st_mode):
+        return load_directory(path)
     if not stat.S_ISREG(info.st_mode):
         raise Fatal("UNSUPPORTED_INPUT")
     if info.st_size > MAX_INPUT_BYTES:
@@ -1016,16 +1143,68 @@ def open_input(path):
             data = f.read()
     except OSError:
         raise Fatal("INPUT_UNREADABLE")
-    return os.path.basename(path), data
+    if data.startswith(tuple(ZIP_SIGNATURES)):
+        return load_zip(data)
+    name = os.path.basename(path)
+    isolated = name.startswith("events_") and event_index(name) is not None
+    return Source("file", [Segment(name, data)], in_progress=name.endswith(".inprogress"),
+                  isolated=isolated)
 
 
-def sniff(name, data):
-    """Research R4 for a plain file or a ZIP's event member."""
-    head = data[3:19] if data.startswith(b"\xef\xbb\xbf") else data[:16]
-    if any(head.startswith(sig) for sig in CODEC_SIGNATURES):
+def load_directory(path):
+    names = sorted(os.listdir(path), key=os.fsencode)
+    if len(names) > MAX_DIRECTORY_ENTRIES:
+        raise Fatal("RESOURCE_LIMIT")
+    entries = []
+    for name in names:
+        raw = os.fsencode(name)
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise Fatal("UNSAFE_DIRECTORY_ENTRY")
+        if len(raw) > MAX_ENTRY_NAME_BYTES:
+            raise Fatal("UNSAFE_DIRECTORY_ENTRY")
+        mode = os.lstat(os.path.join(path, name)).st_mode
+        if stat.S_ISREG(mode):
+            entries.append((name, "file"))
+        elif stat.S_ISDIR(mode):
+            entries.append((name, "dir"))
+        else:
+            raise Fatal("UNSAFE_DIRECTORY_ENTRY")
+    facts, events = classify(entries)
+    if facts is None:
+        raise Fatal("UNSUPPORTED_LAYOUT")
+    segments = []
+    for name in order(facts, events):
+        full = os.path.join(path, name)
+        if os.path.getsize(full) > MAX_INPUT_BYTES:
+            raise Fatal("RESOURCE_LIMIT")
+        with open(full, "rb") as f:
+            segments.append(Segment(name, f.read()))
+    return Source("spark", segments, facts, in_progress=facts["in_progress"])
+
+
+def choose_codec(name, raw, top_level):
+    """COD-01: the codec the leading bytes identify, checked against the name."""
+    if raw.startswith(tuple(ZIP_SIGNATURES)):
+        raise Fatal("ZIP" if top_level else "NESTED_ARCHIVE")
+    if raw.startswith(b"\xef\xbb\xbf") and streams.signature_codec(raw[3:19]) is not None:
         raise Fatal("UNSUPPORTED_CODEC")
-    if name.endswith(CODEC_SUFFIXES):
+    found = streams.signature_codec(raw)
+    named = suffix_codec(name)
+    if found is not None:
+        if named is not None and named != found:
+            raise Fatal("CODEC_CONFLICT")
+        return found
+    if named is not None:
+        if len(raw) < len(streams.SIGNATURES[named]) and streams.SIGNATURES[named].startswith(raw):
+            return named  # empty, or a proper prefix of the signature: truncated
         raise Fatal("CODEC_CONFLICT")
+    return "plain"
+
+
+def sniff_format(data):
+    """Research R4 of slice 001 on decoded bytes: a JSON array or a pretty-printed document."""
     body = data[3:] if data.startswith(b"\xef\xbb\xbf") else data
     stripped = body.lstrip(b" \t\r\n")
     if stripped.startswith(b"["):
@@ -1038,12 +1217,41 @@ def sniff(name, data):
             break
 
 
-def split_lines(data):
-    """Yield (line number, kind, body): kind is record, unterminated or oversized.
+def decode_segment(seg, budget):
+    """(decoded bytes, fault) for a segment, its codec already chosen."""
+    if seg.codec == "plain":
+        if len(seg.raw) > budget:
+            return seg.raw[:budget], "limit"
+        return seg.raw, None
+    return streams.decode(seg.codec, seg.raw, budget)
+
+
+def select_codecs(src):
+    """Chooses each read segment's codec and sniffs its decoded start (COD-01, COD-09)."""
+    for seg in src.segments:
+        seg.codec = choose_codec(seg.name, seg.raw, False)
+        if seg.codec == "plain":
+            sniff_format(seg.raw)
+            continue
+        data, fault = streams.decode(seg.codec, seg.raw, MAX_DECODED_BYTES)
+        if fault == "limit":
+            raise Fatal("RESOURCE_LIMIT")
+        if fault == "unsupported":
+            raise Fatal("UNSUPPORTED_CODEC")
+        if data.startswith(tuple(ZIP_SIGNATURES)):
+            raise Fatal("NESTED_ARCHIVE")
+        if streams.signature_codec(data) is not None:
+            raise Fatal("UNSUPPORTED_CODEC")
+        sniff_format(data)
+
+
+def split_lines(data, segment=1, strip_bom=True):
+    """Yield ((segment, line), kind, body): kind is record, unterminated or oversized.
 
     Blank lines (spaces, tabs and CR only) are skipped but still numbered.
+    A byte order mark is removed at the start of the log only (segment 1).
     """
-    if data.startswith(b"\xef\xbb\xbf"):
+    if strip_bom and data.startswith(b"\xef\xbb\xbf"):
         data = data[3:]
     parts = data.split(b"\n")
     terminated_count = len(parts) - 1
@@ -1052,20 +1260,20 @@ def split_lines(data):
             break
         body = raw[:-1] if raw.endswith(b"\r") else raw
         if len(body) > MAX_LINE_BYTES:
-            yield i + 1, "oversized", None
+            yield (segment, i + 1), "oversized", None
         elif body.strip(b" \t\r") == b"":
             continue
         else:
-            yield i + 1, ("record" if i < terminated_count else "unterminated"), body
+            yield (segment, i + 1), ("record" if i < terminated_count else "unterminated"), body
 
 
-# ---------------------------------------------------------------- ZIP (IN-08 to IN-13)
+# ---------------------------------------------------------------- ZIP (IN-08 to IN-13; slice 002 ARC-01 to ARC-06)
 
-def zip_member(data):
-    """The event member's (final name component, bytes, damaged) per data-model ArchiveMember.
+def load_zip(data):
+    """The event members of a ZIP as a Source (data-model ArchiveMember; slice 002 ARC-01).
 
-    damaged is True when structural Deflate damage limited the bytes to the
-    complete lines before it (CORRUPT_ARCHIVE_DATA).
+    A member whose Deflate data is structurally damaged keeps the bytes the
+    verification pass decoded and ends replay there (CORRUPT_ARCHIVE_DATA).
     """
     def corrupt():
         return Fatal("CORRUPT_ARCHIVE")
@@ -1123,39 +1331,45 @@ def zip_member(data):
 
     candidates = [m for m in members if not ignored_member(m["name"].decode("utf-8"))]
     for m in candidates:  # OQ-17: layout before ambiguity
-        parts = m["name"].decode("utf-8").split("/")
-        if len(parts) > 2 or parts[0].startswith("eventlog_v2_") or re.match(r"events_[0-9]+_", parts[-1]):
+        if len(m["name"].decode("utf-8").split("/")) > 2:
             raise Fatal("UNSUPPORTED_LAYOUT")
     if not candidates:
         raise Fatal("NO_USABLE_EVENTS")
-    if len(candidates) > 1:
+    folders = {m["name"].decode("utf-8").rpartition("/")[0] for m in candidates}
+    if len(folders) > 1:
         raise Fatal("AMBIGUOUS_ARCHIVE")
-    m = candidates[0]
-    name = m["name"].decode("utf-8").split("/")[-1]
-    if name.lower().endswith(NESTED_SUFFIXES):
-        raise Fatal("NESTED_ARCHIVE")
-    if m["usize"] > MAX_DECODED_BYTES:
-        raise Fatal("RESOURCE_LIMIT")
-
-    lh = m["offset"]
-    if lh + 30 > cd_offset or data[lh:lh + 4] != b"PK\x03\x04":
-        raise corrupt()
-    (_, _, l_flags, l_method, _, _, _, _, _, l_name_len, l_extra_len) = struct.unpack_from(
-        "<IHHHHHIIIHH", data, lh)
-    l_name = data[lh + 30:lh + 30 + l_name_len]
-    start = lh + 30 + l_name_len + l_extra_len
-    if (l_name != m["name"] or l_method != m["method"] or (l_flags & 0x41) != (m["flags"] & 0x41)
-            or start + m["csize"] > cd_offset):
-        raise corrupt()
-    raw = data[start:start + m["csize"]]
-
-    decoded, damaged = verify_member(m, raw)
-    if damaged:
-        cut = decoded.rfind(b"\n")
-        decoded = decoded[:cut + 1] if cut >= 0 else b""
-    if decoded.startswith(tuple(ZIP_SIGNATURES)):
-        raise Fatal("NESTED_ARCHIVE")
-    return name, decoded, damaged
+    by_name = {m["name"].decode("utf-8").split("/")[-1]: m for m in candidates}
+    entries = sorted(((n, "file") for n in by_name), key=lambda e: e[0].encode("utf-8"))
+    facts, events = classify(entries)
+    if facts is None:
+        if len(candidates) > 1:
+            raise Fatal("AMBIGUOUS_ARCHIVE")
+        names = [entries[0][0]]
+        src = Source("file", [], in_progress=names[0].endswith(".inprogress"))
+    else:
+        names = order(facts, events)
+        src = Source("spark", [], facts, in_progress=facts["in_progress"])
+    for name in names:
+        if name.lower().endswith(NESTED_SUFFIXES):
+            raise Fatal("NESTED_ARCHIVE")
+        if by_name[name]["usize"] > MAX_DECODED_BYTES:
+            raise Fatal("RESOURCE_LIMIT")
+    # ARC-02: every member read is verified before any line is replayed.
+    for name in names:
+        m = by_name[name]
+        lh = m["offset"]
+        if lh + 30 > cd_offset or data[lh:lh + 4] != b"PK\x03\x04":
+            raise corrupt()
+        (_, _, l_flags, l_method, _, _, _, _, _, l_name_len, l_extra_len) = struct.unpack_from(
+            "<IHHHHHIIIHH", data, lh)
+        l_name = data[lh + 30:lh + 30 + l_name_len]
+        start = lh + 30 + l_name_len + l_extra_len
+        if (l_name != m["name"] or l_method != m["method"] or (l_flags & 0x41) != (m["flags"] & 0x41)
+                or start + m["csize"] > cd_offset):
+            raise corrupt()
+        decoded, damaged = verify_member(m, data[start:start + m["csize"]])
+        src.segments.append(Segment(name, decoded, damaged))
+    return src
 
 
 def zip64_extra(extra, usize, csize, offset):
@@ -1203,8 +1417,7 @@ def is_symlink(m):
 
 def ignored_member(name):
     final = name.rstrip("/").split("/")[-1]
-    return (name.endswith("/") or name.startswith("__MACOSX/") or final.startswith(".")
-            or final.startswith("appstatus_"))
+    return name.endswith("/") or name.startswith("__MACOSX/") or final.startswith(".")
 
 
 def verify_member(m, raw):
@@ -1288,22 +1501,75 @@ def summary_view(result, ranked, findings, groups, occurrences):
     }
 
 
+def map_facts(src, reducer):
+    """analyse's reading of the layer's facts (slice 002 data-model.md InventoryReport)."""
+    if src.form == "spark":
+        f = src.facts
+        if f["unrelated"] or f["subdirs"] or f["status"] != 1:
+            raise Fatal("UNSUPPORTED_LAYOUT")
+        if f["events"] == 0:
+            raise Fatal("NO_USABLE_EVENTS")
+        if f["duplicate"] is not None:
+            raise Fatal("DUPLICATE_SEGMENT")
+        if f["compacted"]:
+            reducer.compacted = True
+            reducer.warn("COMPACTED_SOURCE", (1, 0), "inventory")
+        for ordinal, _ in f["gaps"]:
+            reducer.warn("MISSING_SEGMENT", (ordinal, 0), "inventory")
+    if src.isolated:
+        reducer.warn("ISOLATED_SEGMENT", (1, 0), "inventory")
+    if src.in_progress:
+        reducer.warn("IN_PROGRESS_INPUT", None, "eof")
+
+
+def replay(src, reducer):
+    """Replays every segment in read order; answers whether a ZIP member's
+    damage stopped it. Codec boundaries follow spec COD-03 and COD-04."""
+    budget = MAX_DECODED_BYTES
+    last = len(src.segments)
+    for ordinal, seg in enumerate(src.segments, start=1):
+        reducer.segments_read = ordinal
+        data, fault = decode_segment(seg, budget)
+        if fault == "limit":
+            raise Fatal("RESOURCE_LIMIT")
+        if fault == "unsupported":
+            raise Fatal("UNSUPPORTED_CODEC")
+        budget -= len(data)
+        if seg.damaged:
+            # Archive damage (IN-12): the complete lines before it, then stop.
+            cut = data.rfind(b"\n")
+            for loc, kind, body in split_lines(data[:cut + 1], ordinal, ordinal == 1):
+                reducer.feed_line(loc, kind, body)
+            reducer.warn("CORRUPT_ARCHIVE_DATA", None, "eof")
+            return True
+        stop = fault in ("corrupt",) or (fault in ("empty", "truncated") and ordinal != last)
+        complete = data[:data.rfind(b"\n") + 1]
+        boundary = (ordinal, data.count(b"\n") + 0.5)
+        for loc, kind, body in split_lines(complete, ordinal, ordinal == 1):
+            reducer.feed_line(loc, kind, body)
+        if fault is not None:
+            if reducer.usable == 0:
+                raise Fatal("CORRUPT_STREAM", "read", boundary)
+            reducer.warn("CORRUPT_STREAM_DATA" if stop else "TRUNCATED_STREAM", boundary)
+            if stop:
+                return False
+        tail = data[len(complete):]
+        if tail:
+            for loc, kind, body in split_lines(data, ordinal, ordinal == 1):
+                if loc[1] > data.count(b"\n"):
+                    reducer.feed_line(loc, kind, body)
+    return False
+
+
 def analyse(path, top_n=5, view="full", fields=None, strict=False):
     reducer = Reducer()
     fatal = None
     result = ranked = findings = None
     try:
-        name, data = open_input(path)
-        damaged = False
-        if data.startswith(tuple(ZIP_SIGNATURES)):
-            name, data, damaged = zip_member(data)
-        sniff(name, data)
-        if name.endswith(".inprogress"):
-            reducer.warn("IN_PROGRESS_INPUT", None, "eof")
-        if damaged:
-            reducer.warn("CORRUPT_ARCHIVE_DATA", None, "eof")
-        for line, kind, body in split_lines(data):
-            reducer.feed_line(line, kind, body)
+        src = load_source(path)
+        select_codecs(src)
+        map_facts(src, reducer)
+        damaged = replay(src, reducer)
         try:
             result, ranked, findings = finish(reducer, top_n)
         except Fatal as exc:

@@ -178,7 +178,7 @@ test "lowered ZIP ceilings end the run with RESOURCE_LIMIT, exit 6 and no scratc
                 Limits { max_decoded_bytes: 100, ..Limits.brief() },
             ]
             for limits in cases {
-                let r = run(["analyse", "--json", "oracle/vectors/zip-macos/events.zip"], limits)
+                let r = run(["analyse", "--json", "oracle/vectors/zip-macos-set/events.zip"], limits)
                 assert r.code == 6
                 assert r.out == error_envelope(.ResourceLimit)
                 assert scratch_dirs(t.path())? == 0

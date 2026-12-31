@@ -1,0 +1,27 @@
+{
+  "vector": "rolling-repeat",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec INV-10 and 001a RP-04: an exact repeat across segments is DUPLICATE_EVENT, counted once (Info)."
+  ],
+  "hand_derived": [
+    "Segment 1 holds lines 1 to 11; segment 2 repeats line 1 (the application start), then lines 12 to 22.",
+    "coverage.records 23 (the repeat is a physical record, OQ-4); DUPLICATE_EVENT at segment 2, line 1; the status stays complete.",
+    "source.segments 2."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.segments": 2,
+    "result.coverage.records": 23,
+    "warnings": [
+      {
+        "code": "DUPLICATE_EVENT",
+        "side": "input",
+        "segment": 2,
+        "line": 1,
+        "count": 1
+      }
+    ]
+  }
+}

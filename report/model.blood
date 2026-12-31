@@ -64,4 +64,8 @@ pub struct Analysis {
     /// Every finding, sorted (data-model.md Orderings), before the cap.
     pub findings: Vec<Finding>
     pub warnings: Vec<WarningGroup>
+    /// Slice 002 (data-model.md Source): files read, and whether the first
+    /// was a compacted file.
+    pub segments: u64 = 1
+    pub compacted: bool = false
 }

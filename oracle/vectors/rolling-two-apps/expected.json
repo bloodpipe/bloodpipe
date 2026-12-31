@@ -1,0 +1,12 @@
+{
+  "vector": "rolling-two-apps",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec INV-10 (AC-03, V04): application identities in different segments of one input give MULTIPLE_APPLICATIONS."
+  ],
+  "hand_derived": [
+    "Segment 2 starts with an application start for app-synthetic-0002, at the same timestamp as B's."
+  ],
+  "error": "MULTIPLE_APPLICATIONS"
+}

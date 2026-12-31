@@ -30,7 +30,7 @@ from test_damaged import DAMAGED  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "golden"))
 from test_vectors import US1_VECTORS  # noqa: E402
 
-ACCEPTED = ["zip-baseline-b", "zip-stored", "zip-folder", "zip-macos", "zip-descriptor", "zip64", "zip-comment"]
+ACCEPTED = ["zip-baseline-b", "zip-stored", "zip-folder", "zip-macos-set", "zip-descriptor", "zip64", "zip-comment"]
 REFUSED = [
     "zip-inprogress", "zip-two-attempts", "zip-empty", "zip-rolling", "zip-deep", "zip-nested",
     "zip-nested-content", "zip-compressed-member", "zip-unsafe-absolute", "zip-unsafe-backslash",

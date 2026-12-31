@@ -318,9 +318,9 @@ pub fn JsonOut.result_value(mut o: JsonOut, a: Analysis, k: u64, top: u64, max_f
             o.key("spark_version")
             o.opt_text(a.spark_version.clone())
             o.key("segments")
-            o.count(1)
+            o.count(a.segments)
             o.key("compacted")
-            o.boolean(false)
+            o.boolean(a.compacted)
             o.close()
         },
         1 => {
@@ -385,9 +385,9 @@ pub fn JsonOut.warning_groups(mut o: JsonOut, groups: Vec<WarningGroup>, max: u6
             o.key("side")
             o.text("input")
             o.key("segment")
-            o.opt_exact_count(if g.line.is_some() { .Some(1) } else { .None })
+            o.opt_exact_count(if g.line is .Some(loc) { .Some(location_segment(loc)) } else { .None })
             o.key("line")
-            o.opt_exact_count(g.line)
+            o.opt_exact_count(if g.line is .Some(loc) && location_line(loc) > 0 { .Some(location_line(loc)) } else { .None })
             o.key("count")
             o.count(g.count)
             o.close()

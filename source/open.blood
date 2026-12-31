@@ -6,7 +6,10 @@ namespace bloodpipe
 // non-blocking; check the open descriptor, which is authoritative, and record
 // its snapshot; refuse a size above the input ceiling before reading; then
 // read chunks up to the recorded size only. Nothing is looked up by name
-// after that except the end-of-input identity check.
+// after that except the end-of-input identity check. Slice 002 (N6):
+// `open_any` also accepts a directory, opened read-only as a descriptor
+// whose identity is the directory's own snapshot; `open_input` keeps 001a's
+// one-file contract for callers that need it.
 
 pub const READ_CHUNK_BYTES: u64 = 1_048_576
 
@@ -60,6 +63,39 @@ pub linear struct OpenInput {
     priv fd: std.os.Fd
     pub snapshot: InputSnapshot
     priv path_s: str
+    priv dir: bool = false
+}
+
+/// Whether the input is a directory (N6).
+pub fn OpenInput.is_dir(inp: OpenInput) -> bool { inp.dir }
+
+/// N6: a regular file as `open_input` opens it, or a directory: opened
+/// read-only as a descriptor, checked to be a directory, its identity and
+/// modification time recorded as its snapshot.
+pub fn open_any(path: str, limits: Limits) -> OpenInput needs { std.sys.Fs } fails { OpenError } {
+    if is_refused_path(path) { fail refuse(.UnsupportedInput) }
+    let pre = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    let is_dir = match pre {
+        .Ok(st) => st.kind == std.sys.FileKind.Dir,
+        .Err(_) => false,
+    }
+    if !is_dir { return open_input(path, limits)? }
+    let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(path), .ReadNonBlock)
+    let fd = match move opened {
+        .Ok(fd) => fd,
+        .Err(e) => fail refuse(if e.kind is .NotFound { Code.InputNotFound } else { Code.InputUnreadable }),
+    }
+    let checked = try std.sys.Fs.stat_fd(fd)
+    let .Ok(st) = checked else {
+        std.sys.Fs.close_quiet(move fd)
+        fail refuse(.InputUnreadable)
+    }
+    if st.kind != std.sys.FileKind.Dir {
+        std.sys.Fs.close_quiet(move fd)
+        fail refuse(.UnsupportedInput)
+    }
+    let snapshot = InputSnapshot { size: st.len, mtime: st.modified, device: st.dev, inode: st.inode, in_progress: false }
+    OpenInput { fd, snapshot, path_s: path.clone(), dir: true }
 }
 
 pub fn open_input(path: str, limits: Limits) -> OpenInput needs { std.sys.Fs } fails { OpenError } {
@@ -107,6 +143,13 @@ pub fn open_input(path: str, limits: Limits) -> OpenInput needs { std.sys.Fs } f
 
 /// Whether the input changed or vanished while it was read (IN-03): the open
 /// descriptor and the path are checked again against the snapshot.
+/// An open descriptor of a regular file found in a directory input, with
+/// the snapshot its `fstat` gave (slice 002, INV-09).
+pub fn file_input(move fd: std.os.Fd, st: std.sys.Stat, path: str) -> OpenInput {
+    let snapshot = InputSnapshot { size: st.len, mtime: st.modified, device: st.dev, inode: st.inode, in_progress: is_in_progress_name(path) }
+    OpenInput { fd, snapshot, path_s: path.clone() }
+}
+
 pub fn OpenInput.changed(inp: OpenInput) -> bool needs { std.sys.Fs } {
     let s = inp.snapshot
     let fresh = try std.sys.Fs.stat_fd(inp.fd)

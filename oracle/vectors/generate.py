@@ -29,9 +29,11 @@ import sys
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import slice002  # noqa: E402
 
 # Inputs too large to commit; listed in oracle/.gitignore.
-GENERATED_ONLY = {"oversized-line", "too-many-jobs"}
+GENERATED_ONLY = {"oversized-line", "too-many-jobs", "zip-set-entries"}
 
 # ExecutorMetricType.metricGetters at v4.1.0, in metricToOffset order. Spark
 # writes every name in "Task Executor Metrics"; Bloodpipe never reads them.
@@ -1002,6 +1004,10 @@ def build_all():
     files["input-directory/events.d/placeholder.txt"] = b"A directory is not an event log.\n"
     for folder, data in zips().items():
         files["%s/events.zip" % folder] = data
+
+    for rel, data in slice002.build(b_lines, lines_to_bytes, app_start, Zip).items():
+        files[rel] = data
+    files["zip-set-entries/events.zip"] = slice002.zip_set_entries(Zip)
 
     files["oversized-line/events.jsonl"] = oversized_line
     files["too-many-jobs/events.jsonl"] = too_many_jobs

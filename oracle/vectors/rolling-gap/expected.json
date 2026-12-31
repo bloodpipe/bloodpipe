@@ -1,0 +1,28 @@
+{
+  "vector": "rolling-gap",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec (specs/002-rolling-and-compressed) and registry.md.",
+  "brief_states": [
+    "Spec INV-05 and AC-03 (V04): a break in the indices marks the report partial with MISSING_SEGMENT at the first segment after it, null line, and replay continues."
+  ],
+  "hand_derived": [
+    "Indices 1 (lines 1 to 11), 3 (12 to 19) and 4 (20 to 22): index 2 is missing, so the file with index 3, read second, carries the warning.",
+    "All 22 lines are present, so every value is B's.",
+    "source.segments 3; --strict gives MISSING_SEGMENT."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "status": "partial",
+    "result.source.segments": 3,
+    "warnings": [
+      {
+        "code": "MISSING_SEGMENT",
+        "side": "input",
+        "segment": 2,
+        "line": null,
+        "count": 1
+      }
+    ]
+  },
+  "strict": "MISSING_SEGMENT"
+}

@@ -37,7 +37,7 @@ priv fn input_lines(path: str, limits: Limits) -> Vec<str> needs { std.sys.Fs, s
 test "accepted layouts give the plain file's lines" {
     provide { std.sys.Host } {
         let plain = input_lines("oracle/vectors/baseline-b/events.jsonl", Limits.brief())?
-        for name in ["zip-baseline-b", "zip-stored", "zip-folder", "zip-macos", "zip-descriptor", "zip64", "zip-comment"] {
+        for name in ["zip-baseline-b", "zip-stored", "zip-folder", "zip-macos-set", "zip-descriptor", "zip64", "zip-comment"] {
             assert input_lines(vector_zip(name), Limits.brief())? == plain
         }
     }
@@ -46,9 +46,9 @@ test "accepted layouts give the plain file's lines" {
 test "each refusal rule gives its code before anything is replayed" {
     provide { std.sys.Host } {
         let cases: Vec<(str, Code)> = [
-            ("zip-two-attempts", .AmbiguousArchive), ("zip-empty", .NoUsableEvents), ("zip-rolling", .UnsupportedLayout),
+            ("zip-two-attempts", .AmbiguousArchive), ("zip-empty", .NoUsableEvents), ("zip-two-sets", .AmbiguousArchive),
             ("zip-deep", .UnsupportedLayout), ("zip-nested", .NestedArchive), ("zip-nested-content", .NestedArchive),
-            ("zip-compressed-member", .UnsupportedCodec), ("zip-unsafe-absolute", .UnsafeArchiveMember),
+            ("zip-unsafe-absolute", .UnsafeArchiveMember),
             ("zip-unsafe-backslash", .UnsafeArchiveMember), ("zip-unsafe-control", .UnsafeArchiveMember),
             ("zip-unsafe-dotdot", .UnsafeArchiveMember), ("zip-unsafe-drive", .UnsafeArchiveMember),
             ("zip-unsafe-empty-component", .UnsafeArchiveMember), ("zip-unsafe-long", .UnsafeArchiveMember),
@@ -133,4 +133,26 @@ priv fn rewrite_byte(path: str, at: u64, mtime: std.time.Timestamp) needs { std.
     let _ = w?
     let ft = std.sys.FileTime.At(mtime)
     std.sys.Fs.set_times(path, ft, ft)?
+}
+
+priv fn zip_report(path: str) -> InventoryReport needs { std.sys.Fs, std.sys.Signals } fails { OpenError } {
+    let i = reading_open(path, Limits.brief(), .None)?
+    let s = try i.select()
+    let r = i.report()
+    i.close()
+    if s is .Err(e) { fail e }
+    r
+}
+
+test "a ZIP folder holding a status member is a set, and its facts are the command's to map" {
+    provide { std.sys.Host } {
+        let r = zip_report(vector_zip("zip-macos"))?
+        assert r.form == InputForm.SparkRolling
+        assert r.status_files == 1 && r.event_files == 0 && r.unrelated_entries == 1
+        let set = zip_report(vector_zip("zip-set-folder"))?
+        assert set.form == InputForm.SparkRolling && set.event_files == 3 && set.status_files == 1
+        assert set.gaps.is_empty() && !set.compacted && !set.in_progress
+        let single = zip_report(vector_zip("zip-baseline-b"))?
+        assert single.form == InputForm.SingleFile
+    }
 }

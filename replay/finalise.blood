@@ -286,5 +286,7 @@ pub fn Reducer.finalise(mut r: Reducer, w: Option<std.sys.SignalWatcher>) -> Ana
         stages: rows,
         findings,
         warnings: r.tally.all_groups(),
+        segments: r.segments_read,
+        compacted: r.compacted,
     }
 }

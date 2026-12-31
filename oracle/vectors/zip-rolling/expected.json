@@ -1,12 +1,29 @@
 {
   "vector": "zip-rolling",
   "events": "events.zip",
-  "oracle": "Hand calculation from registry.md: an error envelope with the fixed message.",
+  "oracle": "Hand calculation from slice 002's spec INV-08, INV-10, SRC-01 and registry.md.",
   "brief_states": [
-    "Spec IN-09: a rolling layout gives UNSUPPORTED_LAYOUT."
+    "Slice 002 spec ARC-01: a ZIP holding a Spark v2 rolling set in one folder is read as that set.",
+    "Slice 002 spec INV-10 and 001a RP-04: an exact repeat across segments is DUPLICATE_EVENT, counted once (Info)."
   ],
   "hand_derived": [
-    "An eventlog_v2_ folder with two events_<n>_ segments and an appstatus_ sidecar (layout is checked before the candidate count; OQ-17)."
+    "Segments events_1_ and events_2_ both hold all 22 lines of B; appstatus_ (no .inprogress) is the status member; indices 1 and 2 have no gap.",
+    "Segment 2 repeats every record of segment 1 exactly, so every value is B's except coverage.records 44 (records counts physical records, OQ-4) and source.segments 2.",
+    "DUPLICATE_EVENT: 22 occurrences, first at segment 2, line 1 (Info, so the status stays complete).",
+    "Until slice 002 this vector expected UNSUPPORTED_LAYOUT."
   ],
-  "error": "UNSUPPORTED_LAYOUT"
+  "same_as": "baseline-b",
+  "set": {
+    "result.source.segments": 2,
+    "result.coverage.records": 44,
+    "warnings": [
+      {
+        "code": "DUPLICATE_EVENT",
+        "side": "input",
+        "segment": 2,
+        "line": 1,
+        "count": 22
+      }
+    ]
+  }
 }

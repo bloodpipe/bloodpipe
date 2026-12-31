@@ -1,0 +1,12 @@
+{
+  "vector": "rolling-duplicate-compacted",
+  "events": "eventlog_v2_app-synthetic-0001",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec INV-04 (V04): two ordinary files, or two compacted files, with one index give DUPLICATE_SEGMENT, exit 3."
+  ],
+  "hand_derived": [
+    "Two compacted files share index 3."
+  ],
+  "error": "DUPLICATE_SEGMENT"
+}

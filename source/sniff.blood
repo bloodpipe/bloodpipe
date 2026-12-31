@@ -1,12 +1,18 @@
 namespace bloodpipe
 
-// Input sniffing (research R4; IN-02, IN-08). Fed the input's first bytes as
-// they stream, it decides, in this order: a ZIP signature (an archive to read,
-// or for a ZIP's event member a nested archive); a codec signature in the
-// first 16 bytes after a byte order mark (UNSUPPORTED_CODEC); a codec suffix
-// on the name (CODEC_CONFLICT); then, after spaces, tabs, CR and LF, a `[`
-// (a JSON array) or a first nonblank line that is `{` alone (a pretty-printed
-// document), both UNSUPPORTED_FORMAT. Anything else is replayed as JSON Lines.
+// Input sniffing (research R4; IN-02, IN-08; slice 002 COD-01, COD-06,
+// COD-09). Fed the stream's first bytes as they arrive, it decides, in this
+// order: a ZIP signature (an archive to read, or inside an archive or a codec
+// stream a nested archive); a codec signature at byte 0, which selects that
+// codec's decoder unless the name's codec suffix names another
+// (CODEC_CONFLICT) or the codec is off (UNSUPPORTED_CODEC); a codec signature
+// after a byte order mark (UNSUPPORTED_CODEC); a codec suffix on content with
+// no signature (CODEC_CONFLICT), except that an empty file or a proper prefix
+// of the named codec's signature is that codec, truncated; then, after
+// spaces, tabs, CR and LF, a `[` (a JSON array) or a first nonblank line that
+// is `{` alone (a pretty-printed document), both UNSUPPORTED_FORMAT. Anything
+// else is replayed as JSON Lines. Bytes a codec decoded are sniffed again in
+// `Decoded` mode, where any signature is refused and the name is not read.
 
 // Zstandard, gzip, Spark's LZ4 block stream, Spark's Snappy stream and LZF,
 // each padded to 8 bytes, with its length.
@@ -19,7 +25,7 @@ const CODEC_SIGNATURES: [[u8; 8]; 5] = [
 ]
 const CODEC_SIGNATURE_LENGTHS: [u64; 5] = [4, 2, 8, 8, 2]
 
-pub const CODEC_SUFFIXES: [str; 6] = [".zstd", ".zst", ".lz4", ".lzf", ".snappy", ".gz"]
+const SIGNATURE_CODECS: [Codec; 5] = [.Zstd, .Gzip, .Lz4, .Snappy, .Lzf]
 
 @derive(Copy, Eq, std.Show)
 pub enum SniffVerdict {
@@ -27,10 +33,45 @@ pub enum SniffVerdict {
     More
     /// Replay as JSON Lines.
     Replay
+    /// Decode with this codec, then sniff the decoded bytes in `Decoded` mode.
+    Decode(Codec)
     /// A ZIP archive (top-level input only).
     Zip
     /// Refused with this code.
     Refuse(Code)
+}
+
+/// What the sniffed bytes are.
+@derive(Copy, Eq, std.Show)
+pub enum SniffMode {
+    /// The input file itself: a ZIP signature is an archive to read.
+    TopLevel
+    /// A ZIP member's or a directory segment's stored bytes.
+    Member
+    /// Bytes a codec decoded: any archive or codec signature is refused.
+    Decoded
+}
+
+/// The codec whose signature starts `p`, if any.
+priv fn signature_codec(p: [u8]) -> Option<Codec> {
+    if p.len() >= 4 && p[0] >= 0x50 && p[0] <= 0x5F && p[1] == 0x2A && p[2] == 0x4D && p[3] == 0x18 { return .Some(.Zstd) }
+    for k in 0..5 {
+        let sig: [u8; 8] = CODEC_SIGNATURES[k]
+        if starts_with_bytes(p, sig[0..CODEC_SIGNATURE_LENGTHS[k]]) { return .Some(SIGNATURE_CODECS[k]) }
+    }
+    .None
+}
+
+/// Whether `p` is shorter than `c`'s signature and a prefix of it (spec COD-01).
+priv fn signature_prefix(c: Codec, p: [u8]) -> bool {
+    for k in 0..5 {
+        if SIGNATURE_CODECS[k] == c {
+            let sig: [u8; 8] = CODEC_SIGNATURES[k]
+            let n = CODEC_SIGNATURE_LENGTHS[k]
+            return p.len() < n && starts_with_bytes(sig[0..n], p)
+        }
+    }
+    false
 }
 
 @derive(Copy, Eq, std.Show)
@@ -42,8 +83,8 @@ priv enum ScanState {
 }
 
 pub struct Sniffer {
-    priv member: bool
-    priv codec_suffix: bool
+    priv mode: SniffMode
+    priv named: Option<Codec>
     priv prefix: [u8; 19]
     priv prefix_len: u64
     priv state: ScanState
@@ -53,11 +94,13 @@ pub struct Sniffer {
 /// A sniffer for a file named `name`; `member` when the bytes are a ZIP's
 /// event member rather than the input file itself.
 pub fn Sniffer.new(name: str, member: bool) -> Sniffer {
-    let codec_suffix = false
-    for s in CODEC_SUFFIXES {
-        if name.ends_with(s) { codec_suffix = true }
-    }
-    Sniffer { member, codec_suffix, prefix: [0; 19], prefix_len: 0, state: .Prefix, verdict: .More }
+    Sniffer.with_mode(name, if member { SniffMode.Member } else { SniffMode.TopLevel })
+}
+
+/// A sniffer for bytes of the given kind, from a file named `name`.
+pub fn Sniffer.with_mode(name: str, mode: SniffMode) -> Sniffer {
+    let named = if mode is .Decoded { Option<Codec>.None } else { codec_suffix(name).codec() }
+    Sniffer { mode, named, prefix: [0; 19], prefix_len: 0, state: .Prefix, verdict: .More }
 }
 
 pub fn Sniffer.verdict(s: Sniffer) -> SniffVerdict { s.verdict }
@@ -70,29 +113,44 @@ priv fn starts_with_bytes(hay: [u8], needle: [u8]) -> bool {
     true
 }
 
+priv fn Sniffer.decide(mut s: Sniffer, v: SniffVerdict) {
+    s.verdict = v
+    s.state = .Done
+}
+
 /// Steps 1 to 3 on the stored prefix, then the scan of whatever it holds.
-priv fn Sniffer.decide_prefix(mut s: Sniffer) {
+/// `at_end` when the stream holds no more bytes than the prefix.
+priv fn Sniffer.decide_prefix(mut s: Sniffer, at_end: bool) {
     let p = s.prefix[0..s.prefix_len]
     let zip = p.len() >= 4 && p[0] == 'P' && p[1] == 'K' && ((p[2] == 3 && p[3] == 4) || (p[2] == 5 && p[3] == 6) || (p[2] == 7 && p[3] == 8))
     if zip {
-        s.verdict = if s.member { .Refuse(.NestedArchive) } else { .Zip }
-        s.state = .Done
+        s.decide(if s.mode is .TopLevel { .Zip } else { .Refuse(.NestedArchive) })
+        return
+    }
+    if signature_codec(p) is .Some(c) {
+        if s.mode is .Decoded {
+            s.decide(.Refuse(.UnsupportedCodec))
+        } else if s.named is .Some(n) && n != c {
+            s.decide(.Refuse(.CodecConflict))
+        } else if !codec_enabled(c) {
+            s.decide(.Refuse(.UnsupportedCodec))
+        } else {
+            s.decide(.Decode(c))
+        }
         return
     }
     let bom = p.len() >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF
     let start: u64 = if bom { 3 } else { 0 }
-    let end = std.num.min(p.len(), start + 16)
-    for k in 0..5 {
-        let sig: [u8; 8] = CODEC_SIGNATURES[k]
-        if starts_with_bytes(p[start..end], sig[0..CODEC_SIGNATURE_LENGTHS[k]]) {
-            s.verdict = .Refuse(.UnsupportedCodec)
-            s.state = .Done
-            return
-        }
+    if bom && signature_codec(p[start..p.len()]).is_some() {
+        s.decide(.Refuse(.UnsupportedCodec))
+        return
     }
-    if s.codec_suffix {
-        s.verdict = .Refuse(.CodecConflict)
-        s.state = .Done
+    if s.named is .Some(n) {
+        if at_end && signature_prefix(n, p) {
+            s.decide(if codec_enabled(n) { SniffVerdict.Decode(n) } else { SniffVerdict.Refuse(.UnsupportedCodec) })
+        } else {
+            s.decide(.Refuse(.CodecConflict))
+        }
         return
     }
     s.state = .Whitespace
@@ -143,7 +201,7 @@ pub fn Sniffer.feed(mut s: Sniffer, bytes: [u8]) -> SniffVerdict {
             i += 1
         }
         if s.prefix_len < 19 { return s.verdict }
-        s.decide_prefix()
+        s.decide_prefix(false)
     }
     if !(s.state is .Done) { s.scan(bytes[i..bytes.len()]) }
     s.verdict
@@ -151,7 +209,7 @@ pub fn Sniffer.feed(mut s: Sniffer, bytes: [u8]) -> SniffVerdict {
 
 /// Ends the input: decides from what was seen.
 pub fn Sniffer.finish(mut s: Sniffer) -> SniffVerdict {
-    if s.state is .Prefix { s.decide_prefix() }
+    if s.state is .Prefix { s.decide_prefix(true) }
     if s.state is .BraceLine {
         s.verdict = .Refuse(.UnsupportedFormat)
     } else if !(s.state is .Done) {

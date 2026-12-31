@@ -2,11 +2,11 @@
 
 **Feature directory**: `specs/003-findings-and-diff` (on `main`) | **Date**: 2026-12-31 | **Spec**: [spec.md](./spec.md)
 
-**Governing revision**: `docs/brief.md` revision 1.0 with every accepted change through 30 December 2026, including the revised report contract after U0 (`SETTINGS_CHANGED`, `diff --summary` with stage-covered time, `--fields`, self-describing help) and the owner decisions on the tool survey for slice 003 (busy and idle wall time, task-time ratios, richer finding evidence, `SHUFFLE_READ_TAIL`) and slice 001 (the counter projection this slice exposes); constitution 1.2.0. **Input**: brief section 17's plan prompt applied to slice 003: "Apply sections 5, 6 and 9 through 15. Use the pinned Blood toolchain and M0 storage decision. Define the schema, reducer keys, safe reader, error registry, fixtures, offline test commands and platform checks. Record any inconsistency before implementation."
+**Governing revision**: `docs/brief.md` revision 1.0 with every accepted change through 31 December 2026, including the revised report contract after U0 (`SETTINGS_CHANGED`, `diff --summary` with stage-covered time, `--fields`, self-describing help), the owner decisions on the tool survey for slice 003 (busy and idle wall time, task-time ratios, richer finding evidence, `SHUFFLE_READ_TAIL`) and slice 001 (the counter projection this slice exposes), and the owner decisions on this slice's escalations, **"Accepted changes, 31 December 2026 (slice 003, owner decisions on its escalations)"** at the top of `docs/brief.md`: semantic `SETTINGS_CHANGED` with both written values shown, `UNTIMED_INTERVALS`, `PARTIAL_INPUT` as a delta reason only, the `diff --summary` content, the section 5 and 6 updates (`--summary` and `--fields` for `diff`, `error.side`, the shared schema minor version) and the section 11 updates; constitution 1.3.0. **Input**: brief section 17's plan prompt applied to slice 003: "Apply sections 5, 6 and 9 through 15. Use the pinned Blood toolchain and M0 storage decision. Define the schema, reducer keys, safe reader, error registry, fixtures, offline test commands and platform checks. Record any inconsistency before implementation."
 
 ## Summary
 
-Add `bloodpipe diff [--json] [--strict] [--summary | --fields NAMES] BASELINE CANDIDATE` and extend `analyse`. `diff` runs 001a's `analyse` pipeline on the baseline, freezes a bounded result, releases the task store and scratch directory, then does the same for the candidate, and compares the two frozen sides with pure functions: signed deltas for runtime, the eight section 6 metrics and six wall-time figures; comparability with section 7's reason codes and `SETTINGS_CHANGED`; suppression with `PARTIAL_INPUT` and exit 4 when either side is partial. `analyse` gains exact interval unions for stage-covered, busy, idle and job time, separate task-time ratios and the summed scheduler delay at application and stage scope, the 27 further counters with sample counts, richer evidence for `LONG_TASK_TAIL`, `DISK_SPILL` and `FAILED_ATTEMPTS`, and `SHUFFLE_READ_TAIL` at Spark's adaptive execution skew thresholds. The task store carries the further counters in a companion tail file per identity run (research R21) and gains five later sort orders (R22). Every document moves to schema 1.1. Expected values come from `oracle/` only, extended by hand under OR1.
+Add `bloodpipe diff [--json] [--strict] [--summary | --fields NAMES] BASELINE CANDIDATE` and extend `analyse`. `diff` runs 001a's `analyse` pipeline on the baseline, freezes a bounded result, releases the task store and scratch directory, then does the same for the candidate, and compares the two frozen sides with pure functions: signed deltas for runtime, the eight section 6 metrics and six wall-time figures; comparability with section 7's reason codes and `SETTINGS_CHANGED` by meaning, listing each changed setting with both written values; suppression with `PARTIAL_INPUT` and exit 4 when either side is partial. `analyse` gains exact interval unions for stage-covered, busy, idle and job time, separate task-time ratios and the summed scheduler delay at application and stage scope, the 27 further counters with sample counts, richer evidence for `LONG_TASK_TAIL`, `DISK_SPILL` and `FAILED_ATTEMPTS`, and `SHUFFLE_READ_TAIL` at Spark's adaptive execution skew thresholds. The task store carries the further counters in a companion tail file per identity run (research R21) and gains five later sort orders (R22). Every document moves to schema 1.1. Expected values come from `oracle/` only, extended by hand under OR1.
 
 ## Technical context
 
@@ -34,7 +34,7 @@ No item above is left as "NEEDS CLARIFICATION"; [research.md](./research.md) rec
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Each row answers the principle's **Check** line from `.specify/memory/constitution.md` (version 1.2.0).
+Each row answers the principle's **Check** line from `.specify/memory/constitution.md` (version 1.3.0).
 
 | Principle | Check line | Answer | Result |
 | --- | --- | --- | --- |
@@ -49,17 +49,17 @@ Each row answers the principle's **Check** line from `.specify/memory/constituti
 | IX. Independent test oracles | Each expected output names its oracle. | JSON goldens name `oracle/vectors/<name>/expected.json` or `oracle/diffs/<name>.json`; capture goldens name `oracle/reduce.py`; text goldens name [contracts/text-output.md](./contracts/text-output.md)'s worked examples or derivations beside them. OR1 tasks come before the code they test (research R29). | Pass |
 | X. Reproducible performance claims | Any performance statement links to its raw measurement. | No performance claim. The scratch and memory figures (SO-23, SO-24) are recorded with their raw output and host in `store/spill.blood`'s header and `tests/limits/` output. | Pass |
 
-**Gate result (pre-research)**: pass, with no exception.
+**Gate result (pre-research)**: pass, with no exception. Re-checked against constitution 1.3.0 (31 December 2026), whose principle VI change lets a minor schema release add registry codes and values an existing field already implies; schema 1.1's additions fit it.
 
-**Re-check after Phase 1 design**: pass. The design adds no dependency, capability, network use or unbounded structure. Two items need watching rather than an exception: the scratch high-water mark with counter tails (research R21; the slice stops before shipping if it exceeds 4 GiB), and escalation E3 (`UNTIMED_INTERVALS`), which needs the owner's confirmation and a line in brief section 7 but changes no principle.
+**Re-check after Phase 1 design**: pass. The design adds no dependency, capability, network use or unbounded structure. One item needs watching rather than an exception: the scratch high-water mark with counter tails (research R21; the slice stops before shipping if it exceeds 4 GiB). Escalation E3 (`UNTIMED_INTERVALS`) is now an accepted change.
 
 ## Brief inconsistencies recorded before implementation
 
-Brief section 17 asks the plan to record these. Items 1, 2, 6 and 11 are escalations in the spec (E3, E1, E2, E5); items 1, 2 and 11 change behaviour the brief states or leaves unstated, so implementation waits for the owner's accepted change (tasks.md, Gate). The rest need only documentation edits.
+Brief section 17 asks the plan to record these. Items 1, 2, 6 and 11 were escalations (E3, E1, E2, E5); the owner decided them in the brief's "Accepted changes, 31 December 2026 (slice 003, owner decisions on its escalations)", which also records the section 5, 6 and 11 updates of items 3 to 5. E1 was decided differently from the proposed default (settings compare by meaning), and this plan applies it. Items 7 to 10 need no brief change.
 
 1. **Section 7's delta reasons.** Section 7 names `ZERO_BASELINE`, `MISSING_METRIC` and `PARTIAL_INPUT`; this slice adds `UNTIMED_INTERVALS` for wall-time deltas that are bounds (escalation E3).
-2. **`SETTINGS_CHANGED` with a null value.** The accepted change says only that `diff` adds `SETTINGS_CHANGED`; the null and spelling cases are escalation E1.
-3. **Section 6's `diff` table.** It keys deltas by `runtime_ms` and the metric keys; the accepted tool-survey change adds wall-time deltas (recommendation 1). The error object gains `side` for `diff`. Section 6's table should say both.
+2. **`SETTINGS_CHANGED` with a null value.** The accepted change after U0 said only that `diff` adds `SETTINGS_CHANGED`; the null and spelling cases were escalation E1, now decided: by meaning, never on a null. The decision's "the delta shows both values as written" is realised as a new result key, `settings_changes`, because settings have no delta in `deltas`; brief section 6's `diff` row does not list it yet.
+3. **Section 6's `diff` table.** It keys deltas by `runtime_ms` and the metric keys; the accepted tool-survey change adds wall-time deltas (recommendation 1), the error object gains `side` for `diff`, and the result gains `settings_changes` (item 2). The accepted change of 31 December records the first two; section 6's table should list all three.
 4. **Section 11's finding table.** It lists three findings and their section 11 evidence; the accepted change adds evidence and `SHUFFLE_READ_TAIL` without listing the keys. Data-model.md is the list until section 11 is updated.
 5. **Section 5's synopsis.** `diff` is shown without `--summary` and `--fields`, which the accepted change after U0 adds.
 6. **Schema version.** Section 6's example shows `"1.0"`. This slice emits `"1.1"`; slice 002 may claim the same number (escalation E2).
@@ -104,6 +104,7 @@ cli/
 └── help.blood               # root help with diff; diff --help
 compare/                     # new: pure functions, no file system access (brief section 9)
 ├── delta.blood              # Delta (CMP-02 to CMP-04)
+├── settings.blood           # setting values by meaning and setting changes (CMP-07)
 ├── comparability.blood      # reasons and comparability (CMP-05 to CMP-07)
 └── diff.blood               # DiffResult and diff warnings from two FrozenSide values
 metrics/
@@ -155,15 +156,15 @@ No constitution principle is violated, so no exception record is needed. The tab
 | --- | --- | --- |
 | Companion tail files for identity-end runs (principle V). | Exact sums of the 27 counters per distinct attempt need them in identity order; fixed-width storage exceeds the 4 GiB budget at the ceilings (research R21). | Fixed-width fields: about 5.0 GB high-water mark at the ceilings. Hash-based duplicate detection: a collision breaks exactness. |
 | Five later sort orders (principle V). | Exact medians and unions over populations up to 10 million (research R22). | Approximate quantiles break principle III; per-stage in-memory buffers are unbounded for one hot stage. |
-| `UNTIMED_INTERVALS` (principle IV, governance on accepted changes). | A bound shown as an exact difference would hide uncertainty. | No reason code: the caveat would sit only inside each side's `wall_time`. Escalated (E3). |
+| `UNTIMED_INTERVALS` (principle IV). | A bound shown as an exact difference would hide uncertainty. | No reason code: the caveat would sit only inside each side's `wall_time`. Accepted by the owner (E3). |
 
 ## Changes needed outside this feature
 
 This feature edits nothing outside `specs/003-findings-and-diff/`. These changes belong to others:
 
-- **Brief (`docs/brief.md`), owner**: decisions E1 to E5 (spec Clarifications), recorded as a dated accepted change before implementation; then sections 5 (`diff` synopsis with `--summary` and `--fields`), 6 (schema version 1.1, wall-time deltas, `error.side`), 7 (`UNTIMED_INTERVALS`, the settings rule) and 11 (`SHUFFLE_READ_TAIL` and the evidence keys of data-model.md, the p95 definition).
+- **Brief (`docs/brief.md`)**: the owner's accepted change of 31 December 2026 records E1 to E5 and the section 5, 6, 7 and 11 updates. One documentation edit remains, for the owner: brief section 6's `diff` row should list `settings_changes`, which realises E1's "the delta shows both values as written" (inconsistency items 2 and 3). It changes no behaviour this slice implements.
 - **Constitution**: no change needed.
-- **`docs/plan.md`, orchestrator**: S003 row status ("specified; tasks ready; implement waits for the owner's accepted change on E1, E3 and E5").
+- **`docs/plan.md`, orchestrator**: S003 row status ("specified; tasks ready; implement may start").
 - **Slice 002, coordination**: the schema minor version (E2); new registry codes from both slices in one registry; the root help listing.
 - **Slice 001b, coordination**: the root help lists `diff`; `api` is otherwise untouched (the reading layer and its contract do not change).
 - **CI workflow owner**: `tests/run.py` gains the new suites; the workflow needs no change if it runs `tests/run.py`.

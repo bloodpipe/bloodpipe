@@ -14,7 +14,7 @@ These appear in `result.reasons` of a `diff` document, sorted in byte order with
 | `VERSION_CHANGED` | Yes | Both `source.spark_version` values are non-null and differ. | `The runs used different Spark versions.` |
 | `VERSION_UNKNOWN` | No | Either `source.spark_version` is null. | `The Spark version is unknown for at least one run.` |
 | `SOURCE_CHANGED` | Yes | The `source.family` values differ. | `The logs come from different source families.` |
-| `SETTINGS_CHANGED` | Yes | At least one allowlisted setting is non-null on both sides with different values, compared byte for byte (escalation E1's default). | `An allowlisted performance setting differs between the runs.` |
+| `SETTINGS_CHANGED` | Yes | At least one allowlisted setting is non-null on both sides and the values differ in meaning: sizes as bytes in Spark's binary units, booleans ignoring case, plain numbers by exact value, different kinds always differing (spec CMP-07; brief accepted change of 31 December 2026). Each such setting is listed in `result.settings_changes` with both written values. | `An allowlisted performance setting differs between the runs.` |
 
 The meanings are the fixed text `diff --help` prints; text mode prints the codes only, on its `Reasons:` line.
 

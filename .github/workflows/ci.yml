@@ -16,8 +16,10 @@ on:
   # containers, the large-log ceilings and ZIP64 (task T007).
   schedule:
     - cron: "17 3 * * 1"
-  # The same scheduled suites on demand, without the per-push jobs (001b
-  # task T091 needs one green run of them on the merged code).
+  # The same scheduled suites on demand (001b task T091 and slice 002 task
+  # T080 each need one green run of them on the merged code). A dispatch runs
+  # the Blood jobs, including their scheduled step, and the scheduled job; it
+  # skips the per-push goldens shards.
   workflow_dispatch:
 
 permissions: {}
@@ -43,7 +45,6 @@ env:
 jobs:
   blood:
     name: Blood (${{ matrix.os }})
-    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ${{ matrix.os }}
     # The api suites of slice 001b take about 30 minutes on an Apple M2:
     # the synthetic cases' 36,000 answers and the determinism run's 12,500.
@@ -171,7 +172,7 @@ jobs:
         run: python3 -I tests/run.py
 
       - name: Scheduled vendor, fuzz and memory suites
-        if: ${{ !cancelled() && steps.check.outcome == 'success' && github.event_name == 'schedule' }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         env:
           BLOODPIPE_SCHEDULED: "1"
         run: |
@@ -191,7 +192,7 @@ jobs:
   # (tests/api/lib.py `shard`), together covering every input once.
   goldens-002:
     name: Goldens 002 (${{ matrix.suite }} ${{ matrix.shard }}/6)
-    if: ${{ github.event_name != 'schedule' }}
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:

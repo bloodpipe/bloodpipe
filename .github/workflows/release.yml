@@ -1,0 +1,594 @@
+# Release pipeline (plan task REL1; brief accepted change of 31 December 2026
+# on release channels). A pushed tag vX.Y.Z builds Bloodpipe in release mode
+# on both target platforms from brief section 9, tests it, packages
+# bloodpipe-<version>-<target>.tar.gz with SHA256SUMS, proves each binary on a
+# clean machine (Linux at the glibc floor in a stock ubuntu:22.04 container),
+# tests the Homebrew formula, attests build provenance, then publishes the
+# GitHub Release and updates haemodynamics/homebrew-tap.
+#
+# workflow_dispatch defaults to a dry run: everything up to and including the
+# attestations, with the release files kept as a workflow artifact, and
+# nothing published. Publishing needs a tag ref, so a dispatch on a branch
+# with dry-run off fails at once.
+#
+# Each job gets only the permissions it uses: attest gets id-token and
+# attestations, publish gets contents: write, and nothing else writes.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Build, test, package and attest, but publish nothing.
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The official installer at the commit tagged v0.0.26, verified before it
+  # runs, exactly as in ci.yml. No toolchain cache: a release builds from a
+  # fresh, verified install rather than a cache other workflows can write.
+  BLOOD_INSTALLER_URL: https://raw.githubusercontent.com/anomalyco/blood/5e39bf1df33b6f948a10ad29dc8060682bf0233d/tools/install/install.sh
+  BLOOD_INSTALLER_SHA256: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
+  BLOOD_TOOLCHAIN_AUTO: "0"
+  SIGNER_WORKFLOW: ${{ github.repository }}/.github/workflows/release.yml
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Decide the version and whether to publish
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          pkg=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' package.blood)
+          const=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' main.blood)
+          [ -n "$pkg" ] || fail "package.blood has no version"
+          [ "$pkg" = "$const" ] || fail "package.blood says $pkg but main.blood's VERSION says $const"
+          case "$pkg" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) fail "version $pkg is not X.Y.Z" ;;
+          esac
+          case "$pkg" in *[!0-9A-Za-z.-]*) fail "version $pkg has characters outside [0-9A-Za-z.-]" ;; esac
+          publish=false
+          if [ "$EVENT" = push ] || [ "$DRY_RUN" = false ]; then
+            [ "$GITHUB_REF_TYPE" = tag ] || fail "publishing needs a tag ref; run the dry run on a branch, or push tag v$pkg"
+            publish=true
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$pkg" ] || fail "tag $GITHUB_REF_NAME does not match version v$pkg in package.blood and main.blood"
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || fail "tag $GITHUB_REF_NAME is not on main"
+          fi
+          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Version $pkg, publish $publish" >> "$GITHUB_STEP_SUMMARY"
+
+      # A release takes its notes from CHANGELOG.md's section for the version,
+      # which must exist and carry a date; a dry run uses [Unreleased].
+      - name: Extract the release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          PUBLISH: ${{ steps.plan.outputs.publish }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          if [ "$PUBLISH" = true ]; then
+            grep -qE "^## \[$(printf '%s' "$VERSION" | sed 's/\./\\./g')\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md \
+              || fail "CHANGELOG.md has no '## [$VERSION] - YYYY-MM-DD' section"
+            heading="## [$VERSION]"
+          else
+            heading="## [Unreleased]"
+          fi
+          mkdir -p notes
+          awk -v want="$heading" '
+            index($0, want) == 1 { on = 1; next }
+            on && (/^## \[/ || /^\[[^]]+\]: /) { exit }
+            on { print }
+          ' CHANGELOG.md | sed -e '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > notes/notes.md
+          [ -s notes/notes.md ] || fail "the CHANGELOG.md section '$heading' is empty"
+          cat notes/notes.md
+
+      - name: Keep the release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: notes/notes.md
+          if-no-files-found: error
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: preflight
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: macos-15 # Apple silicon (arm64)
+            target: aarch64-apple-darwin
+          - os: ubuntu-24.04 # x86-64
+            target: x86_64-unknown-linux-gnu
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the pinned Blood version
+        run: |
+          ver=$(tr -d '[:space:]' < BLOOD_VERSION)
+          case "$ver" in
+            *[!0-9.]* | "") echo "::error::BLOOD_VERSION is not X.Y.Z: $ver"; exit 1 ;;
+          esac
+          echo "BLOOD_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Install Blood
+        run: |
+          installer="$RUNNER_TEMP/blood-install.sh"
+          curl -fsSL --proto '=https' --tlsv1.2 "$BLOOD_INSTALLER_URL" -o "$installer"
+          if command -v sha256sum > /dev/null; then
+            echo "$BLOOD_INSTALLER_SHA256  $installer" | sha256sum -c -
+          else
+            echo "$BLOOD_INSTALLER_SHA256  $installer" | shasum -a 256 -c -
+          fi
+          sh "$installer" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Show the toolchain
+        run: |
+          uname -sm
+          blood --version
+          clang --version | head -n 1
+
+      - name: Fetch locked dependencies
+        run: blood pkg fetch
+
+      - name: blood check, lint and test
+        run: |
+          blood --frozen check
+          blood --frozen lint
+          blood --frozen test
+
+      - name: Build in release mode
+        run: |
+          rm -f bloodpipe
+          blood --frozen build --release
+          got=$(./bloodpipe --version)
+          [ "$got" = "bloodpipe $VERSION" ] || { echo "::error::--version says '$got', expected 'bloodpipe $VERSION'"; exit 1; }
+          ls -l bloodpipe
+
+      # ADR 0001: only the system C library, macOS 15 or later, glibc 2.34
+      # or later.
+      - name: Check native linkage and the OS floor
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          if [ "$RUNNER_OS" = macOS ]; then
+            otool -L bloodpipe
+            libs=$(otool -L bloodpipe | tail -n +2 | awk '{print $1}')
+            [ "$libs" = /usr/lib/libSystem.B.dylib ] || fail "links more than libSystem: $libs"
+            minos=$(otool -l bloodpipe | awk '/LC_BUILD_VERSION/ { f = 1 } f && $1 == "minos" { print $2; exit }')
+            echo "minos $minos"
+            [ "$minos" = 15.0 ] || fail "minos is $minos, expected 15.0"
+          else
+            readelf -d bloodpipe | grep NEEDED
+            needed=$(readelf -d bloodpipe | awk '/NEEDED/ { print $NF }' | tr -d '[]')
+            [ "$needed" = libc.so.6 ] || fail "needs more than libc.so.6: $needed"
+            top=$(objdump -T bloodpipe | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
+            echo "highest glibc symbol version: $top"
+            [ "$(printf '%s\n' GLIBC_2.34 "$top" | sort -V | tail -n 1)" = GLIBC_2.34 ] || fail "needs $top, above the 2.34 floor"
+          fi
+
+      - name: Install the test harness
+        run: tests/setup.sh
+
+      - name: End-to-end suites
+        run: python3 -I tests/run.py
+
+      # A deterministic archive: sorted entries, the commit time as every
+      # mtime, owner 0, fixed modes and a gzip header without a name or time.
+      - name: Package
+        run: |
+          export SOURCE_DATE_EPOCH
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          mkdir -p dist
+          python3 -I - "dist/bloodpipe-$VERSION-$TARGET.tar.gz" "bloodpipe-$VERSION-$TARGET" <<'PY'
+          import gzip, io, os, sys, tarfile
+          out, top = sys.argv[1], sys.argv[2]
+          mtime = int(os.environ["SOURCE_DATE_EPOCH"])
+          files = [("LICENSE", 0o644), ("README.md", 0o644), ("bloodpipe", 0o755)]
+          def info(name, mode, size=0, kind=tarfile.REGTYPE):
+              t = tarfile.TarInfo(name)
+              t.mode, t.size, t.type, t.mtime = mode, size, kind, mtime
+              t.uid = t.gid = 0
+              t.uname = t.gname = ""
+              return t
+          with open(out, "wb") as raw:
+              with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9) as gz:
+                  with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+                      tar.addfile(info(top + "/", 0o755, kind=tarfile.DIRTYPE))
+                      for name, mode in files:
+                          data = open(name, "rb").read()
+                          tar.addfile(info(top + "/" + name, mode, len(data)), io.BytesIO(data))
+          PY
+          tar -tvzf "dist/bloodpipe-$VERSION-$TARGET.tar.gz"
+          cd dist
+          if command -v sha256sum > /dev/null; then sha256sum ./*.tar.gz; else shasum -a 256 ./*.tar.gz; fi | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloodpipe-${{ matrix.target }}
+          path: dist/bloodpipe-${{ env.VERSION }}-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  verify:
+    name: Verify on a clean ${{ matrix.os }}
+    needs: [preflight, build]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Confirm there is no Blood toolchain
+        run: |
+          if command -v blood > /dev/null || [ -e "$HOME/.blood" ]; then
+            echo "::error::this runner has a Blood toolchain, so it is not clean"; exit 1
+          fi
+          uname -sm
+          if [ "$RUNNER_OS" = macOS ]; then sw_vers; else getconf GNU_LIBC_VERSION; fi
+
+      - name: Download the tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bloodpipe-${{ matrix.target }}
+          path: ${{ runner.temp }}/dist
+
+      # install.sh against the tarball served on loopback, through the
+      # test-only base URL, both by explicit version and as the latest.
+      - name: Install with install.sh from a local server
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          file="bloodpipe-$VERSION-$TARGET.tar.gz"
+          srv="$RUNNER_TEMP/srv"
+          mkdir -p "$srv/download/v$VERSION" "$srv/latest/download"
+          cp "$RUNNER_TEMP/dist/$file" "$srv/download/v$VERSION/"
+          (cd "$srv/download/v$VERSION" && if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi > SHA256SUMS)
+          cp "$srv/download/v$VERSION/SHA256SUMS" "$srv/latest/download/SHA256SUMS"
+          python3 -I -m http.server 18765 --bind 127.0.0.1 --directory "$srv" > "$RUNNER_TEMP/http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs http://127.0.0.1:18765/latest/download/SHA256SUMS > /dev/null && break; sleep 1; done
+          export BLOODPIPE_INSTALL_BASE_URL=http://127.0.0.1:18765
+          sh install.sh --version "$VERSION" --prefix "$RUNNER_TEMP/a/bin" --no-verify-attestation
+          [ "$("$RUNNER_TEMP/a/bin/bloodpipe" --version)" = "bloodpipe $VERSION" ] || fail "install.sh --version did not install $VERSION"
+          sh install.sh --prefix "$RUNNER_TEMP/b/bin"
+          cmp "$RUNNER_TEMP/a/bin/bloodpipe" "$RUNNER_TEMP/b/bin/bloodpipe" || fail "latest and --version installed different binaries"
+
+      - name: Put the released binary where the suites expect it
+        run: |
+          tar -xzf "$RUNNER_TEMP/dist/bloodpipe-$VERSION-$TARGET.tar.gz" -C "$RUNNER_TEMP"
+          ls -l "$RUNNER_TEMP/bloodpipe-$VERSION-$TARGET"
+          cmp "$RUNNER_TEMP/bloodpipe-$VERSION-$TARGET/bloodpipe" "$RUNNER_TEMP/a/bin/bloodpipe"
+          cp "$RUNNER_TEMP/bloodpipe-$VERSION-$TARGET/bloodpipe" ./bloodpipe
+          ./bloodpipe --version
+
+      - name: Install the test harness
+        run: tests/setup.sh
+
+      - name: End-to-end suites on the released binary
+        run: python3 -I tests/run.py
+
+  verify-glibc:
+    name: Verify at the glibc floor (ubuntu:22.04, glibc 2.35)
+    needs: [preflight, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    # The stock image, pinned by its index digest; nothing is installed in it.
+    container:
+      image: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TARGET: x86_64-unknown-linux-gnu
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bloodpipe-x86_64-unknown-linux-gnu
+          path: dist
+
+      - name: Run the released binary on glibc 2.35
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          # shellcheck source=/dev/null
+          . /etc/os-release
+          echo "$PRETTY_NAME"
+          glibc=$(getconf GNU_LIBC_VERSION)
+          echo "$glibc"
+          [ "$glibc" = "glibc 2.35" ] || fail "expected glibc 2.35, found $glibc"
+          tar -xzf "dist/bloodpipe-$VERSION-$TARGET.tar.gz" -C "$RUNNER_TEMP"
+          bin="$RUNNER_TEMP/bloodpipe-$VERSION-$TARGET/bloodpipe"
+          ldd "$bin"
+          [ "$("$bin" --version)" = "bloodpipe $VERSION" ] || fail "--version is wrong"
+          "$bin" analyse oracle/vectors/baseline-b/events.jsonl > "$RUNNER_TEMP/out.txt"
+          cmp "$RUNNER_TEMP/out.txt" tests/golden/text/baseline-b.txt || fail "analyse text differs from the golden"
+          "$bin" analyse --summary --json oracle/vectors/baseline-b/events.jsonl > "$RUNNER_TEMP/out.json"
+          cmp "$RUNNER_TEMP/out.json" specs/003-findings-and-diff/contracts/examples/summary-baseline-b.json || fail "analyse summary differs from the contract example"
+          "$bin" diff --summary --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl > "$RUNNER_TEMP/diff.json"
+          cmp "$RUNNER_TEMP/diff.json" specs/003-findings-and-diff/contracts/examples/diff-summary-b-vs-c.json || fail "diff summary differs from the contract example"
+          rc=0
+          "$bin" analyse fixtures/spark/3.5.10/abrupt-plain/events/local-1798568655026.inprogress > /dev/null || rc=$?
+          [ "$rc" -eq 4 ] || fail "the abrupt capture exited $rc, expected 4 (partial)"
+          echo "ok: the binary runs correctly on $PRETTY_NAME with $glibc"
+
+  homebrew:
+    name: Homebrew formula (${{ matrix.os }})
+    needs: [preflight, build]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the tarballs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bloodpipe-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dist
+
+      - name: Render the formula
+        run: |
+          sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
+          d="$RUNNER_TEMP/dist"
+          mac=$(sum "$d/bloodpipe-$VERSION-aarch64-apple-darwin.tar.gz")
+          linux=$(sum "$d/bloodpipe-$VERSION-x86_64-unknown-linux-gnu.tar.gz")
+          mkdir -p "$RUNNER_TEMP/formula"
+          sed -e "s/@VERSION@/$VERSION/g" \
+              -e "s/@SHA256_AARCH64_APPLE_DARWIN@/$mac/g" \
+              -e "s/@SHA256_X86_64_UNKNOWN_LINUX_GNU@/$linux/g" \
+              Formula/bloodpipe.rb > "$RUNNER_TEMP/formula/bloodpipe.rb"
+          if grep -n '@[A-Z0-9_]*@' "$RUNNER_TEMP/formula/bloodpipe.rb"; then echo "::error::unrendered placeholder"; exit 1; fi
+          cat "$RUNNER_TEMP/formula/bloodpipe.rb"
+
+      # The tap update commits exactly the file tested here.
+      - name: Keep the rendered formula
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homebrew-formula
+          path: ${{ runner.temp }}/formula/bloodpipe.rb
+          if-no-files-found: error
+
+      # Audit the formula as the tap will hold it, then install and test a
+      # copy whose URLs point at the local tarballs, since a dry run has no
+      # published release to download from.
+      - name: Audit, install and test in a scratch tap
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
+          brew --version
+          brew tap-new --no-git bloodpipe-ci/release
+          tap="$(brew --repository bloodpipe-ci/release)"
+          cp "$RUNNER_TEMP/formula/bloodpipe.rb" "$tap/Formula/bloodpipe.rb"
+          brew audit --strict --formula bloodpipe-ci/release/bloodpipe
+          sed -i.orig "s#https://github.com/haemodynamics/bloodpipe/releases/download/v\#{version}/#file://$RUNNER_TEMP/dist/#" "$tap/Formula/bloodpipe.rb"
+          rm "$tap/Formula/bloodpipe.rb.orig"
+          grep -n 'url ' "$tap/Formula/bloodpipe.rb"
+          brew install --formula bloodpipe-ci/release/bloodpipe
+          brew test bloodpipe-ci/release/bloodpipe
+          [ "$(bloodpipe --version)" = "bloodpipe $VERSION" ]
+          bloodpipe analyse oracle/vectors/baseline-b/events.jsonl | cmp - tests/golden/text/baseline-b.txt
+          brew uninstall --formula bloodpipe-ci/release/bloodpipe
+          brew untap bloodpipe-ci/release
+
+  attest:
+    name: Checksums and attestations
+    needs: [preflight, verify, verify-glibc, homebrew]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Download the tarballs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bloodpipe-*
+          merge-multiple: true
+          path: dist
+
+      - name: Download the release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes
+
+      - name: Write SHA256SUMS
+        run: |
+          cd dist
+          set -- ./*
+          [ "$#" -eq 2 ] || { echo "::error::expected exactly two tarballs, found: $*"; exit 1; }
+          sha256sum "bloodpipe-$VERSION-aarch64-apple-darwin.tar.gz" "bloodpipe-$VERSION-x86_64-unknown-linux-gnu.tar.gz" > SHA256SUMS
+          tee -a "$GITHUB_STEP_SUMMARY" < SHA256SUMS
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/bloodpipe-*.tar.gz
+            dist/SHA256SUMS
+
+      # As install.sh does: the repository and the signing workflow.
+      - name: Verify the attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in dist/*; do
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --signer-workflow "$SIGNER_WORKFLOW"
+          done
+
+      - name: Keep the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/
+            notes/notes.md
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub Release
+    needs: [preflight, attest]
+    if: needs.preflight.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      # Draft first, then publish, so the release is never visible without
+      # its files. An existing release is never overwritten.
+      - name: Create the release
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::release $tag already exists"; exit 1
+          fi
+          pre=()
+          case "$VERSION" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${pre[@]}" \
+            --title "Bloodpipe $VERSION" --notes-file release/notes/notes.md \
+            release/dist/bloodpipe-*.tar.gz release/dist/SHA256SUMS
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY"
+
+  homebrew-tap:
+    name: Update haemodynamics/homebrew-tap
+    needs: [preflight, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      # A fine-grained token with Contents read and write on
+      # haemodynamics/homebrew-tap only. Without it the job skips cleanly.
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - name: Check for the tap token
+        id: token
+        run: |
+          if [ -n "$TAP_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::HOMEBREW_TAP_TOKEN is not set, so the Homebrew tap was not updated."
+          fi
+
+      - name: Download the tested formula
+        if: steps.token.outputs.present == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: homebrew-formula
+          path: formula
+
+      - name: Check out the tap
+        if: steps.token.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: haemodynamics/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          persist-credentials: false
+          path: tap
+
+      - name: Commit and push the formula
+        if: steps.token.outputs.present == 'true'
+        run: |
+          mkdir -p tap/Formula
+          cp formula/bloodpipe.rb tap/Formula/bloodpipe.rb
+          cd tap
+          git add Formula/bloodpipe.rb
+          if git diff --cached --quiet; then
+            echo "The tap already holds this formula."; exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "bloodpipe $VERSION"
+          auth=$(printf 'x-access-token:%s' "$TAP_TOKEN" | base64 -w 0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin HEAD

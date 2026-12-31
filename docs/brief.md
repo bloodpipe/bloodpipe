@@ -273,6 +273,29 @@
 >   001c merges before slice 004 closes. The History Server arm runs natively,
 >   not in a container.
 
+> **Accepted changes, 31 December 2026, later (owner decisions on the scope of
+> the published comparison; these supersede "Full protocol everywhere" above):**
+>
+> * **Sizes:** the published performance comparison, and section 14's published
+>   timings for both tools, cover cases up to 1M task attempts only (`n100k`,
+>   `n1m` and `hot1m`, every variant), on macOS and on the Linux runners. The
+>   5M and 10M cases are not timed or published for either tool. Section 14's
+>   5M stress row is withdrawn from publication.
+> * **Ceilings still tested, untimed:** the 10M ceiling and the 4 GiB scratch
+>   limit remain requirements. They are verified by tests and by the engineering
+>   measurements in ADR 0009 (scratch bytes and peak memory), and `hot10m-over`
+>   must still end with `RESOURCE_LIMIT`. None of these is quoted as a
+>   performance figure.
+> * **Repetitions, a stopping rule fixed in advance:** each cell has one first
+>   run, then at least 5 and at most 10 warm repetitions. Warm repetitions stop
+>   early only when a rule, committed before the final session starts, shows
+>   that further repetitions cannot change the cell's published comparison or
+>   budget verdict. A cell that never meets the rule runs all 10.
+> * **Community results:** after the first release, a separate page invites
+>   results from other machines, validated by `bench/report.py --check` and never
+>   mixed into the headline comparison. The call is drafted for the owner's
+>   approval before anything is posted.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

@@ -203,6 +203,25 @@ A Linux binary built from source with plain `blood build` on a glibc 2.36 or
 later host, such as `ubuntu-24.04`, still needs glibc 2.36 wherever it runs.
 Building from source on an older host has not been tested.
 
+### Note, 31 December 2026: macOS release builds on macos-26
+
+GitHub's `macos-15` Apple silicon pool repeatedly failed to assign a runner to
+the release workflow's build, and `macos-14` is no longer offered. Release
+builds of the macOS binary therefore run on `macos-26` (macOS 26, Xcode 26.6).
+Blood 0.0.26 passes `-mmacosx-version-min=15.0` (target
+`arm64-apple-macosx15.0`) itself, so the deployment target stays **macOS
+15.0**; only the SDK changes, from the macOS 15 SDK of Xcode 16.4 to SDK 26.x.
+A local build on macOS 27 already shows the same pair: `LC_BUILD_VERSION`
+minos 15.0, SDK 26.5.
+
+A newer SDK can introduce a dependency on something added after macOS 15,
+which only fails when the binary loads on macOS 15. The release build logs the
+minos and SDK from `otool -l` and fails unless minos is 15.0, and a clean
+`macos-15` runner runs the published tarball through the full end-to-end
+suites as a hard gate before anything is attested or published. That job is
+the only proof of the macOS 15.0 minimum; a second clean verify runs on
+`macos-26`.
+
 ## Consequences
 
 - A compiler upgrade means changing `BLOOD_VERSION`, every

@@ -1,6 +1,6 @@
 # Open questions
 
-This file records where the brief or slice 001's spec (`specs/001-analyse-plain-log/`) leaves a value open that the oracle needs. Closed questions keep their numbers, because `expected.json` files and the spec cite them. For an open question, the oracle takes the most literal reading for now, and the vectors and reducer follow it. To settle one, record the answer in the spec's Clarifications, then update the affected `expected.json` by hand.
+This file records where the brief, slice 001a's spec (`specs/001-analyse-plain-log/`) or slice 003's spec (`specs/003-findings-and-diff/`) leaves a value open that the oracle needs. Closed questions keep their numbers, because `expected.json` files and the spec cite them. For an open question, the oracle takes the most literal reading for now, and the vectors and reducer follow it. To settle one, record the answer in the spec's Clarifications, then update the affected `expected.json` by hand.
 
 ## Closed by slice 001's clarifications
 
@@ -10,7 +10,7 @@ Each of these was answered in `spec.md` Clarifications (session 2026-12-30). The
 | --- | --- | --- | --- |
 | OQ-1 | How a half-millisecond median is written. | `"1000.5"`; a whole median stays `"1000"`. | `half-ms-median`. |
 | OQ-2 | Whether variant D is partial. | No: complete with one informational `DUPLICATE_EVENT`. | `variant-d`. |
-| OQ-3 | The sign of a positive difference. | Unchanged for now: no plus sign. Slice 003 owns `diff`. | `diffs/b-vs-c.json`. |
+| OQ-3 | The sign of a positive difference. | Closed by slice 003 (below). | `diffs/b-vs-c.json`. |
 | OQ-4 | Variant D's coverage counts. | `records` 25, `ignored` 0. | `variant-d`. |
 | OQ-5 | Whether a missing counter is a defect. | No: null total, fewer samples, no warning. | `variant-m`. |
 | OQ-6 | Which fields are identifiers. | `stage_id`, `attempt_id`, `task_id`, `index`, `attempt`, `slowest_task_id` are strings. | Every stage row. |
@@ -21,11 +21,68 @@ Each of these was answered in `spec.md` Clarifications (session 2026-12-30). The
 | OQ-11 | Validating `spark_version`. | The grammar in `data-model.md` `ApplicationState`; otherwise null and `INVALID_VERSION`. | `invalid-version`, `many-warnings`. |
 | OQ-12 | A terminal attempt with no `Task Metrics`. | Owner decision: unmeasured, counted in `unmeasured_attempts`, no effect on totals or samples. | `killed-no-metrics`. |
 | OQ-13 | Task starts. | Used, not ignored; an unmatched start marks partial. | `unmatched-task-start`, `mixed-attempt-ids`. |
-| OQ-14 | The diff shape. | Still slice 003's; the reducer emits only status, comparability, reasons and deltas. | `diffs/`. |
+| OQ-14 | The diff shape. | Closed by slice 003 (below). | `diffs/`. |
+
+## Closed by slice 003's clarifications
+
+Each of these was answered in `specs/003-findings-and-diff/spec.md` Clarifications (session 2026-12-31). The oracle follows the answer:
+
+| OQ | Question | Answer | Where the oracle shows it |
+| --- | --- | --- | --- |
+| OQ-3 | The sign of a positive difference. | JSON keeps no plus sign and a leading `-` for a negative value; a percentage that rounds to zero is `"0.00"`, never `"-0.00"`. Text mode writes `+` (TXT-06), which the oracle does not render. | `diffs/b-vs-c.json`, `diffs/c-vs-b.json`. |
+| OQ-14 | The diff shape. | `data-model.md` `DiffResult`: `baseline` and `candidate` (each side's full result at five stage rows), `comparability`, `reasons`, `settings_changes` and the 15 `deltas`, in the full envelope with `command` `diff`; errors carry `error.side`; `--summary` is `DiffSummaryResult`. | Every file in `diffs/`. |
+
+## Readings for slice 003
+
+These are places where slice 003's spec leaves a case open; each states the reading the oracle takes.
+
+### OQ-26: settings of different kinds always differ
+
+The owner's E1 decision compares sizes as bytes, booleans ignoring case and numbers by exact value, but does not say what happens when the two values are of different kinds. Spec CMP-07 and its Clarifications read the decision as "values of different kinds always differ": a plain number against a size (`4096` against `4g`) raises `SETTINGS_CHANGED`, because a bare number's unit depends on the property's default, which Bloodpipe does not read. The oracle follows that reading (`settings-kind-differs`). It also applies it to a boolean against a number (`1` against `true`), which no pair tests.
+
+### OQ-27: `settings_changes` for an inconclusive comparison
+
+Spec CMP-08 says comparability and `reasons` are still reported when a side is partial, but does not name `settings_changes`. The oracle computes it in every non-error comparison, partial sides included, because it is the evidence behind `SETTINGS_CHANGED` in `reasons`, and the two must agree. No pair has both a partial side and a setting change.
+
+### OQ-28: local and remote shuffle bytes compared separately in duplicate detection
+
+001a's `TaskRecord.metric_values` stores `Local Bytes Read` and `Remote Bytes Read` as separate values, and slice 003 says a repeat is exact only when every projected field is equal. The oracle before slice 003 compared only their sum. It now compares them separately, so a repeat that moves bytes between local and remote is a `CONFLICTING_EVENT`. No vector moves bytes that way, so no expectation changed.
+
+### OQ-29: a zero-length task interval
+
+A task attempt with `Finish Time` equal to `Launch Time` is timed (001a) with duration 0. Clipped, its interval is empty, so it adds nothing to `busy_ms` or to the job-and-task union, and it is not counted in `untimed_task_attempts`. The spec says an empty clipped interval contributes nothing; the oracle applies that to intervals empty before clipping too. `task-time` holds one.
+
+### OQ-30: what JSON mode recognises in a `diff` usage error
+
+Spec CLI-12 recognises JSON mode when `--json` precedes any `--`. The oracle treats any argument equal to `--json` before the first `--` as recognising JSON mode, including one in the position of `--fields`'s value (`--fields --json`), which is then an unknown field name. No view tests that case.
+
+### OQ-31: the envelope rows of `diff --help`
+
+Slice 003's `contracts/cli.md` says `diff --help` prints "every row of fields.md's `diff` sections", which are the full and summary result. A `diff` document's envelope (`schema_version` to `error.message`, and `error.side`) is also part of what a consumer reads and of the 1.1 schema's `diff` shape. Bloodpipe prints the envelope rows of `analyse --help` (001a's, with slice 003's envelope changes), adds `error.side` after `error.message`, then the full and summary rows. `tests/contract/test_fields.py` checks that set against the schema's `diff` paths, view by view (task T066 reading).
+
+### OQ-32: where the 1.1 schema fixtures live
+
+`contracts/schema-1.1.md` section 6 adds 1.1 fixtures to `schema/fixtures/`, two of them rewritten 1.0 names (`analyse-idle.json`, `analyse-summary-baseline-b.json`), while task T054 still validates "the 1.0 fixtures against the 1.0 schema". Both sets are kept: the 1.0 fixtures stay where they were, and the 1.1 ones are in `schema/fixtures/1.1/`. An `analyse` error under 1.1 differs from its 1.0 fixture only in `schema_version`, so the schema test compares Bloodpipe's errors with the 1.0 fixtures after that one substitution (task T066 reading).
+
+### OQ-33: how the order of the two scratch directories is observed
+
+Task T052 names a test-only `scratch_events()` log. Blood has no global mutable state for a test-only switch, so each scratch directory records its own creation and removal, and the library entry point `run_diff` returns both sides' events in order beside the outcome; the binary ignores them. `cli/run_tests.blood` asserts that the baseline's directory is created and removed before the candidate's is created (task T066 reading).
+
+### OQ-34: the constructed worst case of `diff --summary`
+
+Research R27 sizes the worst case with every metric delta at `U128` maxima (4,806 bytes complete, 3,804 inconclusive). A delta with a baseline of 1 and a value of 2^128 - 1 has no printable percentage: 100 times the difference overflows, which is `ARITHMETIC_OVERFLOW`. The largest delta Bloodpipe can print uses the largest reachable total, 10^7 task ends of 2^64 - 1 each, against a baseline of 1. Built that way, with three stage rows of four codes per side, every changing reason and the maximum counts, the worst cases are 3,958 bytes complete and 3,758 bytes inconclusive (`compare/diff_tests.blood`), within the 6,144-byte ceiling (task T066 reading).
+
+### OQ-35: the side of an interrupt during `diff`
+
+Spec CMP-11 gives an error `side` when it is "raised while reading that input". A signal belongs to neither input, so Bloodpipe gives `INTERRUPTED` no side. `INTERRUPTED` writes no stdout document and its stderr line is 001a's, so the reading is not visible in any output (task T066 reading).
+
+### OQ-36: how SO-23's peak memory is measured on macOS
+
+SO-23 compares the peak resident memory of `diff` with the larger of two `analyse` peaks plus 8 MiB. On the macOS 15 runners (Darwin 24.6) the maximum resident set of `diff` came out 15 to 20 MB above `analyse` in every sample, while Linux agreed to within 50 KB. The same runs' peak physical footprint (CI run 52927670349 and quickstart run 52927662894) put `diff` at about 60.0 MB against `analyse` at 57.1 to 59.0 MB, within 1 MB: on macOS 15 the resident set also counts 35 to 55 MB of pages the allocator has freed and marked reusable, which the kernel's footprint leaves out. The excess is therefore not memory `diff` holds, and no product change was made. `tests/limits/test_diff_memory.py` takes the median of three runs of each command, compares the footprint on macOS and the maximum resident set on Linux, prints both for every sample, and keeps SO-23's bound unchanged (task T068 reading).
 
 ## Open
 
-These arose while implementing the clarified spec. Each states the reading the oracle takes.
+These arose while implementing slice 001a's clarified spec. Each states the reading the oracle takes.
 
 ### OQ-15: the order in which `--strict` detects defects
 
@@ -85,5 +142,8 @@ These need no decision, but tests and readers should know them:
 - **`ARITHMETIC_OVERFLOW` cannot be reached from any input within the ceilings.** A total is at most 10 million task ends × (2^64 - 1), which is below 2^128. Medians and subtractions cannot overflow either. The code stays in the registry as a safety net, but no oracle vector can produce it; only Blood unit tests with injected values can.
 - **Codes no static vector produces:** `INPUT_UNREADABLE` (needs a permission change at run time), `INPUT_CHANGED` (needs a file that changes while it is read), `INTERNAL_ERROR`, `OUTPUT_FAILED` and `INTERRUPTED`. `USAGE` is tested through `baseline-b`'s views. Every other registry code has at least one vector.
 - **T057 suggests Python's `zipfile` for the central directory.** The reducer parses the central directory itself, because `zipfile` truncates names at the first NUL and rewrites path separators. Either would hide an unsafe name that spec IN-10 must refuse. It still uses `zlib` for Deflate, fed one byte at a time, as T006 asks.
-- **The 27 further `Task Metrics` counters are validated (research R12 difference 25, spec CNT-01).** The reducer checks each of them under the approved-key rules (type, sign, fraction, exponent, range and duplicates) and reports none of them. `bad-extra-counter` holds one malformed counter in each of three parents (`Task Metrics`, `Shuffle Write Metrics` and `Push Based Shuffle`) and is refused three times; the reducer without this check reported it complete.
+- **The 27 further `Task Metrics` counters are validated (research R12 difference 25, spec CNT-01).** The reducer checks each of them under the approved-key rules (type, sign, fraction, exponent, range and duplicates). Since slice 003 it also reports them, at application scope (`counters` and `counter_samples`). `bad-extra-counter` holds one malformed counter in each of three parents (`Task Metrics`, `Shuffle Write Metrics` and `Push Based Shuffle`) and is refused three times; the reducer without this check reported it complete.
+- **The `diff` summary sizes meet SO-21.** Over the 21 non-error pair summaries, the median is 965 bytes and the largest 1,643 bytes (`fx1-3.5-vs-4.1`, whose sides each list three stage attempts); `b-vs-c` is the 958-byte contract example byte for byte, and `b-vs-r`, with two metric deltas, is 1,152 bytes, as the spec estimates. `check.py` prints every size.
+- **`fx1-3.5-vs-4.1` is the one expectation taken from the reducer.** Task T007 allows it for the FX1 plain captures, with `VERSION_CHANGED` hand-checked. The captures also differ in measured input bytes, so the pair raises `INPUT_BYTES_CHANGED` too; that and the equal settings were hand-checked as well.
+- **The 1.1 schema validates every expectation.** `uv run --no-project --with jsonschema python3 -I oracle/check.py --schema` (task T066) validates all 362 runs over the 135 vectors and 24 diff pairs against `schema/report-1.1.schema.json`; so does the same command under the harness `.venv`.
 - **The summary sizes meet SO-06.** Over the 69 non-error summaries of the vectors, the median is under 1,024 bytes. `baseline-b`'s summary equals the 879-byte contract example byte for byte.

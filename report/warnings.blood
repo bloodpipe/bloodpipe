@@ -61,26 +61,26 @@ pub struct WarningGroup {
     pub count: u64
 }
 
-const N_CODES: u64 = 54
+const N_CODES: u64 = 66
 const NO_LINE: u64 = std.u64.MAX
 
 pub struct Tally {
-    priv count: [u64; 54]
-    priv first: [u64; 54]
-    priv first_read: [u64; 54]
-    priv first_quarantine: [u64; 54]
-    priv at_eof: [bool; 54]
-    priv inventory: [bool; 54]
+    priv count: [u64; 66]
+    priv first: [u64; 66]
+    priv first_read: [u64; 66]
+    priv first_quarantine: [u64; 66]
+    priv at_eof: [bool; 66]
+    priv inventory: [bool; 66]
 }
 
 pub fn Tally.new() -> Tally {
     Tally {
-        count: [0; 54],
-        first: [NO_LINE; 54],
-        first_read: [NO_LINE; 54],
-        first_quarantine: [NO_LINE; 54],
-        at_eof: [false; 54],
-        inventory: [false; 54],
+        count: [0; 66],
+        first: [NO_LINE; 66],
+        first_read: [NO_LINE; 66],
+        first_quarantine: [NO_LINE; 66],
+        at_eof: [false; 66],
+        inventory: [false; 66],
     }
 }
 

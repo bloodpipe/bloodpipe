@@ -1,1 +1,0 @@
-{"schema_version":"1.1","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"MISSING_SEGMENT","message":"A segment of the rolling log is missing."}}

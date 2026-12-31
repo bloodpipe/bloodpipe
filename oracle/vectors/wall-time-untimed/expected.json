@@ -1,0 +1,292 @@
+{
+  "vector": "wall-time-untimed",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 003's spec.md and data-model.md.",
+  "brief_states": [
+    "Spec WT-04: untimed stage attempts, task attempts and jobs are counted; the unions leave them out.",
+    "None of these makes the report partial: a stage completion without a submission time is succeeded and untimed (001a), a failed attempt without a finish is not a success, and a job end without Completion Time keeps its outcome."
+  ],
+  "hand_derived": [
+    "Application [1000, 10000]: runtime 9000.",
+    "Job 0 [2000, 6000]; stage 0.0 [2000, 5000]; task 0 succeeds [2000, 3000] with run 1000; task 1 fails (ExceptionFailure), launch 2500, Finish Time 0, run 100: untimed.",
+    "Job 1 starts at 6500 and ends without Completion Time: untimed. Its stage 1.0 has no submission event and completes at 7000 without a submission time: untimed, duration null. Task 2 succeeds [6500, 7000] with run 500.",
+    "untimed_stage_attempts 1, untimed_task_attempts 1, untimed_jobs 1.",
+    "Stages: [2000, 5000] = 3000; outside 6000. Tasks: [2000, 3000] and [6500, 7000] = 1500; idle 7500. J union T: [2000, 6000] and [6500, 7000] = 4500; job_without_task 4500 - 1500 = 3000; no_job 9000 - 4500 = 4500.",
+    "FAILED_ATTEMPTS on 0.0: failed 1 of 2; killed 0; failed_duration null (task 1 untimed); failed_executor_run 100; killed figures null.",
+    "Executor run 1000 + 100 + 500 = 1600. Stage 0.0: run 1100, one winner of 1000. Stage 1.0: run 500, one winner of 500. Ranking: the timed 0.0, then the untimed 1.0.",
+    "Task time: ratios 0.00; scheduler delay null at application scope and in 0.0 (task 1 untimed), 0 in 1.0. Counters 0 with 3 samples. coverage.records 15. Two jobs succeed."
+  ],
+  "expect": {
+    "schema_version": "1.2",
+    "tool_version": "0.1.0",
+    "command": "analyse",
+    "status": "complete",
+    "result": {
+      "source": {
+        "family": "spark",
+        "spark_version": null,
+        "segments": 1,
+        "compacted": false
+      },
+      "settings": {
+        "spark.memory.fraction": null,
+        "spark.memory.storageFraction": null,
+        "spark.sql.shuffle.partitions": null,
+        "spark.default.parallelism": null,
+        "spark.executor.memory": null,
+        "spark.executor.cores": null,
+        "spark.executor.instances": null,
+        "spark.driver.memory": null,
+        "spark.speculation": null,
+        "spark.sql.adaptive.enabled": null,
+        "spark.dynamicAllocation.enabled": null
+      },
+      "coverage": {
+        "records": 15,
+        "ignored": 0,
+        "invalid": 0,
+        "unknown": 0
+      },
+      "runtime_ms": "9000",
+      "jobs": {
+        "succeeded": 2,
+        "failed": 0,
+        "unresolved": 0
+      },
+      "tasks": {
+        "success": 2,
+        "failed": 1,
+        "killed": 0,
+        "other": 0,
+        "speculative": 0
+      },
+      "metrics": {
+        "executor_run_ms": "1600",
+        "jvm_gc_ms": "0",
+        "input_bytes": "0",
+        "shuffle_read_bytes": "0",
+        "shuffle_write_bytes": "0",
+        "disk_spill_bytes": "0",
+        "memory_spill_bytes": "0",
+        "max_task_peak_execution_bytes": "0"
+      },
+      "samples": {
+        "executor_run_ms": 3,
+        "jvm_gc_ms": 3,
+        "input_bytes": 3,
+        "shuffle_read_bytes": 3,
+        "shuffle_write_bytes": 3,
+        "disk_spill_bytes": 3,
+        "memory_spill_bytes": 3,
+        "max_task_peak_execution_bytes": 3
+      },
+      "unmeasured_attempts": 0,
+      "stage_count": 2,
+      "stages_omitted": 0,
+      "stages": [
+        {
+          "stage_id": "0",
+          "attempt_id": "0",
+          "outcome": "succeeded",
+          "duration_ms": "3000",
+          "tasks": {
+            "success": 1,
+            "failed": 1,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": "1100",
+            "jvm_gc_ms": "0",
+            "input_bytes": "0",
+            "shuffle_read_bytes": "0",
+            "shuffle_write_bytes": "0",
+            "disk_spill_bytes": "0",
+            "memory_spill_bytes": "0",
+            "max_task_peak_execution_bytes": "0"
+          },
+          "samples": {
+            "executor_run_ms": 2,
+            "jvm_gc_ms": 2,
+            "input_bytes": 2,
+            "shuffle_read_bytes": 2,
+            "shuffle_write_bytes": 2,
+            "disk_spill_bytes": 2,
+            "memory_spill_bytes": 2,
+            "max_task_peak_execution_bytes": 2
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 1,
+          "median_ms": "1000",
+          "max_ms": "1000",
+          "slowest_tasks": [
+            {
+              "task_id": "0",
+              "index": "0",
+              "attempt": "0",
+              "duration_ms": "1000",
+              "speculative": false
+            }
+          ],
+          "task_time": {
+            "gc_ratio": "0.00",
+            "fetch_wait_ratio": "0.00",
+            "shuffle_write_ratio": "0.00",
+            "cpu_ratio": "0.00",
+            "scheduler_delay_ms": null
+          }
+        },
+        {
+          "stage_id": "1",
+          "attempt_id": "0",
+          "outcome": "succeeded",
+          "duration_ms": null,
+          "tasks": {
+            "success": 1,
+            "failed": 0,
+            "killed": 0,
+            "other": 0,
+            "speculative": 0
+          },
+          "metrics": {
+            "executor_run_ms": "500",
+            "jvm_gc_ms": "0",
+            "input_bytes": "0",
+            "shuffle_read_bytes": "0",
+            "shuffle_write_bytes": "0",
+            "disk_spill_bytes": "0",
+            "memory_spill_bytes": "0",
+            "max_task_peak_execution_bytes": "0"
+          },
+          "samples": {
+            "executor_run_ms": 1,
+            "jvm_gc_ms": 1,
+            "input_bytes": 1,
+            "shuffle_read_bytes": 1,
+            "shuffle_write_bytes": 1,
+            "disk_spill_bytes": 1,
+            "memory_spill_bytes": 1,
+            "max_task_peak_execution_bytes": 1
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 1,
+          "median_ms": "500",
+          "max_ms": "500",
+          "slowest_tasks": [
+            {
+              "task_id": "2",
+              "index": "0",
+              "attempt": "0",
+              "duration_ms": "500",
+              "speculative": false
+            }
+          ],
+          "task_time": {
+            "gc_ratio": "0.00",
+            "fetch_wait_ratio": "0.00",
+            "shuffle_write_ratio": "0.00",
+            "cpu_ratio": "0.00",
+            "scheduler_delay_ms": "0"
+          }
+        }
+      ],
+      "findings_omitted": 0,
+      "findings": [
+        {
+          "code": "FAILED_ATTEMPTS",
+          "stage_id": "0",
+          "attempt_id": "0",
+          "evidence": {
+            "failed_count": 1,
+            "total_attempts": 2,
+            "killed_count": 0,
+            "failed_duration_ms": null,
+            "failed_executor_run_ms": "100",
+            "killed_duration_ms": null,
+            "killed_executor_run_ms": null
+          }
+        }
+      ],
+      "wall_time": {
+        "stage_covered_ms": "3000",
+        "outside_stages_ms": "6000",
+        "busy_ms": "1500",
+        "idle_ms": "7500",
+        "job_without_task_ms": "3000",
+        "no_job_ms": "4500",
+        "untimed_stage_attempts": 1,
+        "untimed_task_attempts": 1,
+        "untimed_jobs": 1
+      },
+      "task_time": {
+        "gc_ratio": "0.00",
+        "fetch_wait_ratio": "0.00",
+        "shuffle_write_ratio": "0.00",
+        "cpu_ratio": "0.00",
+        "scheduler_delay_ms": null
+      },
+      "counters": {
+        "executor_deserialize_ms": "0",
+        "executor_deserialize_cpu_ns": "0",
+        "executor_cpu_ns": "0",
+        "result_size_bytes": "0",
+        "result_serialization_ms": "0",
+        "max_task_peak_on_heap_execution_bytes": "0",
+        "max_task_peak_off_heap_execution_bytes": "0",
+        "shuffle_remote_blocks_fetched": "0",
+        "shuffle_local_blocks_fetched": "0",
+        "shuffle_fetch_wait_ms": "0",
+        "shuffle_remote_bytes_read_to_disk": "0",
+        "shuffle_records_read": "0",
+        "shuffle_remote_requests_ms": "0",
+        "push_corrupt_merged_block_chunks": "0",
+        "push_merged_fetch_fallback_count": "0",
+        "push_merged_remote_blocks_fetched": "0",
+        "push_merged_local_blocks_fetched": "0",
+        "push_merged_remote_chunks_fetched": "0",
+        "push_merged_local_chunks_fetched": "0",
+        "push_merged_remote_bytes_read": "0",
+        "push_merged_local_bytes_read": "0",
+        "push_merged_remote_requests_ms": "0",
+        "shuffle_write_time_ns": "0",
+        "shuffle_records_written": "0",
+        "input_records_read": "0",
+        "output_bytes_written": "0",
+        "output_records_written": "0"
+      },
+      "counter_samples": {
+        "executor_deserialize_ms": 3,
+        "executor_deserialize_cpu_ns": 3,
+        "executor_cpu_ns": 3,
+        "result_size_bytes": 3,
+        "result_serialization_ms": 3,
+        "max_task_peak_on_heap_execution_bytes": 3,
+        "max_task_peak_off_heap_execution_bytes": 3,
+        "shuffle_remote_blocks_fetched": 3,
+        "shuffle_local_blocks_fetched": 3,
+        "shuffle_fetch_wait_ms": 3,
+        "shuffle_remote_bytes_read_to_disk": 3,
+        "shuffle_records_read": 3,
+        "shuffle_remote_requests_ms": 3,
+        "push_corrupt_merged_block_chunks": 3,
+        "push_merged_fetch_fallback_count": 3,
+        "push_merged_remote_blocks_fetched": 3,
+        "push_merged_local_blocks_fetched": 3,
+        "push_merged_remote_chunks_fetched": 3,
+        "push_merged_local_chunks_fetched": 3,
+        "push_merged_remote_bytes_read": 3,
+        "push_merged_local_bytes_read": 3,
+        "push_merged_remote_requests_ms": 3,
+        "shuffle_write_time_ns": 3,
+        "shuffle_records_written": 3,
+        "input_records_read": 3,
+        "output_bytes_written": 3,
+        "output_records_written": 3
+      }
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  }
+}

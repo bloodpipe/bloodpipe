@@ -1,1 +1,1 @@
-{"schema_version":"1.1","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"MULTIPLE_APPLICATIONS","message":"The input holds more than one application; analyse one application attempt at a time."}}
+{"schema_version":"1.0","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"MULTIPLE_APPLICATIONS","message":"The input holds more than one application; analyse one application attempt at a time."}}

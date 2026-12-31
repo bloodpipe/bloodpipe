@@ -2,31 +2,377 @@
   "name": "b-vs-c",
   "baseline": "baseline-b",
   "candidate": "candidate-c",
-  "oracle": "Hand calculation from brief AC-06 and sections 7 and 12.",
+  "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts.",
   "brief_states": [
-    "AC-06 and section 12: runtime +3000 ms and +25.00% (3000 / 12000 x 100).",
-    "Stage and application metrics unchanged.",
-    "Section 7: a zero baseline keeps the absolute difference, a null percent and reason ZERO_BASELINE.",
-    "Section 7: an ordinary diff emits WORKLOAD_UNVERIFIED; VERSION_UNKNOWN when either Spark version is missing."
+    "AC-06 and section 12: runtime +3000 ms and +25.00% (3000 / 12000 x 100); stage metrics unchanged; do not blame the stage.",
+    "Brief section 7: candidate minus baseline; percent 100 x difference / baseline for a positive baseline; a zero baseline keeps the absolute difference with ZERO_BASELINE; WORKLOAD_UNVERIFIED on every diff; VERSION_UNKNOWN when either version is missing.",
+    "Slice 003 spec US4 scenario 1: outside_stages_ms changes by 3000 (100.00) while stage_covered_ms and busy_ms change by 0.",
+    "Slice 003 spec US4 scenario 10: the summary is exactly contracts/examples/diff-summary-b-vs-c.json (958 bytes)."
   ],
   "hand_derived": [
-    "Both input_bytes totals are a measured \"0\" and equal, so neither INPUT_UNKNOWN nor INPUT_BYTES_CHANGED applies.",
-    "absolute is written without a leading plus sign (OQ-3)."
+    "Each side's result is its vector's hand-written analyse result, whose single stage row is within slice 003's five (Limits.diff_rows).",
+    "Unchanged figures: absolute 0 with percent 0.00, or with a null percent and ZERO_BASELINE where the baseline is 0 (jvm_gc_ms, input_bytes, shuffle_write_bytes, memory_spill_bytes, max_task_peak_execution_bytes for B).",
+    "Wall time (contracts/text-output.md worked example): stage_covered 9000 and 9000; outside 3000 and 6000, 3000 / 3000 = 100.00%; busy 8000 and 8000; idle 4000 and 7000, 3000 / 4000 = 75.00%; job_without_task 1000 and 1000; no_job 3000 and 6000, 100.00%.",
+    "Both input_bytes totals are a measured 0 and equal: neither INPUT_UNKNOWN nor INPUT_BYTES_CHANGED. Both versions null: VERSION_UNKNOWN. Settings all null on both sides: no SETTINGS_CHANGED, settings_changes empty. comparability unverified.",
+    "absolute is written without a plus sign (spec Clarifications, OQ-3).",
+    "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides. Every metric delta is 0, so the summary's deltas is empty.",
+    "--fields reasons,comparability gives comparability then reasons, in full-result order (spec US5 scenario 4).",
+    "Usage views (spec US5 scenario 3): each exits 2 before any file is opened, with the diff USAGE envelope and side null when --json precedes --; without --json, text mode prints nothing on stdout."
   ],
   "expect": {
+    "schema_version": "1.2",
+    "tool_version": "0.1.0",
+    "command": "diff",
     "status": "complete",
-    "comparability": "unverified",
-    "reasons": ["VERSION_UNKNOWN", "WORKLOAD_UNVERIFIED"],
-    "deltas": {
-      "runtime_ms": {"before": "12000", "after": "15000", "absolute": "3000", "percent": "25.00", "reason": null},
-      "executor_run_ms": {"before": "15000", "after": "15000", "absolute": "0", "percent": "0.00", "reason": null},
-      "jvm_gc_ms": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
-      "input_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
-      "shuffle_read_bytes": {"before": "800", "after": "800", "absolute": "0", "percent": "0.00", "reason": null},
-      "shuffle_write_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
-      "disk_spill_bytes": {"before": "4096", "after": "4096", "absolute": "0", "percent": "0.00", "reason": null},
-      "memory_spill_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"},
-      "max_task_peak_execution_bytes": {"before": "0", "after": "0", "absolute": "0", "percent": null, "reason": "ZERO_BASELINE"}
+    "result": {
+      "baseline": {
+        "$vector": "baseline-b"
+      },
+      "candidate": {
+        "$vector": "candidate-c"
+      },
+      "comparability": "unverified",
+      "reasons": [
+        "VERSION_UNKNOWN",
+        "WORKLOAD_UNVERIFIED"
+      ],
+      "settings_changes": [],
+      "deltas": {
+        "runtime_ms": {
+          "before": "12000",
+          "after": "15000",
+          "absolute": "3000",
+          "percent": "25.00",
+          "reason": null
+        },
+        "executor_run_ms": {
+          "before": "15000",
+          "after": "15000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "jvm_gc_ms": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "input_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "shuffle_read_bytes": {
+          "before": "800",
+          "after": "800",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "shuffle_write_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "disk_spill_bytes": {
+          "before": "4096",
+          "after": "4096",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "memory_spill_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "max_task_peak_execution_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "stage_covered_ms": {
+          "before": "9000",
+          "after": "9000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "outside_stages_ms": {
+          "before": "3000",
+          "after": "6000",
+          "absolute": "3000",
+          "percent": "100.00",
+          "reason": null
+        },
+        "busy_ms": {
+          "before": "8000",
+          "after": "8000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "idle_ms": {
+          "before": "4000",
+          "after": "7000",
+          "absolute": "3000",
+          "percent": "75.00",
+          "reason": null
+        },
+        "job_without_task_ms": {
+          "before": "1000",
+          "after": "1000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "no_job_ms": {
+          "before": "3000",
+          "after": "6000",
+          "absolute": "3000",
+          "percent": "100.00",
+          "reason": null
+        }
+      }
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  },
+  "views": [
+    {
+      "args": [
+        "--json",
+        "--summary"
+      ],
+      "expect_file": "../../specs/003-findings-and-diff/contracts/examples/diff-summary-b-vs-c.json"
+    },
+    {
+      "args": [
+        "--json",
+        "--fields",
+        "reasons,comparability"
+      ],
+      "expect": {
+        "schema_version": "1.2",
+        "tool_version": "0.1.0",
+        "command": "diff",
+        "status": "complete",
+        "result": {
+          "comparability": "unverified",
+          "reasons": [
+            "VERSION_UNKNOWN",
+            "WORKLOAD_UNVERIFIED"
+          ]
+        },
+        "warnings": [],
+        "warnings_omitted": 0,
+        "error": null
+      }
+    },
+    {
+      "args": [
+        "--json",
+        "--fields",
+        "deltas"
+      ],
+      "same_as_tolerant": true,
+      "set": {
+        "result": {
+          "deltas": {
+            "runtime_ms": {
+              "before": "12000",
+              "after": "15000",
+              "absolute": "3000",
+              "percent": "25.00",
+              "reason": null
+            },
+            "executor_run_ms": {
+              "before": "15000",
+              "after": "15000",
+              "absolute": "0",
+              "percent": "0.00",
+              "reason": null
+            },
+            "jvm_gc_ms": {
+              "before": "0",
+              "after": "0",
+              "absolute": "0",
+              "percent": null,
+              "reason": "ZERO_BASELINE"
+            },
+            "input_bytes": {
+              "before": "0",
+              "after": "0",
+              "absolute": "0",
+              "percent": null,
+              "reason": "ZERO_BASELINE"
+            },
+            "shuffle_read_bytes": {
+              "before": "800",
+              "after": "800",
+              "absolute": "0",
+              "percent": "0.00",
+              "reason": null
+            },
+            "shuffle_write_bytes": {
+              "before": "0",
+              "after": "0",
+              "absolute": "0",
+              "percent": null,
+              "reason": "ZERO_BASELINE"
+            },
+            "disk_spill_bytes": {
+              "before": "4096",
+              "after": "4096",
+              "absolute": "0",
+              "percent": "0.00",
+              "reason": null
+            },
+            "memory_spill_bytes": {
+              "before": "0",
+              "after": "0",
+              "absolute": "0",
+              "percent": null,
+              "reason": "ZERO_BASELINE"
+            },
+            "max_task_peak_execution_bytes": {
+              "before": "0",
+              "after": "0",
+              "absolute": "0",
+              "percent": null,
+              "reason": "ZERO_BASELINE"
+            },
+            "stage_covered_ms": {
+              "before": "9000",
+              "after": "9000",
+              "absolute": "0",
+              "percent": "0.00",
+              "reason": null
+            },
+            "outside_stages_ms": {
+              "before": "3000",
+              "after": "6000",
+              "absolute": "3000",
+              "percent": "100.00",
+              "reason": null
+            },
+            "busy_ms": {
+              "before": "8000",
+              "after": "8000",
+              "absolute": "0",
+              "percent": "0.00",
+              "reason": null
+            },
+            "idle_ms": {
+              "before": "4000",
+              "after": "7000",
+              "absolute": "3000",
+              "percent": "75.00",
+              "reason": null
+            },
+            "job_without_task_ms": {
+              "before": "1000",
+              "after": "1000",
+              "absolute": "0",
+              "percent": "0.00",
+              "reason": null
+            },
+            "no_job_ms": {
+              "before": "3000",
+              "after": "6000",
+              "absolute": "3000",
+              "percent": "100.00",
+              "reason": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": [
+        "--json",
+        "--top",
+        "3"
+      ],
+      "error": "USAGE",
+      "side": null,
+      "note": "Spec CLI-10: --top is not accepted by diff."
+    },
+    {
+      "args": [
+        "--json"
+      ],
+      "paths": [
+        "baseline"
+      ],
+      "error": "USAGE",
+      "side": null,
+      "label": "--json (one path)",
+      "note": "Spec CLI-10: a missing candidate."
+    },
+    {
+      "args": [
+        "--json"
+      ],
+      "paths": [
+        "baseline",
+        "candidate",
+        "baseline"
+      ],
+      "error": "USAGE",
+      "side": null,
+      "label": "--json (three paths)",
+      "note": "Spec CLI-10: a third path."
+    },
+    {
+      "args": [
+        "--json",
+        "--summary",
+        "--fields",
+        "deltas"
+      ],
+      "error": "USAGE",
+      "side": null,
+      "note": "Spec CLI-10: --summary with --fields."
+    },
+    {
+      "args": [
+        "--json",
+        "--fields",
+        "nope"
+      ],
+      "error": "USAGE",
+      "side": null,
+      "note": "Spec CLI-14: an unknown field."
+    },
+    {
+      "args": [
+        "--json",
+        "--fields",
+        "reasons,reasons"
+      ],
+      "error": "USAGE",
+      "side": null,
+      "note": "Spec CLI-14: a repeated field."
+    },
+    {
+      "args": [
+        "--fields",
+        "deltas"
+      ],
+      "text_usage": true,
+      "note": "Spec CLI-10: --fields without --json; text mode, so nothing on stdout and exit 2."
     }
-  }
+  ]
 }

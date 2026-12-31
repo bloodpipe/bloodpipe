@@ -17,3 +17,34 @@ The files and their derivations are:
 Every duration of 1,000 ms or more is seconds with two decimals, every byte
 value below 1,024 is whole bytes and 4,096 bytes is `4.00 KiB`, as the value
 formats table of the contract requires.
+
+## Slice 003: `diff` goldens
+
+Each file is the text `bloodpipe diff` prints for one pair, written by hand
+from `specs/003-findings-and-diff/contracts/text-output.md` ("diff layout",
+"diff summary layout" and their rules) and the values of the pair's
+hand-written oracle expectation in `oracle/diffs/`. None was produced by
+Bloodpipe.
+
+| File | Pair | Derivation |
+| --- | --- | --- |
+| `diff-b-vs-c.txt` | `baseline-b`, `candidate-c` | The contract's worked example "B against C", verbatim. |
+| `diff-summary-b-vs-c.txt` | the same, `--summary` | The contract's worked example "B against C summary", verbatim. |
+| `diff-b-vs-truncated.txt` | `baseline-b`, `truncated-last` | Status `inconclusive`; every change line keeps both operands and prints `n/a (n/a, PARTIAL_INPUT)`, because `absolute` and `percent` are null; the candidate is `partial` with 23 records, 1 invalid; its one warning group is `TRUNCATED_RECORD: 1 (first at line 23)`. Stage and finding sections as B's. |
+| `diff-version-changed.txt` | `tested-version`, `untested-version` | Comparability `changed`, reasons `VERSION_CHANGED, WORKLOAD_UNVERIFIED`; versions 4.1.4 and 3.4.1 from the two LogStart records; 23 records each (B's 22 plus the LogStart); every difference is 0, printed `0 ms (0.00%)` or `0 B (0.00%)`, or `(n/a, ZERO_BASELINE)` for a zero baseline; the candidate's `UNTESTED_VERSION` at line 1. |
+| `diff-settings-changed.txt` | `settings`, `settings-b2` | `Settings changed: spark.executor.memory 4g -> 8g`; reasons `SETTINGS_CHANGED, VERSION_UNKNOWN, WORKLOAD_UNVERIFIED`; 24 records each (B's 22 plus two environment updates); every difference 0 as above; no warnings. |
+
+## Slice 003: `analyse` additions
+
+The five goldens above were updated by hand for slice 003 with the lines of
+`specs/003-findings-and-diff/contracts/text-output.md` "analyse additions":
+the wall-time split after `Wall time:`, the application task-time line after
+the resource metrics, a `task time:` line in each stage block, and the longer
+finding sentences, every value taken from the vector's oracle expectation
+(for B, the contract's own worked example).
+
+`derive.py` renders the same contracts from an oracle expectation, in Python,
+sharing no code with Bloodpipe. `python3 -I tests/golden/text/derive.py --check`
+confirms it reproduces the five hand-written goldens above; it then wrote the
+three new ones, `shuffle-read-tail.txt`, `failed-attempts-cost.txt` and
+`wall-time-untimed.txt`, from those vectors' hand-written expectations.

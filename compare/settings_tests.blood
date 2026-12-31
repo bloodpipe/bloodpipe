@@ -1,0 +1,48 @@
+namespace bloodpipe
+
+// Settings by meaning (tasks.md T041; spec CMP-07; data-model.md SettingValue;
+// brief accepted change of 31 December 2026, E1). Hand-computed cases.
+
+priv fn same(a: str, b: str) -> bool { setting_equal(a, b) }
+
+test "sizes compare as exact bytes in Spark's binary units, case ignored" {
+    assert same("4g", "4096m") && same("4g", "4294967296b") && same("4g", "4194304k") && same("4g", "4096MB")
+    assert same("512mb", "512m") && same("1t", "1024g")
+    assert !same("4g", "4097m")
+    // The largest integer part with p: (10^18 - 1) x 2^50, held exactly.
+    assert SettingValue.parse("999999999999999999p").bytes.to_dec() == "1125899906842623998874100093157376"
+    assert same("999999999999999999p", "999999999999999999PB")
+}
+
+test "booleans ignore case, and numbers compare by exact decimal value" {
+    assert same("true", "TRUE") && same("true", "True") && !same("true", "false")
+    assert same("0.5", "0.50") && same("16", "16.0") && !same("0.6", "0.61")
+    assert same("0", "0.000")
+}
+
+test "values of different kinds always differ" {
+    assert !same("4096", "4g")
+    assert !same("1", "true")
+    assert SettingValue.parse("4096").kind == SettingKind.Number
+    assert SettingValue.parse("4g").kind == SettingKind.Size
+    assert SettingValue.parse("FALSE").kind == SettingKind.Boolean
+}
+
+priv fn settings_of(pairs: [(u64, str)]) -> Settings {
+    let s = Settings.none()
+    for (i, v) in pairs { s.set(i, std.bytes.of_str(v).view_of()) }
+    s
+}
+
+test "settings_changes lists each differing setting in allowlist order with both values as written" {
+    // Index 4 spark.executor.memory, 7 spark.driver.memory, 8 spark.speculation.
+    let a = settings_of([(8, "TRUE"), (4, "4g"), (7, "512mb")])
+    let b = settings_of([(8, "true"), (4, "8g"), (7, "1g")])
+    let ch = setting_changes(a, b)
+    assert ch.len() == 2
+    assert ch[0] == SettingChange { setting: "spark.executor.memory", before: "4g", after: "8g" }
+    assert ch[1] == SettingChange { setting: "spark.driver.memory", before: "512mb", after: "1g" }
+    // A null on either side never raises anything.
+    assert setting_changes(a, Settings.none()).is_empty()
+    assert setting_changes(settings_of([(4, "4g")]), settings_of([(4, "4096m")])).is_empty()
+}

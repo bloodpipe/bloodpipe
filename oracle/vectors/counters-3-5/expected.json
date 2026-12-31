@@ -1,0 +1,21 @@
+{
+  "vector": "counters-3-5",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 003's spec.md and data-model.md.",
+  "brief_states": [
+    "Spec CNT-02 and US3 scenario 11: Spark 3.5.10 writes neither Peak On Heap nor Peak Off Heap Execution Memory, so both are null with 0 samples, and the report stays complete."
+  ],
+  "hand_derived": [
+    "B with SparkListenerLogStart 3.5.10 first (records 23, spark_version 3.5.10, a tested version) and both peaks removed from every task end.",
+    "Every other counter is still written on all 8 task ends: B's values and 8 samples."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.coverage.records": 23,
+    "result.source.spark_version": "3.5.10",
+    "result.counters.max_task_peak_on_heap_execution_bytes": null,
+    "result.counters.max_task_peak_off_heap_execution_bytes": null,
+    "result.counter_samples.max_task_peak_on_heap_execution_bytes": 0,
+    "result.counter_samples.max_task_peak_off_heap_execution_bytes": 0
+  }
+}

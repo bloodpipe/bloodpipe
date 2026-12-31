@@ -11,7 +11,10 @@
     "Outcomes: success 9 (B's 8 plus task 9), killed 1; speculative 2 overlaps them.",
     "executor_run_ms 15000 + 4000 + 1000 = 20000; shuffle_read_bytes 800 + 100 + 100 = 1000; disk 4096; every sample count 10; DISK_SPILL measured_attempts 10.",
     "Index 6's winner is task 6 (finish 102000, earlier than task 9's 102500), so the duration population, median, max, slowest_tasks and LONG_TASK_TAIL are B's.",
-    "coverage.records 26: B's 22 plus two task starts and two task ends."
+    "coverage.records 26: B's 22 plus two task starts and two task ends.",
+    "Slice 003 counters: ten measured attempts, each with 1 remote block, 1 local block and 10 bytes to disk: 10, 10 and 100, 10 samples each.",
+    "Slice 003 wall time: task 9 [101500, 102500] and task 8 [105000, 109000] lie inside [101000, 109000], so busy stays 8000. Task time: both run for their whole duration, so the scheduler delay stays 0.",
+    "Winners are unchanged (task 6 finishes at 102000, before task 9), so LONG_TASK_TAIL's added evidence is B's; DISK_SPILL over ten measured attempts (nine 0s and 4096): max 4096, median 0."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -54,7 +57,39 @@
       "memory_spill_bytes": 10,
       "max_task_peak_execution_bytes": 10
     },
-    "result.findings.0.evidence.measured_attempts": 10
+    "result.findings.0.evidence.measured_attempts": 10,
+    "result.counters.shuffle_remote_blocks_fetched": "10",
+    "result.counters.shuffle_local_blocks_fetched": "10",
+    "result.counters.shuffle_remote_bytes_read_to_disk": "100",
+    "result.counter_samples": {
+      "executor_deserialize_ms": 10,
+      "executor_deserialize_cpu_ns": 10,
+      "executor_cpu_ns": 10,
+      "result_size_bytes": 10,
+      "result_serialization_ms": 10,
+      "max_task_peak_on_heap_execution_bytes": 10,
+      "max_task_peak_off_heap_execution_bytes": 10,
+      "shuffle_remote_blocks_fetched": 10,
+      "shuffle_local_blocks_fetched": 10,
+      "shuffle_fetch_wait_ms": 10,
+      "shuffle_remote_bytes_read_to_disk": 10,
+      "shuffle_records_read": 10,
+      "shuffle_remote_requests_ms": 10,
+      "push_corrupt_merged_block_chunks": 10,
+      "push_merged_fetch_fallback_count": 10,
+      "push_merged_remote_blocks_fetched": 10,
+      "push_merged_local_blocks_fetched": 10,
+      "push_merged_remote_chunks_fetched": 10,
+      "push_merged_local_chunks_fetched": 10,
+      "push_merged_remote_bytes_read": 10,
+      "push_merged_local_bytes_read": 10,
+      "push_merged_remote_requests_ms": 10,
+      "shuffle_write_time_ns": 10,
+      "shuffle_records_written": 10,
+      "input_records_read": 10,
+      "output_bytes_written": 10,
+      "output_records_written": 10
+    }
   },
   "views": [
     {
@@ -63,7 +98,7 @@
       ],
       "note": "Standout in data-model.md order: shuffle_read_bytes 1000, disk_spill_bytes 4096, killed 1, speculative 2; input, shuffle write and memory spill are 0 and failed is 0, so they are omitted.",
       "expect": {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "tool_version": "0.1.0",
         "command": "analyse",
         "status": "complete",

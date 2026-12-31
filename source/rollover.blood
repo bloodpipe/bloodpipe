@@ -13,16 +13,24 @@ namespace bloodpipe
 pub enum FirstRecord {
     /// A valid metadata record.
     Part { number: u64, context: i64 }
-    /// An event record without valid metadata, or a first line that is
-    /// missing, oversized or not a JSON object: order is unknowable.
+    /// An event record (a JSON object with an `Event` string) without valid
+    /// metadata, or a first line that is empty, blank or over the line
+    /// ceiling, so cannot be read as one line: order is unknowable.
     Ambiguous
-    /// A JSON object with no `Event` string: not part of the log.
+    /// Anything else, such as a line that is not JSON, a JSON value that is
+    /// not an object, or an object with no `Event` string: not part of the
+    /// log (VEN-04 "any other visible file"; spec implementation
+    /// clarifications, 31 December 2026).
     Other
 }
 
 /// N12: projects only the metadata's approved keys from one line.
 pub fn rollover_first_record(line: [u8], limits: Limits) -> FirstRecord {
     if is_blank_line(line) || line.len() > limits.max_line_bytes { return .Ambiguous }
+    // Only a line that is exactly one JSON object can be an event record;
+    // checked first, so a record's own defects never decide it.
+    let whole = try one_json_object(line)
+    if !(whole is .Ok(true)) { return .Other }
     let pr = Projector.new(limits)
     let projected = try pr.project(line)
     match projected {
@@ -34,11 +42,19 @@ pub fn rollover_first_record(line: [u8], limits: Limits) -> FirstRecord {
         },
         .Err(ProjectError { issue }) => {
             match issue {
-                .MissingEvent | .WrongType { key: .Event } | .DuplicateKey { key: .Event } => .Other,
+                .Json { .. } | .NotObject | .TrailingData | .MissingEvent | .WrongType { key: .Event } | .DuplicateKey { key: .Event } => .Other,
                 _ => .Ambiguous,
             }
         },
     }
+}
+
+/// Whether `line` is one JSON object and nothing after it.
+priv fn one_json_object(line: [u8]) -> bool fails { std.json.Bad } {
+    let p = json_pull(line)
+    if !(p.peek_kind()? is .Object) { return false }
+    p.skip_value()?
+    p.next_doc()?.is_none()
 }
 
 /// Collects a decoded stream's first line: at most the line ceiling plus

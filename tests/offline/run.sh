@@ -36,6 +36,26 @@ for version in ("3.5.10", "4.1.4"):
                          stdout=subprocess.PIPE, check=True).stdout
     with open(os.path.join(work, "expected", "fx1-" + version), "wb") as f:
         f.write(harness.compact(json.loads(out)))
+# Slice 003 (T064): every oracle diff pair, on read-only copies of its inputs.
+os.makedirs(os.path.join(work, "diffs"))
+with open(os.path.join(work, "diffs", "pairs"), "w") as pairs:
+    for name in harness.diff_names():
+        spec = harness.diff_runs(name)[0]
+        args = spec["args"]
+        paths = args[args.index("--") + 1:]
+        copied = []
+        for i, path in enumerate(paths):
+            dst = os.path.join(work, "inputs", "diff-%s-%d" % (name, i))
+            if os.path.isfile(path):
+                shutil.copy(path, dst)
+            elif os.path.isdir(path):
+                # Slice 002: a rolling or Databricks set, recognised by the
+                # names inside it, not by its own name.
+                shutil.copytree(path, dst)
+            copied.append(dst)
+        with open(os.path.join(work, "expected", "diff-" + name), "wb") as f:
+            f.write(harness.compact(spec["expect"]))
+        pairs.write("%s %d %s %s\n" % (name, spec["exit"], copied[0], copied[1]))
 PY
 chmod -R a-w "$work/inputs"
 
@@ -47,15 +67,23 @@ if touch "$work/inputs/.probe" 2>/dev/null; then
   echo "offline: the input directory is writable; the read-only check would prove nothing" >&2
   exit 1
 fi
+while read -r name code base cand; do
+  TMPDIR="$work/tmp" "$bin" diff --json "$base" "$cand" > "$work/tmp/diff-$name.out" 2>/dev/null
+  got=$?
+  if [ "$got" != "$code" ]; then echo "offline: diff $name exited $got, not $code" >&2; fail=1; fi
+  if ! cmp -s "$work/expected/diff-$name" "$work/tmp/diff-$name.out"; then echo "offline: diff $name differs" >&2; fail=1; fi
+  n=$((n + 1))
+done < "$work/diffs/pairs"
 for input in "$work"/inputs/*; do
   name=$(basename "$input")
+  case "$name" in diff-*) continue;; esac
   TMPDIR="$work/tmp" "$bin" analyse --json "$input" > "$work/tmp/$name.out" 2>/dev/null
   code=$?
   if [ "$code" != 0 ] && [ "$code" != 4 ]; then echo "offline: $name exited $code" >&2; fail=1; fi
   if ! cmp -s "$work/expected/$name" "$work/tmp/$name.out"; then echo "offline: $name differs" >&2; fail=1; fi
   n=$((n + 1))
 done
-echo "offline: $n reports compared with the network disabled and read-only inputs"
+echo "offline: $n reports and diffs compared with the network disabled and read-only inputs"
 exit $fail
 SH
 

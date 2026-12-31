@@ -1,0 +1,23 @@
+{
+  "vector": "input-bytes-missing",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 003's spec.md and data-model.md.",
+  "brief_states": [
+    "For diff pair input-unknown (spec CMP-06): a null input_bytes total.",
+    "Brief section 11: a counter absent from a measured attempt makes the total null and reduces its samples."
+  ],
+  "hand_derived": [
+    "B with Bytes Read removed from task 3: input_bytes null with 7 samples at both scopes. Input Metrics.Records Read is still written, so input_records_read is B's.",
+    "Task 3 is a winner lacking Bytes Read, so the three read fields of LONG_TASK_TAIL are null (FND-01)."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.metrics.input_bytes": null,
+    "result.samples.input_bytes": 7,
+    "result.stages.0.metrics.input_bytes": null,
+    "result.stages.0.samples.input_bytes": 7,
+    "result.findings.1.evidence.slowest_read_bytes": null,
+    "result.findings.1.evidence.median_read_bytes": null,
+    "result.findings.1.evidence.read_ratio": null
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "vector": "dbc-nested-part",
+  "events": "logs",
+  "oracle": "Hand calculation from slice 002's spec and registry: an error envelope with the fixed message.",
+  "brief_states": [
+    "Spec COD-09 and story 9 scenario 3: a part whose decoded content starts with a ZIP signature is NESTED_ARCHIVE, exit 3, as Sync Computing's messy fixture's oldest part, a .zip.gz, is meant to show (implementation clarification, 31 December 2026)."
+  ],
+  "hand_derived": [
+    "dbc-rollover's parts, with part 0 replaced by eventlog-2026-12-31--10-00.zip.gz: a gzip stream whose content is a ZIP holding that part. The set is at the directory's top level, so ARC-01's depth rule does not apply; reading the part's first record decodes the gzip and meets the ZIP signature."
+  ],
+  "error": "NESTED_ARCHIVE"
+}

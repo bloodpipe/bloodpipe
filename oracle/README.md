@@ -8,15 +8,18 @@ is ever produced by Bloodpipe.
 
 ## The rule
 
-Expectations come from the brief and slice 001's spec, never from Bloodpipe:
+Expectations come from the brief and the slices' specs, never from Bloodpipe:
 
-- Every `expected.json` is written by hand from `docs/brief.md` and
-  `specs/001-analyse-plain-log/`. Its `brief_states` list names the rules and
+- Every `expected.json` and every `diffs/<name>.json` is written by hand from
+  `docs/brief.md`, `specs/001-analyse-plain-log/` and
+  `specs/003-findings-and-diff/`. The one exception is
+  `diffs/fx1-3.5-vs-4.1.json`, which task T007 allows to come from the reducer
+  on the FX1 captures, with its comparison hand-checked. Its `brief_states` list names the rules and
   values the brief or spec gives, and its `hand_derived` list explains every
   other value, with the arithmetic.
 - The reference reducer is checked against those hand-written values. It never
   writes or updates them. Error messages are not typed into expectations at
-  all: `check.py` reads them from `contracts/registry.md`.
+  all: `check.py` reads them from both slices' `contracts/registry.md`.
 - Do not copy Bloodpipe output into this directory, and do not regenerate an
   expectation from the reducer. When Bloodpipe and the oracle disagree, work
   out the right answer from the brief and spec by hand.
@@ -32,8 +35,9 @@ standard library and needs no network:
 python3 -I oracle/check.py
 ```
 
-To also validate every expectation against
-`contracts/report.schema.json` (this needs `jsonschema`, fetched once by `uv`):
+To also validate every expectation against `schema/report-1.1.schema.json`
+(published by slice 003's task T061; this needs `jsonschema`, fetched once by
+`uv`):
 
 ```sh
 uv run --no-project --with jsonschema python3 -I oracle/check.py --schema
@@ -46,16 +50,27 @@ uv run --no-project --with jsonschema python3 -I oracle/check.py --schema
    are missing. It then confirms that every committed input equals
    `vectors/generate.py`'s output.
 2. It checks the exact-arithmetic helpers on hand-computed cases.
-3. It checks every error example in `contracts/examples/` against the
-   reducer's error envelope and `registry.md`'s message.
+3. It checks every error example in both slices' `contracts/examples/`
+   against the reducer's error envelope and the registries' messages. 001a's
+   examples are schema 1.0; only their `schema_version` changes in 1.1.
 4. It runs deliberate-failure self-tests: a wrong value, a key-order change, a
-   reducer that counts duplicates twice, and a changed registry message must
-   each be detected.
+   reducer that counts duplicates twice, a changed registry message, a wrong
+   diff delta, a reducer that ignores a partial side, and one that reports the
+   candidate's error over a fatal baseline must each be detected.
 5. For every vector, it runs the reducer in tolerant mode, with `--strict`, and
    in every view the vector lists (`--summary`, `--fields`, `--top`, usage
    errors). It compares each whole envelope with the expectation, key order
    included.
-6. It runs the two diffs.
+6. For every pair in `diffs/`, it runs the reducer's `diff` in tolerant mode,
+   with `--strict`, and in every view the pair lists, and compares the whole
+   envelope (key order included), the exit code, and for a view naming a
+   contract example, the bytes. It prints every `--summary` size and checks
+   SO-21 (each at most 6,144 bytes, median at most 1,152).
+
+`tests/golden/test_diffs.py` imports `check.py` and calls `diff_names()` and
+`diff_runs(name)`, which give each run's arguments (after the word `diff`),
+its whole expected envelope (None for a text-mode usage error) and its exit
+code.
 
 To see the reducer's output for one log, use the same options as `bloodpipe
 analyse --json`:
@@ -64,7 +79,8 @@ analyse --json`:
 python3 -I oracle/reduce.py analyse oracle/vectors/baseline-b/events.jsonl
 python3 -I oracle/reduce.py analyse --summary oracle/vectors/baseline-b/events.jsonl
 python3 -I oracle/reduce.py analyse --strict --fields tasks,runtime_ms oracle/vectors/variant-d/events.jsonl
-python3 -I oracle/reduce.py diff oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl
+python3 -I oracle/reduce.py diff --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl
+python3 -I oracle/reduce.py diff --json --summary oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl
 ```
 
 To rebuild the inputs after changing a vector's design, run
@@ -82,7 +98,7 @@ The directory holds these files:
 | `vectors/<name>/expected.json` | The hand-written expectation: a full envelope, changes to another vector's, or an error code; plus `strict` and `views`. `check.py`'s docstring defines the format. |
 | `vectors/generate.py` | Writes every input, including the ZIP archives; committed so its output can be reviewed. |
 | `vectors/README.md` | The vectors, what each one tests, and where each number comes from. |
-| `diffs/<name>.json` | Hand-written expected `diff` deltas for two vectors (slice 003). |
+| `diffs/<name>.json` | A hand-written `diff` envelope for two vectors, with `--strict` and views (slice 003). |
 | `reduce.py` | The reference reducer. |
 | `check.py` | Cross-checks the reducer against every expectation. |
 | `OPEN-QUESTIONS.md` | Questions the spec closed, readings still open, and observations. |
@@ -90,8 +106,9 @@ The directory holds these files:
 
 ## What the reducer covers
 
-`reduce.py` implements slice 001's `analyse` contract for one plain JSON Lines
-file, or a ZIP archive holding one:
+`reduce.py` implements slice 001a's `analyse` contract and slice 003's
+additions and `diff`, for plain JSON Lines files or ZIP archives holding one.
+Every document carries `schema_version` `"1.1"`:
 
 - **Input.** It refuses `-`, URLs, missing paths, non-regular files and inputs
   above 64 GiB. It applies research R4's sniffing (codec signatures and
@@ -108,8 +125,9 @@ file, or a ZIP archive holding one:
 - **Records.** Per-line UTF-8, depth 128, lone surrogates, duplicate approved
   keys, exact unsigned 64-bit counters (no `-0`, fractions, exponents or
   values above 2^64 - 1), and type checks on every approved key, including
-  the 27 further `Task Metrics` counters that are validated but not reported
-  (spec CNT-01).
+  the 27 further `Task Metrics` counters (spec CNT-01) and, since slice 003,
+  `Task Info.Getting Result Time` on task ends. Duplicate detection compares
+  every projected field, the 27 counters and `Getting Result Time` included.
 - **Replay.** Used, ignored and unknown events, metadata that is not usable on
   its own, application identity rules, duplicates and conflicts, legacy attempt
   IDs (held until end of input, then accepted or quarantined), the settings
@@ -117,14 +135,24 @@ file, or a ZIP archive holding one:
   task-record ceilings.
 - **Results.** Outcomes with `tasks.speculative`, the section 11 metric
   dictionary over measured attempts with `unmeasured_attempts`, winner
-  selection, exact medians, ranking, `--top`, the three findings and both caps.
+  selection, exact medians, ranking, `--top`, the findings and both caps.
+- **Slice 003 analyse additions.** `wall_time` (exact unions clipped to the
+  application window, with untimed counts), `task_time` at both scopes
+  (Spark's scheduler delay with the zero-duration rule), `counters` and
+  `counter_samples`, the richer evidence of the three findings (nearest-rank
+  p95, medians of two middle values, spill tails over every measured attempt,
+  failed and killed costs) and `SHUFFLE_READ_TAIL`.
 - **Output.** Warning groups and first locations, `--strict` in registry
   detection order, the `--summary` and `--fields` views, command-line usage
   errors, and the registry's fixed messages.
-- **Diff.** Section 7 deltas, comparability and reason codes (slice 003).
+- **Diff.** Slice 003's `DiffResult` with both sides at five stage rows, the
+  15 deltas with `UNTIMED_INTERVALS`, comparability and reasons with
+  `SETTINGS_CHANGED` by meaning and `settings_changes`, warnings by side,
+  `error.side`, `--strict`, the order of work and precedence of
+  `contracts/cli.md`, `--summary`, `--fields` and usage errors.
 
 It does not cover rolled or compressed members, vendor formats, `check`
-policy, or text rendering. `INPUT_CHANGED` cannot arise from a static input;
+policy, help text, or text rendering. `INPUT_CHANGED` cannot arise from a static input;
 Blood unit tests cover it.
 
 ## Spark field names

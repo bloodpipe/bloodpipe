@@ -10,7 +10,8 @@ host name, ZIP member names, and the file name. Slice 002 (task T036; spec
 PRV-04): also segment file names, set directory names, status file names
 and ZIP folder and member names of a rolling set, in complete, partial and
 refused runs. Runs text and JSON modes,
-successful and failing, and asserts that no canary and no control byte other
+successful and failing, for `analyse` and for `diff` (slice 003 PRV-04, with
+a second canary in the candidate, complete, inconclusive and error), and asserts that no canary and no control byte other
 than LF appears on stdout or stderr, and that text output is printable ASCII
 plus LF.
 """
@@ -27,6 +28,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
 import harness  # noqa: E402
 
 CANARY = "CANARY7Q"
+CANARY_B = "CANARYB9"
 NASTY = CANARY + "\x1b[31m\x07\x1b]0;x\x07"
 
 
@@ -134,6 +136,36 @@ def main():
             run = harness.run(["analyse"] + extra + args)
             clean("%s, %s, stdout" % (label, mode), run.out, suite, mode == "text")
             clean("%s, %s, stderr" % (label, mode), run.err, suite, True)
+            suite.check("%s, %s: some output" % (label, mode), run.out or run.err, run)
+
+    # Slice 003 (T062; PRV-04): diff, with a different canary in each input,
+    # in its file name and in its ZIP member names.
+    other = events().replace(CANARY.encode(), CANARY_B.encode())
+    cand = os.path.join(out, "cand-" + CANARY_B + ".jsonl")
+    with open(cand, "wb") as f:
+        f.write(other)
+    truncated = os.path.join(out, "trunc-" + CANARY_B + ".jsonl")
+    with open(truncated, "wb") as f:
+        f.write(other + b'{"Event":"SparkListenerTaskEnd","Stage ID":0,"Task Info":{"Host":"' + CANARY_B.encode())
+    cand_zip = os.path.join(out, "zip-" + CANARY_B + ".zip")
+    with zipfile.ZipFile(cand_zip, "w") as z:
+        z.writestr("folder-" + CANARY_B + "/events-" + CANARY_B, other)
+    diff_cases = [
+        ("diff complete", [name, cand]),
+        ("diff against a ZIP", [archive, cand_zip]),
+        ("diff inconclusive", [name, truncated]),
+        ("diff strict rejection", ["--strict", name, truncated]),
+        ("diff baseline error", [empty, cand]),
+        ("diff candidate error", [name, os.path.join(out, "missing-" + CANARY_B)]),
+        ("diff usage error", ["--" + CANARY, name, cand]),
+    ]
+    for label, args in diff_cases:
+        for mode in ("text", "json", "summary"):
+            extra = {"text": [], "json": ["--json"], "summary": ["--json", "--summary"]}[mode]
+            run = harness.diff(extra + args)
+            for canary_label, data in (("stdout", run.out), ("stderr", run.err)):
+                clean("%s, %s, %s" % (label, mode, canary_label), data, suite, mode == "text" or canary_label == "stderr")
+                suite.check("%s, %s, %s: no second canary" % (label, mode, canary_label), CANARY_B.encode() not in data, data[:300])
             suite.check("%s, %s: some output" % (label, mode), run.out or run.err, run)
     shutil.rmtree(out, ignore_errors=True)
     return suite.finish()

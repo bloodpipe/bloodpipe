@@ -1,0 +1,77 @@
+namespace bloodpipe
+
+// The frozen side of a `diff` (spec LIM-05; data-model.md FrozenSide;
+// research R20): what is kept of one input while the other is read. Its size
+// is bounded independently of the log: at most `Limits.diff_rows` stage rows,
+// `Limits.max_findings` findings, `Limits.summary_rows` summary rows and one
+// warning group per registry code. It refers to nothing in the task store.
+
+/// One of a side's longest stage attempts, with its finding codes over every
+/// finding, the capped ones included.
+@derive(Eq)
+pub struct SummaryRow {
+    pub stage_id: u64
+    pub attempt_id: u64
+    pub outcome: StageOutcome
+    pub duration: Option<u64>
+    pub codes: Vec<Code>
+}
+
+pub struct FrozenSide {
+    pub side: Side
+    /// `Complete` or `Partial`; a fatal side never becomes a FrozenSide.
+    pub status: Status
+    /// The side's full result as `analyse --top 5` prints it.
+    pub result: Analysis
+    pub summary_rows: Vec<SummaryRow>
+    /// All findings, capped or not.
+    pub finding_count: u64
+    pub untimed: UntimedCounts
+}
+
+pub fn freeze(move a: Analysis, side: Side, limits: Limits) -> FrozenSide {
+    let rows: Vec<SummaryRow> = []
+    let (n, _) = capped(a.stages.len(), limits.summary_rows)
+    for i in 0..n {
+        let r = a.stages[i]
+        rows.push(SummaryRow { stage_id: r.stage_id, attempt_id: r.attempt_id, outcome: r.outcome, duration: r.duration, codes: stage_finding_codes(a, r.stage_id, r.attempt_id) })
+    }
+    let finding_count = a.findings.len()
+    let w = a.wall_time
+    let result = a
+    let (keep, cut) = capped(result.stages.len(), limits.diff_rows)
+    result.stages.truncate(keep)
+    result.stages_cut += cut
+    let (fkeep, fcut) = capped(result.findings.len(), limits.max_findings)
+    result.findings.truncate(fkeep)
+    result.findings_cut += fcut
+    FrozenSide {
+        side, status: result.status, result, summary_rows: rows, finding_count,
+        untimed: UntimedCounts { stages: w.untimed_stage_attempts, tasks: w.untimed_task_attempts, jobs: w.untimed_jobs },
+    }
+}
+
+/// The inputs this side gives the comparability rules.
+pub fn FrozenSide.compare_inputs(f: FrozenSide) -> CompareInputs {
+    CompareInputs { input_bytes: f.result.metrics.value(K_INPUT), spark_version: f.result.spark_version.clone(), family: f.result.family.name(), settings: f.result.settings }
+}
+
+/// Value of delta key `k` (compare/delta.blood DELTA_KEYS) for this side.
+pub fn FrozenSide.delta_value(f: FrozenSide, k: u64) -> Option<Sum> {
+    let a = f.result
+    let w = a.wall_time
+    let v: Option<u64> = match k {
+        0 => a.runtime,
+        9 => w.stage_covered,
+        10 => w.outside_stages,
+        11 => w.busy,
+        12 => w.idle,
+        13 => w.job_without_task,
+        14 => w.no_job,
+        _ => return a.metrics.value(k - 1),
+    }
+    match v {
+        .Some(x) => .Some(Sum.of(x)),
+        .None => .None,
+    }
+}

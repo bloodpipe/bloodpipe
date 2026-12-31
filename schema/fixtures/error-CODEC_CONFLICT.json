@@ -1,1 +1,1 @@
-{"schema_version":"1.1","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"CODEC_CONFLICT","message":"The file name and the content disagree about compression."}}
+{"schema_version":"1.0","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"CODEC_CONFLICT","message":"The file name and the content disagree about compression."}}

@@ -14,7 +14,7 @@ Types: `string` (an exact base-10 string unless the unit says otherwise), `integ
 
 | Path | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `schema_version` | string | text | Always `1.1`. |
+| `schema_version` | string | text | `1.2` in this build. |
 | `tool_version` | string | text | The `bloodpipe --version` version. |
 | `command` | string | enum | Always `analyse` in this build. |
 | `status` | string | enum | `complete`, `partial` or `error`. |

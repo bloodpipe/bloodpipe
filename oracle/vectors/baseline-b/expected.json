@@ -10,7 +10,11 @@
     "shuffle_read_bytes 800 (8 x (60 + 40)); Remote Bytes Read To Disk is a subset and not added.",
     "disk_spill_bytes 4096 (task 7 only).",
     "Median 1000 ms, max 8000 ms, ratio 8.00.",
-    "Findings LONG_TASK_TAIL and DISK_SPILL only."
+    "Findings LONG_TASK_TAIL and DISK_SPILL only.",
+    "Slice 003 spec US3 scenario 1: LONG_TASK_TAIL adds drag_ms 7000, p95_ms 8000, slowest_read_bytes 100, median_read_bytes 100, read_ratio 1.00.",
+    "Slice 003 spec US3 scenario 2: DISK_SPILL adds memory_spill_bytes 0, max_task_disk_spill_bytes 4096, median_task_disk_spill_bytes 0, max_task_memory_spill_bytes 0, median_task_memory_spill_bytes 0.",
+    "Slice 003 spec US3 scenario 3: wall_time 9000, 3000, 8000, 4000, 1000, 3000, no untimed intervals.",
+    "Slice 003 spec US3 scenario 5: task_time ratios 0.00 and scheduler_delay_ms 0 at both scopes; counters shuffle_remote_blocks_fetched 8, shuffle_local_blocks_fetched 8, shuffle_remote_bytes_read_to_disk 80, every other 0, each with 8 samples."
   ],
   "hand_derived": [
     "jvm_gc_ms, input_bytes, shuffle_write_bytes, memory_spill_bytes and max_task_peak_execution_bytes are 0: the vector writes 0 for counters the brief does not mention, as a measured zero.",
@@ -21,14 +25,22 @@
     "DISK_SPILL measured_attempts 8, the disk spill sample count.",
     "slowest_task_id 7, the slowest winner.",
     "spark_version null: the vector has no SparkListenerLogStart, as the brief gives no version.",
-    "settings all null (no SparkListenerEnvironmentUpdate); tasks.speculative 0 (every Speculative flag is false); unmeasured_attempts 0 (every task end has Task Metrics), at both scopes."
+    "settings all null (no SparkListenerEnvironmentUpdate); tasks.speculative 0 (every Speculative flag is false); unmeasured_attempts 0 (every task end has Task Metrics), at both scopes.",
+    "Checking US3 scenario 3 against the events: window W = [100000, 112000]; stage 7.0 [101000, 110000], so stage_covered 9000 and outside 12000 - 9000 = 3000.",
+    "Task intervals: seven of [101000, 102000] and task 7's [101000, 109000]; union [101000, 109000] = 8000 busy; idle 12000 - 8000 = 4000.",
+    "Job 0 [101000, 110000] (Submission Time 101000, Completion Time 110000); J union T = [101000, 110000] = 9000; job_without_task 9000 - 8000 = 1000; no_job 12000 - 9000 = 3000; 8000 + 1000 + 3000 = 12000.",
+    "Checking US3 scenario 5: every task writes JVM GC, Fetch Wait, Shuffle Write and Executor CPU Time 0, so each ratio is 0 / 15000 = 0.00. Scheduler delay per task: duration - run (equal) - deserialize 0 - serialization 0 - getting-result 0 (Getting Result Time 0, so g = 0) = 0; sum 0.",
+    "Counters: each task has 40 remote and 60 local bytes, so the generator writes Remote Blocks Fetched 1 and Local Blocks Fetched 1: 8 x 1 = 8 each; Remote Bytes Read To Disk 8 x 10 = 80; Peak On Heap and Off Heap 0 (max of 0); every other counter written as 0; all 8 task ends carry all 27, so 8 samples each.",
+    "Checking US3 scenario 1: winner durations 1000 x 7 and 8000; drag 8000 - 1000 = 7000; p95 rank (95 x 8 + 99) // 100 = 8, the 8th smallest, 8000. Read bytes per winner: Bytes Read 0 + 60 + 40 = 100; slowest (task 7) 100; median of eight 100s is 100; ratio 100 / 100 = 1.00.",
+    "Checking US3 scenario 2: disk spill population over the 8 measured attempts is seven 0s and 4096: max 4096, median (v[4] + v[5]) / 2 = (0 + 0) / 2 = 0; memory spill total 0, all eight 0, so max 0 and median 0.",
+    "Task time in the stage row equals the application's, as stage 7.0 holds every task."
   ],
   "views": [
-    {"args": ["--summary"], "expect_file": "../../../specs/001-analyse-plain-log/contracts/examples/summary-baseline-b.json",
-     "note": "Spec US5 scenario 6: exactly the hand-written 879-byte contract example."},
+    {"args": ["--summary"], "expect_file": "../../../specs/003-findings-and-diff/contracts/examples/summary-baseline-b.json",
+     "note": "Slice 001a spec US5 scenario 6: exactly the hand-written 879-byte contract example, as published for schema 1.1 by slice 003 (only schema_version changes; slice 003 data-model.md AnalyseAdditions)."},
     {"args": ["--fields", "tasks,runtime_ms"],
      "note": "Spec US5 scenario 7: only runtime_ms then tasks, in full-report order, with full values and the normal envelope.",
-     "expect": {"schema_version": "1.1", "tool_version": "0.1.0", "command": "analyse", "status": "complete",
+     "expect": {"schema_version": "1.2", "tool_version": "0.1.0", "command": "analyse", "status": "complete",
                 "result": {"runtime_ms": "12000", "tasks": {"success": 8, "failed": 0, "killed": 0, "other": 0, "speculative": 0}},
                 "warnings": [], "warnings_omitted": 0, "error": null}},
     {"args": ["--fields", "nope"], "error": "USAGE", "note": "Spec US5 scenario 7: an unknown field name is a usage error."},
@@ -36,7 +48,7 @@
     {"args": ["--top", "1"], "same_as_tolerant": true, "set": {}, "note": "One stage attempt, so --top 1 changes nothing."}
   ],
   "expect": {
-    "schema_version": "1.1",
+    "schema_version": "1.2",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",
@@ -84,16 +96,52 @@
             {"task_id": "1", "index": "1", "attempt": "0", "duration_ms": "1000", "speculative": false},
             {"task_id": "2", "index": "2", "attempt": "0", "duration_ms": "1000", "speculative": false},
             {"task_id": "3", "index": "3", "attempt": "0", "duration_ms": "1000", "speculative": false}
-          ]
+          ],
+          "task_time": {"gc_ratio": "0.00", "fetch_wait_ratio": "0.00", "shuffle_write_ratio": "0.00", "cpu_ratio": "0.00", "scheduler_delay_ms": "0"}
         }
       ],
       "findings_omitted": 0,
       "findings": [
         {"code": "DISK_SPILL", "stage_id": "7", "attempt_id": "0",
-         "evidence": {"disk_spill_bytes": "4096", "measured_attempts": 8}},
+         "evidence": {"disk_spill_bytes": "4096", "measured_attempts": 8, "memory_spill_bytes": "0",
+                      "max_task_disk_spill_bytes": "4096", "median_task_disk_spill_bytes": "0",
+                      "max_task_memory_spill_bytes": "0", "median_task_memory_spill_bytes": "0"}},
         {"code": "LONG_TASK_TAIL", "stage_id": "7", "attempt_id": "0",
-         "evidence": {"duration_samples": 8, "median_ms": "1000", "max_ms": "8000", "ratio": "8.00", "slowest_task_id": "7"}}
-      ]
+         "evidence": {"duration_samples": 8, "median_ms": "1000", "max_ms": "8000", "ratio": "8.00", "slowest_task_id": "7",
+                      "drag_ms": "7000", "p95_ms": "8000", "slowest_read_bytes": "100", "median_read_bytes": "100", "read_ratio": "1.00"}}
+      ],
+      "wall_time": {
+        "stage_covered_ms": "9000", "outside_stages_ms": "3000", "busy_ms": "8000", "idle_ms": "4000",
+        "job_without_task_ms": "1000", "no_job_ms": "3000",
+        "untimed_stage_attempts": 0, "untimed_task_attempts": 0, "untimed_jobs": 0
+      },
+      "task_time": {"gc_ratio": "0.00", "fetch_wait_ratio": "0.00", "shuffle_write_ratio": "0.00", "cpu_ratio": "0.00", "scheduler_delay_ms": "0"},
+      "counters": {
+        "executor_deserialize_ms": "0", "executor_deserialize_cpu_ns": "0", "executor_cpu_ns": "0",
+        "result_size_bytes": "0", "result_serialization_ms": "0",
+        "max_task_peak_on_heap_execution_bytes": "0", "max_task_peak_off_heap_execution_bytes": "0",
+        "shuffle_remote_blocks_fetched": "8", "shuffle_local_blocks_fetched": "8", "shuffle_fetch_wait_ms": "0",
+        "shuffle_remote_bytes_read_to_disk": "80", "shuffle_records_read": "0", "shuffle_remote_requests_ms": "0",
+        "push_corrupt_merged_block_chunks": "0", "push_merged_fetch_fallback_count": "0",
+        "push_merged_remote_blocks_fetched": "0", "push_merged_local_blocks_fetched": "0",
+        "push_merged_remote_chunks_fetched": "0", "push_merged_local_chunks_fetched": "0",
+        "push_merged_remote_bytes_read": "0", "push_merged_local_bytes_read": "0", "push_merged_remote_requests_ms": "0",
+        "shuffle_write_time_ns": "0", "shuffle_records_written": "0", "input_records_read": "0",
+        "output_bytes_written": "0", "output_records_written": "0"
+      },
+      "counter_samples": {
+        "executor_deserialize_ms": 8, "executor_deserialize_cpu_ns": 8, "executor_cpu_ns": 8,
+        "result_size_bytes": 8, "result_serialization_ms": 8,
+        "max_task_peak_on_heap_execution_bytes": 8, "max_task_peak_off_heap_execution_bytes": 8,
+        "shuffle_remote_blocks_fetched": 8, "shuffle_local_blocks_fetched": 8, "shuffle_fetch_wait_ms": 8,
+        "shuffle_remote_bytes_read_to_disk": 8, "shuffle_records_read": 8, "shuffle_remote_requests_ms": 8,
+        "push_corrupt_merged_block_chunks": 8, "push_merged_fetch_fallback_count": 8,
+        "push_merged_remote_blocks_fetched": 8, "push_merged_local_blocks_fetched": 8,
+        "push_merged_remote_chunks_fetched": 8, "push_merged_local_chunks_fetched": 8,
+        "push_merged_remote_bytes_read": 8, "push_merged_local_bytes_read": 8, "push_merged_remote_requests_ms": 8,
+        "shuffle_write_time_ns": 8, "shuffle_records_written": 8, "input_records_read": 8,
+        "output_bytes_written": 8, "output_records_written": 8
+      }
     },
     "warnings": [],
     "warnings_omitted": 0,

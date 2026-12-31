@@ -1,0 +1,145 @@
+{
+  "name": "b-vs-dbc-rollover",
+  "baseline": "baseline-b",
+  "candidate": "dbc-rollover",
+  "oracle": "Hand calculation from brief section 7, slice 003's spec (CMP-05, CMP-06) and slice 002's spec (SRC-02, VEN-02).",
+  "brief_states": [
+    "Slice 003 CMP-05 and CMP-06: SOURCE_CHANGED when the source.family values differ, which makes comparability changed.",
+    "Slice 002 VEN-02: a Databricks rollover set has family databricks_classic; B's is spark."
+  ],
+  "hand_derived": [
+    "The candidate's result is baseline-b's apart from source, coverage and warnings (its vector's hand-written set), so every delta, setting and stage row is b-vs-zip's, which diffs B against B.",
+    "Reasons: SOURCE_CHANGED (spark against databricks_classic), VERSION_UNKNOWN (B has no version; the candidate's is 4.1.4), WORKLOAD_UNVERIFIED; input bytes are 0 on both sides, so no input reason; no warnings on either side."
+  ],
+  "expect": {
+    "schema_version": "1.2",
+    "tool_version": "0.1.0",
+    "command": "diff",
+    "status": "complete",
+    "result": {
+      "baseline": {
+        "$vector": "baseline-b"
+      },
+      "candidate": {
+        "$vector": "dbc-rollover"
+      },
+      "comparability": "changed",
+      "reasons": [
+        "SOURCE_CHANGED",
+        "VERSION_UNKNOWN",
+        "WORKLOAD_UNVERIFIED"
+      ],
+      "settings_changes": [],
+      "deltas": {
+        "runtime_ms": {
+          "before": "12000",
+          "after": "12000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "executor_run_ms": {
+          "before": "15000",
+          "after": "15000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "jvm_gc_ms": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "input_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "shuffle_read_bytes": {
+          "before": "800",
+          "after": "800",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "shuffle_write_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "disk_spill_bytes": {
+          "before": "4096",
+          "after": "4096",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "memory_spill_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "max_task_peak_execution_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "stage_covered_ms": {
+          "before": "9000",
+          "after": "9000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "outside_stages_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "busy_ms": {
+          "before": "8000",
+          "after": "8000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "idle_ms": {
+          "before": "4000",
+          "after": "4000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "job_without_task_ms": {
+          "before": "1000",
+          "after": "1000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "no_job_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        }
+      }
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  }
+}

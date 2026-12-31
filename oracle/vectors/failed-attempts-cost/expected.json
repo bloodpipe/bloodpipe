@@ -1,0 +1,259 @@
+{
+  "vector": "failed-attempts-cost",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 003's spec.md and data-model.md.",
+  "brief_states": [
+    "Spec FND-03: failed and killed costs separately; a duration total is null when the set is empty or any attempt in it is untimed; run totals sum Executor Run Time over the measured attempts of each set.",
+    "Spec US3 scenario 7."
+  ],
+  "hand_derived": [
+    "Application [500, 4000]: runtime 3500. Job and stage 0.0 [1000, 3000]: 2000 ms.",
+    "Attempts: task 0 (index 0) success [1000, 2000] run 1000; task 1 (index 1) ExceptionFailure [1000, 1600] run 500; task 2 (index 2) FetchFailed [1000, 1300] run 250; task 3 (index 1, attempt 1) success [1600, 2600] run 1000; task 4 (index 2, attempt 1) success [1300, 2300] run 1000; task 5 (index 0, attempt 1, speculative) killed [1500, 2000] run 400; task 6 (index 3) success [1000, 2000] run 1000; task 7 (index 3, attempt 1, speculative) killed, launch 1500 and Finish Time 0, run 300.",
+    "Counts: success 4, failed 2, killed 2, speculative 2 (tasks 5 and 7); total 8. Executor run 1000 + 500 + 250 + 1000 + 1000 + 400 + 1000 + 300 = 5450.",
+    "Failed: duration 600 + 300 = 900; run 500 + 250 = 750. Killed: count 2; task 7 is untimed, so killed_duration null; run 400 + 300 = 700.",
+    "Winners: tasks 0, 3, 4 and 6, 1000 ms each: median and max 1000; no LONG_TASK_TAIL (4 samples).",
+    "Wall time: task 7 is untimed (untimed_task_attempts 1, not partial: it is not a success). Timed tasks union to [1000, 2600] = 1600, idle 1900; stage 2000, outside 1500; job [1000, 3000] with tasks 2000, job_without_task 400, no_job 1500.",
+    "Task time: ratios 0 over 5450 = 0.00; scheduler delay null at both scopes, as task 7 is a measured untimed attempt. Counters 0 with 8 samples. coverage.records 22."
+  ],
+  "expect": {
+    "schema_version": "1.2",
+    "tool_version": "0.1.0",
+    "command": "analyse",
+    "status": "complete",
+    "result": {
+      "source": {
+        "family": "spark",
+        "spark_version": null,
+        "segments": 1,
+        "compacted": false
+      },
+      "settings": {
+        "spark.memory.fraction": null,
+        "spark.memory.storageFraction": null,
+        "spark.sql.shuffle.partitions": null,
+        "spark.default.parallelism": null,
+        "spark.executor.memory": null,
+        "spark.executor.cores": null,
+        "spark.executor.instances": null,
+        "spark.driver.memory": null,
+        "spark.speculation": null,
+        "spark.sql.adaptive.enabled": null,
+        "spark.dynamicAllocation.enabled": null
+      },
+      "coverage": {
+        "records": 22,
+        "ignored": 0,
+        "invalid": 0,
+        "unknown": 0
+      },
+      "runtime_ms": "3500",
+      "jobs": {
+        "succeeded": 1,
+        "failed": 0,
+        "unresolved": 0
+      },
+      "tasks": {
+        "success": 4,
+        "failed": 2,
+        "killed": 2,
+        "other": 0,
+        "speculative": 2
+      },
+      "metrics": {
+        "executor_run_ms": "5450",
+        "jvm_gc_ms": "0",
+        "input_bytes": "0",
+        "shuffle_read_bytes": "0",
+        "shuffle_write_bytes": "0",
+        "disk_spill_bytes": "0",
+        "memory_spill_bytes": "0",
+        "max_task_peak_execution_bytes": "0"
+      },
+      "samples": {
+        "executor_run_ms": 8,
+        "jvm_gc_ms": 8,
+        "input_bytes": 8,
+        "shuffle_read_bytes": 8,
+        "shuffle_write_bytes": 8,
+        "disk_spill_bytes": 8,
+        "memory_spill_bytes": 8,
+        "max_task_peak_execution_bytes": 8
+      },
+      "unmeasured_attempts": 0,
+      "stage_count": 1,
+      "stages_omitted": 0,
+      "stages": [
+        {
+          "stage_id": "0",
+          "attempt_id": "0",
+          "outcome": "succeeded",
+          "duration_ms": "2000",
+          "tasks": {
+            "success": 4,
+            "failed": 2,
+            "killed": 2,
+            "other": 0,
+            "speculative": 2
+          },
+          "metrics": {
+            "executor_run_ms": "5450",
+            "jvm_gc_ms": "0",
+            "input_bytes": "0",
+            "shuffle_read_bytes": "0",
+            "shuffle_write_bytes": "0",
+            "disk_spill_bytes": "0",
+            "memory_spill_bytes": "0",
+            "max_task_peak_execution_bytes": "0"
+          },
+          "samples": {
+            "executor_run_ms": 8,
+            "jvm_gc_ms": 8,
+            "input_bytes": 8,
+            "shuffle_read_bytes": 8,
+            "shuffle_write_bytes": 8,
+            "disk_spill_bytes": 8,
+            "memory_spill_bytes": 8,
+            "max_task_peak_execution_bytes": 8
+          },
+          "unmeasured_attempts": 0,
+          "duration_samples": 4,
+          "median_ms": "1000",
+          "max_ms": "1000",
+          "slowest_tasks": [
+            {
+              "task_id": "0",
+              "index": "0",
+              "attempt": "0",
+              "duration_ms": "1000",
+              "speculative": false
+            },
+            {
+              "task_id": "3",
+              "index": "1",
+              "attempt": "1",
+              "duration_ms": "1000",
+              "speculative": false
+            },
+            {
+              "task_id": "4",
+              "index": "2",
+              "attempt": "1",
+              "duration_ms": "1000",
+              "speculative": false
+            },
+            {
+              "task_id": "6",
+              "index": "3",
+              "attempt": "0",
+              "duration_ms": "1000",
+              "speculative": false
+            }
+          ],
+          "task_time": {
+            "gc_ratio": "0.00",
+            "fetch_wait_ratio": "0.00",
+            "shuffle_write_ratio": "0.00",
+            "cpu_ratio": "0.00",
+            "scheduler_delay_ms": null
+          }
+        }
+      ],
+      "findings_omitted": 0,
+      "findings": [
+        {
+          "code": "FAILED_ATTEMPTS",
+          "stage_id": "0",
+          "attempt_id": "0",
+          "evidence": {
+            "failed_count": 2,
+            "total_attempts": 8,
+            "killed_count": 2,
+            "failed_duration_ms": "900",
+            "failed_executor_run_ms": "750",
+            "killed_duration_ms": null,
+            "killed_executor_run_ms": "700"
+          }
+        }
+      ],
+      "wall_time": {
+        "stage_covered_ms": "2000",
+        "outside_stages_ms": "1500",
+        "busy_ms": "1600",
+        "idle_ms": "1900",
+        "job_without_task_ms": "400",
+        "no_job_ms": "1500",
+        "untimed_stage_attempts": 0,
+        "untimed_task_attempts": 1,
+        "untimed_jobs": 0
+      },
+      "task_time": {
+        "gc_ratio": "0.00",
+        "fetch_wait_ratio": "0.00",
+        "shuffle_write_ratio": "0.00",
+        "cpu_ratio": "0.00",
+        "scheduler_delay_ms": null
+      },
+      "counters": {
+        "executor_deserialize_ms": "0",
+        "executor_deserialize_cpu_ns": "0",
+        "executor_cpu_ns": "0",
+        "result_size_bytes": "0",
+        "result_serialization_ms": "0",
+        "max_task_peak_on_heap_execution_bytes": "0",
+        "max_task_peak_off_heap_execution_bytes": "0",
+        "shuffle_remote_blocks_fetched": "0",
+        "shuffle_local_blocks_fetched": "0",
+        "shuffle_fetch_wait_ms": "0",
+        "shuffle_remote_bytes_read_to_disk": "0",
+        "shuffle_records_read": "0",
+        "shuffle_remote_requests_ms": "0",
+        "push_corrupt_merged_block_chunks": "0",
+        "push_merged_fetch_fallback_count": "0",
+        "push_merged_remote_blocks_fetched": "0",
+        "push_merged_local_blocks_fetched": "0",
+        "push_merged_remote_chunks_fetched": "0",
+        "push_merged_local_chunks_fetched": "0",
+        "push_merged_remote_bytes_read": "0",
+        "push_merged_local_bytes_read": "0",
+        "push_merged_remote_requests_ms": "0",
+        "shuffle_write_time_ns": "0",
+        "shuffle_records_written": "0",
+        "input_records_read": "0",
+        "output_bytes_written": "0",
+        "output_records_written": "0"
+      },
+      "counter_samples": {
+        "executor_deserialize_ms": 8,
+        "executor_deserialize_cpu_ns": 8,
+        "executor_cpu_ns": 8,
+        "result_size_bytes": 8,
+        "result_serialization_ms": 8,
+        "max_task_peak_on_heap_execution_bytes": 8,
+        "max_task_peak_off_heap_execution_bytes": 8,
+        "shuffle_remote_blocks_fetched": 8,
+        "shuffle_local_blocks_fetched": 8,
+        "shuffle_fetch_wait_ms": 8,
+        "shuffle_remote_bytes_read_to_disk": 8,
+        "shuffle_records_read": 8,
+        "shuffle_remote_requests_ms": 8,
+        "push_corrupt_merged_block_chunks": 8,
+        "push_merged_fetch_fallback_count": 8,
+        "push_merged_remote_blocks_fetched": 8,
+        "push_merged_local_blocks_fetched": 8,
+        "push_merged_remote_chunks_fetched": 8,
+        "push_merged_local_chunks_fetched": 8,
+        "push_merged_remote_bytes_read": 8,
+        "push_merged_local_bytes_read": 8,
+        "push_merged_remote_requests_ms": 8,
+        "shuffle_write_time_ns": 8,
+        "shuffle_records_written": 8,
+        "input_records_read": 8,
+        "output_bytes_written": 8,
+        "output_records_written": 8
+      }
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  }
+}

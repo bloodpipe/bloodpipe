@@ -110,6 +110,9 @@ pub struct DurationStats {
     /// Position within the duration-ordered winners while ranking.
     pub seen: u64 = 0
     priv mid_low: u64 = 0
+    /// Nearest-rank p95 of the winner durations (slice 003, FND-01).
+    pub p95: Option<u64> = .None
+    priv p95_at: u64 = 0
 }
 
 /// Feeds one winner in duration order (slowest first); `max_slow` caps the list.
@@ -117,10 +120,107 @@ pub fn DurationStats.feed(mut d: DurationStats, r: TaskRecord, max_slow: u64) fa
     let i = d.seen
     let n = d.winners
     let dur = r.duration()
-    if i == 0 { d.max = .Some(dur) }
+    if i == 0 {
+        d.max = .Some(dur)
+        // Descending order: ascending rank k is position n - k (zero-based).
+        d.p95_at = n - p95_rank(n)?
+    }
+    if i == d.p95_at { d.p95 = .Some(dur) }
     if d.slowest.len() < max_slow { d.slowest.push(SlowTask.of(r)) }
     // Descending order is symmetric: the middle positions are (n-1)/2 and n/2.
     if i == (n - 1) / 2 { d.mid_low = dur }
     if i == n / 2 { d.median_twice = .Some(Sum.of(d.mid_low).plus(Sum.of(dur))?) }
     d.seen = i + 1
+}
+
+// Slice 003 (spec CNT-02, FND-03; data-model.md Counters, AttemptCost).
+
+/// `result.counters` keys, in data-model.md Counters order.
+pub const COUNTER_KEYS: [str; 27] = [
+    "executor_deserialize_ms", "executor_deserialize_cpu_ns", "executor_cpu_ns",
+    "result_size_bytes", "result_serialization_ms",
+    "max_task_peak_on_heap_execution_bytes", "max_task_peak_off_heap_execution_bytes",
+    "shuffle_remote_blocks_fetched", "shuffle_local_blocks_fetched", "shuffle_fetch_wait_ms",
+    "shuffle_remote_bytes_read_to_disk", "shuffle_records_read", "shuffle_remote_requests_ms",
+    "push_corrupt_merged_block_chunks", "push_merged_fetch_fallback_count",
+    "push_merged_remote_blocks_fetched", "push_merged_local_blocks_fetched",
+    "push_merged_remote_chunks_fetched", "push_merged_local_chunks_fetched",
+    "push_merged_remote_bytes_read", "push_merged_local_bytes_read",
+    "push_merged_remote_requests_ms", "shuffle_write_time_ns", "shuffle_records_written",
+    "input_records_read", "output_bytes_written", "output_records_written",
+]
+
+/// The 27 further counters of one scope: sums, except the two peaks, which
+/// are maxima; brief section 11's null rule over the measured attempts.
+@derive(Copy, Eq)
+pub struct Counters {
+    pub totals: [Sum; 27] = [Sum.zero(); 27]
+    pub samples: [u64; 27] = [0; 27]
+    pub measured: u64 = 0
+}
+
+/// Accounts one distinct terminal attempt and its tail.
+pub fn Counters.add(mut c: Counters, r: TaskRecord, t: Tail) fails { ArithOverflow } {
+    if !r.has(F_METRICS) { return }
+    c.measured += 1
+    for i in 0..N_COUNTERS_EXTRA {
+        if t.counter(i) is .Some(v) {
+            if i == C_MAX_TASK_PEAK_ON_HEAP_EXECUTION_BYTES || i == C_MAX_TASK_PEAK_OFF_HEAP_EXECUTION_BYTES {
+                c.totals[i] = c.totals[i].max_with(Sum.of(v))
+            } else {
+                c.totals[i].add(v)?
+            }
+            c.samples[i] += 1
+        }
+    }
+}
+
+/// The exact total, or `.None` when some measured attempt lacked the counter
+/// or none was measured.
+pub fn Counters.value(c: Counters, i: u64) -> Option<Sum> {
+    if c.samples[i] == c.measured && c.samples[i] > 0 { .Some(c.totals[i]) } else { .None }
+}
+
+/// The failed or the killed distinct terminal attempts of one stage attempt.
+@derive(Copy, Eq)
+pub struct AttemptCost {
+    pub count: u64 = 0
+    priv untimed: bool = false
+    priv duration: Sum = Sum.zero()
+    priv measured: u64 = 0
+    priv run_n: u64 = 0
+    priv run: Sum = Sum.zero()
+}
+
+pub fn AttemptCost.add(mut c: AttemptCost, r: TaskRecord) fails { ArithOverflow } {
+    c.count += 1
+    if r.is_timed() { c.duration.add(r.duration())? } else { c.untimed = true }
+    if r.has(F_METRICS) {
+        c.measured += 1
+        if r.metric(M_RUN) is .Some(v) {
+            c.run.add(v)?
+            c.run_n += 1
+        }
+    }
+}
+
+/// AttemptCost.duration_total: absent when the set is empty or any attempt is untimed.
+pub fn AttemptCost.duration_total(c: AttemptCost) -> Option<Sum> {
+    if c.count == 0 || c.untimed { .None } else { .Some(c.duration) }
+}
+
+/// AttemptCost.run_total: absent when none is measured or a measured one lacks the counter.
+pub fn AttemptCost.run_total(c: AttemptCost) -> Option<Sum> {
+    if c.measured == 0 || c.run_n != c.measured { .None } else { .Some(c.run) }
+}
+
+/// The task-time inputs of one measured attempt (data-model.md TaskTimeAggregate).
+pub fn TaskTimeInput.of(r: TaskRecord, t: Tail) -> TaskTimeInput {
+    TaskTimeInput {
+        timed: r.is_timed(), launch: r.launch, finish: r.finish,
+        run: r.metric(M_RUN), gc: r.metric(M_GC),
+        fetch_wait: t.counter(C_SHUFFLE_FETCH_WAIT_MS), write_ns: t.counter(C_SHUFFLE_WRITE_TIME_NS),
+        cpu_ns: t.counter(C_EXECUTOR_CPU_NS), deser: t.counter(C_EXECUTOR_DESERIALIZE_MS),
+        ser: t.counter(C_RESULT_SERIALIZATION_MS), getting_result: t.getting_result(),
+    }
 }

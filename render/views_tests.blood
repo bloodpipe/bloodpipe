@@ -1,7 +1,9 @@
 namespace bloodpipe
 
 // The summary and fields views (tasks.md T085; CLI-07, CLI-08; SO-06).
-// Expected bytes are contracts/examples/summary-baseline-b.json, hand-written.
+// Expected bytes are specs/003-findings-and-diff/contracts/examples/
+// summary-baseline-b.json, the schema 1.1 copy of 001a's hand-written example,
+// with `schema_version` this build's (slice 002 renumbered the schema 1.2).
 
 priv fn analysed_vector(name: str) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { std.sys.IoError, NotFound } {
     let text = std.sys.Fs.read_text("oracle/vectors/$name/events.jsonl") catch { _ => fail NotFound {} }
@@ -15,7 +17,7 @@ priv fn analysed_vector(name: str) -> Analysis needs { std.sys.Env, std.sys.Fs, 
 test "the summary of baseline B equals the contract example byte for byte" {
     provide { std.sys.Host } {
         let a = analysed_vector("baseline-b")?
-        let want = std.sys.Fs.read_text("specs/001-analyse-plain-log/contracts/examples/summary-baseline-b.json")?
+        let want = std.sys.Fs.read_text("specs/003-findings-and-diff/contracts/examples/summary-baseline-b.json")?.replace("{\"schema_version\":\"1.1\",", "{\"schema_version\":\"$SCHEMA_VERSION\",")
         assert summary_json(a)? == want
     }
 }

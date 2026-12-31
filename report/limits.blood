@@ -54,6 +54,20 @@ pub struct Limits {
     pub max_codec_window_bytes: u64 = 67_108_864
     /// App ID and App Attempt ID bytes; a longer value is INVALID_RECORD.
     pub max_identity_bytes: u64 = 1_024
+    /// Encoded counter-tail bytes held in memory before the identity-end sort
+    /// buffer is sorted and written, as on reaching `spill_buffer_records`
+    /// (slice 003, research R21).
+    pub spill_buffer_tail_bytes: u64 = 33_554_432
+    /// Stage rows per side of a `diff` result (brief section 6).
+    pub diff_rows: u64 = 5
+    /// Longest stage attempts per side of `diff --summary`.
+    pub summary_rows: u64 = 3
+    /// SHUFFLE_READ_TAIL needs at least this many winners.
+    pub shuffle_tail_min_readers: u64 = 10
+    /// Spark's `spark.sql.adaptive.skewJoin.skewedPartitionFactor` default.
+    pub shuffle_tail_factor: u64 = 5
+    /// Spark's `skewedPartitionThresholdInBytes` default, 256MB in binary units.
+    pub shuffle_tail_threshold_bytes: u64 = 268_435_456
 }
 
 /// The brief's defaults. Only `main.blood` calls this in the product.

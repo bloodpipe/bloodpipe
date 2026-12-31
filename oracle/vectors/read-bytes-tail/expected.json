@@ -1,0 +1,21 @@
+{
+  "vector": "read-bytes-tail",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 003's spec.md and data-model.md.",
+  "brief_states": [
+    "Spec FND-01: the slowest winner's read bytes (input plus local and remote shuffle) against the median over the winners."
+  ],
+  "hand_derived": [
+    "B with task 7 (the 8000 ms winner) reading 360 local and 240 remote bytes: 600 = 6 x 100.",
+    "Shuffle read 7 x 100 + 600 = 1300 at both scopes. Read bytes: seven 100s and 600; median (v[4] + v[5]) / 2 = 100; slowest 600; read_ratio 6.00.",
+    "Remote Bytes Read To Disk stays 10 per task and each task still fetches one remote and one local block, so the counters are B's."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.metrics.shuffle_read_bytes": "1300",
+    "result.stages.0.metrics.shuffle_read_bytes": "1300",
+    "result.findings.1.evidence.slowest_read_bytes": "600",
+    "result.findings.1.evidence.median_read_bytes": "100",
+    "result.findings.1.evidence.read_ratio": "6.00"
+  }
+}

@@ -1,0 +1,238 @@
+{
+  "name": "truncated-vs-b",
+  "baseline": "truncated-last",
+  "candidate": "baseline-b",
+  "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts.",
+  "brief_states": [
+    "Slice 003 spec CMP-10: with --strict, the baseline's first partial-marking defect ends the run with its side, before the candidate is opened."
+  ],
+  "hand_derived": [
+    "Tolerant: the baseline is partial, so the status is inconclusive with every delta PARTIAL_INPUT, and the baseline's TRUNCATED_RECORD group carries side baseline.",
+    "--strict: TRUNCATED_RECORD with side baseline.",
+    "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides."
+  ],
+  "expect": {
+    "schema_version": "1.2",
+    "tool_version": "0.1.0",
+    "command": "diff",
+    "status": "inconclusive",
+    "result": {
+      "baseline": {
+        "$vector": "truncated-last"
+      },
+      "candidate": {
+        "$vector": "baseline-b"
+      },
+      "comparability": "unverified",
+      "reasons": [
+        "VERSION_UNKNOWN",
+        "WORKLOAD_UNVERIFIED"
+      ],
+      "settings_changes": [],
+      "deltas": {
+        "runtime_ms": {
+          "before": "12000",
+          "after": "12000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "executor_run_ms": {
+          "before": "15000",
+          "after": "15000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "jvm_gc_ms": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "input_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "shuffle_read_bytes": {
+          "before": "800",
+          "after": "800",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "shuffle_write_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "disk_spill_bytes": {
+          "before": "4096",
+          "after": "4096",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "memory_spill_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "max_task_peak_execution_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "stage_covered_ms": {
+          "before": "9000",
+          "after": "9000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "outside_stages_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "busy_ms": {
+          "before": "8000",
+          "after": "8000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "idle_ms": {
+          "before": "4000",
+          "after": "4000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "job_without_task_ms": {
+          "before": "1000",
+          "after": "1000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "no_job_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        }
+      }
+    },
+    "warnings": [
+      {
+        "code": "TRUNCATED_RECORD",
+        "side": "baseline",
+        "segment": 1,
+        "line": 23,
+        "count": 1
+      }
+    ],
+    "warnings_omitted": 0,
+    "error": null
+  },
+  "strict": {
+    "error": "TRUNCATED_RECORD",
+    "side": "baseline"
+  },
+  "views": [
+    {
+      "args": [
+        "--json",
+        "--summary"
+      ],
+      "expect": {
+        "schema_version": "1.2",
+        "tool_version": "0.1.0",
+        "command": "diff",
+        "status": "inconclusive",
+        "result": {
+          "comparability": "unverified",
+          "reasons": [
+            "VERSION_UNKNOWN",
+            "WORKLOAD_UNVERIFIED"
+          ],
+          "runtime_ms": {
+            "before": "12000",
+            "after": "12000",
+            "absolute": null,
+            "percent": null,
+            "reason": "PARTIAL_INPUT"
+          },
+          "stage_covered_ms": {
+            "before": "9000",
+            "after": "9000",
+            "absolute": null,
+            "percent": null,
+            "reason": "PARTIAL_INPUT"
+          },
+          "outside_stages_ms": {
+            "before": "3000",
+            "after": "3000",
+            "absolute": null,
+            "percent": null,
+            "reason": "PARTIAL_INPUT"
+          },
+          "deltas": {},
+          "baseline": {
+            "status": "partial",
+            "longest_stages": [
+              {
+                "stage_id": "7",
+                "attempt_id": "0",
+                "outcome": "succeeded",
+                "duration_ms": "9000",
+                "findings": [
+                  "DISK_SPILL",
+                  "LONG_TASK_TAIL"
+                ]
+              }
+            ],
+            "finding_count": 2,
+            "warning_counts": {
+              "TRUNCATED_RECORD": 1
+            }
+          },
+          "candidate": {
+            "status": "complete",
+            "longest_stages": [
+              {
+                "stage_id": "7",
+                "attempt_id": "0",
+                "outcome": "succeeded",
+                "duration_ms": "9000",
+                "findings": [
+                  "DISK_SPILL",
+                  "LONG_TASK_TAIL"
+                ]
+              }
+            ],
+            "finding_count": 2,
+            "warning_counts": {}
+          }
+        },
+        "warnings": [],
+        "warnings_omitted": 1,
+        "error": null
+      }
+    }
+  ]
+}

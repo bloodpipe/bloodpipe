@@ -51,7 +51,7 @@ Source: <family>, Spark version <version or n/a>, <segments> segment(s)[, compac
 
 ## Schema
 
-`schema/report-1.N.schema.json` (N the next free minor, research R16; fixed at 1 by task T019, so `schema/report-1.1.schema.json`) is the 1.0 schema with exactly these changes:
+`schema/report-1.N.schema.json` (N the next free minor, research R16; slice 003 merged first with 1.1, so N is 2 and the file is `schema/report-1.2.schema.json`, decided 31 December 2026) is the 1.1 schema with exactly these changes:
 
 - `$defs/analysis/properties/source/properties/family`: `{"enum": ["spark", "databricks_classic", "emr"]}`.
 - `$defs/analysis/properties/source/properties/segments`: `{"type": "integer", "minimum": 1, "maximum": 10000}`.

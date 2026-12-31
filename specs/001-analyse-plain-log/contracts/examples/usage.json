@@ -1,1 +1,1 @@
-{"schema_version":"1.1","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"USAGE","message":"The command line is not valid. Run 'bloodpipe analyse --help' for usage."}}
+{"schema_version":"1.0","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"USAGE","message":"The command line is not valid. Run 'bloodpipe analyse --help' for usage."}}

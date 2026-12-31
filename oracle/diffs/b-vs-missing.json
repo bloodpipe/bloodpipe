@@ -1,0 +1,14 @@
+{
+  "name": "b-vs-missing",
+  "baseline": "baseline-b",
+  "candidate": "input-missing",
+  "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts.",
+  "brief_states": [
+    "Slice 003 spec CMP-11: an input error raised while reading the candidate carries side candidate; 001a: a missing path is INPUT_NOT_FOUND, exit 3."
+  ],
+  "hand_derived": [
+    "--strict gives the same: B has no defect."
+  ],
+  "error": "INPUT_NOT_FOUND",
+  "side": "candidate"
+}

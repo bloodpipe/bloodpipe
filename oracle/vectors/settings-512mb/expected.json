@@ -1,0 +1,28 @@
+{
+  "vector": "settings-512mb",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 003's spec.md and data-model.md.",
+  "brief_states": [
+    "001a data-model.md Settings: the plain-value grammar and allowlist."
+  ],
+  "hand_derived": [
+    "generate.py's settings(overrides=...) applies the same override to both SparkListenerEnvironmentUpdate records (lines 1 and 24), so the second stays equal to the first in every allowlisted value, is used silently, and the report stays complete.",
+    "spark.driver.memory is 512mb instead of 2048M; it passes 001a's grammar (a unit with b)."
+  ],
+  "same_as": "settings",
+  "set": {
+    "result.settings": {
+      "spark.memory.fraction": "0.6",
+      "spark.memory.storageFraction": "0.50",
+      "spark.sql.shuffle.partitions": "16",
+      "spark.default.parallelism": null,
+      "spark.executor.memory": "4g",
+      "spark.executor.cores": null,
+      "spark.executor.instances": null,
+      "spark.driver.memory": "512mb",
+      "spark.speculation": "TRUE",
+      "spark.sql.adaptive.enabled": null,
+      "spark.dynamicAllocation.enabled": null
+    }
+  }
+}

@@ -79,6 +79,18 @@ def main():
             suite.equal("%s setting %s" % (version, key), value, HAND_CHECKED_SETTINGS.get(key))
         suite.check("%s no UNTESTED_VERSION" % version,
                     all(w["code"] != "UNTESTED_VERSION" for w in got.get("warnings", [])), got.get("warnings"))
+        # Slice 003 (T026; CNT-02, WT-03). Spark 3.5.10 writes neither peak on-heap
+        # nor off-heap execution memory: none of the capture's 230 task ends
+        # carries either key, checked by hand with grep.
+        if version == "3.5.10":
+            for key in ("max_task_peak_on_heap_execution_bytes", "max_task_peak_off_heap_execution_bytes"):
+                suite.equal("3.5.10 %s null" % key, result.get("counters", {}).get(key), None)
+                suite.equal("3.5.10 %s 0 samples" % key, result.get("counter_samples", {}).get(key), 0)
+        w = result.get("wall_time") or {}
+        if result.get("runtime_ms") is not None:
+            total = int(w["busy_ms"]) + int(w["job_without_task_ms"]) + int(w["no_job_ms"])
+            suite.equal("%s busy + job without task + no job = runtime" % version, str(total), result["runtime_ms"])
+            suite.equal("%s busy + idle = runtime" % version, str(int(w["busy_ms"]) + int(w["idle_ms"])), result["runtime_ms"])
     every_capture(suite)
     return suite.finish()
 

@@ -7,7 +7,8 @@
   ],
   "hand_derived": [
     "The application end is 99000, before the 100000 start.",
-    "--strict gives CONTRADICTORY_ENDPOINTS."
+    "--strict gives CONTRADICTORY_ENDPOINTS.",
+    "Slice 003 WT-03: the application end 99000 precedes the start 100000, so runtime_ms is null and the six wall-time milliseconds are null; the stage, every task and job 0 are timed, so the three untimed counts are 0."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -21,7 +22,18 @@
         "line": null,
         "count": 1
       }
-    ]
+    ],
+    "result.wall_time": {
+      "stage_covered_ms": null,
+      "outside_stages_ms": null,
+      "busy_ms": null,
+      "idle_ms": null,
+      "job_without_task_ms": null,
+      "no_job_ms": null,
+      "untimed_stage_attempts": 0,
+      "untimed_task_attempts": 0,
+      "untimed_jobs": 0
+    }
   },
   "strict": "CONTRADICTORY_ENDPOINTS"
 }

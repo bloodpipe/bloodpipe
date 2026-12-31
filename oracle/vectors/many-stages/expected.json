@@ -12,10 +12,13 @@
     "Application 500 to 6000: runtime_ms 5500. No task ends: task counts 0, every metric null with 0 samples.",
     "--top 1 returns 1.0 only, stages_omitted 6; --top 100 returns all seven, stages_omitted 0.",
     "--summary: the first three ranked rows, each with an empty standout (no non-zero values; a failed stage with no failed tasks has failed 0) and no findings.",
-    "coverage.records 18."
+    "coverage.records 18.",
+    "Slice 003 wall time: W = [500, 6000]. Timed stage intervals [1000, 2000], [1000, 4000], [1000, 3000], [1000, 4000], [1000, 1500] and [4000, 4500] merge to [1000, 4500] = 3500; outside 5500 - 3500 = 2000. Stage 5.0 has no submission: untimed_stage_attempts 1.",
+    "No task: busy 0, idle 5500. Job 0 [1000, 5000]: J union T = 4000, job_without_task 4000 - 0 = 4000, no_job 5500 - 4000 = 1500.",
+    "No measured attempt: every ratio and the scheduler delay null at both scopes; every counter null with 0 samples."
   ],
   "expect": {
-    "schema_version": "1.1",
+    "schema_version": "1.2",
     "tool_version": "0.1.0",
     "command": "analyse",
     "status": "complete",
@@ -118,7 +121,14 @@
           "duration_samples": 0,
           "median_ms": null,
           "max_ms": null,
-          "slowest_tasks": []
+          "slowest_tasks": [],
+          "task_time": {
+            "gc_ratio": null,
+            "fetch_wait_ratio": null,
+            "shuffle_write_ratio": null,
+            "cpu_ratio": null,
+            "scheduler_delay_ms": null
+          }
         },
         {
           "stage_id": "3",
@@ -156,7 +166,14 @@
           "duration_samples": 0,
           "median_ms": null,
           "max_ms": null,
-          "slowest_tasks": []
+          "slowest_tasks": [],
+          "task_time": {
+            "gc_ratio": null,
+            "fetch_wait_ratio": null,
+            "shuffle_write_ratio": null,
+            "cpu_ratio": null,
+            "scheduler_delay_ms": null
+          }
         },
         {
           "stage_id": "2",
@@ -194,7 +211,14 @@
           "duration_samples": 0,
           "median_ms": null,
           "max_ms": null,
-          "slowest_tasks": []
+          "slowest_tasks": [],
+          "task_time": {
+            "gc_ratio": null,
+            "fetch_wait_ratio": null,
+            "shuffle_write_ratio": null,
+            "cpu_ratio": null,
+            "scheduler_delay_ms": null
+          }
         },
         {
           "stage_id": "0",
@@ -232,7 +256,14 @@
           "duration_samples": 0,
           "median_ms": null,
           "max_ms": null,
-          "slowest_tasks": []
+          "slowest_tasks": [],
+          "task_time": {
+            "gc_ratio": null,
+            "fetch_wait_ratio": null,
+            "shuffle_write_ratio": null,
+            "cpu_ratio": null,
+            "scheduler_delay_ms": null
+          }
         },
         {
           "stage_id": "1",
@@ -270,11 +301,94 @@
           "duration_samples": 0,
           "median_ms": null,
           "max_ms": null,
-          "slowest_tasks": []
+          "slowest_tasks": [],
+          "task_time": {
+            "gc_ratio": null,
+            "fetch_wait_ratio": null,
+            "shuffle_write_ratio": null,
+            "cpu_ratio": null,
+            "scheduler_delay_ms": null
+          }
         }
       ],
       "findings_omitted": 0,
-      "findings": []
+      "findings": [],
+      "wall_time": {
+        "stage_covered_ms": "3500",
+        "outside_stages_ms": "2000",
+        "busy_ms": "0",
+        "idle_ms": "5500",
+        "job_without_task_ms": "4000",
+        "no_job_ms": "1500",
+        "untimed_stage_attempts": 1,
+        "untimed_task_attempts": 0,
+        "untimed_jobs": 0
+      },
+      "task_time": {
+        "gc_ratio": null,
+        "fetch_wait_ratio": null,
+        "shuffle_write_ratio": null,
+        "cpu_ratio": null,
+        "scheduler_delay_ms": null
+      },
+      "counters": {
+        "executor_deserialize_ms": null,
+        "executor_deserialize_cpu_ns": null,
+        "executor_cpu_ns": null,
+        "result_size_bytes": null,
+        "result_serialization_ms": null,
+        "max_task_peak_on_heap_execution_bytes": null,
+        "max_task_peak_off_heap_execution_bytes": null,
+        "shuffle_remote_blocks_fetched": null,
+        "shuffle_local_blocks_fetched": null,
+        "shuffle_fetch_wait_ms": null,
+        "shuffle_remote_bytes_read_to_disk": null,
+        "shuffle_records_read": null,
+        "shuffle_remote_requests_ms": null,
+        "push_corrupt_merged_block_chunks": null,
+        "push_merged_fetch_fallback_count": null,
+        "push_merged_remote_blocks_fetched": null,
+        "push_merged_local_blocks_fetched": null,
+        "push_merged_remote_chunks_fetched": null,
+        "push_merged_local_chunks_fetched": null,
+        "push_merged_remote_bytes_read": null,
+        "push_merged_local_bytes_read": null,
+        "push_merged_remote_requests_ms": null,
+        "shuffle_write_time_ns": null,
+        "shuffle_records_written": null,
+        "input_records_read": null,
+        "output_bytes_written": null,
+        "output_records_written": null
+      },
+      "counter_samples": {
+        "executor_deserialize_ms": 0,
+        "executor_deserialize_cpu_ns": 0,
+        "executor_cpu_ns": 0,
+        "result_size_bytes": 0,
+        "result_serialization_ms": 0,
+        "max_task_peak_on_heap_execution_bytes": 0,
+        "max_task_peak_off_heap_execution_bytes": 0,
+        "shuffle_remote_blocks_fetched": 0,
+        "shuffle_local_blocks_fetched": 0,
+        "shuffle_fetch_wait_ms": 0,
+        "shuffle_remote_bytes_read_to_disk": 0,
+        "shuffle_records_read": 0,
+        "shuffle_remote_requests_ms": 0,
+        "push_corrupt_merged_block_chunks": 0,
+        "push_merged_fetch_fallback_count": 0,
+        "push_merged_remote_blocks_fetched": 0,
+        "push_merged_local_blocks_fetched": 0,
+        "push_merged_remote_chunks_fetched": 0,
+        "push_merged_local_chunks_fetched": 0,
+        "push_merged_remote_bytes_read": 0,
+        "push_merged_local_bytes_read": 0,
+        "push_merged_remote_requests_ms": 0,
+        "shuffle_write_time_ns": 0,
+        "shuffle_records_written": 0,
+        "input_records_read": 0,
+        "output_bytes_written": 0,
+        "output_records_written": 0
+      }
     },
     "warnings": [],
     "warnings_omitted": 0,
@@ -341,7 +455,14 @@
           "duration_samples": 0,
           "median_ms": null,
           "max_ms": null,
-          "slowest_tasks": []
+          "slowest_tasks": [],
+          "task_time": {
+            "gc_ratio": null,
+            "fetch_wait_ratio": null,
+            "shuffle_write_ratio": null,
+            "cpu_ratio": null,
+            "scheduler_delay_ms": null
+          }
         },
         "result.stages.6": {
           "stage_id": "5",
@@ -379,7 +500,14 @@
           "duration_samples": 0,
           "median_ms": null,
           "max_ms": null,
-          "slowest_tasks": []
+          "slowest_tasks": [],
+          "task_time": {
+            "gc_ratio": null,
+            "fetch_wait_ratio": null,
+            "shuffle_write_ratio": null,
+            "cpu_ratio": null,
+            "scheduler_delay_ms": null
+          }
         }
       }
     },
@@ -388,7 +516,7 @@
         "--summary"
       ],
       "expect": {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "tool_version": "0.1.0",
         "command": "analyse",
         "status": "complete",

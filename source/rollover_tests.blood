@@ -13,9 +13,15 @@ test "a first line is a part, unknowable order, or not part of the log" {
     assert rec(meta(3, 7)) == FirstRecord.Part { number: 3, context: 7 }
     assert rec("{\"Event\":\"SparkListenerTaskEnd\"}") == FirstRecord.Ambiguous
     assert rec("{\"Event\":\"DBCEventLoggingListenerMetadata\",\"Rollover Number\":1}") == FirstRecord.Ambiguous
-    assert rec("not json") == FirstRecord.Ambiguous
     assert rec("") == FirstRecord.Ambiguous
-    assert rec("[1]") == FirstRecord.Ambiguous
+    assert rec("  ") == FirstRecord.Ambiguous
+    // VEN-04's "any other visible file": not JSON, not an object, trailing
+    // data, or no Event string. Sync Computing's databricks_pricing.json is
+    // pretty-printed, so its first line is a lone brace (story 9 scenario 3).
+    assert rec("not json") == FirstRecord.Other
+    assert rec("{") == FirstRecord.Other
+    assert rec("[1]") == FirstRecord.Other
+    assert rec("{\"Event\":\"SparkListenerTaskEnd\"} x") == FirstRecord.Other
     assert rec("{\"price\":1}") == FirstRecord.Other
     let small = Limits { max_line_bytes: 10 }
     assert rollover_first_record(std.bytes.of_str(meta(0, 1)).view_of(), small) == FirstRecord.Ambiguous

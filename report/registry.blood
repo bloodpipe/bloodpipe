@@ -62,6 +62,18 @@ pub enum Code {
     LongTaskTail
     DiskSpill
     FailedAttempts
+    ShuffleReadTail
+    WorkloadUnverified
+    InputBytesChanged
+    InputUnknown
+    VersionChanged
+    VersionUnknown
+    SourceChanged
+    SettingsChanged
+    PartialInput
+    MissingMetric
+    UntimedIntervals
+    ZeroBaseline
 }
 
 /// What a code does to a run.
@@ -77,6 +89,12 @@ pub enum Effect {
     Info
     /// A finding: an observation, never a cause.
     Finding
+    /// A `diff` comparison reason that leaves comparability unverified.
+    Reason
+    /// A `diff` comparison reason that sets comparability to changed.
+    ChangingReason
+    /// A `diff` delta reason.
+    DeltaReason
 }
 
 pub struct CodeInfo {
@@ -92,7 +110,7 @@ pub struct CodeInfo {
     pub message: str
 }
 
-pub const REGISTRY: [CodeInfo; 54] = [
+pub const REGISTRY: [CodeInfo; 66] = [
     CodeInfo { code: .Usage, name: "USAGE", effect: .Fatal, exit: 2, located: false, message: "The command line is not valid. Run 'bloodpipe analyse --help' for usage." },
     CodeInfo { code: .InputNotFound, name: "INPUT_NOT_FOUND", effect: .Fatal, exit: 3, located: false, message: "The input path does not exist." },
     CodeInfo { code: .InputUnreadable, name: "INPUT_UNREADABLE", effect: .Fatal, exit: 3, located: false, message: "The input cannot be read." },
@@ -147,7 +165,29 @@ pub const REGISTRY: [CodeInfo; 54] = [
     CodeInfo { code: .LongTaskTail, name: "LONG_TASK_TAIL", effect: .Finding, exit: 0, located: false, message: "" },
     CodeInfo { code: .DiskSpill, name: "DISK_SPILL", effect: .Finding, exit: 0, located: false, message: "" },
     CodeInfo { code: .FailedAttempts, name: "FAILED_ATTEMPTS", effect: .Finding, exit: 0, located: false, message: "" },
+    CodeInfo { code: .ShuffleReadTail, name: "SHUFFLE_READ_TAIL", effect: .Finding, exit: 0, located: false, message: "" },
+    CodeInfo { code: .WorkloadUnverified, name: "WORKLOAD_UNVERIFIED", effect: .Reason, exit: 0, located: false, message: "Equal workloads are not established by the logs; data, environment, warm-up and correctness need external checks." },
+    CodeInfo { code: .InputBytesChanged, name: "INPUT_BYTES_CHANGED", effect: .ChangingReason, exit: 0, located: false, message: "The measured input bytes differ between the runs." },
+    CodeInfo { code: .InputUnknown, name: "INPUT_UNKNOWN", effect: .Reason, exit: 0, located: false, message: "The measured input bytes are unavailable for at least one run." },
+    CodeInfo { code: .VersionChanged, name: "VERSION_CHANGED", effect: .ChangingReason, exit: 0, located: false, message: "The runs used different Spark versions." },
+    CodeInfo { code: .VersionUnknown, name: "VERSION_UNKNOWN", effect: .Reason, exit: 0, located: false, message: "The Spark version is unknown for at least one run." },
+    CodeInfo { code: .SourceChanged, name: "SOURCE_CHANGED", effect: .ChangingReason, exit: 0, located: false, message: "The logs come from different source families." },
+    CodeInfo { code: .SettingsChanged, name: "SETTINGS_CHANGED", effect: .ChangingReason, exit: 0, located: false, message: "An allowlisted performance setting differs between the runs." },
+    CodeInfo { code: .PartialInput, name: "PARTIAL_INPUT", effect: .DeltaReason, exit: 0, located: false, message: "At least one run is partial, so no difference was computed." },
+    CodeInfo { code: .MissingMetric, name: "MISSING_METRIC", effect: .DeltaReason, exit: 0, located: false, message: "A value is unavailable for at least one run." },
+    CodeInfo { code: .UntimedIntervals, name: "UNTIMED_INTERVALS", effect: .DeltaReason, exit: 0, located: false, message: "Untimed intervals were left out, so the figure is inexact." },
+    CodeInfo { code: .ZeroBaseline, name: "ZERO_BASELINE", effect: .DeltaReason, exit: 0, located: false, message: "The baseline value is zero, so no percentage is defined." },
 ]
+
+/// The `USAGE` message for each command (slice 003 contracts/registry.md):
+/// it names the command whose line was invalid. Keep each row on one line.
+pub const USAGE_MESSAGES: [(str, str); 2] = [
+    ("analyse", "The command line is not valid. Run 'bloodpipe analyse --help' for usage."),
+    ("diff", "The command line is not valid. Run 'bloodpipe diff --help' for usage."),
+]
+
+/// The `USAGE` message for `diff` (true) or `analyse` (false).
+pub fn usage_message(diff: bool) -> str { USAGE_MESSAGES[if diff { 1 } else { 0 }].1.clone() }
 
 /// The code's position in REGISTRY: registry.md row order.
 pub fn Code.order(c: Code) -> u64 {
@@ -172,11 +212,13 @@ pub fn Code.error_exit(c: Code) -> u8 {
     if row.effect is .Fatal | .StderrOnly { row.exit } else { 3 }
 }
 
-/// The report status of a run that ended without an error (data-model.md Status).
+/// The report status of a run that ended without an error (data-model.md
+/// Status); `diff` uses `Inconclusive` where `analyse` uses `Partial`.
 @derive(Copy, Eq, std.Show)
 pub enum Status {
     Complete
     Partial
+    Inconclusive
     Error
 }
 
@@ -184,6 +226,7 @@ pub fn Status.name(s: Status) -> str {
     match s {
         .Complete => "complete",
         .Partial => "partial",
+        .Inconclusive => "inconclusive",
         .Error => "error",
     }
 }
@@ -192,7 +235,24 @@ pub fn Status.name(s: Status) -> str {
 pub fn exit_for_status(s: Status) -> u8 {
     match s {
         .Complete => 0,
-        .Partial => 4,
+        .Partial | .Inconclusive => 4,
         .Error => 3,
+    }
+}
+
+/// Which input a `diff` warning or error belongs to (slice 003 data-model.md
+/// Enumerations); `analyse` warnings are always `input`.
+@derive(Copy, Eq, std.Show)
+pub enum Side {
+    Input
+    Baseline
+    Candidate
+}
+
+pub fn Side.name(s: Side) -> str {
+    match s {
+        .Input => "input",
+        .Baseline => "baseline",
+        .Candidate => "candidate",
     }
 }

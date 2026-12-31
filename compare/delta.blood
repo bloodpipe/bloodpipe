@@ -1,0 +1,86 @@
+namespace bloodpipe
+
+// Directional deltas (brief section 7; spec CMP-02 to CMP-04; data-model.md
+// Delta). Pure: no file system access (brief section 9, "compare").
+
+/// The 15 delta keys in order: runtime, the eight metric keys, the six
+/// wall-time keys (data-model.md Delta).
+pub const DELTA_KEYS: [str; 15] = [
+    "runtime_ms", "executor_run_ms", "jvm_gc_ms", "input_bytes", "shuffle_read_bytes",
+    "shuffle_write_bytes", "disk_spill_bytes", "memory_spill_bytes", "max_task_peak_execution_bytes",
+    "stage_covered_ms", "outside_stages_ms", "busy_ms", "idle_ms", "job_without_task_ms", "no_job_ms",
+]
+
+pub const DK_RUNTIME: u64 = 0
+pub const DK_STAGE_COVERED: u64 = 9
+pub const DK_OUTSIDE_STAGES: u64 = 10
+pub const DK_BUSY: u64 = 11
+pub const DK_IDLE: u64 = 12
+pub const DK_JOB_WITHOUT_TASK: u64 = 13
+pub const DK_NO_JOB: u64 = 14
+
+/// One compared figure.
+@derive(Eq)
+pub struct Delta {
+    pub before: Option<Sum>
+    pub after: Option<Sum>
+    pub absolute: Option<Signed>
+    pub percent: Option<str>
+    pub reason: Option<Code>
+}
+
+pub fn Delta.absolute_text(d: Delta) -> Option<str> {
+    match d.absolute {
+        .Some(s) => .Some(s.to_dec()),
+        .None => .None,
+    }
+}
+
+/// A side's untimed counts (data-model.md FrozenSide.untimed).
+@derive(Copy, Eq, std.Show)
+pub struct UntimedCounts {
+    pub stages: u64 = 0
+    pub tasks: u64 = 0
+    pub jobs: u64 = 0
+}
+
+priv fn UntimedCounts.of_key(u: UntimedCounts, k: u64) -> bool {
+    if k == DK_STAGE_COVERED || k == DK_OUTSIDE_STAGES { return u.stages > 0 }
+    if k == DK_BUSY || k == DK_IDLE { return u.tasks > 0 }
+    if k == DK_JOB_WITHOUT_TASK || k == DK_NO_JOB { return u.tasks > 0 || u.jobs > 0 }
+    false
+}
+
+/// Whether UNTIMED_INTERVALS applies to delta key `k` (data-model.md Delta, Keys).
+pub fn untimed_applies(k: u64, a: UntimedCounts, b: UntimedCounts) -> bool { a.of_key(k) || b.of_key(k) }
+
+/// The delta of two optional values under spec CMP-03 and CMP-04: the first
+/// of PARTIAL_INPUT, MISSING_METRIC, UNTIMED_INTERVALS, ZERO_BASELINE.
+pub fn delta_of(before: Option<Sum>, after: Option<Sum>, partial: bool, untimed: bool) -> Delta fails { ArithOverflow } {
+    let d = Delta { before, after, absolute: .None, percent: .None, reason: .None }
+    if partial {
+        d.reason = .Some(.PartialInput)
+        return d
+    }
+    let .Some(b) = before else {
+        d.reason = .Some(.MissingMetric)
+        return d
+    }
+    let .Some(a) = after else {
+        d.reason = .Some(.MissingMetric)
+        return d
+    }
+    let diff = Signed.diff(a, b)
+    d.absolute = .Some(diff)
+    if b.is_positive() {
+        let p: Option<str> = try signed_percent(diff, b)
+        let .Some(text) = p else { fail ArithOverflow {} }
+        d.percent = .Some(text)
+    }
+    if untimed {
+        d.reason = .Some(.UntimedIntervals)
+    } else if !b.is_positive() {
+        d.reason = .Some(.ZeroBaseline)
+    }
+    d
+}

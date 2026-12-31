@@ -17,6 +17,14 @@ namespace bloodpipe
 // 56 bytes, and the presence of `Attempt` and `Speculative` needs flag bits
 // beside them, so these encodings are 64 bytes; spill.blood's header records
 // the measured scratch use.
+//
+// Slice 003 (research R21, R22): a task end's `Getting Result Time` and its 27
+// further counters travel in a companion tail file beside each identity-end
+// run, as a 32-bit presence mask and LEB128 values, in the run's own order;
+// the 144-byte record is unchanged. The winner order grows to 88 bytes to
+// carry `Bytes Read`, `Local Bytes Read` and `Remote Bytes Read`, with their
+// presence at bits 32 to 34 of its trailing word; the duration order keeps
+// 64 bytes.
 
 pub const KIND_START: u8 = 0
 pub const KIND_END: u8 = 1
@@ -47,6 +55,89 @@ pub struct TaskRecord {
     pub reason: u8 = 0
     pub flags: u8 = 0
     pub metric_mask: u16 = 0
+    /// In memory only: the offset of this record's tail in its sorter's tail
+    /// buffer (identity-end order). Never written to a run.
+    pub tail_at: u64 = 0
+}
+
+/// The values a task end keeps beyond its fixed record (data-model.md
+/// TaskRecord.getting_result and TaskRecord.counters): bit 0 of `mask` is
+/// `Getting Result Time` (values[0]); bit 1 + i is Counters index i
+/// (values[1 + i]). Absent values are 0.
+@derive(Copy, Eq, std.Show)
+pub struct Tail {
+    pub mask: u32 = 0
+    pub values: [u64; 28] = [0; 28]
+}
+
+/// The largest encoded tail: a 4-byte mask and 28 ten-byte LEB128 values.
+pub const MAX_TAIL_BYTES: u64 = 284
+
+pub fn Tail.from_projection(p: Projection) -> Tail {
+    let t = Tail {}
+    if p.kind is .TaskEnd {
+        if p.getting_result is .Some(g) {
+            t.mask |= 1
+            t.values[0] = g
+        }
+        for i in 0..N_COUNTERS_EXTRA {
+            if (p.extra_mask >> i) & 1 == 1 {
+                t.mask |= (1 << (i + 1)).to_u32()
+                t.values[i + 1] = p.extra_values[i]
+            }
+        }
+    }
+    t
+}
+
+pub fn Tail.getting_result(t: Tail) -> Option<u64> { if t.mask & 1 == 1 { .Some(t.values[0]) } else { .None } }
+
+/// Further counter `i` (data-model.md Counters order), when present.
+pub fn Tail.counter(t: Tail, i: u64) -> Option<u64> {
+    if (t.mask.to_u64() >> (i + 1)) & 1 == 1 { .Some(t.values[i + 1]) } else { .None }
+}
+
+/// Appends the tail: the mask, little-endian, then each present value as
+/// unsigned LEB128 in bit order.
+pub fn encode_tail(t: Tail, mut out: std.bytes.Bytes) {
+    out.push_u32_le(t.mask)
+    for i in 0..28 {
+        if (t.mask.to_u64() >> i) & 1 == 1 {
+            let v = t.values[i]
+            loop {
+                let low = (v & 0x7F).to_u8()
+                v = v >> 7
+                if v == 0 {
+                    out.push_byte(low)
+                    break
+                }
+                out.push_byte(low | 0x80)
+            }
+        }
+    }
+}
+
+/// Decodes the tail at `at`, answering it and the offset just past it. The
+/// bytes were written by encode_tail; a malformed tail decodes as far as its
+/// bytes go.
+pub fn decode_tail(b: [u8], at: u64) -> (Tail, u64) {
+    let t = Tail { mask: std.bytes.load_u32_le(b, at) }
+    let p = at + 4
+    for i in 0..28 {
+        if (t.mask.to_u64() >> i) & 1 == 1 {
+            let v: u64 = 0
+            let shift: u64 = 0
+            while p < b.len() {
+                let c = b[p]
+                p += 1
+                if shift < 64 { v |= (c & 0x7F).to_u64() << shift }
+                shift += 7
+                if c & 0x80 == 0 { break }
+            }
+            t.values[i] = v
+        }
+    }
+    (t, p)
 }
 
 /// Builds the store record for a projected task start or end at `line`.
@@ -123,9 +214,9 @@ pub fn TaskRecord.shuffle_read(r: TaskRecord) -> Option<Sum> {
 }
 
 /// Exact projection equality for duplicate detection: every projected field
-/// except the arrival line. Metrics compare as the section 11 values they
-/// give, so `Local Bytes Read` and `Remote Bytes Read` compare through their
-/// sum, as the reference reducer does.
+/// except the arrival line (brief section 10). Since slice 003 every stored
+/// counter compares on its own, `Local Bytes Read` and `Remote Bytes Read`
+/// included (oracle OQ-28); the identity pass also compares the tails.
 pub fn same_projection(a: TaskRecord, b: TaskRecord) -> bool {
     if a.kind != b.kind || a.stage_id != b.stage_id || a.attempt_id != b.attempt_id || a.task_id != b.task_id { return false }
     if a.opt_index() != b.opt_index() || a.opt_attempt() != b.opt_attempt() { return false }
@@ -138,10 +229,10 @@ pub fn same_projection(a: TaskRecord, b: TaskRecord) -> bool {
     if fa != fb || a.speculative() != b.speculative() || a.reason != b.reason { return false }
     if a.has(F_METRICS) != b.has(F_METRICS) { return false }
     if !a.has(F_METRICS) { return true }
-    for slot in [M_RUN, M_GC, M_INPUT, M_WRITE, M_DISK, M_MEMORY, M_PEAK] {
+    for slot in [M_RUN, M_GC, M_INPUT, M_LOCAL, M_REMOTE, M_WRITE, M_DISK, M_MEMORY, M_PEAK] {
         if a.metric(slot) != b.metric(slot) { return false }
     }
-    a.shuffle_read() == b.shuffle_read()
+    true
 }
 
 @inline
@@ -202,8 +293,15 @@ pub fn cmp_order(order: SortOrder, a: TaskRecord, b: TaskRecord) -> Ordering {
 
 /// Bytes per record on disk for each order.
 pub fn record_bytes(order: SortOrder) -> u64 {
-    if order is .IdentityEnd { 144 } else { 64 }
+    match order {
+        .IdentityEnd => 144,
+        .Winner => 88,
+        _ => 64,
+    }
 }
+
+/// The winner order's three read counters, as (slot, presence bit).
+const READ_SLOTS: [u64; 3] = [M_INPUT, M_LOCAL, M_REMOTE]
 
 pub fn encode_record(order: SortOrder, r: TaskRecord, mut out: std.bytes.Bytes) {
     out.push_u64_le(r.stage_id)
@@ -221,6 +319,16 @@ pub fn encode_record(order: SortOrder, r: TaskRecord, mut out: std.bytes.Bytes) 
         },
         .IdentityStart => {
             out.push_u64_le(r.kind.to_u64() | (r.flags.to_u64() << 16))
+        },
+        .Winner => {
+            out.push_u64_le(r.finish)
+            let present: u64 = 0
+            for j in 0..3 {
+                let slot = READ_SLOTS[j]
+                out.push_u64_le(r.metric_values[slot])
+                if (r.metric_mask.to_u64() >> slot) & 1 == 1 { present |= 1 << (32 + j) }
+            }
+            out.push_u64_le(r.kind.to_u64() | (r.reason.to_u64() << 8) | (r.flags.to_u64() << 16) | present)
         },
         _ => {
             out.push_u64_le(r.finish)
@@ -254,6 +362,11 @@ pub fn decode_record(order: SortOrder, b: [u8], at: u64) -> TaskRecord {
         .IdentityStart => {
             w = std.bytes.load_u64_le(b, p)
         },
+        .Winner => {
+            r.finish = std.bytes.load_u64_le(b, p)
+            for j in 0..3 { r.metric_values[READ_SLOTS[j]] = std.bytes.load_u64_le(b, p + 8 + j * 8) }
+            w = std.bytes.load_u64_le(b, p + 32)
+        },
         _ => {
             r.finish = std.bytes.load_u64_le(b, p)
             w = std.bytes.load_u64_le(b, p + 8)
@@ -262,6 +375,22 @@ pub fn decode_record(order: SortOrder, b: [u8], at: u64) -> TaskRecord {
     r.kind = (w & 0xFF).to_u8()
     r.reason = ((w >> 8) & 0xFF).to_u8()
     r.flags = ((w >> 16) & 0xFF).to_u8()
-    r.metric_mask = ((w >> 32) & 0xFFFF).to_u16()
+    if order is .Winner {
+        let mask: u64 = 0
+        for j in 0..3 {
+            if (w >> (32 + j)) & 1 == 1 { mask |= 1 << READ_SLOTS[j] }
+        }
+        r.metric_mask = mask.to_u16()
+    } else {
+        r.metric_mask = ((w >> 32) & 0xFFFF).to_u16()
+    }
     r
+}
+
+/// The bytes a winner read: `Bytes Read` plus local and remote shuffle bytes
+/// read, or `.None` when any is missing (data-model.md Finding evidence).
+pub fn TaskRecord.read_bytes(r: TaskRecord) -> Option<Sum> {
+    let .Some(input) = r.metric(M_INPUT) else { return .None }
+    let .Some(shuffle) = r.shuffle_read() else { return .None }
+    .Some(shuffle.plus(Sum.of(input)) ?? Sum.max_value())
 }

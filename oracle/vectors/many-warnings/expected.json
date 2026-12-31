@@ -16,7 +16,9 @@
     "Winners are tasks 0, 1, 2, 5, 6, 7: sorted 1000 x 5 and 8000, median (1000 + 1000) / 2 = 1000, max 8000, duration_samples 6: no LONG_TASK_TAIL. slowest_tasks 7, 0, 1, 2, 5.",
     "Groups in byte order of code: CONFLICTING_EVENT, CONTRADICTORY_VERSION, DUPLICATE_EVENT, INVALID_RECORD, INVALID_VERSION, LEGACY_ATTEMPT_ID, TRUNCATED_RECORD, UNCLASSIFIED_JOB_RESULT, UNKNOWN_TASK_END_REASON, UNRESOLVED_JOB, UNTESTED_VERSION.",
     "--strict: the first partial-marking defect by line is line 16's UNKNOWN_TASK_END_REASON (the legacy records it sits in are accepted, and LEGACY_ATTEMPT_ID and UNTESTED_VERSION are informational).",
-    "--summary: the warnings list is empty and warnings_omitted counts all 11 groups; warning_counts gives the occurrences."
+    "--summary: the warnings list is empty and warnings_omitted counts all 11 groups; warning_counts gives the occurrences.",
+    "Slice 003 WT-04: jobs 5 and 6 have an end with an unclassified result but no start, so no Submission Time: untimed_jobs 2. Job 0 is timed, so the millisecond figures are B's.",
+    "Tasks 3 and 4 end with unknown reasons but are timed and measured, so busy, task time and counters are B's; DISK_SPILL evidence over the 8 measured attempts is B's."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -78,7 +80,12 @@
         "attempt_id": "0",
         "evidence": {
           "disk_spill_bytes": "4096",
-          "measured_attempts": 8
+          "measured_attempts": 8,
+          "memory_spill_bytes": "0",
+          "max_task_disk_spill_bytes": "4096",
+          "median_task_disk_spill_bytes": "0",
+          "max_task_memory_spill_bytes": "0",
+          "median_task_memory_spill_bytes": "0"
         }
       }
     ],
@@ -160,7 +167,8 @@
         "line": 1,
         "count": 1
       }
-    ]
+    ],
+    "result.wall_time.untimed_jobs": 2
   },
   "strict": "UNKNOWN_TASK_END_REASON",
   "views": [
@@ -169,7 +177,7 @@
         "--summary"
       ],
       "expect": {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "tool_version": "0.1.0",
         "command": "analyse",
         "status": "partial",

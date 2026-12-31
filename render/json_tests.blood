@@ -51,8 +51,12 @@ test "control bytes, ESC and DEL are escaped, and nothing else is coerced" {
     assert o.into_str() == r#""a\u001b[31mb\u007fc\"d\\e\nf""#
 }
 
+/// 001a's hand-written example under this build's schema, which changes only
+/// `schema_version` in an analyse error envelope (slice 003
+/// contracts/schema-1.1.md and slice 002 SRC-03: 1.0's `error` definition is
+/// unchanged).
 priv fn example(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    std.sys.Fs.read_text("specs/001-analyse-plain-log/contracts/examples/$name")?
+    std.sys.Fs.read_text("specs/001-analyse-plain-log/contracts/examples/$name")?.replace("{\"schema_version\":\"1.0\",", "{\"schema_version\":\"$SCHEMA_VERSION\",")
 }
 
 test "each error envelope in contracts/examples is reproduced byte for byte" {

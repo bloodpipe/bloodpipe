@@ -1,0 +1,225 @@
+{
+  "name": "settings-malformed",
+  "baseline": "settings",
+  "candidate": "settings-malformed-size",
+  "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts.",
+  "brief_states": [
+    "Slice 003 spec US4 scenario 14: 4g against a malformed 4 g (null under 001a's grammar) raises nothing."
+  ],
+  "hand_derived": [
+    "Each side's result is its vector's hand-written analyse result, whose single stage row is within slice 003's five (Limits.diff_rows).",
+    "Both sides are B plus two equal environment updates (records 24), so every figure is B's.",
+    "The candidate's spark.executor.memory is null; a null on either side is never compared.",
+    "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides."
+  ],
+  "expect": {
+    "schema_version": "1.2",
+    "tool_version": "0.1.0",
+    "command": "diff",
+    "status": "complete",
+    "result": {
+      "baseline": {
+        "$vector": "settings"
+      },
+      "candidate": {
+        "$vector": "settings-malformed-size"
+      },
+      "comparability": "unverified",
+      "reasons": [
+        "VERSION_UNKNOWN",
+        "WORKLOAD_UNVERIFIED"
+      ],
+      "settings_changes": [],
+      "deltas": {
+        "runtime_ms": {
+          "before": "12000",
+          "after": "12000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "executor_run_ms": {
+          "before": "15000",
+          "after": "15000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "jvm_gc_ms": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "input_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "shuffle_read_bytes": {
+          "before": "800",
+          "after": "800",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "shuffle_write_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "disk_spill_bytes": {
+          "before": "4096",
+          "after": "4096",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "memory_spill_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "max_task_peak_execution_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "stage_covered_ms": {
+          "before": "9000",
+          "after": "9000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "outside_stages_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "busy_ms": {
+          "before": "8000",
+          "after": "8000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "idle_ms": {
+          "before": "4000",
+          "after": "4000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "job_without_task_ms": {
+          "before": "1000",
+          "after": "1000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "no_job_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        }
+      }
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  },
+  "views": [
+    {
+      "args": [
+        "--json",
+        "--summary"
+      ],
+      "expect": {
+        "schema_version": "1.2",
+        "tool_version": "0.1.0",
+        "command": "diff",
+        "status": "complete",
+        "result": {
+          "comparability": "unverified",
+          "reasons": [
+            "VERSION_UNKNOWN",
+            "WORKLOAD_UNVERIFIED"
+          ],
+          "runtime_ms": {
+            "before": "12000",
+            "after": "12000",
+            "absolute": "0",
+            "percent": "0.00",
+            "reason": null
+          },
+          "stage_covered_ms": {
+            "before": "9000",
+            "after": "9000",
+            "absolute": "0",
+            "percent": "0.00",
+            "reason": null
+          },
+          "outside_stages_ms": {
+            "before": "3000",
+            "after": "3000",
+            "absolute": "0",
+            "percent": "0.00",
+            "reason": null
+          },
+          "deltas": {},
+          "baseline": {
+            "status": "complete",
+            "longest_stages": [
+              {
+                "stage_id": "7",
+                "attempt_id": "0",
+                "outcome": "succeeded",
+                "duration_ms": "9000",
+                "findings": [
+                  "DISK_SPILL",
+                  "LONG_TASK_TAIL"
+                ]
+              }
+            ],
+            "finding_count": 2,
+            "warning_counts": {}
+          },
+          "candidate": {
+            "status": "complete",
+            "longest_stages": [
+              {
+                "stage_id": "7",
+                "attempt_id": "0",
+                "outcome": "succeeded",
+                "duration_ms": "9000",
+                "findings": [
+                  "DISK_SPILL",
+                  "LONG_TASK_TAIL"
+                ]
+              }
+            ],
+            "finding_count": 2,
+            "warning_counts": {}
+          }
+        },
+        "warnings": [],
+        "warnings_omitted": 0,
+        "error": null
+      }
+    }
+  ]
+}

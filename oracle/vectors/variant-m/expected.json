@@ -9,13 +9,17 @@
   ],
   "hand_derived": [
     "A missing counter does not make the report partial and raises no warning (OQ-5).",
-    "Task 0 keeps its duration, so median, max, slowest_tasks and both findings are as in B."
+    "Task 0 keeps its duration, so median, max, slowest_tasks and both findings are as in B.",
+    "Slice 003 FND-01: winner task 0 lacks Remote Bytes Read, so not every winner carries the three read counters and slowest_read_bytes, median_read_bytes and read_ratio are null. The counters are untouched (Remote Blocks Fetched and Remote Bytes Read To Disk are still written), so counters, wall time and task time are B's."
   ],
   "same_as": "baseline-b",
   "set": {
     "result.metrics.shuffle_read_bytes": null,
     "result.samples.shuffle_read_bytes": 7,
     "result.stages.0.metrics.shuffle_read_bytes": null,
-    "result.stages.0.samples.shuffle_read_bytes": 7
+    "result.stages.0.samples.shuffle_read_bytes": 7,
+    "result.findings.1.evidence.slowest_read_bytes": null,
+    "result.findings.1.evidence.median_read_bytes": null,
+    "result.findings.1.evidence.read_ratio": null
   }
 }

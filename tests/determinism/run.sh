@@ -4,6 +4,7 @@
 # available of de_DE.UTF-8 and en_US.UTF-8; TZ=UTC and TZ=Asia/Kolkata;
 # COLUMNS=40 and COLUMNS=200; redirected and under a pseudo-terminal;
 # and fails unless every output for one vector and mode is byte-identical.
+# Slice 003 adds every oracle diff pair in JSON, text and summary views.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 bin="$root/bloodpipe"
@@ -61,6 +62,52 @@ for dir in "$root"/oracle/vectors/*/; do
     done
   done
 done
+
+# Slice 003 (T063; FR-08.10, SC-03): every pair of oracle/diffs/ in JSON, text
+# and summary views under the same matrix. The pairs' arguments come from
+# oracle/check.py's loader; error-only pairs are included as their errors.
+pairs="$out/pairs"
+python3 -I - "$root" > "$pairs" <<'PY'
+import sys, os
+root = sys.argv[1]
+sys.path.insert(0, os.path.join(root, "oracle")); sys.path.insert(0, os.path.join(root, "oracle", "vectors"))
+import check
+for name in check.diff_names():
+    args = check.diff_runs(name)[0]["args"]
+    paths = args[args.index("--") + 1:]
+    print(name, paths[0], paths[1])
+PY
+while read -r name base cand; do
+  for mode in json text summary; do
+    case "$mode" in json) flags="--json";; text) flags="";; summary) flags="--json --summary";; esac
+    ref="$out/diff-$name.$mode.ref"
+    first=1
+    for loc in $locales; do
+      for tz in UTC Asia/Kolkata; do
+        for cols in 40 200; do
+          for tty in no yes; do
+            got="$out/diff-$name.$mode.got"
+            if [ "$tty" = no ]; then
+              env -i PATH=/usr/bin:/bin LC_ALL="$loc" TZ="$tz" COLUMNS="$cols" "$bin" diff $flags -- "$base" "$cand" > "$got" 2>/dev/null
+            else
+              under_pty env -i PATH=/usr/bin:/bin LC_ALL="$loc" TZ="$tz" COLUMNS="$cols" TERM=xterm \
+                sh -c 'exec "$0" diff $1 -- "$2" "$3" 2>/dev/null' "$bin" "$flags" "$base" "$cand" \
+                | tr -d '\r' > "$got"
+            fi
+            runs=$((runs + 1))
+            if [ "$first" = 1 ]; then
+              mv "$got" "$ref"
+              first=0
+            elif ! cmp -s "$ref" "$got"; then
+              echo "determinism: diff $name $mode differs under LC_ALL=$loc TZ=$tz COLUMNS=$cols tty=$tty" >&2
+              fail=1
+            fi
+          done
+        done
+      done
+    done
+  done
+done < "$pairs"
 rm -rf "$out"
-echo "determinism: $runs runs under locales [$locales], 2 time zones, 2 widths, redirected and under a pty"
+echo "determinism: $runs runs (vectors and diff pairs) under locales [$locales], 2 time zones, 2 widths, redirected and under a pty"
 exit $fail

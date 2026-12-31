@@ -325,6 +325,10 @@ def build_vendor(b_lines, lines_to_bytes, Zip):
     dbc("dbc-leading-gap", {rot1: gz(dbc_meta(1) + L(1, 19)), cur: full[cur]})
     dbc("dbc-middle-gap", {rot0: full[rot0], cur: dbc_meta(2) + L(12, 22)})
     dbc("dbc-stray-json", dict(full, **{"databricks_pricing.json": b'{"price":1}\n'}))
+    inner = Zip()
+    inner.add("eventlog", dbc_meta(0) + L(1, 11))
+    dbc("dbc-nested-part", {"eventlog-2026-12-31--10-00.zip.gz": gz(inner.bytes()), rot1: full[rot1], cur: full[cur]})
+    dbc("dbc-stray-pretty-json", dict(full, **{"databricks_pricing.json": b'{\n  "price": 1\n}\n'}))
     files["dbc-single-part-2/eventlog"] = dbc_meta(2) + allb
     files["dbc-metadata-only/eventlog"] = dbc_meta(0) + log_start_line("4.1.4")
     files["dbc-contradictory-version/eventlog"] = dbc_meta(0) + log_start_line("3.5.10") + allb

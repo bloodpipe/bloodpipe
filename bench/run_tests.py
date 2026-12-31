@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""Self-test for bench/run.py's native History Server arm and format-2 results (slice 004 T011, T013, T014).
+
+Runs `run.py shs --native` against bench/stub_shs.py, a loopback stub that
+answers Q01 to Q10 from a small expected.json, through a test lock whose
+command starts the stub. Checks: fresh SPARK_CONF_DIR, history, local and
+store directories with the pinned properties per run; timings for listed,
+first answer and all answers; warm passes; peak RSS from /usr/bin/time and
+from process-group samples; a failure kept with a scrubbed log tail and
+excluded; an in-memory failure followed by the disk configuration;
+`non_loopback_listener` stopping the run with only addresses and ports
+recorded; scrub() on every private value; format 2 (host record and match,
+lock digest, session, per-repetition idle record and state); a host
+mismatch failing the repetition; --resume skipping completed repetitions;
+and hard-link staging refusing a cross-volume link. No network, no JVM.
+
+Usage:
+    python3 -I bench/run_tests.py
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+RUN = os.path.join(HERE, "run.py")
+STUB = os.path.join(HERE, "stub_shs.py")
+sys.path.insert(0, HERE)
+
+FAILS = []
+
+
+def check(cond, msg):
+    if not cond:
+        FAILS.append(msg)
+
+
+EXP = {
+    "app_id": "app-20270101000000-0000", "spark_version": "4.1.4", "executors": 3,
+    "jobs": [{"job_id": 0, "status": "SUCCEEDED"}, {"job_id": 1, "status": "FAILED"}],
+    "stages": [
+        {"stage_id": 0, "attempt_id": 0, "status": "COMPLETE", "num_tasks": 4, "complete": 4, "failed": 1, "killed": 0,
+         "terminal_attempts": 5, "executor_run_ms": 100, "shuffle_write_bytes": 10, "shuffle_read_bytes": 0,
+         "memory_spill_bytes": 0, "disk_spill_bytes": 0},
+        {"stage_id": 1, "attempt_id": 0, "status": "FAILED", "num_tasks": 2, "complete": 1, "failed": 1, "killed": 0,
+         "terminal_attempts": 2, "executor_run_ms": 50, "shuffle_write_bytes": 0, "shuffle_read_bytes": 10,
+         "memory_spill_bytes": 0, "disk_spill_bytes": 0}],
+    "sql_executions": 1, "totals": {"terminal_attempts": 7}, "largest_stage_attempt": {"stage_id": 0, "attempt_id": 0},
+}
+
+
+class Env:
+    def __init__(self, tmp):
+        self.tmp = tmp
+        self.out = os.path.join(tmp, "out")
+        case = os.path.join(self.out, "gen", "tiny")
+        os.makedirs(os.path.join(case, "plain"))
+        log = os.path.join(case, "plain", EXP["app_id"])
+        with open(log, "w") as f:
+            f.write('{"Event":"SparkListenerLogStart","Spark Version":"4.1.4"}\n')
+        data = open(log, "rb").read()
+        self.exp_path = os.path.join(case, "expected.json")
+        json.dump(EXP, open(self.exp_path, "w"))
+        json.dump({"case": "tiny", "app_id": EXP["app_id"], "generator_version": 1, "seed": 1,
+                   "counts": {"terminal_attempts": 7, "stage_attempts": 2, "decoded_bytes": len(data),
+                              "decoded_sha256": hashlib.sha256(data).hexdigest()},
+                   "outputs": [{"variant": "plain", "files": [{"path": log, "bytes": len(data),
+                                                               "sha256": hashlib.sha256(data).hexdigest()}]}]},
+                  open(os.path.join(case, "manifest.json"), "w"))
+        self.host_pin = os.path.join(tmp, "host.json")
+        import host
+        host.write_pin(self.host_pin, host.collect())
+        self.spark = os.path.join(tmp, "spark")
+        self.java = os.path.join(tmp, "jdk")
+        os.makedirs(self.spark)
+        os.makedirs(os.path.join(self.java, "bin"))
+
+    def lock(self, mode):
+        path = os.path.join(self.tmp, "lock-%s.json" % mode)
+        argv = [sys.executable, "-I", STUB, "--expected", self.exp_path, "--mode", mode, "-Xmx2g"]
+        json.dump({"format": 1, "spark": {}, "jdk": {}, "command": {"mac-aarch64": argv, "linux-x64": argv},
+                   "config": {"environment": {"SPARK_DAEMON_MEMORY": "2g"},
+                              "properties": {"spark.history.fs.update.interval": "1s",
+                                             "spark.history.retainedApplications": "50",
+                                             "spark.history.fs.cleaner.enabled": "false"}},
+                   "references": {}}, open(path, "w"))
+        return path
+
+    def run(self, *args, mode="ok", extra_env=None):
+        env = dict(os.environ, BLOODPIPE_BENCH_OUT=self.out, BLOODPIPE_HOST_PIN=self.host_pin,
+                   BLOODPIPE_SPARK_HOME=self.spark, BLOODPIPE_JAVA_HOME=self.java)
+        env.update(extra_env or {})
+        argv = [sys.executable, "-I", RUN, "shs", "tiny", "--native", "--lock", self.lock(mode), "--rehearsal",
+                "--timeout", "30", "--warm-passes", "2"] + list(args)
+        return subprocess.run(argv, capture_output=True, text=True, env=env, timeout=600)
+
+    def results(self):
+        runs = os.path.join(self.out, "runs")
+        out = []
+        for d in sorted(os.listdir(runs)) if os.path.isdir(runs) else []:
+            p = os.path.join(runs, d, "results.json")
+            if os.path.exists(p):
+                out.append((d, json.load(open(p))))
+        return out
+
+
+def main():
+    try:
+        import native
+    except ImportError as e:
+        print("FAIL: bench/native.py cannot be imported: %s" % e)
+        return 1
+    tmp = tempfile.mkdtemp(prefix="run-tests-")
+    try:
+        # ---- scrub(): every private value in a log tail and a JVM command line.
+        vals = native.private_values(user="jdoe", hosts={"kittens-mbp", "kittens-mbp.example.lan"},
+                                     home="/Users/jdoe", repo="/Users/jdoe/src/bloodpipe",
+                                     temps={"/var/folders/xy/abc123/T"})
+        text = ("java -Duser.home=/Users/jdoe -cp /Users/jdoe/src/bloodpipe/bench/.out/x:/var/folders/xy/abc123/T/conf "
+                "on kittens-mbp.example.lan (kittens-mbp) user jdoe; runner at /home/runner/work on fv-az123-456")
+        s = native.scrub(text, vals)
+        for private in ("jdoe", "kittens-mbp", "/var/folders", "fv-az123", " runner ", "/Users"):
+            check(private not in s, "scrub left %r in %r" % (private, s))
+        check("<repo>/bench" in s and "<home>" in s and "<tmp>/conf" in s and "<host>" in s and "<user>" in s,
+              "scrub placeholders: %r" % s)
+        check(native.scrub("jdoes and xjdoe", vals) == "jdoes and xjdoe", "scrub must replace the user name as a word only")
+
+        # ---- staging: hard links on the same volume, refusal across volumes.
+        src = os.path.join(tmp, "src.log")
+        open(src, "w").write("x")
+        dest = native.stage_links([(src, "a/src.log")], os.path.join(tmp, "stage1"))
+        check(os.stat(os.path.join(dest, "a", "src.log")).st_ino == os.stat(src).st_ino, "staging must hard-link")
+
+        class St:
+            def __init__(self, dev):
+                self.st_dev = dev
+
+        fake = lambda p: St(1 if p == src else 2)  # noqa: E731
+        try:
+            native.stage_links([(src, "src.log")], os.path.join(tmp, "stage2"), stat=fake)
+            check(False, "a cross-volume link must refuse")
+        except native.CrossVolume:
+            check(not os.path.exists(os.path.join(tmp, "stage2")), "a refused staging must create nothing")
+
+        e = Env(tmp)
+
+        # ---- a good rehearsal: two repetitions, format 2.
+        p = e.run("--reps", "1")
+        check(p.returncode == 0, "good run exits %d: %s %s" % (p.returncode, p.stdout[-800:], p.stderr[-800:]))
+        res = e.results()
+        check(len(res) == 1, "one results.json per cell: %d" % len(res))
+        if res:
+            d, r = res[-1]
+            check(r.get("format") == 2 and r.get("arm") == "shs-native" and r.get("configuration") == "memory",
+                  "format-2 header: %r" % {k: r.get(k) for k in ("format", "arm", "configuration")})
+            check(r.get("session") == "rehearsal", "session %r" % r.get("session"))
+            check(r.get("host_record") == "host.json" and r.get("host_match") is True and "model" in r.get("host", {}),
+                  "host record and match: %r %r" % (r.get("host_record"), r.get("host_match")))
+            check(r.get("native_lock", {}).get("configuration") == "memory" and
+                  len(r.get("native_lock", {}).get("sha256", "")) == 64, "native_lock: %r" % r.get("native_lock"))
+            reps = r.get("repetitions") or []
+            check(len(reps) == 2 and [x.get("kind") for x in reps] == ["first", "warm"], "two repetitions: %r" %
+                  [x.get("kind") for x in reps])
+            for x in reps:
+                check(x.get("state") == "validated", "rep %s state %r: %r" % (x.get("rep"), x.get("state"),
+                                                                              x.get("validation_errors") or x.get("error")))
+                idle = x.get("idle") or {}
+                check(idle.get("session") == "rehearsal" and idle.get("accepted") is True and "load_1m" in idle,
+                      "idle record: %r" % idle)
+                for k in ("listed_s", "first_answer_s", "all_answers_s"):
+                    check(isinstance(x.get(k), (int, float)) and x[k] > 0, "%s: %r" % (k, x.get(k)))
+                check(x.get("listed_s", 0) <= x.get("first_answer_s", 0) <= x.get("all_answers_s", 0),
+                      "timings out of order")
+                warm = x.get("warm_ms") or {}
+                check(sorted(warm) == ["Q%02d" % i for i in range(1, 11)] and all(len(v) == 2 for v in warm.values()),
+                      "warm passes: %r" % {k: len(v) for k, v in warm.items()})
+                mem = x.get("memory") or {}
+                check((mem.get("jvm_peak_rss_bytes") or 0) > 20 * 2**20, "jvm peak from /usr/bin/time: %r" % mem)
+                check((mem.get("tree_peak_rss_bytes") or 0) > 20 * 2**20, "process-group peak: %r" % mem)
+                cfg = x.get("run_config") or {}
+                props = cfg.get("properties") or {}
+                check(props.get("spark.history.fs.update.interval") == "1s" and
+                      props.get("spark.history.ui.port", "").isdigit() and
+                      props.get("spark.history.fs.logDirectory", "").startswith("file:") and
+                      "spark.local.dir" in props and "spark.history.store.path" not in props,
+                      "pinned properties per run: %r" % props)
+                check(x.get("listeners") and all(native.loopback(a) for a, _ in x["listeners"]),
+                      "listeners recorded as loopback addresses: %r" % x.get("listeners"))
+                check(x.get("stopped") == "sigterm", "stopped with SIGTERM: %r" % x.get("stopped"))
+            dirs = [x.get("run_config", {}).get("properties", {}).get("spark.local.dir") for x in reps]
+            check(len(set(dirs)) == len(dirs), "each run gets a fresh local directory")
+            blob = json.dumps(r)
+            for private in (os.path.expanduser("~"), tmp, REPO):
+                check(private not in blob, "results.json holds a host path")
+            check(not os.path.exists(os.path.join(e.out, "answers", "tiny-plain.json")) or
+                  json.load(open(os.path.join(e.out, "answers", "tiny-plain.json")))["case"] == "tiny",
+                  "reference answers saved for the cell")
+            check(os.path.exists(os.path.join(e.out, "answers", "tiny-plain.json")), "reference answers not saved")
+            stage_left = [n for n in os.listdir(os.path.join(e.out, "gen", "tiny")) if n.startswith(".stage")]
+            check(not stage_left, "staging directories must be removed: %r" % stage_left)
+
+        def fresh():
+            shutil.rmtree(os.path.join(e.out, "runs"), ignore_errors=True)
+
+        # ---- slow listing still validates and records the wait.
+        fresh()
+        p = e.run("--reps", "0", mode="slow")
+        res = e.results()
+        r0 = res[-1][1]["repetitions"][0] if res else {}
+        check(r0.get("state") == "validated" and r0.get("listed_s", 0) >= 1.4, "slow listing: %r" %
+              {k: r0.get(k) for k in ("state", "listed_s")})
+
+        # ---- HTTP 500: failed, log tail scrubbed, excluded from the summary.
+        fresh()
+        p = e.run("--reps", "1", mode="http500")
+        check(p.returncode != 0, "a failing cell must exit non-zero")
+        res = e.results()
+        r = res[-1][1] if res else {}
+        r0 = (r.get("repetitions") or [{}])[0]
+        check(r0.get("state") == "failed" and "500" in json.dumps(r0.get("error")), "http 500: %r" %
+              {k: r0.get(k) for k in ("state", "error")})
+        check("log_tail" in r0 and os.path.expanduser("~") not in r0["log_tail"], "scrubbed log tail kept")
+        check((r.get("summary") or {}).get("validated") == 0, "failed repetitions are excluded: %r" % r.get("summary"))
+
+        # ---- wrong answer: failed_validation.
+        fresh()
+        e.run("--reps", "0", mode="wrong")
+        res = e.results()
+        r0 = res[-1][1]["repetitions"][0] if res else {}
+        check(r0.get("state") == "failed_validation", "wrong answer: %r" % r0.get("state"))
+
+        # ---- early exit in memory: failed with scrubbed tail, then the disk configuration runs.
+        fresh()
+        p = e.run("--reps", "1", mode="oom-memory")
+        res = e.results()
+        confs = [x[1].get("configuration") for x in res]
+        check(confs == ["memory", "disk"], "an in-memory failure must trigger the disk configuration: %r" % confs)
+        if len(res) == 2:
+            m0 = res[0][1]["repetitions"][0]
+            check(m0.get("state") == "failed" and "OutOfMemoryError" in m0.get("log_tail", ""), "memory failure: %r" %
+                  {k: m0.get(k) for k in ("state", "error")})
+            import getpass
+            import socket
+            for private in (getpass.getuser(), socket.gethostname(), os.path.expanduser("~")):
+                check(private not in m0.get("log_tail", ""), "log tail holds a private value")
+            check(len(res[0][1]["repetitions"]) == 1, "a failed first run ends the memory cell")
+            d0 = res[1][1]["repetitions"]
+            check([x.get("state") for x in d0] == ["validated", "validated"], "disk cell: %r" % [x.get("state") for x in d0])
+            check("spark.history.store.path" in d0[0].get("run_config", {}).get("properties", {}), "disk store path set")
+
+        # ---- a non-loopback listener stops the run.
+        fresh()
+        p = e.run("--reps", "1", mode="nonloopback")
+        res = e.results()
+        r0 = res[-1][1]["repetitions"][0] if res else {}
+        check(r0.get("state") == "failed" and r0.get("reason") == "non_loopback_listener",
+              "non-loopback: %r" % {k: r0.get(k) for k in ("state", "reason")})
+        check(any(a in ("0.0.0.0", "*", "::") for a, _ in r0.get("listeners") or []), "listener addresses recorded: %r" %
+              r0.get("listeners"))
+        check(len(res[-1][1]["repetitions"]) == 1 if res else False, "the run stops at a non-loopback listener")
+
+        # ---- a host mismatch fails the repetition with host_mismatch.
+        fresh()
+        bad = json.load(open(e.host_pin))
+        bad["pinned"]["os_build"] = "0A0"
+        bad_pin = os.path.join(tmp, "host-bad.json")
+        json.dump(bad, open(bad_pin, "w"))
+        p = e.run("--reps", "1", extra_env={"BLOODPIPE_HOST_PIN": bad_pin})
+        res = e.results()
+        reps = res[-1][1]["repetitions"] if res else []
+        check(reps and all(x.get("state") == "failed" and x.get("reason") == "host_mismatch" for x in reps),
+              "host mismatch: %r" % [(x.get("state"), x.get("reason")) for x in reps])
+        check(res and res[-1][1].get("host_match") is False, "host_match false")
+
+        # ---- --resume skips completed repetitions and appends to the same results.json.
+        fresh()
+        prog = os.path.join(tmp, "progress.json")
+        p = e.run("--reps", "1", "--resume", prog, extra_env={"BLOODPIPE_TEST_STOP_AFTER": "1"})
+        res = e.results()
+        check(len(res) == 1 and len(res[0][1]["repetitions"]) == 1, "a stopped session keeps its one repetition: %r" %
+              [len(x[1]["repetitions"]) for x in res])
+        p = e.run("--reps", "1", "--resume", prog)
+        res = e.results()
+        check(len(res) == 1 and [x["rep"] for x in res[0][1]["repetitions"]] == [0, 1],
+              "resume appends the remaining repetition only: %r" % [[y["rep"] for y in x[1]["repetitions"]] for x in res])
+        p = e.run("--reps", "1", "--resume", prog)
+        res = e.results()
+        check(len(res) == 1 and len(res[0][1]["repetitions"]) == 2, "a complete cell is not rerun")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    if FAILS:
+        for x in FAILS:
+            print("FAIL: " + x)
+        return 1
+    print("ok: native History Server arm, format 2, staging, resume")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

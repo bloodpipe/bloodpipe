@@ -1,0 +1,2421 @@
+{
+ "format": 1,
+ "about": "The fixed rows of docs/compatibility.md, read by tools/compat/matrix.py (specs/004-captures-scale-evaluation/contracts/compatibility-matrix.md). Fixture IDs use the golden indexes' reference grammar: fx1:VERSION/CASE[#FILE] for a capture's MANIFEST.json (or a local capture listed in a golden index), fetched:SOURCE/files/PATH and fetched:SOURCE/extracted/ZIP/MEMBER for fixtures/corpus.lock.json. Vectors name oracle/vectors/ folders and carry no digest. Test IDs are tests/run.py suite IDs. A row whose fixture is local-only names in reproduce the command that recreates it. derived (printed) says how a test builds its input from the fixture; note (not printed) is for maintainers.",
+ "commands": [
+  "analyse",
+  "diff",
+  "api",
+  "serve"
+ ],
+ "rows": [
+  {
+   "id": "analyse-3.5.10-single-plain",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-4.1.4-single-plain",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-3.5.10-single-zstd",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/zstd"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_codecs.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-3.5.10-single-lz4",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "LZ4",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/lz4"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_codecs.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-3.5.10-single-snappy",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "Snappy",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/snappy"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_codecs.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-3.5.10-single-lzf",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "LZF",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/lzf"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_codecs.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-4.1.4-single-zstd",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_codecs.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-4.1.4-single-lz4",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "LZ4",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/lz4"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_codecs.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-4.1.4-single-snappy",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Snappy",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/snappy"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_codecs.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-4.1.4-single-lzf",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "LZF",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/lzf"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_codecs.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-4.1.4-single-zstd-l21",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Zstandard level 21",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-l21"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "fixtures/capture/capture.sh 4.1.4 zstd-l21",
+   "note": "Generated by slice 004 T022 into fixtures/generated/; reconciled by test_v09.py --goldens (T023)."
+  },
+  {
+   "id": "analyse-3.5.10-rolling-plain",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "rolling",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/plain-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "fixtures/capture/capture.sh 3.5.10 plain-rolling",
+   "note": "Too large to commit; written to fixtures/generated/ and reconciled through goldens/.local/ (T021, T023)."
+  },
+  {
+   "id": "analyse-4.1.4-rolling-plain",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-3.5.10-rolling-zstd",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-4.1.4-rolling-zstd",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-4.1.4-compacted-zstd",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "rolling, compacted",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling-compacted"
+   ],
+   "vectors": [
+    "rolling-compacted"
+   ],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_rolling.py"
+   ],
+   "expected": "partial",
+   "code": "COMPACTED_SOURCE",
+   "note": "FX2 is slice 002 task T005 (fixtures/spark/4.1.4/zstd-rolling-compacted/)."
+  },
+  {
+   "id": "analyse-synthetic-gapped-plain",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "rolling, gapped",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "rolling-gap"
+   ],
+   "tests": [
+    "inputs/test_rolling.py"
+   ],
+   "expected": "partial",
+   "code": "MISSING_SEGMENT"
+  },
+  {
+   "id": "analyse-3.5.10-abrupt-plain",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "single file, truncated",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/abrupt-plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_damaged.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "partial",
+   "code": "IN_PROGRESS_INPUT"
+  },
+  {
+   "id": "analyse-3.5.10-abrupt-zstd",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "single file, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/abrupt-zstd"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "partial",
+   "code": "TRUNCATED_STREAM, IN_PROGRESS_INPUT"
+  },
+  {
+   "id": "analyse-3.5.10-abrupt-zstd-rolling",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "rolling, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/abrupt-zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "partial",
+   "code": "TRUNCATED_STREAM, IN_PROGRESS_INPUT"
+  },
+  {
+   "id": "analyse-4.1.4-abrupt-plain",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "single file, truncated",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/abrupt-plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "inputs/test_damaged.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "partial",
+   "code": "IN_PROGRESS_INPUT"
+  },
+  {
+   "id": "analyse-4.1.4-abrupt-zstd",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "single file, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/abrupt-zstd"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "partial",
+   "code": "TRUNCATED_STREAM, IN_PROGRESS_INPUT"
+  },
+  {
+   "id": "analyse-4.1.4-abrupt-zstd-rolling",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "rolling, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/abrupt-zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_captures.py",
+    "golden/test_v09.py"
+   ],
+   "expected": "partial",
+   "code": "IN_PROGRESS_INPUT"
+  },
+  {
+   "id": "analyse-synthetic-single-gzip",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "single file",
+   "codec": "gzip",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "gzip-b",
+    "gzip-members"
+   ],
+   "tests": [
+    "inputs/test_codecs.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-3.5.10-single-plain-zip",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [
+    "fx1:3.5.10/shs-zip#single.zip"
+   ],
+   "vectors": [],
+   "tests": [
+    "inputs/test_zip.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "note": "The History Server's own /logs download of the plain capture."
+  },
+  {
+   "id": "analyse-4.1.4-rolling-zstd-zip",
+   "command": "analyse",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "inputs/test_zip.py",
+    "golden/test_captures.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "derived": "as a History Server-style /logs ZIP built by tests/inputs/make_sets.py"
+  },
+  {
+   "id": "analyse-synthetic-databricks-single",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Databricks Classic",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "dbc-single"
+   ],
+   "tests": [
+    "inputs/test_vendor.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-synthetic-databricks-rollover",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "rollover",
+   "codec": "plain and gzip",
+   "vendor": "Databricks Classic",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "dbc-rollover",
+    "dbc-rollover-zip"
+   ],
+   "tests": [
+    "inputs/test_vendor.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "analyse-sample-databricks-single-zip",
+   "command": "analyse",
+   "spark": "sample",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Databricks Classic",
+   "archive": "zip",
+   "fixtures": [
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks.zip/eventlog-2"
+   ],
+   "vectors": [],
+   "tests": [
+    "inputs/test_vendor.py"
+   ],
+   "expected": "partial",
+   "code": "MISSING_APPLICATION_END",
+   "reproduce": "python3 -I fixtures/fetch.py fetch sync-computing-logs",
+   "note": "The History Server lists this sample as incomplete; confirm the code against the reducer in T050's review."
+  },
+  {
+   "id": "analyse-sample-databricks-rollover",
+   "command": "analyse",
+   "spark": "sample",
+   "layout": "rollover",
+   "codec": "plain and gzip",
+   "vendor": "Databricks Classic",
+   "archive": "none",
+   "fixtures": [
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover.zip/databricks_example_1/eventlog-2022-01-14--17-00.gz",
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover.zip/databricks_example_1/eventlog-2022-01-14--18-00.gz",
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover.zip/databricks_example_1/eventlog"
+   ],
+   "vectors": [],
+   "tests": [
+    "inputs/test_vendor.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "python3 -I fixtures/fetch.py fetch sync-computing-logs",
+   "note": "The members as a directory and as a ZIP, read in the order of the approved manifest."
+  },
+  {
+   "id": "analyse-sample-emr-single-zip",
+   "command": "analyse",
+   "spark": "sample",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "EMR",
+   "archive": "zip",
+   "fixtures": [
+    "fetched:sync-computing-logs/extracted/tests/logs/emr.zip/application_1640227485896_0002",
+    "fetched:sync-computing-logs/extracted/tests/logs/emr_missing_sql_events.zip/emr_missing_sql_events"
+   ],
+   "vectors": [],
+   "tests": [
+    "inputs/test_vendor.py",
+    "inputs/test_zip.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "python3 -I fixtures/fetch.py fetch sync-computing-logs"
+  },
+  {
+   "id": "analyse-refused-rollover-zip-deep",
+   "command": "analyse",
+   "spark": "sample",
+   "layout": "rollover two folders deep",
+   "codec": "plain and gzip",
+   "vendor": "Databricks Classic",
+   "archive": "zip",
+   "fixtures": [
+    "fetched:sync-computing-logs/files/tests/logs/databricks-rollover.zip",
+    "fetched:sync-computing-logs/files/tests/logs/databricks-rollover-messy.zip"
+   ],
+   "vectors": [],
+   "tests": [
+    "inputs/test_vendor.py"
+   ],
+   "expected": "refused",
+   "code": "UNSUPPORTED_LAYOUT",
+   "reproduce": "python3 -I fixtures/fetch.py fetch sync-computing-logs"
+  },
+  {
+   "id": "analyse-refused-rollover-nested-part",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "rollover with a nested archive part",
+   "codec": "gzip",
+   "vendor": "Databricks Classic",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "dbc-nested-part"
+   ],
+   "tests": [
+    "inputs/test_vendor.py"
+   ],
+   "expected": "refused",
+   "code": "NESTED_ARCHIVE"
+  },
+  {
+   "id": "analyse-refused-dbc-no-metadata",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "rollover without metadata records",
+   "codec": "plain",
+   "vendor": "Databricks Classic",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "dbc-no-metadata",
+    "dbc-invalid-metadata"
+   ],
+   "tests": [
+    "inputs/test_vendor.py"
+   ],
+   "expected": "refused",
+   "code": "AMBIGUOUS_ORDER"
+  },
+  {
+   "id": "analyse-refused-dbc-repeated-number",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "rollover with a repeated part number",
+   "codec": "plain",
+   "vendor": "Databricks Classic",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "dbc-repeated-number"
+   ],
+   "tests": [
+    "inputs/test_vendor.py"
+   ],
+   "expected": "refused",
+   "code": "DUPLICATE_SEGMENT"
+  },
+  {
+   "id": "analyse-refused-rolling-duplicate",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "rolling with a repeated index",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "rolling-duplicate"
+   ],
+   "tests": [
+    "inputs/test_rolling.py"
+   ],
+   "expected": "refused",
+   "code": "DUPLICATE_SEGMENT"
+  },
+  {
+   "id": "analyse-refused-dir-several",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "directory of several applications",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "dir-two-sets"
+   ],
+   "tests": [
+    "inputs/test_rolling.py"
+   ],
+   "expected": "refused",
+   "code": "UNSUPPORTED_LAYOUT"
+  },
+  {
+   "id": "analyse-refused-dir-single-log",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "directory holding one single-file log",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "dir-single-log"
+   ],
+   "tests": [
+    "inputs/test_rolling.py"
+   ],
+   "expected": "refused",
+   "code": "UNSUPPORTED_LAYOUT"
+  },
+  {
+   "id": "analyse-refused-zip-two-attempts",
+   "command": "analyse",
+   "spark": "3.5.10",
+   "layout": "two application attempts",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [
+    "fx1:3.5.10/shs-zip#two-attempts.zip"
+   ],
+   "vectors": [],
+   "tests": [
+    "inputs/test_zip.py"
+   ],
+   "expected": "refused",
+   "code": "AMBIGUOUS_ARCHIVE"
+  },
+  {
+   "id": "analyse-refused-zip-nested",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "archive inside an archive",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [],
+   "vectors": [
+    "zip-nested",
+    "zip-nested-content"
+   ],
+   "tests": [
+    "inputs/test_zip.py"
+   ],
+   "expected": "refused",
+   "code": "NESTED_ARCHIVE"
+  },
+  {
+   "id": "analyse-refused-zip-features",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "encrypted or bzip2 member",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [],
+   "vectors": [
+    "zip-encrypted",
+    "zip-bzip2"
+   ],
+   "tests": [
+    "inputs/test_zip.py"
+   ],
+   "expected": "refused",
+   "code": "UNSUPPORTED_ARCHIVE"
+  },
+  {
+   "id": "analyse-refused-zstd-dictionary",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "single file",
+   "codec": "Zstandard dictionary or doubly compressed",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "zstd-dictionary",
+    "gzip-zstd"
+   ],
+   "tests": [
+    "inputs/test_codecs.py"
+   ],
+   "expected": "refused",
+   "code": "UNSUPPORTED_CODEC"
+  },
+  {
+   "id": "analyse-refused-json-document",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "JSON array or pretty-printed document",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "json-array",
+    "pretty-printed"
+   ],
+   "tests": [
+    "inputs/test_damaged.py"
+   ],
+   "expected": "refused",
+   "code": "UNSUPPORTED_FORMAT"
+  },
+  {
+   "id": "analyse-refused-stdin-url",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "standard input or URL",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "input-dash",
+    "input-url"
+   ],
+   "tests": [
+    "inputs/test_damaged.py"
+   ],
+   "expected": "refused",
+   "code": "UNSUPPORTED_INPUT"
+  },
+  {
+   "id": "analyse-refused-two-applications",
+   "command": "analyse",
+   "spark": "synthetic",
+   "layout": "two applications in one log",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "two-applications"
+   ],
+   "tests": [
+    "inputs/test_damaged.py"
+   ],
+   "expected": "refused",
+   "code": "MULTIPLE_APPLICATIONS"
+  },
+  {
+   "id": "diff-plain-3.5.10-vs-4.1.4",
+   "command": "diff",
+   "spark": "3.5.10 and 4.1.4",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/plain",
+    "fx1:4.1.4/plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "golden/test_diffs.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "diff-synthetic-plain",
+   "command": "diff",
+   "spark": "synthetic",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "baseline-b",
+    "candidate-c"
+   ],
+   "tests": [
+    "golden/test_diffs.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "diff-synthetic-zip",
+   "command": "diff",
+   "spark": "synthetic",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [],
+   "vectors": [
+    "baseline-b",
+    "zip-baseline-b"
+   ],
+   "tests": [
+    "golden/test_diffs.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "diff-synthetic-truncated",
+   "command": "diff",
+   "spark": "synthetic",
+   "layout": "single file, truncated",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "baseline-b",
+    "truncated-last"
+   ],
+   "tests": [
+    "golden/test_diffs.py"
+   ],
+   "expected": "partial",
+   "code": "PARTIAL_INPUT"
+  },
+  {
+   "id": "diff-refused-two-applications",
+   "command": "diff",
+   "spark": "synthetic",
+   "layout": "two applications in one log",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "truncated-last",
+    "two-applications"
+   ],
+   "tests": [
+    "golden/test_diffs.py"
+   ],
+   "expected": "refused",
+   "code": "MULTIPLE_APPLICATIONS"
+  },
+  {
+   "id": "diff-3.5.10-single-zstd",
+   "command": "diff",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/zstd"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-3.5.10-single-lz4",
+   "command": "diff",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "LZ4",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/lz4"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-3.5.10-single-snappy",
+   "command": "diff",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "Snappy",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/snappy"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-3.5.10-single-lzf",
+   "command": "diff",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "LZF",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/lzf"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-4.1.4-single-zstd",
+   "command": "diff",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-4.1.4-single-lz4",
+   "command": "diff",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "LZ4",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/lz4"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-4.1.4-single-snappy",
+   "command": "diff",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Snappy",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/snappy"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-4.1.4-single-lzf",
+   "command": "diff",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "LZF",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/lzf"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-4.1.4-single-zstd-l21",
+   "command": "diff",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Zstandard level 21",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-l21"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "fixtures/capture/capture.sh 4.1.4 zstd-l21",
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-4.1.4-rolling-plain",
+   "command": "diff",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-3.5.10-rolling-zstd",
+   "command": "diff",
+   "spark": "3.5.10",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-4.1.4-rolling-zstd",
+   "command": "diff",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-4.1.4-compacted-zstd",
+   "command": "diff",
+   "spark": "4.1.4",
+   "layout": "rolling, compacted",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling-compacted"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "partial",
+   "code": "PARTIAL_INPUT",
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-synthetic-gapped",
+   "command": "diff",
+   "spark": "synthetic",
+   "layout": "rolling, gapped",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "rolling-gap"
+   ],
+   "tests": [],
+   "expected": "partial",
+   "code": "PARTIAL_INPUT",
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-3.5.10-abrupt-zstd",
+   "command": "diff",
+   "spark": "3.5.10",
+   "layout": "single file, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/abrupt-zstd"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "partial",
+   "code": "PARTIAL_INPUT",
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-4.1.4-abrupt-zstd",
+   "command": "diff",
+   "spark": "4.1.4",
+   "layout": "single file, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/abrupt-zstd"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "partial",
+   "code": "PARTIAL_INPUT",
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-synthetic-gzip",
+   "command": "diff",
+   "spark": "synthetic",
+   "layout": "single file",
+   "codec": "gzip",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [],
+   "vectors": [
+    "gzip-b"
+   ],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-sample-databricks-rollover",
+   "command": "diff",
+   "spark": "sample",
+   "layout": "rollover",
+   "codec": "plain and gzip",
+   "vendor": "Databricks Classic",
+   "archive": "none",
+   "fixtures": [
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover.zip/databricks_example_1/eventlog-2022-01-14--17-00.gz",
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover.zip/databricks_example_1/eventlog-2022-01-14--18-00.gz",
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks-rollover.zip/databricks_example_1/eventlog"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "python3 -I fixtures/fetch.py fetch sync-computing-logs",
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "diff-sample-emr",
+   "command": "diff",
+   "spark": "sample",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "EMR",
+   "archive": "zip",
+   "fixtures": [
+    "fetched:sync-computing-logs/extracted/tests/logs/emr.zip/application_1640227485896_0002",
+    "fetched:sync-computing-logs/extracted/tests/logs/emr_missing_sql_events.zip/emr_missing_sql_events"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "python3 -I fixtures/fetch.py fetch sync-computing-logs",
+   "note": "No suite runs diff on this input kind yet; slice 003's goldens use synthetic pairs and the FX1 plain pair."
+  },
+  {
+   "id": "api-3.5.10-single-plain",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-4.1.4-single-plain",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-3.5.10-single-zstd",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/zstd"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-3.5.10-single-lz4",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "LZ4",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/lz4"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-3.5.10-single-snappy",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "Snappy",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/snappy"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-3.5.10-single-lzf",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "LZF",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/lzf"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-4.1.4-single-zstd",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-4.1.4-single-lz4",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "LZ4",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/lz4"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-4.1.4-single-snappy",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Snappy",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/snappy"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-4.1.4-single-lzf",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "LZF",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/lzf"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-4.1.4-single-zstd-l21",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Zstandard level 21",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-l21"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "fixtures/capture/capture.sh 4.1.4 zstd-l21",
+   "note": "No registered suite runs api on this local input; slice 004 T024 checks it outside tests/run.py."
+  },
+  {
+   "id": "api-3.5.10-rolling-plain",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "rolling",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/plain-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "fixtures/capture/capture.sh 3.5.10 plain-rolling",
+   "note": "No registered suite runs api on this local input; slice 004 T024 checks it outside tests/run.py."
+  },
+  {
+   "id": "api-4.1.4-rolling-plain",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-3.5.10-rolling-zstd",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-4.1.4-rolling-zstd",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-4.1.4-compacted-zstd",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "rolling, compacted",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling-compacted"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null
+  },
+  {
+   "id": "api-4.1.4-gapped-zstd",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "rolling, gapped",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_sets.py"
+   ],
+   "expected": "refused",
+   "code": "HISTORY_SERVER_CANNOT_LOAD",
+   "derived": "with index 2 removed, built by tests/api/make_set_cases.py"
+  },
+  {
+   "id": "api-3.5.10-abrupt-plain",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "single file, truncated",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/abrupt-plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "note": "Answered as the History Server answers an incomplete application."
+  },
+  {
+   "id": "api-3.5.10-abrupt-zstd",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "single file, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/abrupt-zstd"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "note": "Answered as the History Server answers an incomplete application."
+  },
+  {
+   "id": "api-3.5.10-abrupt-zstd-rolling",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "rolling, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/abrupt-zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "note": "Answered as the History Server answers an incomplete application."
+  },
+  {
+   "id": "api-4.1.4-abrupt-plain",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "single file, truncated",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/abrupt-plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "note": "Answered as the History Server answers an incomplete application."
+  },
+  {
+   "id": "api-4.1.4-abrupt-zstd",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "single file, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/abrupt-zstd"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "note": "Answered as the History Server answers an incomplete application."
+  },
+  {
+   "id": "api-4.1.4-abrupt-zstd-rolling",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "rolling, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/abrupt-zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "note": "Answered as the History Server answers an incomplete application."
+  },
+  {
+   "id": "api-4.1.4-single-gzip",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "gzip",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_sets.py"
+   ],
+   "expected": "refused",
+   "code": "HISTORY_SERVER_CANNOT_LOAD",
+   "derived": "as a gzip copy built by tests/api/make_set_cases.py"
+  },
+  {
+   "id": "api-3.5.10-single-plain-zip",
+   "command": "api",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [
+    "fx1:3.5.10/plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_zip_input.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "derived": "in a Stored or Deflate ZIP"
+  },
+  {
+   "id": "api-4.1.4-single-plain-zip",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [
+    "fx1:4.1.4/plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_zip_input.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "derived": "in a Stored or Deflate ZIP"
+  },
+  {
+   "id": "api-4.1.4-rolling-zstd-zip",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_goldens.py"
+   ],
+   "expected": "supported",
+   "code": null,
+   "derived": "as a History Server-style /logs ZIP"
+  },
+  {
+   "id": "api-4.1.4-databricks-rollover",
+   "command": "api",
+   "spark": "4.1.4",
+   "layout": "rollover",
+   "codec": "plain and gzip",
+   "vendor": "Databricks Classic",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain"
+   ],
+   "vectors": [],
+   "tests": [
+    "api/test_sets.py"
+   ],
+   "expected": "refused",
+   "code": "HISTORY_SERVER_CANNOT_LOAD",
+   "derived": "as a Databricks-style rollover set built by tests/api/make_set_cases.py"
+  },
+  {
+   "id": "api-sample-databricks-single-zip",
+   "command": "api",
+   "spark": "sample",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Databricks Classic",
+   "archive": "zip",
+   "fixtures": [
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks.zip/eventlog-2"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "python3 -I fixtures/fetch.py fetch sync-computing-logs",
+   "note": "No registered suite runs api on this local input; slice 004 T024 checks it outside tests/run.py."
+  },
+  {
+   "id": "api-sample-emr-single-zip",
+   "command": "api",
+   "spark": "sample",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "EMR",
+   "archive": "zip",
+   "fixtures": [
+    "fetched:sync-computing-logs/extracted/tests/logs/emr.zip/application_1640227485896_0002",
+    "fetched:sync-computing-logs/extracted/tests/logs/emr_missing_sql_events.zip/emr_missing_sql_events"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "python3 -I fixtures/fetch.py fetch sync-computing-logs",
+   "note": "No registered suite runs api on this local input; slice 004 T024 checks it outside tests/run.py."
+  },
+  {
+   "id": "serve-3.5.10-single-plain",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/plain"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-single-plain",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-3.5.10-single-zstd",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/zstd"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-3.5.10-single-lz4",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "LZ4",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/lz4"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-3.5.10-single-snappy",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "Snappy",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/snappy"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-3.5.10-single-lzf",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "LZF",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/lzf"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-single-zstd",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-single-lz4",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "LZ4",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/lz4"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-single-snappy",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Snappy",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/snappy"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-single-lzf",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "LZF",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/lzf"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-single-zstd-l21",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "Zstandard level 21",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-l21"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "fixtures/capture/capture.sh 4.1.4 zstd-l21",
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-3.5.10-rolling-plain",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "rolling",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/plain-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "fixtures/capture/capture.sh 3.5.10 plain-rolling",
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-rolling-plain",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-3.5.10-rolling-zstd",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-rolling-zstd",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-compacted-zstd",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "rolling, compacted",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling-compacted"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-gapped-zstd",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "rolling, gapped",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "refused",
+   "code": "HISTORY_SERVER_CANNOT_LOAD",
+   "derived": "with index 2 removed, built by tests/api/make_set_cases.py",
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-3.5.10-abrupt-plain",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "single file, truncated",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/abrupt-plain"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-3.5.10-abrupt-zstd",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "single file, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/abrupt-zstd"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-3.5.10-abrupt-zstd-rolling",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "rolling, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:3.5.10/abrupt-zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-abrupt-plain",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "single file, truncated",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/abrupt-plain"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-abrupt-zstd",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "single file, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/abrupt-zstd"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-abrupt-zstd-rolling",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "rolling, truncated",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/abrupt-zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-single-gzip",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "gzip",
+   "vendor": "Spark",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "refused",
+   "code": "HISTORY_SERVER_CANNOT_LOAD",
+   "derived": "as a gzip copy built by tests/api/make_set_cases.py",
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-3.5.10-single-plain-zip",
+   "command": "serve",
+   "spark": "3.5.10",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [
+    "fx1:3.5.10/plain"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "derived": "in a Stored or Deflate ZIP",
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-single-plain-zip",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [
+    "fx1:4.1.4/plain"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "derived": "in a Stored or Deflate ZIP",
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-rolling-zstd-zip",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "rolling",
+   "codec": "Zstandard",
+   "vendor": "Spark",
+   "archive": "zip",
+   "fixtures": [
+    "fx1:4.1.4/zstd-rolling"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "derived": "as a History Server-style /logs ZIP",
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-4.1.4-databricks-rollover",
+   "command": "serve",
+   "spark": "4.1.4",
+   "layout": "rollover",
+   "codec": "plain and gzip",
+   "vendor": "Databricks Classic",
+   "archive": "none",
+   "fixtures": [
+    "fx1:4.1.4/plain"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "refused",
+   "code": "HISTORY_SERVER_CANNOT_LOAD",
+   "derived": "as a Databricks-style rollover set built by tests/api/make_set_cases.py",
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-sample-databricks-single-zip",
+   "command": "serve",
+   "spark": "sample",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "Databricks Classic",
+   "archive": "zip",
+   "fixtures": [
+    "fetched:sync-computing-logs/extracted/tests/logs/databricks.zip/eventlog-2"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "python3 -I fixtures/fetch.py fetch sync-computing-logs",
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  },
+  {
+   "id": "serve-sample-emr-single-zip",
+   "command": "serve",
+   "spark": "sample",
+   "layout": "single file",
+   "codec": "plain",
+   "vendor": "EMR",
+   "archive": "zip",
+   "fixtures": [
+    "fetched:sync-computing-logs/extracted/tests/logs/emr.zip/application_1640227485896_0002",
+    "fetched:sync-computing-logs/extracted/tests/logs/emr_missing_sql_events.zip/emr_missing_sql_events"
+   ],
+   "vectors": [],
+   "tests": [],
+   "expected": "supported",
+   "code": null,
+   "reproduce": "python3 -I fixtures/fetch.py fetch sync-computing-logs",
+   "note": "001c's serve suites are not on a branch this slice can read; tests are named once they exist."
+  }
+ ],
+ "out_of_scope": [
+  {
+   "kind": "Spark versions other than 3.5.10 and 4.1.4 (analyse reports them with UNTESTED_VERSION).",
+   "basis": "Slice 004 spec, Permitted exclusions; slice 002 spec, Permitted exclusions; constitution VIII."
+  },
+  {
+   "kind": "Databricks runtimes and EMR releases other than the tested samples.",
+   "basis": "Slice 004 spec, Permitted exclusions; slice 002 spec, Permitted exclusions."
+  },
+  {
+   "kind": "Photon-specific claims, Databricks serverless and SQL warehouse query profiles.",
+   "basis": "Brief section 16; slice 002 spec, Permitted exclusions."
+  },
+  {
+   "kind": "The Fabric and Synapse diagnostic-emitter envelope, EMR on EKS vendor rotation, EMR Serverless and Glue layouts.",
+   "basis": "Slice 002 spec, Permitted exclusions (U2, docs/research/log-availability.md)."
+  },
+  {
+   "kind": "Archive formats other than ZIP (tar, tgz, 7z, rar), and any archive or compressed stream nested inside another (NESTED_ARCHIVE).",
+   "basis": "Brief section 5; slice 002 spec, Permitted exclusions."
+  },
+  {
+   "kind": "A directory of several applications, a directory holding one single-file log, and nested application directories (UNSUPPORTED_LAYOUT).",
+   "basis": "Brief sections 5 and 10; slice 002 spec, Permitted exclusions."
+  },
+  {
+   "kind": "api and serve answers for inputs the pinned History Server cannot list, such as gzip content and Databricks rollover sets (HISTORY_SERVER_CANNOT_LOAD).",
+   "basis": "Slice 002 spec, Permitted exclusions; the api contract."
+  },
+  {
+   "kind": "A codec whose framing gate fails (UNSUPPORTED_CODEC); LZ4, Snappy and LZF passed theirs.",
+   "basis": "Slice 002 spec, Permitted exclusions; docs/decisions/0010-codecs.md."
+  },
+  {
+   "kind": "Tailing a growing log.",
+   "basis": "Brief section 10; slice 002 spec, Permitted exclusions."
+  },
+  {
+   "kind": "The check and tui commands.",
+   "basis": "Brief section 18: slices 005 and 006."
+  }
+ ]
+}

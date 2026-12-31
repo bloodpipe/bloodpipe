@@ -36,8 +36,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import host as hostrec  # noqa: E402
-OUT = os.path.join(HERE, ".out")
+import idle  # noqa: E402
+import native  # noqa: E402
+OUT = os.environ.get("BLOODPIPE_BENCH_OUT") or os.path.join(HERE, ".out")
 GEN = os.path.join(OUT, "gen")
+LOCK = os.path.join(HERE, "shs-native", "lock.json")
+NATIVE_OUT = os.path.join(HERE, ".out", "shs-native")
 DOCKER = os.environ.get("DOCKER") or shutil.which("docker") or "docker"
 
 # FX1's pinned image (fixtures/README.md), the same one eval/run.py uses.
@@ -230,6 +234,8 @@ def queries(exp):
 
 def pinned_path():
     """The pinned record for this platform (HST-06); Linux runners have none (E1)."""
+    if os.environ.get("BLOODPIPE_HOST_PIN"):
+        return os.environ["BLOODPIPE_HOST_PIN"]
     return os.path.join(HERE, "hosts", "macos-reference.json") if sys.platform == "darwin" else None
 
 
@@ -648,6 +654,297 @@ def summarise_shs(runs):
     return s
 
 
+# ------------------------------------------------------------------ format 2: sessions, idle gate, host match, resume
+
+TERMINAL = ("validated", "failed_validation", "failed", "incomplete")
+
+
+def atomic_json(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(obj, f, indent=1)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+class Progress:
+    """--resume PROGRESS: per cell, its run directory and completed repetitions (SCL-10, HST-05)."""
+
+    def __init__(self, path):
+        self.path = path
+        self.data = {"format": 1, "cells": {}}
+        if path and os.path.exists(path):
+            with open(path) as f:
+                self.data = json.load(f)
+
+    def cell(self, key):
+        return self.data["cells"].get(key)
+
+    def update(self, key, run_dir, rep):
+        if not self.path:
+            return
+        c = self.data["cells"].setdefault(key, {"run_dir": os.path.relpath(run_dir, OUT), "done": []})
+        if rep not in c["done"]:
+            c["done"].append(rep)
+        atomic_json(self.path, self.data)
+
+
+def gate_repetition(a, allow_pids=()):
+    """The idle record and the host check before one repetition; (idle, host_ok, differs)."""
+    rec = idle.gate(rehearsal=a.rehearsal, allow_pids=allow_pids)
+    _, _, ok, diffs = host_record()
+    return rec, ok, diffs
+
+
+def session_name(a):
+    return "rehearsal" if a.rehearsal else (a.session or "final")
+
+
+def stop_after_hook(done_now):
+    """Test hook: stop the process after N repetitions, as a kill would (bench/run_tests.py)."""
+    n = os.environ.get("BLOODPIPE_TEST_STOP_AFTER")
+    if n and done_now >= int(n):
+        sys.exit(75)
+
+
+# ------------------------------------------------------------------ History Server arm, native
+
+def native_homes(lock_path):
+    plat = native.platform_key()
+    root = os.path.join(NATIVE_OUT, plat)
+    spark = os.environ.get("BLOODPIPE_SPARK_HOME") or os.path.join(root, "spark")
+    java = os.environ.get("BLOODPIPE_JAVA_HOME")
+    if not java:
+        mac = os.path.join(root, "jdk", "Contents", "Home")
+        java = mac if os.path.isdir(mac) else os.path.join(root, "jdk")
+    if not os.environ.get("BLOODPIPE_SPARK_HOME"):
+        p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "shs-native", "fetch.py"), "verify",
+                            "--lock", lock_path], capture_output=True, text=True)
+        if p.returncode:
+            sys.exit("the native History Server does not verify against the lock: %s" % p.stderr.strip())
+    return plat, spark, java
+
+
+def case_files(man, variant):
+    """(source, relative name) for every file of a variant, for hard-link staging."""
+    o = variant_entry(man, variant)
+    files = []
+    if "directory" in o:
+        d = os.path.join(HERE, o["directory"])
+        top = os.path.basename(d.rstrip("/"))
+        for n in sorted(os.listdir(d)):
+            files.append((os.path.join(d, n), os.path.join(top, n)))
+    else:
+        for f in o["files"]:
+            src = os.path.join(HERE, f["path"])
+            files.append((src, os.path.basename(src)))
+    return files
+
+
+def stage_case(case_root, man, variant):
+    """A fresh directory on the generated case's volume holding hard links to the variant (SHC-03)."""
+    dest = os.path.join(case_root, ".stage-%s-%s-%d" % (variant, now_stamp(), os.getpid()))
+    try:
+        return native.stage_links(case_files(man, variant), dest)
+    except native.CrossVolume as e:
+        sys.exit("staging refused: %s" % e)
+
+
+def shs_native_once(a, cfg, exp, history, rep, kind):
+    """One cold start of the native History Server: listed, Q04, Q01 to Q10, warm passes, stop."""
+    qs = queries(exp)
+    base = tempfile.mkdtemp(prefix="shs-run-", dir=os.path.join(OUT, "tmp"))
+    port = native.free_port()
+    dirs, props = native.run_dirs(base, cfg["configuration"], cfg["lock"]["config"], history, port)
+    argv = native.command(cfg["lock"], cfg["platform"], cfg["spark_home"], cfg["java_home"], dirs["conf"],
+                          cfg.get("daemon_memory"))
+    env = native.env_for(cfg["java_home"], cfg["spark_home"], dirs["conf"], dirs["home"], cfg["daemon_memory"])
+    vals = native.private_values(temps={tempfile.gettempdir(), os.path.realpath(tempfile.gettempdir()),
+                                        os.environ.get("TMPDIR", ""), OUT, os.path.realpath(OUT)})
+    rec = {"rep": rep, "kind": kind, "run_config": native.scrub_obj({"properties": props, "argv": argv,
+                                                                     "environment": {k: env[k] for k in (
+                                                                         "SPARK_DAEMON_MEMORY", "SPARK_LOCAL_IP", "TZ")}},
+                                                                    vals)}
+    srv = native.Server(argv, env, os.path.join(base, "server.log"), nice=cfg["nice"])
+    url = "http://127.0.0.1:%d/api/v1" % port
+    answers = {}
+
+    def fail(state, why, reason=None):
+        rec["state"] = state
+        rec["error"] = native.scrub(why, vals)
+        if reason:
+            rec["reason"] = reason
+
+    try:
+        srv.start()
+        listed = False
+        while srv.elapsed() < cfg["timeout"]:
+            if not srv.alive():
+                break
+            r = native.json_get(url + "/applications", timeout=10)
+            if r["status"] == 200:
+                try:
+                    if any(x.get("id") == exp["app_id"] for x in json.loads(r["body"])):
+                        listed = True
+                        break
+                except ValueError:
+                    pass
+            time.sleep(0.05)
+        rec["listed_s"] = round(srv.elapsed(), 3)
+        if not listed:
+            fail("failed", "server exited before listing the application" if not srv.alive()
+                 else "not listed within %d s" % cfg["timeout"])
+            return rec, None
+        rec["listeners"] = native.listeners(srv.pgid) or []
+        bad = [l for l in rec["listeners"] if not native.loopback(l[0])]
+        if bad or not rec["listeners"]:
+            fail("failed", "listener not on loopback: %s" % bad if bad else "no listener found",
+                 "non_loopback_listener")
+            return rec, None
+        paths = dict((q[0], q[2]) for q in qs)
+        rec["first_pass_ms"] = {}
+        for qid in [FIRST] + [q for q, _, _ in qs if q != FIRST]:
+            r = native.json_get(url + paths[qid])
+            answers[qid] = {"path": paths[qid], "status": r["status"], "error": r.get("error"),
+                            "body": base64.b64encode(r["body"]).decode(), "bytes": r.get("bytes")}
+            rec["first_pass_ms"][qid] = round(r["ms"], 1)
+            if qid == FIRST:
+                rec["first_answer_s"] = round(srv.elapsed(), 3)
+        rec["all_answers_s"] = round(srv.elapsed(), 3)
+        bad_status = [q for q, x in answers.items() if x["status"] != 200]
+        if bad_status:
+            fail("failed", "HTTP %s on %s" % (answers[bad_status[0]]["status"], ", ".join(sorted(bad_status))))
+            return rec, None
+        errs = validate_answers(exp, answers, qs)
+        canon = {qid: canonical(base64.b64decode(x["body"])) for qid, x in answers.items()}
+        warm = {qid: [] for qid, _, _ in qs}
+        for _ in range(cfg["warm_passes"]):
+            for qid, _, path in qs:
+                r = native.json_get(url + path)
+                warm[qid].append(round(r["ms"], 1))
+                if r["status"] != 200 or canonical(r["body"]) != canon.get(qid):
+                    errs.append("%s: warm answer differs from the first answer" % qid)
+        rec["warm_ms"] = warm
+        rec["answers"] = {qid: {"path": answers[qid]["path"], "status": answers[qid]["status"],
+                                "bytes": answers[qid]["bytes"], "canonical_sha256": digest(canon[qid])}
+                          for qid, _, _ in qs}
+        rec["validation_errors"] = errs[:20]
+        rec["state"] = "failed_validation" if errs else "validated"
+        return rec, (None if errs else canon)
+    except Exception as e:  # recorded, never hidden
+        fail("failed", repr(e)[:2000])
+        return rec, None
+    finally:
+        killed = srv.stop() if hasattr(srv, "proc") else False
+        rec["stopped"] = "killed" if killed else "sigterm"
+        log = srv.log_text()
+        t = parse_time(log)
+        rec["memory"] = {"jvm_peak_rss_bytes": t.get("peak_rss_bytes"),
+                         "tree_peak_rss_bytes": max(srv.samples, default=None), "tree_samples": len(srv.samples)}
+        if rec.get("state") != "validated":
+            rec["log_tail"] = native.scrub(native.tail(strip_time(log)), vals)
+        shutil.rmtree(base, ignore_errors=True)
+
+
+def run_shs_native(a, configuration):
+    root, man, exp = load_case(a.case)
+    os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
+    lock = native.load_lock(a.lock)
+    plat, spark, java = native_homes(a.lock)
+    daemon = a.daemon_memory or (lock.get("config", {}).get("environment", {}).get("SPARK_DAEMON_MEMORY") or "2g")
+    cfg = {"configuration": configuration, "lock": lock, "platform": plat, "spark_home": spark, "java_home": java,
+           "daemon_memory": daemon, "nice": a.nice, "timeout": a.timeout, "warm_passes": a.warm_passes}
+    key = "shs-native/%s/%s/%s" % (a.case, a.variant, configuration)
+    prog = Progress(a.resume)
+    prev = prog.cell(key)
+    reps = 1 + a.reps
+    if prev:
+        run_dir = os.path.join(OUT, prev["run_dir"])
+        results = json.load(open(os.path.join(run_dir, "results.json")))
+        done = set(prev["done"])
+    else:
+        run_dir = make_run_dir("shs-native", a.case, a.variant + "-" + configuration)
+        rec, name, ok, _ = host_record()
+        results = {"format": 2, "arm": "shs-native", "case": a.case, "variant": a.variant,
+                   "configuration": configuration, "session": session_name(a), "host": rec, "host_record": name,
+                   "host_match": ok, "native_lock": {"sha256": native.lock_digest(a.lock), "configuration": configuration},
+                   "config": {k: cfg[k] for k in ("daemon_memory", "nice", "timeout", "warm_passes", "platform")},
+                   "log": log_summary(man, a.variant), "queries": queries(exp), "repetitions": []}
+        done = set()
+    if len(done) >= reps:
+        print("%s: complete, nothing to resume" % key, flush=True)
+        return results
+    print("native History Server, %s/%s (%s): %d run(s), heap %s, %s session" % (
+        a.case, a.variant, configuration, reps - len(done), daemon, session_name(a)), flush=True)
+    history = stage_case(root, man, a.variant)
+    ran = 0
+    try:
+        for i in range(reps):
+            if i in done:
+                continue
+            kind = "first" if i == 0 else "warm"
+            idle_rec, host_ok, diffs = gate_repetition(a)
+            if not host_ok:
+                results["host_match"] = False
+            if not idle_rec["accepted"]:
+                rec = {"rep": i, "kind": kind, "state": "incomplete"}
+            elif not host_ok:
+                rec = {"rep": i, "kind": kind, "state": "failed", "reason": "host_mismatch", "host_differs": diffs}
+            else:
+                rec, canon = shs_native_once(a, cfg, exp, history, i, kind)
+                if rec["state"] == "validated" and load_reference_exact(a.case, a.variant) is None:
+                    save_reference(a.case, a.variant, exp, canon)
+            rec["idle"] = idle_rec
+            results["repetitions"].append(rec)
+            results["repetitions"].sort(key=lambda r: r["rep"])
+            results["summary"] = summarise_native(results["repetitions"])
+            write_results(run_dir, results, quiet=True)
+            prog.update(key, run_dir, i)
+            ran += 1
+            m = rec.get("memory") or {}
+            print("  run %d (%s): listed %s s, first answer %s s, all %s s, JVM peak %s, tree peak %s, %s" % (
+                i, kind, rec.get("listed_s"), rec.get("first_answer_s"), rec.get("all_answers_s"),
+                mib(m.get("jvm_peak_rss_bytes")), mib(m.get("tree_peak_rss_bytes")),
+                rec["state"] + ("" if rec["state"] == "validated" else ": %s" % (
+                    rec.get("reason") or rec.get("error") or rec.get("validation_errors")))), flush=True)
+            if rec["state"] != "validated" and (i == 0 or rec.get("reason") == "non_loopback_listener"):
+                break
+            stop_after_hook(ran)
+    finally:
+        shutil.rmtree(history, ignore_errors=True)
+    write_results(run_dir, results)
+    return results
+
+
+def load_reference_exact(case, variant):
+    p = os.path.join(OUT, "answers", "%s-%s.json" % (case, variant))
+    return json.load(open(p)) if os.path.exists(p) else None
+
+
+def summarise_native(reps):
+    ok = [r for r in reps if r.get("state") == "validated"]
+    s = {state: sum(1 for r in reps if r.get("state") == state) for state in TERMINAL}
+    for label, rs in (("first", [r for r in ok if r["kind"] == "first"]), ("warm", [r for r in ok if r["kind"] == "warm"])):
+        s[label] = {k: summarise([r.get(k) for r in rs]) for k in ("listed_s", "first_answer_s", "all_answers_s")}
+        s[label]["jvm_peak_rss_bytes"] = summarise([(r.get("memory") or {}).get("jvm_peak_rss_bytes") for r in rs])
+        s[label]["tree_peak_rss_bytes"] = summarise([(r.get("memory") or {}).get("tree_peak_rss_bytes") for r in rs])
+    return s
+
+
+def run_shs_native_cells(a):
+    """The memory configuration, then the disk configuration after an in-memory failure (SHC-06)."""
+    if a.config:
+        r = run_shs_native(a, a.config)
+        return [r]
+    r = run_shs_native(a, "memory")
+    out = [r]
+    first = next((x for x in r["repetitions"] if x["rep"] == 0), {})
+    if first.get("state") == "failed" and first.get("reason") not in ("host_mismatch", "non_loopback_listener"):
+        print("  the in-memory store failed on the first run; measuring the disk store", flush=True)
+        out.append(run_shs_native(a, "disk"))
+    return out
+
+
 # ------------------------------------------------------------------ CLI arms (Bloodpipe and the prototype)
 
 def time_cmd():
@@ -894,10 +1191,10 @@ def make_run_dir(arm, case, variant):
     return d
 
 
-def write_results(run_dir, results):
-    with open(os.path.join(run_dir, "results.json"), "w") as f:
-        json.dump(results, f, indent=1)
-    print("results: %s" % os.path.relpath(os.path.join(run_dir, "results.json"), REPO), flush=True)
+def write_results(run_dir, results, quiet=False):
+    atomic_json(os.path.join(run_dir, "results.json"), results)
+    if not quiet:
+        print("results: %s" % os.path.relpath(os.path.join(run_dir, "results.json"), OUT), flush=True)
 
 
 # ------------------------------------------------------------------ main
@@ -924,6 +1221,15 @@ def main():
         p.add_argument("--store", default="memory", choices=["memory", "disk"],
                        help="memory: the default in-memory KV store; disk: spark.history.store.path")
         p.add_argument("--warm-passes", type=int, default=10, help="query-set passes per container after the first")
+        p.add_argument("--native", action="store_true",
+                       help="the native History Server from bench/shs-native/lock.json (slice 004; the published arm)")
+        p.add_argument("--config", choices=["memory", "disk"], default=None,
+                       help="native: one configuration only (default: memory, then disk after an in-memory failure)")
+        p.add_argument("--lock", default=LOCK)
+        p.add_argument("--daemon-memory", default=None, help="native: SPARK_DAEMON_MEMORY (default: the lock's)")
+        p.add_argument("--rehearsal", action="store_true", help="record the idle gate without refusing; never published")
+        p.add_argument("--session", default=None, help="the final session's ID")
+        p.add_argument("--resume", metavar="PROGRESS", default=None, help="skip repetitions the progress file records")
     p = sub.add_parser("bloodpipe")
     common(p)
     p.add_argument("--bin", default=os.path.join(REPO, "bloodpipe"))
@@ -933,7 +1239,8 @@ def main():
     a = ap.parse_args()
 
     def stop(*_):
-        docker("rm", "-f", SHS_NAME)
+        if not getattr(a, "native", False) and a.cmd in ("shs", "validate"):
+            docker("rm", "-f", SHS_NAME)
         sys.exit(130)
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
@@ -961,6 +1268,12 @@ def main():
                        "cold_first_answer_ms": run.get("cold_first_answer_ms")}, f, indent=1)
         print("%s/%s: %s" % (a.case, a.variant, "History Server counts equal the generator's" if ok else "FAILED"))
         sys.exit(0 if ok else 1)
+    elif a.cmd == "shs" and a.native:
+        if a.nice == 10 and "--nice" not in sys.argv:
+            a.nice = 0   # contracts/native-shs.md: niceness 0, as for the Bloodpipe arms.
+        rs = run_shs_native_cells(a)
+        last = rs[-1]
+        sys.exit(0 if last["summary"]["validated"] == len(last["repetitions"]) and last["repetitions"] else 1)
     elif a.cmd == "shs":
         r = run_shs(a)
         sys.exit(0 if r["summary"]["invalid_runs"] == 0 and r["summary"]["valid_runs"] else 1)

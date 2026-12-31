@@ -59,6 +59,11 @@ HARNESS_SUITES = [
     ("bench/host_tests.py", "python"),
     ("bench/idle_tests.py", "python"),
     ("bench/shs-native/fetch_tests.py", "python"),
+    ("bench/run_tests.py", "python"),
+    ("bench/gen/generate_tests.py", "python"),
+    ("tools/compat/matrix_tests.py", "python"),
+    ("eval/agent/setup_t22_tests.py", "python"),
+    ("eval/agent/score_t22_tests.py", "python"),
 ]
 SUITES = SUITES + HARNESS_SUITES
 

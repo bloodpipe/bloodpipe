@@ -3,7 +3,7 @@
 
 Usage:
     generate.py list
-    generate.py CASE [CASE...] [--variants plain,zstd,rolling] [--out DIR] [--no-verify]
+    generate.py CASE [CASE...] [--variants plain,zstd,rolling] [--one-variant] [--out DIR] [--no-verify]
 
 Every event is built from a real Spark 4.1.4 capture made in FX1's pinned
 container (brief section 15), so every event type and field set is Spark's
@@ -13,9 +13,15 @@ metric values, all from a fixed seed. See bench/README.md for the model.
 Outputs go to bench/.out/gen/<case>/ (gitignored):
     plain/<app-id>                         one uncompressed file
     zstd/<app-id>.zstd                     one Zstandard file, one frame per Spark flush
+    zstd21/<app-id>.zstd                   the same at Zstandard level 21 (n100k only)
     rolling/eventlog_v2_<app-id>/          Spark 4.1's default layout: Zstandard segments
     expected.json                          what the History Server must report
     manifest.json                          counts, sizes and SHA-256 for every output
+
+Before writing, the generator refuses to start unless free space exceeds the
+estimated size of the variants it writes plus 10%. With --one-variant it
+writes exactly one variant, leaves the case's other files alone, and keeps
+the manifest entries of variants written earlier for the same stream.
 
 Standard library only (Python 3.14 or later, for compression.zstd).
 """
@@ -74,14 +80,47 @@ RATES = {
     "long_tail": 0.002,               # tasks eight times the stage median
 }
 
+# New cases go at the end: a case's app ID comes from its position.
+# "extra" successful tasks are appended to the hot stage after the planned
+# budget; "seed_case" names the case whose seed the stream shares, so
+# hot10m-over is hot10m's plan plus one task.
 CASES = {
     "smoke": {"tasks": 2_000, "hot": False, "note": "harness self-test only"},
-    "n100k": {"tasks": 100_000, "hot": False, "note": "brief section 14 row 2"},
+    "n100k": {"tasks": 100_000, "hot": False, "note": "brief section 14 row 2",
+              "variants": ("plain", "zstd", "rolling", "zstd21")},
     "n1m": {"tasks": 1_000_000, "hot": False, "note": "brief section 14 row 3"},
     "n5m": {"tasks": 5_000_000, "hot": False, "note": "brief section 14 row 4 (stress)"},
     "hot1m": {"tasks": 1_000_000, "hot": True, "note": "single hot stage"},
+    "n10m": {"tasks": 10_000_000, "hot": False, "note": "section 13's task-attempt ceiling, 1,000 stages"},
+    "hot10m": {"tasks": 10_000_000, "hot": True, "note": "section 13's task-attempt ceiling, one stage"},
+    "hot10m-over": {"tasks": 10_000_001, "hot": True, "extra": 1, "seed_case": "hot10m",
+                    "variants": ("plain",), "note": "hot10m plus one task: must end RESOURCE_LIMIT"},
 }
 CASE_NUMBERS = {name: i for i, name in enumerate(CASES)}
+VARIANTS = ("plain", "zstd", "rolling", "zstd21")   # manifest output order
+OPT_IN_VARIANTS = ("zstd21",)                       # written only when asked for
+ZSTD_LEVELS = {"zstd": 1, "rolling": 1, "zstd21": 21}
+DECODED_CEILING = 64 * 2**30                        # section 13: 64 GiB decoded per application
+SPACE_MARGIN = 1.1                                  # SCL-02: the variant's size plus 10%
+SPACE_REFERENCE = os.path.join(BENCH, "results", "manifests", "n1m.json")
+
+
+def allowed_variants(case):
+    return list(CASES[case].get("variants", ("plain", "zstd", "rolling")))
+
+
+def default_variants(case):
+    return [v for v in allowed_variants(case) if v not in OPT_IN_VARIANTS]
+
+
+def stage_budgets(n, hot):
+    """Terminal attempts per executed stage: one hot stage, or 100 stages per million split evenly."""
+    if hot:
+        return [n]
+    stages = max(2, round(n * STAGES_PER_MILLION / 1_000_000))
+    stages += stages % 2
+    base, extra = divmod(n, stages)
+    return [base + (1 if i < extra else 0) for i in range(stages)]
 
 OK, RETRY, SPEC, ABORT, FETCHFAIL = 0, 1, 2, 3, 4
 COST = {OK: 1, RETRY: 2, SPEC: 2, ABORT: 4, FETCHFAIL: 1}
@@ -266,6 +305,10 @@ class Sinks:
             p = os.path.join(root, "zstd", app_id + ".zstd")
             os.makedirs(os.path.dirname(p))
             self.zs = self._zopen(p)
+        if "zstd21" in variants:
+            p = os.path.join(root, "zstd21", app_id + ".zstd")
+            os.makedirs(os.path.dirname(p))
+            self.z21 = self._zopen(p, ZSTD_LEVELS["zstd21"])
         if "rolling" in variants:
             self.rdir = os.path.join(root, "rolling", "eventlog_v2_" + app_id)
             os.makedirs(self.rdir)
@@ -273,9 +316,9 @@ class Sinks:
             self._roll()
 
     @staticmethod
-    def _zopen(path):
+    def _zopen(path, level=1):
         return {"path": path, "f": open(path, "wb", buffering=1 << 20), "sha": hashlib.sha256(), "bytes": 0,
-                "c": zstd.ZstdCompressor(level=1), "frames": 0, "open_frame": False,
+                "c": zstd.ZstdCompressor(level=level), "frames": 0, "open_frame": False,
                 "dec_sha": hashlib.sha256(), "dec_bytes": 0, "lines": 0}
 
     @staticmethod
@@ -324,11 +367,15 @@ class Sinks:
                 self.plain["bytes"] += len(chunk)
             if "zstd" in self.variants:
                 self._zfeed(self.zs, chunk, n)
+            if "zstd21" in self.variants:
+                self._zfeed(self.z21, chunk, n)
             if "rolling" in self.variants:
                 self._zfeed(self.seg, chunk, n)
         if frame_end:
             if "zstd" in self.variants:
                 self._zframe(self.zs)
+            if "zstd21" in self.variants:
+                self._zframe(self.z21)
             if "rolling" in self.variants:
                 self._zframe(self.seg)
 
@@ -369,19 +416,26 @@ class Sinks:
                 f.write(b"crc\x00\x00\x00\x02\x00")
             files.append({"variant": "rolling", "layout": "rolling-directory", "directory": self.rdir,
                           "segments": len(self.segs), "roll_max_bytes": self.roll_max, "files": self.segs})
+        if "zstd21" in self.variants:
+            files.append({"variant": "zstd21", "layout": "single-file", "zstd_level": ZSTD_LEVELS["zstd21"],
+                          "files": [self._zclose(self.z21)]})
         return files
 
 
 # ---------------------------------------------------------------- generator
 
 class Gen:
-    def __init__(self, case, tpl, sinks, rng):
+    def __init__(self, case, tpl, sinks, rng, tasks=None):
         self.case, self.tpl, self.sinks, self.r = case, tpl, sinks, rng
         cfg = CASES[case]
-        self.n, self.hot = cfg["tasks"], cfg["hot"]
+        self.n, self.hot = cfg["tasks"] if tasks is None else tasks, cfg["hot"]
+        self.extra = cfg.get("extra", 0)
+        if self.extra and not self.hot:
+            raise ValueError("extra tasks are defined for the hot shape only")
         self.app_id = "app-20261223061320-%04d" % CASE_NUMBERS[case]
         self.now = APP_START_MS
         self.next_tid = 0
+        self.task_starts = self.task_ends = 0
         self.seq = 0
         self.execs = [(str(i), "bench-worker-%02d" % (i // 2)) for i in range(EXECUTORS)]
         self.expected = {"app_id": self.app_id, "spark_version": SPARK_VERSION, "executors": EXECUTORS + 1,
@@ -638,8 +692,10 @@ class Gen:
                     rec["tid"] = self.next_tid
                     self.next_tid += 1
                     self.sinks.write(start_shape.render(rec), False)
+                    self.task_starts += 1
                 else:
                     self.sinks.write(rec["shape"].render(rec), False)
+                    self.task_ends += 1
                     if et > last_end[0]:
                         last_end[0] = et
 
@@ -879,15 +935,8 @@ class Gen:
             b["Timestamp"] = self.tick(2)
             self.emit(b)
 
-        if self.hot:
-            units = 1
-            budgets = [self.n]
-        else:
-            stages = max(2, round(self.n * STAGES_PER_MILLION / 1_000_000))
-            stages += stages % 2
-            units = stages // 2
-            base, extra = divmod(self.n, stages)
-            budgets = [base + (1 if i < extra else 0) for i in range(stages)]
+        budgets = stage_budgets(self.n - self.extra, self.hot)
+        units = 1 if self.hot else len(budgets) // 2
         retried_ordinals = set()
         if not self.hot:
             retried_ordinals = {o for o in range(2 * units) if o % RATES["stage_retry_every"] == 25}
@@ -912,6 +961,8 @@ class Gen:
             self.emit(e)
         if self.hot:
             kinds = {0: self.plan(budgets[0], False, False)}
+            # hot10m-over: extra successful tasks after the planned ones, same stage.
+            kinds[0].extend([OK] * self.extra)
             flags = {0: {"retried": False, "abort": False, "spill": False}}
             self.job(u, 0, [0], kinds, flags)
         else:
@@ -984,15 +1035,92 @@ def rel(p):
     return os.path.relpath(p, BENCH)
 
 
-def generate(case, out_root, variants, verify):
+def n1m_bytes_per_attempt():
+    """Bytes per terminal attempt of each variant, from the committed n1m manifest (research R44)."""
+    try:
+        m = json.load(open(SPACE_REFERENCE))
+    except OSError:
+        sys.exit("free-space guard: %s is missing" % os.path.relpath(SPACE_REFERENCE, REPO))
+    n = m["intended_terminal_attempts"]
+    per = {o["variant"]: sum(f["bytes"] for f in o["files"]) / n for o in m["outputs"]}
+    # n1m has no level-21 variant; level 1's size bounds it from above.
+    per["zstd21"] = per["zstd"]
+    return per
+
+
+def space_needed(case, variants, tasks=None):
+    """Bytes the variants are estimated to take, plus 10% (SCL-02)."""
+    n = CASES[case]["tasks"] if tasks is None else tasks
+    per = n1m_bytes_per_attempt()
+    return int(sum(per[v] * n for v in variants) * SPACE_MARGIN)
+
+
+def free_space(path):
+    """Free bytes on the file system that will hold `path`."""
+    p = os.path.abspath(path)
+    while not os.path.exists(p):
+        p = os.path.dirname(p)
+    return shutil.disk_usage(p).free
+
+
+def tree_bytes(path):
+    if os.path.isfile(path):
+        return os.path.getsize(path)
+    total = 0
+    for d, _, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(d, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def check_variants(case, variants, one_variant):
+    if not variants:
+        raise SystemExit("no variant requested")
+    allowed = allowed_variants(case)
+    for v in variants:
+        if v not in VARIANTS:
+            raise SystemExit("unknown variant %s" % v)
+        if v not in allowed:
+            raise SystemExit("case %s has no %s variant (it has %s)" % (case, v, ", ".join(allowed)))
+    if one_variant and len(variants) != 1:
+        raise SystemExit("--one-variant writes exactly one variant; %d requested" % len(variants))
+
+
+def generate(case, out_root, variants, verify, one_variant=False, tasks=None):
+    """Write `variants` of `case` and return its manifest.
+
+    `tasks` overrides the case's terminal attempts for the self-test, through
+    the same code paths; the manifest records it as `test_tasks`. With
+    `one_variant`, only that variant's directory is replaced, and the case's
+    earlier manifest entries for the same stream are kept.
+    """
+    check_variants(case, variants, one_variant)
+    variants = [v for v in VARIANTS if v in variants]
+    root = os.path.join(out_root, case)
+    doomed = [os.path.join(root, v) for v in variants] if one_variant else [root]
+    doomed = [p for p in doomed if os.path.exists(p)]
+    need = space_needed(case, variants, tasks)
+    free = free_space(root) + sum(tree_bytes(p) for p in doomed)
+    if free < need:
+        raise SystemExit("refusing to generate %s %s: it needs %.2f GiB free (estimate plus 10%%), %.2f GiB free"
+                         % (case, ",".join(variants), need / 2**30, free / 2**30))
     tpl_raw, prov = load_templates()
     tpl = Templates(tpl_raw)
-    root = os.path.join(out_root, case)
-    if os.path.exists(root):
-        shutil.rmtree(root)
-    os.makedirs(root)
-    rng = random.Random("%d:%s" % (SEED, case))
-    g = Gen(case, tpl, None, rng)
+    previous = None
+    if one_variant:
+        try:
+            previous = json.load(open(os.path.join(root, "manifest.json")))
+        except (OSError, ValueError):
+            previous = None
+    for p in doomed:
+        shutil.rmtree(p)
+    os.makedirs(root, exist_ok=True)
+    seed_key = "%d:%s" % (SEED, CASES[case].get("seed_case", case))
+    rng = random.Random(seed_key)
+    g = Gen(case, tpl, None, rng, tasks)
     sinks = Sinks(root, g.app_id, variants, ROLL_MAX_BYTES)
     g.sinks = sinks
     t0 = time.monotonic()
@@ -1006,12 +1134,18 @@ def generate(case, out_root, variants, verify):
                               jobs=len(expected["jobs"]),
                               failed_jobs=sum(j["status"] == "FAILED" for j in expected["jobs"]),
                               stage_retries=sum(s["attempt_id"] > 0 for s in st),
+                              task_starts=g.task_starts, task_ends=g.task_ends,
                               decoded_lines=sinks.lines, decoded_bytes=sinks.dec_bytes,
                               decoded_sha256=sinks.dec_sha.hexdigest())
     hot = max(st, key=lambda s: (s["terminal_attempts"], -s["stage_id"]))
     expected["largest_stage_attempt"] = {"stage_id": hot["stage_id"], "attempt_id": hot["attempt_id"]}
-    if totals["terminal_attempts"] != CASES[case]["tasks"]:
-        raise SystemExit("generator bug: %d terminal attempts, intended %d" % (totals["terminal_attempts"], CASES[case]["tasks"]))
+    # SCL-01: the exact counts and the decoded ceiling, before any manifest is written.
+    for name, got in (("terminal attempts", totals["terminal_attempts"]), ("task starts", g.task_starts),
+                      ("task ends", g.task_ends)):
+        if got != g.n:
+            raise SystemExit("generator bug: %d %s, intended %d" % (got, name, g.n))
+    if sinks.dec_bytes >= DECODED_CEILING:
+        raise SystemExit("generator bug: %d decoded bytes, not under the 64 GiB ceiling" % sinks.dec_bytes)
     if verify:
         whole = sinks.dec_sha.hexdigest()
         for o in outputs:
@@ -1031,15 +1165,22 @@ def generate(case, out_root, variants, verify):
             f["path"] = rel(f["path"])
         if "directory" in o:
             o["directory"] = rel(o["directory"])
+    if previous and previous.get("counts", {}).get("decoded_sha256") == sinks.dec_sha.hexdigest():
+        kept = [o for o in previous.get("outputs", []) if o["variant"] not in variants]
+        outputs = sorted(kept + outputs, key=lambda o: VARIANTS.index(o["variant"]))
     manifest = {
         "manifest_version": 1, "generator": "bench/gen/generate.py", "generator_version": GEN_VERSION,
-        "case": case, "seed": SEED, "rng": "random.Random('%d:%s')" % (SEED, case), "python": sys.version.split()[0],
-        "spark_version": SPARK_VERSION, "app_id": g.app_id, "intended_terminal_attempts": CASES[case]["tasks"],
+        "case": case, "seed": SEED, "rng": "random.Random('%s')" % seed_key, "python": sys.version.split()[0],
+        "spark_version": SPARK_VERSION, "app_id": g.app_id, "intended_terminal_attempts": g.n,
         "hot_stage": CASES[case]["hot"], "stages_per_million": STAGES_PER_MILLION,
         "executors": EXECUTORS, "cores_per_executor": CORES, "rates": RATES, "zstd_level": 1,
         "templates": prov, "counts": expected["totals"], "generation_seconds": round(gen_s, 1),
         "outputs": outputs,
     }
+    if g.extra:
+        manifest["extra_tasks"] = g.extra
+    if tasks is not None:
+        manifest["test_tasks"] = tasks
     with open(os.path.join(root, "expected.json"), "w") as f:
         json.dump(expected, f, indent=1)
     with open(os.path.join(root, "manifest.json"), "w") as f:
@@ -1047,32 +1188,41 @@ def generate(case, out_root, variants, verify):
     return manifest
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cases", nargs="+")
-    ap.add_argument("--variants", default="plain,zstd,rolling")
+    ap.add_argument("--variants", default=None,
+                    help="comma-separated: plain, zstd, rolling, zstd21 (n100k only); default: the case's "
+                         "variants without zstd21")
+    ap.add_argument("--one-variant", action="store_true",
+                    help="write exactly one variant, keeping the case's other files and manifest entries")
     ap.add_argument("--out", default=os.path.join(BENCH, ".out", "gen"))
     ap.add_argument("--no-verify", action="store_true")
-    a = ap.parse_args()
+    ap.add_argument("--test-tasks", type=int, default=None, help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
     if a.cases == ["list"]:
         for k, v in CASES.items():
-            print("%-6s %9d attempts  %s%s" % (k, v["tasks"], "hot stage, " if v["hot"] else "", v["note"]))
+            print("%-11s %10d attempts  %s%s [%s]" % (k, v["tasks"], "hot stage, " if v["hot"] else "", v["note"],
+                                                     ",".join(allowed_variants(k))))
         return
-    variants = [v for v in a.variants.split(",") if v]
-    for v in variants:
-        if v not in ("plain", "zstd", "rolling"):
-            sys.exit("unknown variant %s" % v)
     for c in a.cases:
         if c not in CASES:
             sys.exit("unknown case %s; try: generate.py list" % c)
+    plans = []
     for c in a.cases:
-        m = generate(c, a.out, variants, not a.no_verify)
+        variants = default_variants(c) if a.variants is None else [v for v in a.variants.split(",") if v]
+        check_variants(c, variants, a.one_variant)
+        plans.append((c, variants))
+    for c, variants in plans:
+        m = generate(c, a.out, variants, not a.no_verify, a.one_variant, a.test_tasks)
         n = m["counts"]
         print("%s: %d attempts (%d ok, %d failed, %d killed, %d speculative), %d stage attempts, %d jobs, "
               "%.1f MiB decoded, %.1f s" % (c, n["terminal_attempts"], n["complete"], n["failed"], n["killed"],
                                             n["speculative"], n["stage_attempts"], n["jobs"],
                                             n["decoded_bytes"] / 2**20, m["generation_seconds"]), flush=True)
         for o in m["outputs"]:
+            if o["variant"] not in variants:
+                continue
             enc = sum(f["bytes"] for f in o["files"])
             print("  %-8s %3d file(s) %10.1f MiB encoded" % (o["variant"], len(o["files"]), enc / 2**20))
 

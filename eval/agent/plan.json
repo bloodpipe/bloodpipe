@@ -1,0 +1,15 @@
+{
+ "header": {
+  "status": "placeholder",
+  "note": "Task T044 records the gate checks, decisions E2 and E3 as accepted in the brief, and the model here before any agent run. eval/agent/setup_t22.py refuses to run while this header is a placeholder.",
+  "model": null,
+  "decisions": {
+   "E2": null,
+   "E3": null
+  },
+  "gate": {
+   "001c_merged": null,
+   "binary_has_serve": null
+  }
+ }
+}

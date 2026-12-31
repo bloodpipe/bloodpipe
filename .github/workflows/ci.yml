@@ -19,8 +19,11 @@ on:
 
 permissions: {}
 
+# Scheduled and dispatched runs queue apart from the per-push gate: in one
+# group, a newly queued run replaces a pending one, so a push to main would
+# cancel a waiting scheduled or dispatched run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'scheduled' || 'gate' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

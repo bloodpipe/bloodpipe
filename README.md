@@ -13,8 +13,8 @@ from one small native binary, with no Java and no server to keep running. It
 adds analysis the History Server lacks: findings with the counters behind them,
 a comparison of two runs, and a check that CI can fail on.
 
-> **Status: pre-release.** There are no release binaries yet. `analyse` is
-> complete on `main` and builds from source; `api`, `diff` and rolling and
+> **Status: pre-release.** There are no release binaries yet. `analyse` and
+> `diff` are complete on `main` and build from source; `api` and rolling and
 > compressed inputs are being built and reviewed on branches.
 
 The specification is [`docs/brief.md`](docs/brief.md); read its accepted
@@ -30,7 +30,7 @@ The table shows each command's state and the slice of
 | `analyse` | Reports where one run spent its time: wall time, job and task outcomes, resource totals, the longest stage attempts, and findings. | On `main` (slice 001a). |
 | `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same JSON as the pinned Spark History Server 4.1.4. | In review (slice 001b). |
 | `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. | Specified (slice 001c). |
-| `diff` | Compares two runs: directional deltas with both values, and the reasons the runs might not be comparable. | In review (slice 003). |
+| `diff` | Compares two runs: directional deltas with both values, and the reasons the runs might not be comparable. | On `main` (slice 003). |
 | `check` | Gives CI a verdict against limits you set explicitly, with distinct exit codes for pass, breach and inconclusive. | Planned (slice 005). |
 | `tui` | Browses one run's stages and tasks in the terminal, read-only. | Planned (slice 006). |
 

@@ -48,7 +48,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     # The api suites of slice 001b take about 30 minutes on an Apple M2:
     # the synthetic cases' 36,000 answers and the determinism run's 12,500.
-    timeout-minutes: 120
+    # Scheduled and dispatched runs add the vendor, fuzz and memory step after
+    # the end-to-end suites, which take about 106 minutes on macOS-15.
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 180 || 120 }}
     permissions:
       contents: read
     strategy:

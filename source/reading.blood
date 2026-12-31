@@ -592,12 +592,14 @@ priv fn relisted_differs(i: Input) -> bool needs { std.sys.Fs } {
     let again = try std.sys.Fs.list_lossless(i.path_s)
     let .Ok(listing) = again else { return true }
     if !listing.invalid.is_empty() || listing.entries.len() != i.listing.len() { return true }
-    for e in listing.entries {
-        let found = false
-        for old in i.listing {
-            if old.name == e.name { found = true }
-        }
-        if !found { return true }
+    // The listing at open is in byte order of name (list_directory), so the
+    // fresh one is sorted the same way and compared pairwise: n log n, not
+    // n squared, for 32,768 entries (task T073).
+    let names: Vec<str> = []
+    for e in listing.entries { names.push(e.name.clone()) }
+    names.sort_by { a, b => compare_bytes(a, b) }
+    for k in 0..names.len() {
+        if names[k] != i.listing[k].name { return true }
     }
     for s in i.segs {
         let looked = try std.sys.Fs.stat(std.path.join(i.path_s, s.name))

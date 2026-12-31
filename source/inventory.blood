@@ -122,6 +122,8 @@ pub struct EventName {
     pub index: u64
     pub compacted: bool
     pub name: str
+    /// The file's position among the classified entries.
+    pub entry: u64 = 0
 }
 
 /// Spark's order of the event files (research R1).
@@ -276,7 +278,6 @@ priv fn entry_kind(k: std.sys.FileKind) -> EntryKind {
 pub fn spark_inventory(entries: Vec<InventoryEntry>, limits: Limits) -> Option<(InventoryReport, Vec<u64>)> fails { OpenError } {
     let report = InventoryReport { form: .SparkRolling }
     let events: Vec<EventName> = []
-    let positions: Vec<(str, u64)> = []
     let spark = false
     for k in 0..entries.len() {
         let e = entries[k]
@@ -285,8 +286,7 @@ pub fn spark_inventory(entries: Vec<InventoryEntry>, limits: Limits) -> Option<(
                 spark = true
                 report.event_files += 1
                 if report.event_files > limits.max_segments { fail OpenError { code: .ResourceLimit } }
-                events.push(EventName { index, compacted, name: e.name.clone() })
-                positions.push((e.name.clone(), k))
+                events.push(EventName { index, compacted, name: e.name.clone(), entry: k })
             },
             .StatusFile { in_progress } => {
                 spark = true
@@ -303,16 +303,10 @@ pub fn spark_inventory(entries: Vec<InventoryEntry>, limits: Limits) -> Option<(
     report.duplicate_index = o.duplicate
     report.gaps = o.gaps
     report.compacted = o.compacted
+    // Linear in the read files: each event name carries its entry position,
+    // so a 10,000-segment set is not matched name by name (task T073).
     let read: Vec<u64> = []
-    for p in o.read {
-        let name = o.sorted[p].name
-        for (n, k) in positions {
-            if n == name {
-                read.push(k)
-                break
-            }
-        }
-    }
+    for p in o.read { read.push(o.sorted[p].entry) }
     .Some((report, read))
 }
 

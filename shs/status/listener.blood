@@ -44,6 +44,7 @@ pub fn ShsWriter.put(mut w: ShsWriter, mut s: AttemptStore, move key: StoreKey, 
     if is_new && w.entities >= w.limits.max_entities { fail LoadFault.Limit }
     s.kv.put(move key, rec, m1, m2, flag) catch { e => fail lf_store(e) }
     if s.kv.len() > before { w.entities += 1 }
+    if s.kv.text_bytes() > w.limits.max_resident_text_bytes { fail LoadFault.Limit }
 }
 
 /// Removes `key` from an attempt's index (retention).
@@ -86,6 +87,9 @@ pub struct StatusListener {
     priv profiles: Vec<(i64, Vec<u8>)>
     pub app_start: Option<i64>
     pub app_end: i64
+    /// The final flush runs after ElementTrackingStore.close has set
+    /// `stopped`: its writes fire no retention trigger.
+    priv stopped: bool
 }
 
 /// The last environment update, kept for the environment answer.
@@ -103,7 +107,7 @@ pub fn StatusListener.new(now: i64) -> StatusListener {
         store: AttemptStore.new(std.u64.MAX, std.u64.MAX), now, default_cpus: 1, live_stages: Map.new(),
         stage_keys: Set.new(), jobs: [], live_jobs: Map.new(), job_ids: Set.new(), execs: [], live_execs: Map.new(),
         dead_execs: Map.new(), exec_owner: Map.new(), live_tasks: Map.new(), live_rdds: Map.new(), rdd_order: [],
-        rp_cpus: Map.new(), live_misc: Map.new(), active_execs: 0, env: .None, profiles: [], app_start: .None, app_end: -1,
+        rp_cpus: Map.new(), live_misc: Map.new(), active_execs: 0, env: .None, profiles: [], app_start: .None, app_end: -1, stopped: false,
     }
 }
 
@@ -121,7 +125,7 @@ priv fn to_remove(size: u64, retained: u64) -> u64 {
 // ---------------------------------------------------------------- writes
 
 priv fn StatusListener.write_job(mut l: StatusListener, mut w: ShsWriter, idx: u64, last: bool) needs { std.sys.Fs } fails { LoadFault } {
-    let check = last || !l.jobs[idx].written
+    let check = (last || !l.jobs[idx].written) && !l.stopped
     l.jobs[idx].written = true
     let j = l.jobs[idx]
     let t = j.toks()
@@ -135,12 +139,13 @@ priv fn StatusListener.write_job(mut l: StatusListener, mut w: ShsWriter, idx: u
 
 /// Writes a stage (taken out of the live map by the caller).
 priv fn StatusListener.write_stage(mut l: StatusListener, mut w: ShsWriter, mut st: LiveStage, last: bool) needs { std.sys.Fs } fails { LoadFault } {
-    let check = last || !st.written
+    let check = (last || !st.written) && !l.stopped
     st.written = true
     let key = st.key()
     let t = st.toks() catch { e => fail lf_of(e) }
     let completion = st.info.completion ?? -1
     w.put(mut l.store, StoreKey.ints(SK_STAGE, key.id, key.attempt), t.view(), completion, 0, st.status)?
+    l.store.stage_counts.insert(key, [st.info.num_tasks, st.active_tasks, st.completed_tasks, st.failed_tasks, st.killed_tasks])
     if check {
         let n = l.store.kv.count(SK_STAGE)
         if n > w.limits.retained_stages { l.cleanup_stages(mut w, n)? }
@@ -148,8 +153,8 @@ priv fn StatusListener.write_stage(mut l: StatusListener, mut w: ShsWriter, mut 
 }
 
 priv fn StatusListener.write_summary(mut l: StatusListener, mut w: ShsWriter, es: LiveExecStageSummary) needs { std.sys.Fs } fails { LoadFault } {
-    let t = es.toks() catch { e => fail lf_of(e) }
-    w.put(mut l.store, es.key(), t.view(), 0, 0, 0)?
+    let t = es.record() catch { e => fail lf_of(e) }
+    w.put(mut l.store, es.key(), t.view_of(), 0, 0, 0)?
 }
 
 priv fn StatusListener.write_spec(mut l: StatusListener, mut w: ShsWriter, key: ShsStageKey, sp: LiveSpec) needs { std.sys.Fs } fails { LoadFault } {
@@ -161,21 +166,19 @@ priv fn StatusListener.write_spec(mut l: StatusListener, mut w: ShsWriter, key: 
 priv fn StatusListener.write_stage_peaks(mut l: StatusListener, mut w: ShsWriter, st: LiveStage) needs { std.sys.Fs } fails { LoadFault } {
     let key = st.key()
     if peak_is_set(st.peak) {
-        let t = TokBuf.new()
-        peak_toks(mut t, st.peak)
-        w.put(mut l.store, StoreKey.ints(SK_PEAK_STAGE, key.id, key.attempt), t.view(), 0, 0, 0)?
+        let t = peak_record(st.peak)
+        w.put(mut l.store, StoreKey.ints(SK_PEAK_STAGE, key.id, key.attempt), t.view_of(), 0, 0, 0)?
     }
     for es in st.summaries {
         if peak_is_set(es.peak) {
-            let t = TokBuf.new()
-            peak_toks(mut t, es.peak)
-            w.put(mut l.store, StoreKey { kind: SK_PEAK_EXEC_STAGE, a: key.id, b: key.attempt, t: rd_vec_of(es.eid.view()) }, t.view(), 0, 0, 0)?
+            let t = peak_record(es.peak)
+            w.put(mut l.store, StoreKey { kind: SK_PEAK_EXEC_STAGE, a: key.id, b: key.attempt, t: rd_vec_of(es.eid.view()) }, t.view_of(), 0, 0, 0)?
         }
     }
 }
 
 priv fn StatusListener.write_executor(mut l: StatusListener, mut w: ShsWriter, idx: u64, last: bool) needs { std.sys.Fs } fails { LoadFault } {
-    let check = last || !l.execs[idx].written
+    let check = (last || !l.execs[idx].written) && !l.stopped
     l.execs[idx].written = true
     let e = l.execs[idx]
     let t = e.toks()
@@ -606,9 +609,10 @@ priv fn StatusListener.on_exclusion(mut l: StatusListener, mut w: ShsWriter, exe
             l.put_stage(st)
         }
         // The executors' excluded stages.
+        let host_name = host.clone() ?? JText.empty()
         for i in l.live_execs.values_view() {
             let hit = if node {
-                l.execs[i].hostname() == (host.clone() ?? JText.empty()) && !l.execs[i].id.eq_str("driver")
+                l.execs[i].hostname() == host_name && !l.execs[i].id.eq_str("driver")
             } else {
                 executor is .Some(x) && l.execs[i].id == x
             }
@@ -619,9 +623,10 @@ priv fn StatusListener.on_exclusion(mut l: StatusListener, mut w: ShsWriter, exe
         }
         return
     }
+    let host_name = host.clone() ?? JText.empty()
     for i in l.live_execs.values_view() {
         let hit = if node {
-            l.execs[i].hostname() == (host.clone() ?? JText.empty()) && !l.execs[i].id.eq_str("driver")
+            l.execs[i].hostname() == host_name && !l.execs[i].id.eq_str("driver")
         } else {
             executor is .Some(x) && l.execs[i].id == x
         }
@@ -1000,7 +1005,7 @@ priv fn StatusListener.on_metrics_update(mut l: StatusListener, mut w: ShsWriter
         if l.live_execs.get_view(eid) is .Some(i) {
             if peak_update(mut l.execs[i].peak, x.2) { l.write_executor(mut w, i, false)? }
         }
-        l.stage_peaks(mut w, x.0, x.1, eid.clone(), x.2)?
+        l.stage_peaks(mut w, x.0, x.1, eid, x.2)?
     }
 }
 
@@ -1132,6 +1137,7 @@ priv fn StatusListener.on_block_updated(mut l: StatusListener, mut w: ShsWriter,
 /// The final flush (AppStatusListener.flush and the store's close): every live
 /// entity is written, then the values the History Server holds by reference.
 pub fn StatusListener.flush(mut l: StatusListener, mut w: ShsWriter) needs { std.sys.Fs } fails { LoadFault } {
+    l.stopped = true
     let keys: Vec<ShsStageKey> = []
     for k in l.live_stages.keys_view() { keys.push(k) }
     for key in keys {
@@ -1168,9 +1174,8 @@ pub fn StatusListener.flush(mut l: StatusListener, mut w: ShsWriter) needs { std
     l.exec_owner.for_each { k, i => owners.push((k.clone(), i)) }
     for o in owners {
         if peak_is_set(l.execs[o.1].peak) {
-            let t = TokBuf.new()
-            peak_toks(mut t, l.execs[o.1].peak)
-            w.put(mut l.store, StoreKey.text(SK_PEAK_EXEC, o.0.view()), t.view(), 0, 0, 0)?
+            let t = peak_record(l.execs[o.1].peak)
+            w.put(mut l.store, StoreKey.text(SK_PEAK_EXEC, o.0.view()), t.view_of(), 0, 0, 0)?
         }
     }
     for rid in l.rdd_order.clone() {
@@ -1216,9 +1221,9 @@ pub fn StatusListener.env_record(l: StatusListener) -> Option<TokBuf> {
 
 /// The default spark.redaction.regex, `(?i)secret|password|token|access[.]?key|credential`,
 /// matched with ASCII case folding.
-pub fn redaction_matches(t: [u8]) -> bool {
+pub fn redaction_matches(t: JText) -> bool {
     for w in ["secret", "password", "token", "accesskey", "access.key", "credential"] {
-        if jt_contains_ascii_ci(t, w) { return true }
+        if t.contains_ascii_ci(w) { return true }
     }
     // `[.]` is a literal dot only; `access.key` above covers it.
     false
@@ -1240,7 +1245,7 @@ priv fn env_pairs(mut t: TokBuf, kvs: [(JText, Option<JText>)], redact: bool) {
         let k = kvs[i].0
         t.begin_array()
         t.text(k.view())
-        let hidden = redact && (redaction_matches(k.view()) || (kvs[i].1 is .Some(v) && redaction_matches(v.view())))
+        let hidden = redact && (redaction_matches(k) || (kvs[i].1 is .Some(v) && redaction_matches(v)))
         if hidden { t.str(REDACTED) } else if kvs[i].1 is .Some(v) { t.text(v.view()) } else { t.null() }
         t.end_array()
     }

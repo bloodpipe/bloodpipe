@@ -30,7 +30,7 @@ test "tasks: per-stage vectors are sorted by task ID at end of input; a repeated
     assert tix_ids(ti, s0) == [2i64, 5, 7]
     assert ti.stage(s0)[0].rec.offset == 999
     assert tix_ids(ti, s1) == [3i64]
-    assert ti.len() == 4
+    assert task_index_len(ti) == 4
     assert ti.stage(ShsStageKey { id: 9, attempt: 0 }).is_empty()
 }
 
@@ -47,9 +47,9 @@ test "tasks: retention deletes the oldest by completion time, then task ID, and 
     assert ti.remove_oldest(s, 2) == 2
     ti.finish()
     assert tix_ids(ti, s) == [10i64, 13]
-    assert ti.len() == 2
+    assert task_index_len(ti) == 2
     ti.drop_stage(s)
-    assert ti.len() == 0
+    assert task_index_len(ti) == 0
 }
 
 test "tasks: max_task_ends of 4 is RESOURCE_LIMIT on the fifth stored task" {
@@ -61,7 +61,7 @@ test "tasks: max_task_ends of 4 is RESOURCE_LIMIT on the fifth stored task" {
     }
     let fifth = try ti.add(s, tix(4, 4))
     assert fifth is .Err(.Limit)
-    assert ti.len() == 4
+    assert task_index_len(ti) == 4
     // Retention makes room again.
     let _ = ti.remove_oldest(s, 1)
     let again = try ti.add(s, tix(5, 5))

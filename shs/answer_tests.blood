@@ -116,7 +116,7 @@ test "answer: a long text is suspended mid-value within the bound" {
         let w = JWriter.new()
         let one = std.bytes.Bytes.new()
         w.begin_object(mut one)
-        w.key(mut one, "t")
+        jw_key(mut w, mut one, "t")
         w.text(mut one, big.view_of())
         w.end_object(mut one)
         assert b == std.bytes.Bytes.into_vec(move one)
@@ -132,7 +132,7 @@ test "answer: a failed producer reports its code and appends nothing more; relea
         t.begin_array()
         t.end_array()
         let p = Producer.json(t.into_vec(), RenderFlags.none())
-        p.push_record(RecordRef { offset: 0, length: 10 })
+        producer_push_record(mut p, RecordRef { offset: 0, length: 10 })
         let out = std.bytes.Bytes.new()
         let done = false
         for _ in 0u64..10 {

@@ -1,0 +1,37 @@
+namespace bloodpipe
+
+// SQL metric texts (task T041; API-03; research R20). Every expected value is
+// a row of the JVM ground truth of task T002 (tests/jvm/SparkFormats.java run
+// on Spark 4.1.4's own jars, `sqlformats.tsv`), copied here so the check runs
+// without the generated vectors; jackson/ground_truth_tests.blood checks all
+// 140,055 rows when tests/.out/gt/ exists.
+
+test "durations: each range, and Float rounding above 2^24 ms" {
+    assert ms_duration_to_string(999) == "999 ms"
+    assert ms_duration_to_string(59_999) == "60.0 s"
+    assert ms_duration_to_string(3_599_999) == "60.0 m"
+    assert ms_duration_to_string(16_777_217) == "4.66 h"
+}
+
+test "bytes: every unit and the BigDecimal branches" {
+    assert bytes_to_string(1_023) == "1023.0 B"
+    assert bytes_to_string(1_024) == "1024.0 B"
+    assert bytes_to_string(1_048_575) == "1024.0 KiB"
+    assert bytes_to_string(1_099_511_627_776) == "1024.0 GiB"
+    assert bytes_to_string(1_152_921_504_606_846_976) == "1024.0 PiB"
+    assert bytes_to_string(9_223_372_036_854_775_807) == "8.0 EiB"
+}
+
+priv fn mf_text(ty: str, values: [i64], max: Option<(i64, i64, i64, i64)>) -> str {
+    metric_string_value(metric_type_of(.Some(JText.from_str(ty))), values, max) catch { ShsOverflow { .. } => "<overflow>" }
+}
+
+test "stringValue for size, timing and average metrics with the max suffix" {
+    assert mf_text("timing", [], .Some((0, 34, 1, 87_841))) == "0 ms"
+    assert mf_text("size", [7_319_061_435, 13_049, 1, 5_133_273_023], .Some((13_049, 30, 2, 88_138)))
+        == "total (min, med, max (stageId: taskId))\n11.6 GiB (1.0 B, 4.8 GiB, 6.8 GiB (stage 30.2: task 88138))"
+    assert mf_text("average", [154, 250_723_689, 1_971_720, -1, 1_052_917_759_956], .Some((1_971_720, 15, 0, 91_844)))
+        == "(min, med, max (stageId: taskId)):\n(15.4, 25,072,368.9, 105,291,775,995.6 (stage 15.0: task 91844))"
+    assert mf_text("average", [67_536_358_887, 0, 16_356_194_427, 97, 230_197_570], .Some((67_536_358_887, 77, 1, 30_565)))
+        == "(min, med, max (stageId: taskId)):\n(9.7, 1,635,619,442.7, 6,753,635,888.7 (stage 77.1: task 30565))"
+}

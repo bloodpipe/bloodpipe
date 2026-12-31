@@ -59,7 +59,7 @@ test "kv: the highest sequence number per key wins across 64 KiB blocks; superse
                     let e = kv.get(StoreKey.ints(1, k, 0)) ?? KvEntry { rec: RecordRef { offset: 0, length: 0 }, seq: 0, m1: -1, m2: 0, flag: 0 }
                     assert e.m1 == 4
                     let got = std.bytes.Bytes.new()
-                    log.read(e.rec, mut got)?
+                    log_read(log, e.rec, mut got)?
                     let n = 20_000 + 4 * 7_001 + k.to_u64() * 13
                     assert got.view_of() == kv_payload((16 + k.to_u64()).to_u8(), n).view_of()
                 }
@@ -177,7 +177,7 @@ test "kv: a record above max_record_bytes of 1 KiB is RESOURCE_LIMIT before the 
             assert fits.is_ok()
             let big = try lw.append(kv_payload(5, 1_025).view_of(), mut sc)
             assert big is .Err(.Limit)
-            assert lw.size() == 1_024
+            assert log_writer_size(lw) == 1_024
             lw.abandon(mut sc)
             sc.cleanup()
             assert kv_dirs(t.path())? == 0

@@ -28,7 +28,7 @@ A string as a JVM `String` holds it, which a Blood `str` cannot (spec API-11, re
 | --- | --- | --- |
 | `bytes` | `[u8]` | WTF-8: UTF-8, except that a lone surrogate U+D800 to U+DFFF is its three-byte generalised UTF-8 form. A surrogate pair is never stored as two such forms. Built only by `JText.from_raw` (from `Pull.read_str_raw`) or from Bloodpipe's own ASCII text. |
 
-Operations: `utf16_units()`, `java_hash()` (`String.hashCode`), `compare_java(other)` (`String.compareTo`), `contains_ascii_ci(needle)`, `push_jackson(writer)`, `push_text_plain(out)` (UTF-8, lone surrogate as U+FFFD).
+Operations: `utf16_units()`, `java_hash()` (`String.hashCode`), `compare_java(other)` (`String.compareTo`), `contains_ascii_ci(needle)`, `push_jackson(writer)`, `push_text_plain(out)` (UTF-8, lone surrogate as `?`, as `String.getBytes(UTF_8)` writes it).
 
 ## Request
 

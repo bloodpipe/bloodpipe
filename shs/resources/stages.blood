@@ -1,23 +1,206 @@
 namespace bloodpipe
 
-// Stages (task T074).
+// Stages (API-03): the list with every filter, one stage, one attempt, and
+// the members `details` and `withSummaries` add, from StagesResource and
+// AppStatusStore.stageList, stageData, stageAttempt, newStageData and
+// stageExecutorSummary at Spark 4.1.4.
 
 /// The frames of a stage's details: `tasks`, `executorSummary` and `speculationSummary`.
 pub fn stage_details_frames(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, flags: RenderFlags, mut out: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
-    let _ = cat
-    let _ = s
-    let _ = stage
-    let _ = flags
-    let _ = out.len()
-    fail StoreError.Io
+    stage_task_map_frames(cat, s, stage, flags.task_status.view_of(), mut out)?
+    let n = s.exec_summaries(stage).len()
+    out.push(Frame.mem(rd_toks_of { t =>
+        t.key("executorSummary")
+        t.begin_object()
+    }))
+    out.push(Frame.gen(Gen.of_exec_summaries(stage, n)))
+    out.push(Frame.mem(rd_toks_of { t => t.end_object() }))
+    if s.lookup(StoreKey.ints(SK_SPEC, stage.id, stage.attempt)) is .Some(rec) {
+        out.push(Frame.mem(rd_toks_of { t => t.key("speculationSummary") }))
+        out.push(Frame.rec(rec))
+    }
 }
 
-/// The frames of a stage's summaries.
+/// The frames of a stage's summaries: `taskMetricsDistributions` and
+/// `executorMetricsDistributions`, each when the History Server has one.
 pub fn stage_summary_frames(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, flags: RenderFlags, mut out: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
-    let _ = cat
-    let _ = s
-    let _ = stage
-    let _ = flags
-    let _ = out.len()
-    fail StoreError.Io
+    let budget = cat.limits.max_producer_working_bytes
+    if task_summary_toks(cat, s, stage, flags.quantiles.view_of(), budget)? is .Some(t) {
+        let x = TokBuf.new()
+        x.key("taskMetricsDistributions")
+        x.append(t.view())
+        out.push(Frame.mem(x.into_vec()))
+    }
+    if exec_metric_distributions(cat, s, stage, flags.quantiles.view_of())? is .Some(t) {
+        let x = TokBuf.new()
+        x.key("executorMetricsDistributions")
+        x.append(t.view())
+        out.push(Frame.mem(x.into_vec()))
+    }
+}
+
+priv const EMD_NAMES: [str; 14] = ["taskTime", "failedTasks", "succeededTasks", "killedTasks", "inputBytes", "inputRecords",
+    "outputBytes", "outputRecords", "shuffleRead", "shuffleReadRecords", "shuffleWrite", "shuffleWriteRecords",
+    "memoryBytesSpilled", "diskBytesSpilled"]
+
+/// AppStatusUtils.getQuantilesValue over sorted values.
+pub fn quantiles_value(sorted: [f64], quantiles: [f64]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let count = sorted.len()
+    for q in quantiles {
+        if count == 0 {
+            out.push(0.0)
+            continue
+        }
+        let raw = q * count.to_f64()
+        let i: i64 = if raw.is_nan() { 0 } else if raw >= 9.2e18 { std.i64.MAX } else if raw <= -9.2e18 { std.i64.MIN } else { raw.to_i64() }
+        let c = count.to_i64() - 1
+        let idx = if i < c { i } else { c }
+        // A negative index throws in the History Server; Bloodpipe clamps it.
+        out.push(sorted[if idx < 0 { 0 } else { idx.to_u64() }])
+    }
+    out
+}
+
+/// ExecutorMetricsDistributions of a stage attempt; None without summaries.
+pub fn exec_metric_distributions(cat: Catalogue, s: AttemptStore, stage: ShsStageKey, quantiles: [f64]) -> Option<TokBuf> needs { std.sys.Fs } fails { StoreError } {
+    let list = s.exec_summaries(stage)
+    if list.is_empty() { return .None }
+    let cols: Vec<Vec<f64>> = []
+    for _ in 0..14 { cols.push([]) }
+    let peaks: Vec<Vec<f64>> = []
+    for _ in 0..EXEC_METRIC_NAMES.len() { peaks.push([]) }
+    let buf = std.bytes.Bytes.new()
+    for e in list {
+        rec_header(cat, e.rec, mut buf)?
+        let h = buf.view_of()
+        for j in 0..14 { cols[j].push(distribution_value(tk_read_i64(h, 8 * j))) }
+        if tk_read_i64(h, 8 * 14) == 1 {
+            let key = StoreKey { kind: SK_PEAK_EXEC_STAGE, a: stage.id, b: stage.attempt, t: e.key.t.clone() }
+            if s.lookup(key) is .Some(rec) {
+                rec_header(cat, rec, mut buf)?
+                for j in 0..EXEC_METRIC_NAMES.len() { peaks[j].push(distribution_value(tk_read_i64(buf.view_of(), 8 * j))) }
+            }
+        }
+    }
+    let t = TokBuf.new()
+    t.begin_object()
+    t.key("quantiles")
+    tv_doubles(mut t, quantiles)
+    for j in 0..14 {
+        cols[j].sort_by { a, b => java_double_compare(a, b) }
+        t.key(EMD_NAMES[j])
+        tv_doubles(mut t, quantiles_value(cols[j].view_of(), quantiles).view_of())
+    }
+    t.key("peakMemoryMetrics")
+    t.begin_object()
+    for j in 0..EXEC_METRIC_NAMES.len() {
+        peaks[j].sort_by { a, b => java_double_compare(a, b) }
+        t.key(EXEC_METRIC_NAMES[j])
+        tv_doubles(mut t, quantiles_value(peaks[j].view_of(), quantiles).view_of())
+    }
+    t.end_object()
+    t.end_object()
+    .Some(t)
+}
+
+/// The render flags of a stage answer.
+priv fn st_flags(rt: Route, move quantiles: Vec<f64>) -> RenderFlags {
+    let sorted = quantiles
+    sorted.sort_by { a, b => java_double_compare(a, b) }
+    RenderFlags { details: rt.details, with_summaries: rt.with_summaries, sql_details: true, plan_description: true,
+        task_status: rt.task_status.clone(), quantiles: sorted }
+}
+
+priv fn st_working_set(rt: Route) -> WorkingSet {
+    if rt.with_summaries || (rt.details && !rt.task_status.is_empty()) { .Large } else { .Small }
+}
+
+/// The list's `taskStatus` filter on a stage's counts (StagesResource.stageList).
+priv fn st_counts_match(c: [i64], statuses: [u8]) -> bool {
+    for st in statuses {
+        let ok = if st == TS_FAILED { c[3] > 0 } else if st == TS_KILLED { c[4] > 0 } else if st == TS_RUNNING { c[1] > 0 }
+            else if st == TS_SUCCESS { c[2] > 0 } else { c[0] - c[3] - c[4] - c[1] - c[2] > 0 }
+        if ok { return true }
+    }
+    false
+}
+
+/// `/stages`: every stage attempt, newest key first, filtered.
+pub fn stages_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+    let qs = match parse_quantiles(rt.quantiles) {
+        .Ok(q) => q,
+        .Err(msg) => return Answer.spark_text(400, msg),
+    }
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let pos: Vec<u32> = []
+    let i = s.stages.len()
+    while i > 0 {
+        i -= 1
+        let e = s.stages[i]
+        if !rt.statuses.is_empty() && !rt.statuses.contains(e.flag) { continue }
+        if rt.details && !rt.task_status.is_empty() {
+            let key = ShsStageKey { id: e.key.a, attempt: e.key.b }
+            let .Some(c) = s.stage_counts.get_view(key) else { continue }
+            if !st_counts_match(c.view_of(), rt.task_status.view_of()) { continue }
+        }
+        pos.push(i.to_u32())
+    }
+    let frames: Vec<Frame> = []
+    frames.push(Frame.mem(tk_open_array()))
+    frames.push(Frame.gen(Gen.of_positions(LIST_STAGES, pos)))
+    frames.push(Frame.mem(tk_close_array()))
+    Answer.resource(Producer.frames(frames, st_flags(rt, qs), at), st_working_set(rt))
+}
+
+/// The positions in the stage list of a stage's attempts, by attempt ascending.
+priv fn st_attempts(s: AttemptStore, id: i64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..s.stages.len() {
+        if s.stages[i].key.a == id { out.push(i.to_u32()) }
+    }
+    out
+}
+
+/// `/stages/{stageId}`: every attempt of the stage, as an array.
+pub fn stage_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+    let qs = match parse_quantiles(rt.quantiles) {
+        .Ok(q) => q,
+        .Err(msg) => return Answer.spark_text(400, msg),
+    }
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let pos = st_attempts(s, rt.a)
+    if pos.is_empty() { return Answer.spark_text(404, "unknown stage: ${rt.a}") }
+    let frames: Vec<Frame> = []
+    frames.push(Frame.mem(tk_open_array()))
+    frames.push(Frame.gen(Gen.of_positions(LIST_STAGES, pos)))
+    frames.push(Frame.mem(tk_close_array()))
+    Answer.resource(Producer.frames(frames, st_flags(rt, qs), at), st_working_set(rt))
+}
+
+/// `/stages/{stageId}/{stageAttemptId}`: one attempt, as an object.
+pub fn stage_attempt_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+    let qs = match parse_quantiles(rt.quantiles) {
+        .Ok(q) => q,
+        .Err(msg) => return Answer.spark_text(400, msg),
+    }
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let all = st_attempts(s, rt.a)
+    let found: Option<u32> = .None
+    for p in all {
+        if s.stages[p.to_u64()].key.b == rt.b { found = .Some(p) }
+    }
+    let .Some(p) = found else {
+        if all.is_empty() { return Answer.spark_text(404, "unknown stage: ${rt.a}") }
+        let ids = std.bytes.Bytes.new()
+        for k in 0..all.len() {
+            if k > 0 { ids.push_byte(',') }
+            ids.push_str("${s.stages[all[k].to_u64()].key.b}")
+        }
+        let list = std.text.from_utf8_lossy(ids.view_of())
+        return Answer.spark_text(404, "unknown attempt for stage ${rt.a}.  Found attempts: [${list}]")
+    }
+    let frames: Vec<Frame> = []
+    frames.push(Frame.gen(Gen.of_positions(LIST_STAGES, [p])))
+    Answer.resource(Producer.frames(frames, st_flags(rt, qs), at), st_working_set(rt))
 }

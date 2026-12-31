@@ -60,5 +60,5 @@ test "order: String keys hash over UTF-16 units, supplementary characters includ
     let mixed = JText.from_raw(std.bytes.of_str("\u{1376}\\uDD6D\\uD831\\udd97\\u001D\\\"*\\u0002t\\ud86a\\ud882\\u001e\\u002eE\\udac5\\uE9ED\\u001B\\udee7")) ?? JText.from_str("")
     assert mixed.java_hash() == 1_163_803_799
     assert JText.from_str("\u{1f600}").java_hash() == 1_772_899
-    assert JText.from_utf16([0xd800u16]).java_hash() == 55_296
+    assert jt_from_utf16([0xd800u16]).java_hash() == 55_296
 }

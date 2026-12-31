@@ -48,7 +48,7 @@ pub fn TaskIndex.add(mut ti: TaskIndex, stage: ShsStageKey, e: TaskIndexEntry) f
 }
 
 /// The number of stored entries over every stage.
-pub fn TaskIndex.len(ti: TaskIndex) -> u64 { ti.count }
+priv fn task_index_len(ti: TaskIndex) -> u64 { ti.count }
 
 /// The number of stored entries of one stage attempt.
 pub fn TaskIndex.stage_len(ti: TaskIndex, stage: ShsStageKey) -> u64 {

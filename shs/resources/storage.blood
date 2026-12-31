@@ -1,0 +1,23 @@
+namespace bloodpipe
+
+// Storage (API-03): the cached RDDs and one RDD (AbstractApplicationResource
+// rddList and rddData; AppStatusStore.rddList with cachedOnly).
+
+pub fn rdds_answer(cat: Catalogue, at: AttemptRef) -> Answer needs { std.sys.Fs } {
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let pos: Vec<u32> = []
+    for i in 0..s.rdds.len() {
+        if s.rdds[i].m1 > 0 { pos.push(i.to_u32()) }
+    }
+    let frames: Vec<Frame> = []
+    frames.push(Frame.mem(tk_open_array()))
+    frames.push(Frame.gen(Gen.of_positions(LIST_RDDS, pos)))
+    frames.push(Frame.mem(tk_close_array()))
+    Answer.resource(Producer.frames(frames, RenderFlags.none(), at), .Small)
+}
+
+pub fn rdd_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+    let s = cat.store(at) catch { e => return Answer.store_failed(e) }
+    let .Some(rec) = s.lookup(StoreKey.ints(SK_RDD, rt.a, 0)) else { return Answer.spark_text(404, "no rdd found w/ id ${rt.a}") }
+    Answer.resource(Producer.frames([Frame.rec(rec)], RenderFlags.none(), at), .Small)
+}

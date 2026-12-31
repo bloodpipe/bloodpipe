@@ -1,0 +1,172 @@
+namespace bloodpipe
+
+// The engine facade (task T048; API-16; contracts/engine.md Guarantees and
+// Working set). Oracle: the engine contract.
+
+priv const ET_LOG: str = "oracle/vectors/baseline-b/events.jsonl"
+priv const ET_APP: str = "/applications/app-synthetic-0001"
+
+priv fn et_load(paths: [str]) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
+    shs_load(paths, LoadOptions { limits: ShsLimits.defaults(), watcher: .None })?
+}
+
+priv fn et_request(target: str) -> Request {
+    match decode_target(target) {
+        .Ok(r) => r,
+        .Bad(_) => Request { segments: [], raw_segments: [], params: [], api_prefixed: false, raw_path: "" },
+    }
+}
+
+/// Drives an answer at `budget`: its status, body, whether every step kept
+/// the bound, and whether it failed.
+priv fn et_run(cat: Catalogue, target: str, budget: u64) -> (u16, Vec<u8>, bool, bool) needs { std.sys.Fs } {
+    let a = shs_answer(cat, et_request(target))
+    let status = a.status
+    let all = std.bytes.Bytes.new()
+    let bounded = true
+    let steps: u64 = 0
+    loop {
+        let out = std.bytes.Bytes.new()
+        let done = a.body.fill(cat, mut out, budget)
+        if out.len() > budget + JK_PENDING_MAX { bounded = false }
+        if !done && out.is_empty() { bounded = false }
+        all.push_bytes(out.view_of())
+        steps += 1
+        if done || steps > 50_000_000 { break }
+    }
+    let failed = a.body.failure().is_some()
+    a.close()
+    (status, std.bytes.Bytes.into_vec(move all), bounded, failed)
+}
+
+priv fn et_targets() -> Vec<str> {
+    let out: Vec<str> = ["/version", "/applications", ET_APP]
+    for sub in ["/jobs", "/jobs/0", "/stages", "/stages?details=true&withSummaries=true", "/stages/7", "/stages/7/0",
+        "/stages/7/0/taskList?sortBy=-runtime", "/stages/7/0/taskSummary", "/executors", "/allexecutors",
+        "/allmiscellaneousprocess", "/storage/rdd", "/environment", "/sql", "/logs", "/jobs/99", "/streaming/statistics",
+        "/executors/driver/threads"] {
+        out.push("${ET_APP}${sub}")
+    }
+    out
+}
+
+test "every answer keeps the step bound at budgets of 1 byte and 64 KiB" {
+    provide { std.sys.Host } {
+        let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        for t in et_targets() {
+            let (s1, b1, ok1, f1) = et_run(catalogue, t, 1)
+            let (s2, b2, ok2, f2) = et_run(catalogue, t, 65_536)
+            assert ok1 && ok2
+            assert !f1 && !f2
+            assert s1 == s2
+            assert b1 == b2
+        }
+        catalogue.close()
+    }
+}
+
+test "two producers over one catalogue, driven alternately, give the bytes each gives alone" {
+    provide { std.sys.Host } {
+        let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let (_, alone_a, _, _) = et_run(catalogue, "${ET_APP}/stages?details=true", 64)
+        let (_, alone_b, _, _) = et_run(catalogue, "${ET_APP}/stages/7/0/taskList", 64)
+        let a = shs_answer(catalogue, et_request("${ET_APP}/stages?details=true"))
+        let b = shs_answer(catalogue, et_request("${ET_APP}/stages/7/0/taskList"))
+        let out_a = std.bytes.Bytes.new()
+        let out_b = std.bytes.Bytes.new()
+        let done_a = false
+        let done_b = false
+        while !done_a || !done_b {
+            if !done_a { done_a = a.body.fill(catalogue, mut out_a, 1) }
+            if !done_b { done_b = b.body.fill(catalogue, mut out_b, 1) }
+        }
+        a.close()
+        b.close()
+        assert out_a.view_of() == alone_a.view_of()
+        assert out_b.view_of() == alone_b.view_of()
+        catalogue.close()
+    }
+}
+
+test "Spark's texts, Jersey's 404 and the working-set classes" {
+    provide { std.sys.Host } {
+        let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let (s, b, _, _) = et_run(catalogue, "${ET_APP}/jobs/99", 64)
+        assert s == 404 && b == std.bytes.of_str("unknown job: 99")
+        let (s2, b2, _, _) = et_run(catalogue, "/applications/nope/jobs", 64)
+        assert s2 == 404 && b2 == std.bytes.of_str("no such app: nope")
+        let (s3, b3, _, _) = et_run(catalogue, "${ET_APP}/1/jobs", 64)
+        assert s3 == 404 && b3 == std.bytes.of_str("no such app: app-synthetic-0001/1")
+        let (s4, b4, _, _) = et_run(catalogue, "${ET_APP}/stages/abc", 64)
+        assert s4 == 404 && b4.is_empty()
+        let (s5, b5, _, _) = et_run(catalogue, "${ET_APP}/executors/driver/threads", 64)
+        assert s5 == 503 && b5 == std.bytes.of_str("Thread dumps not available through the history server.")
+        let (s6, b6, _, _) = et_run(catalogue, "${ET_APP}/executors/x1/threads", 64)
+        assert s6 == 400 && b6 == std.bytes.of_str("Invalid executorId: neither 'driver' nor number.")
+        let (s7, b7, _, _) = et_run(catalogue, "${ET_APP}/stages/7/5", 64)
+        assert s7 == 404 && b7 == std.bytes.of_str("unknown attempt for stage 7.  Found attempts: [0]")
+        // No environment update: the History Server's store read fails inside withUI.
+        let (s9, b9, _, _) = et_run(catalogue, "${ET_APP}/environment", 64)
+        assert s9 == 404 && b9 == std.bytes.of_str("no such app: app-synthetic-0001")
+        let (s8, b8, _, _) = et_run(catalogue, "${ET_APP}/streaming/statistics", 64)
+        assert s8 == 404 && b8 == std.bytes.of_str("no streaming listener attached to synthetic")
+        let classes: Vec<(str, WorkingSet)> = [
+            ("${ET_APP}/jobs", WorkingSet.Small), ("${ET_APP}/stages/7/0/taskList", WorkingSet.Small),
+            ("${ET_APP}/stages/7/0/taskList?sortBy=runtime", WorkingSet.Large), ("${ET_APP}/stages/7/0/taskSummary", WorkingSet.Large),
+            ("${ET_APP}/stages?withSummaries=true", WorkingSet.Large), ("${ET_APP}/stages?details=true&taskStatus=SUCCESS", WorkingSet.Large),
+            ("${ET_APP}/stages?details=true", WorkingSet.Small), ("${ET_APP}/logs", WorkingSet.Large), ("/version", WorkingSet.Small),
+        ]
+        for c in classes {
+            let a = shs_answer(catalogue, et_request(c.0))
+            let ws = a.working_set
+            a.close()
+            assert ws == c.1
+        }
+        catalogue.close()
+    }
+}
+
+test "release and close are idempotent, and a released producer is done" {
+    provide { std.sys.Host } {
+        let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let a = shs_answer(catalogue, et_request("${ET_APP}/stages"))
+        let out = std.bytes.Bytes.new()
+        let _ = a.body.fill(catalogue, mut out, 1)
+        a.body.release()
+        a.body.release()
+        let done = a.body.fill(catalogue, mut out, 1)
+        a.close()
+        assert done
+        catalogue.close()
+    }
+}
+
+test "a signal between PATHs or during replay gives INTERRUPTED with its kind" {
+    provide { std.sys.Host } {
+        provide { std.sys.Signals.Test } {
+            for sig in [std.sys.Signal.Int, std.sys.Signal.Term] {
+                let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                std.sys.Signals.Test.inject(sig)
+                let r = try shs_load([ET_LOG, ET_LOG], LoadOptions { limits: ShsLimits.defaults(), watcher: .Some(w) })
+                let want = if sig == std.sys.Signal.Term { ShsSignal.Sigterm } else { ShsSignal.Sigint }
+                match move r {
+                    .Ok(x) => {
+                        let LoadResult { catalogue, .. } = x
+                        catalogue.close()
+                        assert false
+                    },
+                    .Err(e) => {
+                        assert e.code == .Interrupted
+                        assert e.signal == .Some(want)
+                        assert e.input_index == .Some(0)
+                    },
+                }
+                assert std.sys.Signals.Test.open_count() == 0
+            }
+        }
+    }
+}

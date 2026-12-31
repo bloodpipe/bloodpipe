@@ -80,7 +80,7 @@ priv fn gt_check_line(file: str, line: [u8]) -> bool {
     }
     if file == "lone.tsv" {
         let b = std.bytes.Bytes.new()
-        jk_push_text(mut b, JText.from_utf16(gt_units(f0)).view())
+        jk_push_text(mut b, jt_from_utf16(gt_units(f0)).view())
         return b.view_of() == gt_unhex(f1).view_of()
     }
     if file == "jsontext.tsv" {
@@ -93,7 +93,7 @@ priv fn gt_check_line(file: str, line: [u8]) -> bool {
             && t.utf16_units() == gt_units(f3)
     }
     if file == "compare.tsv" {
-        let o = JText.from_utf16(gt_units(f0)).compare_java(JText.from_utf16(gt_units(f1)))
+        let o = jt_from_utf16(gt_units(f0)).compare_java(jt_from_utf16(gt_units(f1)))
         let s = gt_i64(f2)
         return (o == .Less && s < 0) || (o == .Equal && s == 0) || (o == .Greater && s > 0)
     }

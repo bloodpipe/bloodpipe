@@ -174,7 +174,9 @@ priv fn ls_run(mut s: ListingState, evs: [ListingEvent], from: u64, in_progress:
     let n = evs.len()
     for i in 0..n {
         let e = evs[i]
-        if e.offset < from { continue }
+        // After skipping `from` bytes Spark always drops the next line, whole
+        // or partial: only lines starting after `from` are replayed.
+        if from > 0 && e.offset <= from { continue }
         if e.kind == LE_BAD_JSON {
             if in_progress && i + 1 == n { continue }
             fail NotJson { at: e.offset }
@@ -214,7 +216,7 @@ pub const REPARSE_CHUNK_BYTES: u64 = 1_048_576
 
 /// FsHistoryProvider's listing of one log, reproduced from the one pass: the
 /// halted parse, the reparse of the last 1 MiB (from the first line that
-/// starts at or after `size - 1 MiB`), and the full reparse when that finds no
+/// starts after `size - 1 MiB`), and the full reparse when that finds no
 /// application end. Unlisted logs give the missing field.
 pub fn ListingCollector.result(c: ListingCollector, size: u64, in_progress: bool, mtime_ms: i64) -> Result<ListingInfo, MissingField> {
     let a = ls_new(true)

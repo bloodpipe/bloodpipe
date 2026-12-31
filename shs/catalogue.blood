@@ -52,10 +52,12 @@ pub linear struct Catalogue {
     priv log: Option<LogReader>
     priv scratch: Scratch
     pub apps: Vec<ApplicationEntry>
+    /// The limits it was loaded with; producers read `max_producer_working_bytes`.
+    pub limits: ShsLimits
 }
 
 /// A catalogue with no application, for tests and empty loads.
-pub fn Catalogue.empty() -> Catalogue { Catalogue { log: .None, scratch: Scratch.new(0), apps: [] } }
+pub fn Catalogue.empty() -> Catalogue { Catalogue { log: .None, scratch: Scratch.new(0), apps: [], limits: ShsLimits {} } }
 
 /// The number of loaded attempts.
 pub fn Catalogue.listed(c: Catalogue) -> u64 {
@@ -133,11 +135,39 @@ priv fn ld_err(code: Code, index: Option<u64>) -> LoadError {
     LoadError { code, own: LE_NONE, input_index: index, signal: if code == .Interrupted { .Some(.Sigint) } else { .None } }
 }
 
+/// The signal a watcher holds, if any.
+priv fn ld_poll(w: Option<std.sys.SignalWatcher>) -> Option<ShsSignal> needs { std.sys.Signals } {
+    let .Some(x) = w else { return .None }
+    let got = try std.sys.Signals.try_recv(x)
+    match got {
+        .Ok(.Some(sig)) => .Some(if sig == std.sys.Signal.Term { ShsSignal.Sigterm } else { ShsSignal.Sigint }),
+        _ => .None,
+    }
+}
+
+/// A watcher of SIGTERM alone, kept by the engine: when the reading layer
+/// reports INTERRUPTED (it consumed the signal from the caller's watcher),
+/// this one tells SIGTERM from SIGINT.
+priv fn ld_term_watcher() -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
+    let opened = try std.sys.Signals.open([std.sys.Signal.Term])
+    match move opened {
+        .Ok(x) => .Some(x),
+        .Err(_) => .None,
+    }
+}
+
 /// Loads every PATH, in argument order, into one catalogue (contracts/engine.md
 /// `load`). Replay happens here, completely. On failure the scratch directory
 /// is removed and every descriptor closed.
 pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
     let LoadOptions { limits, watcher } = options
+    // No PATH: an empty catalogue, without a scratch directory.
+    if paths.is_empty() {
+        close_watcher(move watcher)
+        let c = Catalogue.empty()
+        c.limits = limits
+        return LoadResult { catalogue: c, outcomes: [] }
+    }
     if paths.len() > limits.max_paths {
         close_watcher(move watcher)
         fail ld_err(.ResourceLimit, .None)
@@ -153,22 +183,26 @@ pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { s
         },
     }
     let w = ShsWriter { lw, sc, limits, jobs: 0, stage_attempts: 0, task_starts: 0, task_ends: 0, executors: 0, entities: 0 }
+    let term: Option<std.sys.SignalWatcher> = if watcher.is_some() { ld_term_watcher() } else { .None }
     let loads: Vec<PathLoad> = []
     let fault: Option<LoadError> = .None
     for i in 0..paths.len() {
-        if signalled(watcher) {
-            fault = .Some(ld_err(.Interrupted, .Some(i)))
+        if ld_poll(watcher) is .Some(sig) {
+            fault = .Some(LoadError { code: .Interrupted, own: LE_NONE, input_index: .Some(i), signal: .Some(sig) })
             break
         }
         let r = try replay_path(paths[i], i, limits, mut watcher, mut w)
         match r {
             .Ok(p) => loads.push(p),
             .Err(e) => {
-                fault = .Some(ld_err(e.code, .Some(i)))
+                let f = ld_err(e.code, .Some(i))
+                if e.code == .Interrupted && ld_poll(term) is .Some(.Sigterm) { f.signal = .Some(.Sigterm) }
+                fault = .Some(f)
                 break
             },
         }
     }
+    close_watcher(move term)
     close_watcher(move watcher)
     let ShsWriter { lw, sc, .. } = w
     if fault is .Some(f) {
@@ -188,7 +222,7 @@ pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { s
     match move merged {
         .Ok(m) => {
             let (apps, outcomes) = m
-            LoadResult { catalogue: Catalogue { log: .Some(log), scratch: sc, apps }, outcomes }
+            LoadResult { catalogue: Catalogue { log: .Some(log), scratch: sc, apps, limits }, outcomes }
         },
         .Err(e) => {
             log.close()

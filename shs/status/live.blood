@@ -93,6 +93,22 @@ pub fn peak_update(mut m: Vec<i64>, other: [i64]) -> bool {
     up
 }
 
+/// A peak record: a binary header with the 23 values (read by distributions
+/// without parsing tokens), then the ExecutorMetricsJsonSerializer's object.
+pub fn peak_record(m: [i64]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le((8 * EXEC_METRIC_NAMES.len()).to_u32())
+    for i in 0..EXEC_METRIC_NAMES.len() { tk_push_i64(mut b, m[i]) }
+    let t = TokBuf.new()
+    peak_toks(mut t, m)
+    b.push_bytes(t.view())
+    b
+}
+
+/// The number of values in an executor-stage summary's header: the 14
+/// distribution values, then 1 when the record shows peak metrics.
+pub const ES_VALUES: u64 = 15
+
 /// The ExecutorMetricsJsonSerializer's object.
 pub fn peak_toks(mut t: TokBuf, m: [i64]) {
     t.begin_object()
@@ -654,6 +670,21 @@ pub fn rd_vec_of(b: [u8]) -> Vec<u8> {
     let v: Vec<u8> = Vec.with_capacity(b.len())
     for x in b { v.push(x) }
     v
+}
+
+/// The summary's record: a binary header with the ES_VALUES values the
+/// executor metric distributions read, then the ExecutorStageSummary tokens.
+pub fn LiveExecStageSummary.record(s: LiveExecStageSummary) -> std.bytes.Bytes fails { ShsOverflow } {
+    let m = s.metrics
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le((8 * ES_VALUES).to_u32())
+    for v in [s.task_time, s.failed, s.succeeded, s.killed, m[TM_INPUT_BYTES_READ], m[TM_INPUT_RECORDS_READ],
+        m[TM_OUTPUT_BYTES_WRITTEN], m[TM_OUTPUT_RECORDS_WRITTEN], ck_add(m[TM_SHUFFLE_REMOTE_BYTES_READ], m[TM_SHUFFLE_LOCAL_BYTES_READ])?,
+        m[TM_SHUFFLE_RECORDS_READ], m[TM_SHUFFLE_BYTES_WRITTEN], m[TM_SHUFFLE_RECORDS_WRITTEN], m[TM_MEMORY_BYTES_SPILLED],
+        m[TM_DISK_BYTES_SPILLED], if peak_is_set(s.peak) { 1 } else { 0 }] { tk_push_i64(mut b, v) }
+    let t = s.toks()?
+    b.push_bytes(t.view())
+    b
 }
 
 pub fn LiveExecStageSummary.toks(s: LiveExecStageSummary) -> TokBuf fails { ShsOverflow } {

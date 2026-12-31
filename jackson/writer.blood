@@ -110,7 +110,7 @@ pub fn JWriter.key_end(mut w: JWriter, mut out: std.bytes.Bytes) {
 }
 
 /// A member with a fixed ASCII key.
-pub fn JWriter.key(mut w: JWriter, mut out: std.bytes.Bytes, k: str) {
+priv fn jw_key(mut w: JWriter, mut out: std.bytes.Bytes, k: str) {
     w.key_begin(mut out)
     jk_escape_into(mut out, std.bytes.of_str(k))
     w.key_end(mut out)
@@ -147,13 +147,13 @@ pub struct JTextCursor {
     pub started: bool
 }
 
-pub fn JTextCursor.new() -> JTextCursor { JTextCursor { at: 0, started: false } }
+priv fn jtc_new() -> JTextCursor { JTextCursor { at: 0, started: false } }
 
 /// The next piece of the string value `t` (WTF-8): the separator and opening
 /// quote on the first call, then escaped characters, then the closing quote.
 /// Appends at most JK_PENDING_MAX bytes. Returns true once the closing quote
 /// is written, and resets the cursor for the next text.
-pub fn JWriter.text_piece(mut w: JWriter, mut out: std.bytes.Bytes, t: [u8], mut c: JTextCursor) -> bool {
+priv fn jw_text_piece(mut w: JWriter, mut out: std.bytes.Bytes, t: [u8], mut c: JTextCursor) -> bool {
     if !c.started {
         w.text_begin(mut out)
         c.started = true
@@ -201,26 +201,26 @@ pub fn JWriter.null(mut w: JWriter, mut out: std.bytes.Bytes) {
 
 /// Convenience members.
 pub fn JWriter.field_long(mut w: JWriter, mut out: std.bytes.Bytes, k: str, v: i64) {
-    w.key(mut out, k)
+    jw_key(mut w, mut out, k)
     w.long(mut out, v)
 }
 
 pub fn JWriter.field_str(mut w: JWriter, mut out: std.bytes.Bytes, k: str, v: str) {
-    w.key(mut out, k)
+    jw_key(mut w, mut out, k)
     w.str(mut out, v)
 }
 
 pub fn JWriter.field_text(mut w: JWriter, mut out: std.bytes.Bytes, k: str, v: [u8]) {
-    w.key(mut out, k)
+    jw_key(mut w, mut out, k)
     w.text(mut out, v)
 }
 
 pub fn JWriter.field_bool(mut w: JWriter, mut out: std.bytes.Bytes, k: str, v: bool) {
-    w.key(mut out, k)
+    jw_key(mut w, mut out, k)
     w.bool(mut out, v)
 }
 
 pub fn JWriter.field_date(mut w: JWriter, mut out: std.bytes.Bytes, k: str, ms: i64) {
-    w.key(mut out, k)
+    jw_key(mut w, mut out, k)
     w.date(mut out, ms)
 }

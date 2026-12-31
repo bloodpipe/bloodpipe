@@ -87,7 +87,7 @@ pub fn LogWriter.append(mut lw: LogWriter, payload: [u8], mut sc: Scratch) -> Re
 }
 
 /// The bytes appended so far.
-pub fn LogWriter.size(lw: LogWriter) -> u64 { lw.offset }
+priv fn log_writer_size(lw: LogWriter) -> u64 { lw.offset }
 
 /// Writes the last block and opens the log read-only for answers.
 pub fn LogWriter.finish(move lw: LogWriter, mut sc: Scratch) -> LogReader needs { std.sys.Fs } fails { StoreError } {
@@ -130,7 +130,7 @@ pub fn LogReader.read_at(r: LogReader, at: u64, len: u64, mut into: std.bytes.By
 }
 
 /// Reads one whole record.
-pub fn LogReader.read(r: LogReader, rec: RecordRef, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
+priv fn log_read(r: LogReader, rec: RecordRef, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { StoreError } {
     r.read_at(rec.offset, rec.length.to_u64(), mut into)?
 }
 

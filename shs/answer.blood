@@ -319,13 +319,12 @@ pub fn Producer.frames(move frames: Vec<Frame>, move flags: RenderFlags, attempt
 
 /// The `/logs` ZIP producer.
 pub fn Producer.logs(move z: ZipState) -> Producer {
-    let p = an_producer(PR_LOGS, [], an_renderer([], RenderFlags.none(), AttemptRef { app: 0, attempt: 0 }))
-    p.zip = z
-    p
+    let r = an_renderer([], RenderFlags.none(), AttemptRef { app: 0, attempt: 0 })
+    Producer { kind: PR_LOGS, text: [], at: 0, r, zip: z, done: false, failed: .None }
 }
 
 /// Puts a record on top of a JSON producer's stack: rendered next.
-pub fn Producer.push_record(mut p: Producer, rec: RecordRef) { p.r.frames.push(Frame.rec(rec)) }
+priv fn producer_push_record(mut p: Producer, rec: RecordRef) { p.r.frames.push(Frame.rec(rec)) }
 
 pub fn Producer.failure(p: Producer) -> Option<Failure> { p.failed }
 
@@ -506,6 +505,21 @@ pub fn Answer.spark_text_bytes(status: u16, msg: [u8]) -> Answer {
     let out = std.bytes.Bytes.new()
     jt_push_plain(mut out, msg)
     Answer { status, kind: .SparkText, working_set: .Small, body: Producer.fixed(out.view_of()) }
+}
+
+/// An answer whose producer fails at once with INTERNAL_ERROR: an internal
+/// defect found while the answer was being prepared.
+pub fn Answer.internal_error() -> Answer {
+    let p = Producer.empty()
+    p.failed = .Some(Failure { code: .InternalError })
+    p.done = true
+    Answer { status: 200, kind: .Resource, working_set: .Small, body: p }
+}
+
+/// The answer when the store cannot be read while an answer is prepared.
+pub fn Answer.store_failed(e: StoreError) -> Answer {
+    let _ = e
+    Answer.internal_error()
 }
 
 pub fn Answer.jersey_not_found() -> Answer {

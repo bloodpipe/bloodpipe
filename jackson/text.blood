@@ -126,7 +126,7 @@ pub fn JText.from_raw(raw: [u8]) -> JText fails { JTextBad } {
 
 /// From UTF-16 code units, as a JVM String holds them: a high surrogate
 /// followed by a low one is one scalar value; any other surrogate is lone.
-pub fn JText.from_utf16(units: [u16]) -> JText {
+priv fn jt_from_utf16(units: [u16]) -> JText {
     let v: Vec<u8> = []
     let n = units.len()
     let i: u64 = 0
@@ -259,7 +259,9 @@ pub fn jt_contains_ascii_ci(hay: [u8], needle: str) -> bool {
     false
 }
 
-/// UTF-8 as Java's encoder writes a String: a lone surrogate becomes U+FFFD.
+/// UTF-8 as String.getBytes(UTF_8) writes a String: a lone surrogate becomes
+/// `?`, as the History Server's text/plain error bodies show
+/// (synthetic-text-surrogates golden, `streaming/statistics`).
 pub fn JText.push_text_plain(t: JText, mut out: std.bytes.Bytes) { jt_push_plain(mut out, t.b.view_of()) }
 
 pub fn jt_push_plain(mut out: std.bytes.Bytes, b: [u8]) {
@@ -270,7 +272,7 @@ pub fn jt_push_plain(mut out: std.bytes.Bytes, b: [u8]) {
         let n = jt_seq_len(c)
         if c == 0xed && i + 1 < b.len() && b[i + 1] >= 0xa0 {
             out.push_bytes(b[run..i])
-            out.push_str("\u{fffd}")
+            out.push_byte('?')
             i += 3
             run = i
             continue
@@ -291,7 +293,7 @@ pub fn JText.is_utf8(t: JText) -> bool {
     true
 }
 
-/// The text as a Blood str, a lone surrogate as U+FFFD.
+/// The text as a Blood str, a lone surrogate as `?`.
 pub fn JText.to_str_lossy(t: JText) -> str {
     let out = std.bytes.Bytes.new()
     jt_push_plain(mut out, t.b.view_of())

@@ -24,10 +24,10 @@ priv fn apply_op(mut w: JWriter, mut out: std.bytes.Bytes, op: u8) {
         1 => w.end_object(mut out),
         2 => w.begin_array(mut out),
         3 => w.end_array(mut out),
-        4 => w.key(mut out, "k"),
-        5 => w.key(mut out, "o"),
-        6 => w.key(mut out, "deep"),
-        7 => w.key(mut out, "x"),
+        4 => jw_key(mut w, mut out, "k"),
+        5 => jw_key(mut w, mut out, "o"),
+        6 => jw_key(mut w, mut out, "deep"),
+        7 => jw_key(mut w, mut out, "x"),
         8 => w.long(mut out, 1),
         9 => w.long(mut out, 2),
         _ => w.text(mut out, std.bytes.of_str("s")),
@@ -67,10 +67,10 @@ test "writer: empty object and array, and no final newline" {
     let w = JWriter.new()
     let out = std.bytes.Bytes.new()
     w.begin_object(mut out)
-    w.key(mut out, "e")
+    jw_key(mut w, mut out, "e")
     w.begin_object(mut out)
     w.end_object(mut out)
-    w.key(mut out, "a")
+    jw_key(mut w, mut out, "a")
     w.begin_array(mut out)
     w.end_array(mut out)
     w.end_object(mut out)
@@ -98,15 +98,15 @@ test "writer: a 1 MiB string of control characters is written in bounded steps" 
     let w = JWriter.new()
     let all = std.bytes.Bytes.new()
     w.begin_object(mut all)
-    w.key(mut all, "t")
-    let cur = JTextCursor.new()
+    jw_key(mut w, mut all, "t")
+    let cur = jtc_new()
     let steps: u64 = 0
     let budget: u64 = 1
     loop {
         let out = std.bytes.Bytes.new()
         let done = false
         while out.len() < budget {
-            if w.text_piece(mut out, text.view_of(), mut cur) {
+            if jw_text_piece(mut w, mut out, text.view_of(), mut cur) {
                 done = true
                 break
             }
@@ -123,7 +123,7 @@ test "writer: a 1 MiB string of control characters is written in bounded steps" 
     let w2 = JWriter.new()
     let one = std.bytes.Bytes.new()
     w2.begin_object(mut one)
-    w2.key(mut one, "t")
+    jw_key(mut w2, mut one, "t")
     w2.text(mut one, text.view_of())
     w2.end_object(mut one)
     assert all.view_of() == one.view_of()
@@ -136,11 +136,11 @@ test "writer: a piece never holds more than 8,192 bytes, whatever the characters
     let text = std.bytes.Bytes.new()
     for _ in 0u64..20_000 { text.push_str("\u{1f600}\u{1}") }
     let w = JWriter.new()
-    let cur = JTextCursor.new()
+    let cur = jtc_new()
     let total: u64 = 0
     loop {
         let out = std.bytes.Bytes.new()
-        let done = w.text_piece(mut out, text.view_of(), mut cur)
+        let done = jw_text_piece(mut w, mut out, text.view_of(), mut cur)
         assert out.len() <= JK_PENDING_MAX
         total += out.len()
         if done { break }

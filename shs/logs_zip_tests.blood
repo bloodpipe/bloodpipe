@@ -1,0 +1,176 @@
+namespace bloodpipe
+
+// The `/logs` ZIP (task T047; API-10, API-14, API-15). Oracle: the ZIP
+// application note's record layouts (APPNOTE.TXT 6.3.x, sections 4.3.7 to
+// 4.3.16 and 4.5.3), checked end to end by Python's zipfile in
+// tests/api/test_logs_zip.py.
+
+priv fn lz_u16(b: [u8], at: u64) -> u64 { b[at].to_u64() | (b[at + 1].to_u64() << 8) }
+
+priv fn lz_u32(b: [u8], at: u64) -> u64 { lz_u16(b, at) | (lz_u16(b, at + 2) << 16) }
+
+priv fn lz_u64(b: [u8], at: u64) -> u64 { lz_u32(b, at) | (lz_u32(b, at + 4) << 32) }
+
+priv fn lz_plan(name: str, size: u64, offset: u64) -> ZipPlan {
+    ZipPlan {
+        name: name.clone(), path: "", snapshot: InputSnapshot { device: 0, inode: 0, size, mtime: std.time.Timestamp { ns: 0 }, in_progress: false }, size, zip64_member: size >= 0xFFFF_FFFF,
+        expected_crc: .None, offset, crc32: 0x1234_5678,
+    }
+}
+
+priv fn lz_drain(cat: Catalogue, move a: Answer, budget: u64) -> (Vec<u8>, Option<Failure>, bool) needs { std.sys.Fs } {
+    let all = std.bytes.Bytes.new()
+    let bounded = true
+    loop {
+        let out = std.bytes.Bytes.new()
+        let done = a.body.fill(cat, mut out, budget)
+        if out.len() > budget + JK_PENDING_MAX { bounded = false }
+        all.push_bytes(out.view_of())
+        if done { break }
+    }
+    let f = a.body.failure()
+    a.close()
+    (std.bytes.Bytes.into_vec(move all), f, bounded)
+}
+
+priv fn lz_load(path: str) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
+    shs_load([path.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .None })?
+}
+
+priv fn lz_logs(cat: Catalogue, target: str) -> Answer {
+    let .Ok(r) = decode_target(target) else { return Answer.jersey_not_found() }
+    let .Ok(rt) = route_request(r) else { return Answer.jersey_not_found() }
+    logs_answer(cat, rt)
+}
+
+test "a stored member with bit 3, a data descriptor, and the central directory" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("logszip")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "app-événements")
+        let data = std.sys.Fs.read("oracle/vectors/baseline-b/events.jsonl")?
+        std.sys.Fs.write(p, data.clone())?
+        let r = lz_load(p) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let a = lz_logs(catalogue, "/applications/app-synthetic-0001/logs")
+        let fname = if a.kind is .Logs { file_name } { file_name.clone() } else { JText.empty() }
+        let (z, f, bounded) = lz_drain(catalogue, a, 7)
+        catalogue.close()
+        assert f.is_none() && bounded
+        assert fname.eq_str("eventLogs-app-synthetic-0001.zip")
+        let b = z.view_of()
+        let name = std.bytes.of_str("app-événements")
+        let n = data.len()
+        // Local header: version 20, flags bit 3 and bit 11 (a non-ASCII name), stored, sizes 0.
+        assert lz_u32(b, 0) == 0x0403_4B50
+        assert lz_u16(b, 4) == 20
+        assert lz_u16(b, 6) == 0x0808
+        assert lz_u16(b, 8) == 0
+        assert lz_u32(b, 14) == 0 && lz_u32(b, 18) == 0 && lz_u32(b, 22) == 0
+        assert lz_u16(b, 26) == name.len() && lz_u16(b, 28) == 0
+        assert b[30..30 + name.len()] == name.view_of()
+        let d = 30 + name.len()
+        assert b[d..d + n] == data.view_of()
+        // Data descriptor with the CRC-32 of the bytes and 4-byte sizes.
+        let dd = d + n
+        let crc = std.hash.crc32_from(0, data.view_of()).to_u64()
+        assert lz_u32(b, dd) == 0x0807_4B50
+        assert lz_u32(b, dd + 4) == crc
+        assert lz_u32(b, dd + 8) == n && lz_u32(b, dd + 12) == n
+        // Central record, then the end record; no ZIP64 records.
+        let c = dd + 16
+        assert lz_u32(b, c) == 0x0201_4B50
+        assert lz_u32(b, c + 16) == crc
+        assert lz_u32(b, c + 20) == n && lz_u32(b, c + 24) == n
+        assert lz_u32(b, c + 42) == 0
+        let e = c + 46 + name.len()
+        assert lz_u32(b, e) == 0x0605_4B50
+        assert lz_u16(b, e + 8) == 1 && lz_u16(b, e + 10) == 1
+        assert lz_u32(b, e + 12) == 46 + name.len()
+        assert lz_u32(b, e + 16) == c
+        assert b.len() == e + 22
+    }
+}
+
+test "ZIP64 records exactly at their thresholds" {
+    let b = std.bytes.Bytes.new()
+    // A member of 2^32 - 2 bytes needs no ZIP64; one of 2^32 - 1 does.
+    z_central(mut b, lz_plan("a", 0xFFFF_FFFE, 0))
+    assert lz_u16(b.view_of(), 30) == 0
+    assert lz_u32(b.view_of(), 20) == 0xFFFF_FFFE
+    b.clear()
+    z_central(mut b, lz_plan("a", 0xFFFF_FFFF, 0))
+    assert lz_u16(b.view_of(), 6) == 45
+    assert lz_u32(b.view_of(), 20) == 0xFFFF_FFFF
+    assert lz_u16(b.view_of(), 30) == 20
+    assert lz_u16(b.view_of(), 47) == 0x0001 && lz_u16(b.view_of(), 49) == 16
+    assert lz_u64(b.view_of(), 51) == 0xFFFF_FFFF
+    b.clear()
+    z_local_header(mut b, lz_plan("a", 0xFFFF_FFFF, 0))
+    assert lz_u16(b.view_of(), 28) == 20
+    b.clear()
+    z_descriptor(mut b, lz_plan("a", 0xFFFF_FFFF, 0))
+    assert b.len() == 24 && lz_u64(b.view_of(), 8) == 0xFFFF_FFFF
+    // A local header offset at 2^32 - 1 adds the central ZIP64 offset.
+    b.clear()
+    z_central(mut b, lz_plan("a", 10, 0xFFFF_FFFF))
+    assert lz_u32(b.view_of(), 42) == 0xFFFF_FFFF
+    assert lz_u16(b.view_of(), 30) == 12
+    assert lz_u64(b.view_of(), 51) == 0xFFFF_FFFF
+    // 65,534 entries: classic end only; 65,535: the ZIP64 end record and locator first.
+    b.clear()
+    z_end(mut b, 65_534, 100, 200)
+    assert b.len() == 22 && lz_u32(b.view_of(), 0) == 0x0605_4B50
+    b.clear()
+    z_end(mut b, 65_535, 100, 200)
+    assert lz_u32(b.view_of(), 0) == 0x0606_4B50
+    assert lz_u64(b.view_of(), 24) == 65_535
+    assert lz_u32(b.view_of(), 56) == 0x0706_4B50
+    assert lz_u64(b.view_of(), 64) == 300
+    assert lz_u32(b.view_of(), 76) == 0x0605_4B50
+    assert lz_u16(b.view_of(), 76 + 8) == 0xFFFF
+    b.clear()
+    z_end(mut b, 1, 0xFFFF_FFFF, 10)
+    assert lz_u32(b.view_of(), 0) == 0x0606_4B50
+}
+
+test "an input changed after load fails with INPUT_CHANGED and no descriptor or central directory" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("logszip")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let p = std.path.join(t.path(), "events")
+        let data = std.sys.Fs.read("oracle/vectors/baseline-b/events.jsonl")?
+        std.sys.Fs.write(p, data.clone())?
+        let r = lz_load(p) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        // Replaced before the first byte: nothing is written.
+        let more = data.clone()
+        more.push('\n')
+        let w1 = try std.sys.Fs.write(p, more)
+        let (z, f, _) = lz_drain(catalogue, lz_logs(catalogue, "/applications/app-synthetic-0001/logs"), 65_536)
+        assert f == .Some(Failure { code: .InputChanged })
+        assert z.is_empty()
+        // Removed: the same.
+        let w2 = try std.sys.Fs.remove(p)
+        let (z2, f2, _) = lz_drain(catalogue, lz_logs(catalogue, "/applications/app-synthetic-0001/logs"), 65_536)
+        assert f2 == .Some(Failure { code: .InputChanged })
+        catalogue.close()
+        assert w1.is_ok() && w2.is_ok()
+        assert z2.is_empty()
+    }
+}
+
+test "attempt selection and the fallback to attempt 1" {
+    provide { std.sys.Host } {
+        let r = lz_load("oracle/vectors/baseline-b/events.jsonl") catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let a = lz_logs(catalogue, "/applications/app-synthetic-0001/1/logs")
+        let s = a.status
+        let (body, _, _) = lz_drain(catalogue, a, 64)
+        assert s == 404 && body == std.bytes.of_str("no such app: app-synthetic-0001/1")
+        let a2 = lz_logs(catalogue, "/applications/nope/logs")
+        let (body2, _, _) = lz_drain(catalogue, a2, 64)
+        assert body2 == std.bytes.of_str("no such app: nope")
+        catalogue.close()
+    }
+}

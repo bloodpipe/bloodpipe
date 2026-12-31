@@ -1,0 +1,83 @@
+namespace bloodpipe
+
+// taskList orders and taskSummary values (task T045; API-03, API-09).
+// Oracle: hand derivation from AppStatusStore.taskList and taskSummary,
+// TaskDataWrapper's index getters and AppStatusUtils at Spark 4.1.4,
+// confirmed by the taskList and taskSummary goldens of eval-4.1.4-*.
+
+priv fn tt_header(status: u8, has: bool, launch: i64, duration: i64, fetch: i64, run: i64) -> TaskHeader {
+    let m: Vec<i64> = []
+    for _ in 0..TM_COUNT { m.push(if has { 0 } else { -1 }) }
+    m[TM_EXECUTOR_RUN_TIME] = run
+    TaskHeader { status, has_metrics: has, launch, duration, fetch, m }
+}
+
+priv fn tt_v(h: TaskHeader, source: u8, now: i64) -> i64 {
+    task_summary_value(h, source, now) catch { ShsOverflow { .. } => -99 }
+}
+
+test "the summary's derived values are TaskDataWrapper's getters" {
+    let now: i64 = 1_000_000
+    let h = tt_header(TS_SUCCESS, true, 1_000, 500, 1_400, 300)
+    h.m[TM_EXECUTOR_DESERIALIZE_TIME] = 20
+    h.m[TM_RESULT_SERIALIZATION_TIME] = 5
+    h.m[TM_SHUFFLE_LOCAL_BYTES_READ] = 7
+    h.m[TM_SHUFFLE_REMOTE_BYTES_READ] = 8
+    // gettingResultTime: launch + duration - fetchStart.
+    assert tt_v(h, 101, now) == 100
+    // schedulerDelay: duration - run - deserialize - serialize - gettingResult.
+    assert tt_v(h, 102, now) == 500 - 300 - 20 - 5 - 100
+    assert tt_v(h, 103, now) == 15
+    assert tt_v(h, 100, now) == 500
+    // Without metrics every derived index value is -1, outside the sample.
+    let none = tt_header(TS_RUNNING, false, 1_000, 10, -1, -1)
+    assert tt_v(none, 102, now) == -1
+    assert tt_v(none, 101, now) == -1
+    // A failed task's stored values are negative (-v - 1): getMetricValue undoes it.
+    let failed = tt_header(TS_FAILED, true, 1_000, 500, -1, -301)
+    failed.m[TM_EXECUTOR_DESERIALIZE_TIME] = -21
+    failed.m[TM_RESULT_SERIALIZATION_TIME] = -6
+    assert tt_v(failed, 102, now) == 500 - 300 - 20 - 5
+    assert tt_v(failed, 2, now) == -301
+    // A fetch with no duration measures to "now", the log's modification time.
+    let fetching = tt_header(TS_RUNNING, true, 1_000, 0, 900_000, 0)
+    assert tt_v(fetching, 101, now) == 100_000
+}
+
+test "a value of 2^53 + 1 is written as Java's (double) cast" {
+    assert distribution_value(9_007_199_254_740_993) == 9.007199254740992e15
+    let t = TokBuf.new()
+    tv_doubles(mut t, [distribution_value(9_007_199_254_740_993)])
+    let p = Producer.json(t.into_vec(), RenderFlags.none())
+    let out = std.bytes.Bytes.new()
+    provide { std.sys.Host } {
+        let cat = Catalogue.empty()
+        let _ = p.fill(cat, mut out, 1_000)
+        p.close()
+        cat.close()
+    }
+    assert out.view_of() == std.bytes.of_str("[ 9.007199254740992E15 ]")
+}
+
+test "quantile indices are min(floor(q * n), n - 1), and empty samples give zeros" {
+    assert quantiles_value([1.0, 2.0, 3.0, 4.0], [0.0, 0.25, 0.5, 0.75, 1.0]) == [1.0, 2.0, 3.0, 4.0, 4.0]
+    assert quantiles_value([5.0], [0.05, 0.95]) == [5.0, 5.0]
+    assert quantiles_value([], [0.5, 1.0]) == [0.0, 0.0]
+}
+
+test "Double.compare orders -0.0 before 0.0 and NaN last" {
+    let v: Vec<f64> = [std.f64.NAN, 1.0, 0.0, -0.0, -1.0]
+    v.sort_by { a, b => java_double_compare(a, b) }
+    assert v[0] == -1.0
+    assert std.f64.to_bits(v[1]) == std.f64.to_bits(-0.0)
+    assert std.f64.to_bits(v[2]) == std.f64.to_bits(0.0)
+    assert v[3] == 1.0
+    assert v[4].is_nan()
+}
+
+test "status filters match TaskData's status strings" {
+    assert task_status_matches(TS_SUCCESS, [])
+    assert task_status_matches(TS_SUCCESS, [TS_FAILED, TS_SUCCESS])
+    assert !task_status_matches(TS_GET_RESULT, [TS_RUNNING])
+    assert !task_status_matches(TS_KILLED, [TS_FAILED])
+}

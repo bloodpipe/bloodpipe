@@ -1,0 +1,97 @@
+namespace bloodpipe
+
+// Jersey matching and conversion (task T044; API-12). Oracle: the History
+// Server goldens' statuses and texts for each case (eval-4.1.4-base,
+// eval-derived-cut-mid-line), and StagesResource, OneApplicationResource and
+// SimpleDateParam at Spark 4.1.4 for the conversions.
+
+priv fn rt_req(target: str) -> Request {
+    match decode_target(target) {
+        .Ok(r) => r,
+        .Bad(_) => Request { segments: [], raw_segments: [], params: [], api_prefixed: false, raw_path: "" },
+    }
+}
+
+priv fn rt_kind(target: str) -> i64 {
+    match route_request(rt_req(target)) {
+        .Ok(r) => r.kind.to_i64(),
+        .JerseyNotFound => -1,
+        .UriNotFound => -2,
+        .PathMiss => -3,
+    }
+}
+
+test "every resource matches with and without an attempt ID" {
+    let app = "/applications/app-1"
+    let cases: Vec<(str, u8)> = [
+        ("/jobs", RT_JOBS), ("/jobs/3", RT_JOB), ("/stages", RT_STAGES), ("/stages/2", RT_STAGE),
+        ("/stages/2/0", RT_STAGE_ATTEMPT), ("/stages/2/0/taskSummary", RT_TASK_SUMMARY),
+        ("/stages/2/0/taskList", RT_TASK_LIST), ("/executors", RT_EXECUTORS), ("/allexecutors", RT_ALL_EXECUTORS),
+        ("/executors/driver/threads", RT_EXECUTOR_THREADS), ("/threads", RT_THREADS),
+        ("/allmiscellaneousprocess", RT_MISC), ("/storage/rdd", RT_RDDS), ("/storage/rdd/4", RT_RDD),
+        ("/environment", RT_ENVIRONMENT), ("/sql", RT_SQLS), ("/sql/9", RT_SQL), ("/logs", RT_LOGS),
+        ("/streaming/statistics", RT_STREAMING), ("/streaming/batches/3/operations/1", RT_STREAMING),
+    ]
+    for c in cases {
+        assert rt_kind("${app}${c.0}") == c.1.to_i64()
+        assert rt_kind("${app}/1${c.0}") == c.1.to_i64()
+        assert rt_kind("/api/v1${app}/1${c.0}") == c.1.to_i64()
+    }
+    assert rt_kind("/version") == RT_VERSION.to_i64()
+    assert rt_kind("/applications") == RT_APPLICATIONS.to_i64()
+    assert rt_kind(app) == RT_APPLICATION.to_i64()
+    assert rt_kind("${app}/no-such-attempt") == RT_ATTEMPT.to_i64()
+}
+
+test "Jersey's 404 for unmatched paths and unconvertible parameters, decided from the request alone" {
+    let app = "/applications/app-1"
+    for t in ["${app}/jobs?status=done", "${app}/stages/abc", "${app}/stages?status=bogus",
+        "${app}/stages/7/0/taskList?sortBy=bogus", "${app}/jobs/2147483648", "${app}/stages/1/2147483648",
+        "${app}/sql/abc", "${app}/stages/1/0/taskList?offset=x", "/static/x", "/",
+        "${app}/stages/1/0/taskList?status=done"] {
+        assert rt_kind(t) == -1
+    }
+    // Every resource path, even with a parameter that does not convert, is Matched.
+    assert match_path(rt_req("${app}/jobs?status=done")) is .Matched
+    assert match_path(rt_req("${app}/stages?status=bogus")) is .Matched
+    assert match_path(rt_req("${app}/stages/abc")) is .Unmatched
+    assert match_path(rt_req("/static/x")) is .Unmatched
+    // A second attempt locator is Spark's 404 with the request URI: also
+    // `storage/rdd/x`, where `{attemptId}` takes `storage`, then `rdd`.
+    assert rt_kind("${app}/1/2/jobs") == -2
+    assert rt_kind("${app}/storage/rdd/x") == -2
+}
+
+test "parameters convert as Jersey converts them" {
+    let r = route_request(rt_req("/applications/a/stages/7/0/taskList?sortBy=-runtime&offset=2&length=5&status=success&status=FAILED"))
+    let .Ok(x) = r else { assert false; return }
+    assert x.sort_by == SORT_DECREASING_RUNTIME
+    assert x.offset == 2 && x.length == 5
+    assert x.task_status == [TS_SUCCESS, TS_FAILED]
+    let r2 = route_request(rt_req("/applications/a/stages/7/0/taskList?sortBy=increasing_runtime"))
+    let .Ok(y) = r2 else { assert false; return }
+    assert y.sort_by == SORT_INCREASING_RUNTIME
+    let r3 = route_request(rt_req("/applications/a/stages?details=TRUE&withSummaries=yes"))
+    let .Ok(z) = r3 else { assert false; return }
+    assert z.details && !z.with_summaries
+    assert z.quantiles == "0.0,0.25,0.5,0.75,1.0"
+    let r4 = route_request(rt_req("/applications/a/stages/7/0/taskSummary"))
+    let .Ok(w) = r4 else { assert false; return }
+    assert w.quantiles == "0.05,0.25,0.5,0.75,0.95"
+    assert rt_int("2147483647") == .Some(2_147_483_647)
+    assert rt_int("-2147483648") == .Some(-2_147_483_648)
+    assert rt_int("2147483648").is_none()
+}
+
+test "quantiles parse as Spark parses them, with its 400 text" {
+    assert parse_quantiles("0.5,0.25") == .Ok([0.5, 0.25])
+    assert parse_quantiles("0.5,x") == .Err("Bad value for parameter \"quantiles\".  Expected a double, got \"x\"")
+}
+
+test "date parameters in both formats" {
+    assert simple_date_param("2010-01-01") == .Some(1_262_304_000_000)
+    assert simple_date_param("2015-02-03T16:42:40.000GMT") == .Some(1_422_981_760_000)
+    assert simple_date_param("2015-02-03T16:42:40.000GMT+01:00") == .Some(1_422_978_160_000)
+    assert simple_date_param("3000-01-01") == .Some(32_503_680_000_000)
+    assert simple_date_param("bogus").is_none()
+}

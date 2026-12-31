@@ -1,0 +1,264 @@
+namespace bloodpipe
+
+// `bloodpipe api [--] PATH ENDPOINT` (contracts/cli.md; research R14; API-01,
+// API-06, API-07, API-12 to API-14): parse and decode before any I/O; load
+// the one PATH with a signal watcher; answer; on a terminal, run the answer
+// once into a discarding sink that checks every byte; then write the body in
+// 64 KiB steps, polling a watcher between steps, then LF unless the answer is
+// `/logs`; map the status to the exit code; close the answer and the
+// catalogue on every path. Stderr carries only fixed lines.
+
+/// The `api` messages of specs/001b-api/contracts/registry.md that differ
+/// from 001a's, by phase. `report/registry.blood` takes these rows in T031.
+priv fn api_message(code: Code, answer_phase: bool) -> str {
+    if code == .Usage { return "The command line is not valid. Run 'bloodpipe api --help' for usage." }
+    if code == .InputChanged {
+        return if answer_phase { "The input changed after it was loaded; the archive is incomplete." }
+            else { "The input changed or disappeared while it was being read; no answer was given." }
+    }
+    if code == .InputUnreadable && answer_phase { return "The input could not be read again; the archive is incomplete." }
+    if code == .InternalError && answer_phase { return "An unexpected internal error occurred; the answer is incomplete." }
+    if code == .ArithmeticOverflow {
+        return "A value in the input is outside the exact range Bloodpipe supports, or would be converted with loss; no answer was given."
+    }
+    if code == .OutputFailed { return "The answer could not be written." }
+    if code == .Interrupted { return if answer_phase { "Interrupted; the answer is incomplete." } else { "Interrupted; no answer was written." } }
+    code.message()
+}
+
+/// The exit status of a refusal or failure (contracts/cli.md Exit codes).
+priv fn api_exit(code: Code) -> u8 {
+    if code == .Usage { return 2 }
+    if code == .ResourceLimit || code == .ArithmeticOverflow { return 6 }
+    if code == .Interrupted { return 130 }
+    if code == .InternalError || code == .OutputFailed { return 1 }
+    3
+}
+
+priv fn api_err(code: Code, answer_phase: bool) -> u8 needs { std.sys.Stdio } {
+    api_line("bloodpipe: ${code.name()}: ${api_message(code, answer_phase)}\n")
+    api_exit(code)
+}
+
+priv fn api_line(s: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str(s))
+}
+
+pub const API_JERSEY_NOTE: str = "bloodpipe: note: no History Server resource matches this request (Jersey 404).\n"
+
+priv fn api_missing_text(f: MissingField) -> str {
+    let name = match f {
+        .AppName => "App Name",
+        .AppId => "App ID",
+        .Timestamp => "Timestamp",
+        .User => "User",
+        .Event => "Event",
+        .ApplicationStart => return "The Spark History Server cannot list this log: it has no application start event.",
+    }
+    "The Spark History Server cannot list this log: ${name} is missing from the application start."
+}
+
+/// The parsed command line.
+priv enum ApiArgs {
+    Help
+    Usage
+    Bad(str)
+    Run { path: str, request: Request }
+}
+
+/// Parses the arguments after `api`, before any I/O.
+priv fn api_parse(args: [str]) -> ApiArgs {
+    let pos: Vec<str> = []
+    let options = true
+    for a in args {
+        if options && a == "--" {
+            options = false
+            continue
+        }
+        if options && a == "--help" { return .Help }
+        if options && a.starts_with("-") && a.len() > 1 { return .Usage }
+        pos.push(a.clone())
+    }
+    if pos.len() != 2 { return .Usage }
+    let endpoint = pos[1].clone()
+    if !endpoint.starts_with("/") { return .Usage }
+    match decode_target(endpoint) {
+        .Ok(r) => .Run { path: pos[0].clone(), request: r },
+        .Bad(b) => .Bad(b.reason.clone()),
+    }
+}
+
+/// Whether a body byte would be interpreted by a terminal: C0 controls other
+/// than tab and LF, DEL, and the C1 controls (U+0080 to U+009F, `C2 80` to
+/// `C2 9F` in UTF-8).
+priv struct TermCheck {
+    after_c2: bool
+    unsafe: bool
+}
+
+priv fn TermCheck.feed(mut c: TermCheck, b: [u8]) {
+    for x in b {
+        if c.after_c2 && x >= 0x80 && x <= 0x9F { c.unsafe = true }
+        c.after_c2 = x == 0xC2
+        if (x < 0x20 && x != '\t' && x != '\n') || x == 0x7F { c.unsafe = true }
+    }
+}
+
+/// The body of `api --help`.
+pub fn api_help() -> str {
+    let s = "Usage: bloodpipe api [--] PATH ENDPOINT\n"
+    s.push("\n")
+    s.push("Answers one Spark History Server REST request (Spark 4.1.4, /api/v1) from\n")
+    s.push("one event log, with the bytes the History Server would send.\n")
+    s.push("\n")
+    s.push("PATH      A local event log: a plain file, or a ZIP holding one.\n")
+    s.push("ENDPOINT  The request target after /api/v1 (a leading /api/v1 is also\n")
+    s.push("          accepted), with an optional query string after ?.\n")
+    s.push("\n")
+    s.push("Endpoints: /version; /applications; /applications/APP[/ATTEMPT] and, under\n")
+    s.push("it, /jobs, /jobs/ID, /stages, /stages/ID, /stages/ID/ATTEMPT,\n")
+    s.push("/stages/ID/ATTEMPT/taskSummary, /stages/ID/ATTEMPT/taskList, /executors,\n")
+    s.push("/allexecutors, /executors/ID/threads, /threads, /allmiscellaneousprocess,\n")
+    s.push("/storage/rdd, /storage/rdd/ID, /environment, /sql, /sql/ID, /logs and\n")
+    s.push("/streaming/... . See docs/shs-compatibility.md for the parameters and for\n")
+    s.push("every difference from the History Server.\n")
+    s.push("\n")
+    s.push("Standard output holds the answer's body only, then a newline (none after\n")
+    s.push("/logs, which is a ZIP). A terminal never receives a ZIP or terminal\n")
+    s.push("control bytes; redirect to a file or a pipe instead.\n")
+    s.push("\n")
+    s.push("Exit codes: 0 a 2xx answer; 1 output failure or internal error; 2 a 400\n")
+    s.push("or 404 answer or a usage error; 3 a 500 or 503 answer or an input the\n")
+    s.push("History Server cannot load; 6 a resource limit or arithmetic overflow;\n")
+    s.push("130 interrupted.\n")
+    s.push("\n")
+    s.push("Standard error holds only fixed lines: 'bloodpipe: CODE: message', and\n")
+    s.push("'bloodpipe: note: ...' for a request no History Server resource matches.\n")
+    s
+}
+
+priv fn api_open_watcher() -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
+    let opened = try std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])
+    match move opened {
+        .Ok(x) => .Some(x),
+        .Err(_) => .None,
+    }
+}
+
+/// Runs `api` with the arguments after `api`; writes stdout and stderr itself.
+pub fn api_main(args: [str], limits: ShsLimits) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let (path, request) = match api_parse(args) {
+        .Help => {
+            let _ = try std.sys.Stdio.write_out_no_sigpipe(std.bytes.of_str(api_help()))
+            return 0
+        },
+        .Usage => return api_err(.Usage, false),
+        .Bad(reason) => {
+            api_line("bloodpipe: USAGE: The endpoint is not a valid request target (${reason}). Run 'bloodpipe api --help' for usage.\n")
+            return 2
+        },
+        .Run { path, request } => (path, request),
+    }
+    let loaded = try shs_load([path], LoadOptions { limits, watcher: api_open_watcher() })
+    let res = match move loaded {
+        .Ok(r) => r,
+        .Err(e) => return api_err(e.code, false),
+    }
+    let LoadResult { catalogue, outcomes } = res
+    for o in outcomes {
+        if o is .Unlisted { field, .. } {
+            catalogue.close()
+            api_line("bloodpipe: HISTORY_SERVER_CANNOT_LOAD: ${api_missing_text(field)}\n")
+            return 3
+        }
+    }
+    if catalogue.listed() == 0 {
+        catalogue.close()
+        return api_err(.InternalError, false)
+    }
+    let code = api_respond(catalogue, request, limits.step_budget_bytes)
+    catalogue.close()
+    code
+}
+
+/// Answers, checks, writes; answers the exit status.
+priv fn api_respond(cat: Catalogue, request: Request, step: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Signals } {
+    let a = shs_answer(cat, request)
+    let status = a.status
+    let logs = a.kind is .Logs { .. }
+    if a.kind is .JerseyNotFound {
+        a.close()
+        let ok = try std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("\n"))
+        if !(ok is .Ok(true)) { return api_err(.OutputFailed, true) }
+        api_line(API_JERSEY_NOTE)
+        return 2
+    }
+    if a.kind is .ServerError { explanation } {
+        a.close()
+        let ok = try std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("${explanation.text()}\n"))
+        if !(ok is .Ok(true)) { return api_err(.OutputFailed, true) }
+        return 3
+    }
+    if std.sys.Stdio.is_tty(1) {
+        if logs {
+            a.close()
+            return api_err_unsafe()
+        }
+        // The answer is deterministic: a second one gives the same bytes.
+        let check = shs_answer(cat, request)
+        let tc = TermCheck { after_c2: false, unsafe: false }
+        let sink = std.bytes.Bytes.new()
+        let done = false
+        while !done && !tc.unsafe {
+            sink.clear()
+            done = check.body.fill(cat, mut sink, step)
+            tc.feed(sink.view_of())
+        }
+        let failed = check.body.failure()
+        check.close()
+        if tc.unsafe {
+            a.close()
+            return api_err_unsafe()
+        }
+        if failed is .Some(f) {
+            a.close()
+            return api_err(f.code, true)
+        }
+    }
+    let w = api_open_watcher()
+    let buf = std.bytes.Bytes.new()
+    let done = false
+    let fault: Option<Code> = .None
+    while !done {
+        if signalled(w) {
+            fault = .Some(.Interrupted)
+            break
+        }
+        buf.clear()
+        done = a.body.fill(cat, mut buf, step)
+        if !buf.is_empty() {
+            let ok = try std.sys.Stdio.write_out_or_broken_pipe(buf.view_of())
+            if !(ok is .Ok(true)) {
+                fault = .Some(.OutputFailed)
+                break
+            }
+        }
+    }
+    close_watcher(move w)
+    let failed = a.body.failure()
+    a.close()
+    if fault is .Some(c) { return api_err(c, true) }
+    if failed is .Some(f) { return api_err(f.code, true) }
+    if !logs {
+        let ok = try std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("\n"))
+        if !(ok is .Ok(true)) { return api_err(.OutputFailed, true) }
+    }
+    if status >= 200 && status < 300 { return 0 }
+    if status == 400 || status == 404 { return 2 }
+    3
+}
+
+priv fn api_err_unsafe() -> u8 needs { std.sys.Stdio } {
+    api_line("bloodpipe: UNSAFE_TERMINAL_OUTPUT: The answer contains bytes a terminal would interpret; redirect standard output to a file or a pipe.\n")
+    2
+}

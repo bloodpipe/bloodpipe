@@ -1,0 +1,74 @@
+namespace bloodpipe
+
+// AppStatusListener in history mode (task T040; API-04, API-09; research R8,
+// R9, R20). Oracle: hand derivation from AppStatusListener.scala and
+// ElementTrackingStore.scala at v4.1.4 (FsHistoryProvider replays with
+// ASYNC_TRACKING_ENABLED false, so triggers run at the write, and the final
+// flush runs after `stopped` is set), confirmed by the
+// synthetic-retain-* goldens.
+
+priv const LS_LOG: str = "oracle/vectors/baseline-b/events.jsonl"
+
+priv fn ls_code(path: str, limits: ShsLimits) -> Option<Code> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let r = try shs_load([path.clone()], LoadOptions { limits, watcher: .None })
+    match move r {
+        .Ok(x) => {
+            let LoadResult { catalogue, .. } = x
+            catalogue.close()
+            .None
+        },
+        .Err(e) => .Some(e.code),
+    }
+}
+
+test "each lowered ceiling gives RESOURCE_LIMIT before insertion" {
+    provide { std.sys.Host } {
+        assert ls_code(LS_LOG, ShsLimits.defaults()).is_none()
+        let d = ShsLimits.defaults()
+        let cases: Vec<ShsLimits> = [
+            ShsLimits { base: Limits { max_task_starts: 1, ..Limits.brief() }, ..d },
+            ShsLimits { base: Limits { max_task_ends: 1, ..Limits.brief() }, ..d },
+            ShsLimits { base: Limits { max_stage_attempts: 0, ..Limits.brief() }, ..d },
+            ShsLimits { base: Limits { max_jobs: 0, ..Limits.brief() }, ..d },
+            ShsLimits { max_entities: 1, ..d },
+            ShsLimits { max_record_bytes: 16, ..d },
+        ]
+        for l in cases { assert ls_code(LS_LOG, l) == .Some(.ResourceLimit) }
+    }
+}
+
+priv fn ls_job(id: i64, start: i64, end: i64) -> Vec<str> {
+    [
+        "{\"Event\":\"SparkListenerJobStart\",\"Job ID\":${id},\"Submission Time\":${start},\"Stage Infos\":[],\"Stage IDs\":[]}",
+        "{\"Event\":\"SparkListenerJobEnd\",\"Job ID\":${id},\"Completion Time\":${end},\"Job Result\":{\"Result\":\"JobSucceeded\"}}",
+    ]
+}
+
+test "job retention removes the oldest completed jobs at the write that passes the limit" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("listener")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let b = std.bytes.Bytes.new()
+        b.push_str(r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-1","Timestamp":100000,"User":"u"}"#)
+        b.push_byte('\n')
+        // Completion times out of job order: job 1 completes first.
+        for j in [ls_job(0, 1, 30), ls_job(1, 2, 10), ls_job(2, 3, 20)] {
+            for l in j {
+                b.push_str(l)
+                b.push_byte('\n')
+            }
+        }
+        let p = std.path.join(t.path(), "log")
+        std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move b))?
+        let limits = ShsLimits { retained_jobs: 2, ..ShsLimits.defaults() }
+        let r = shs_load([p], LoadOptions { limits, watcher: .None }) catch { _ => fail NotFound {} }
+        let LoadResult { catalogue, .. } = r
+        let ids: Vec<i64> = []
+        if (try catalogue.store(AttemptRef { app: 0, attempt: 0 })) is .Ok(s) {
+            for e in s.jobs { ids.push(e.key.a) }
+        }
+        catalogue.close()
+        // max(2 / 10, 3 - 2) = 1 job removed: the earliest completion, job 1.
+        assert ids == [2, 0]
+    }
+}

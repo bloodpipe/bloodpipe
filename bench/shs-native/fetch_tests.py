@@ -235,6 +235,8 @@ def main():
         check(not w.extracted(), "offline: something was extracted")
         p = w.run("lock", env={"BLOODPIPE_OFFLINE": "1"})
         check(p.returncode != 0, "BLOODPIPE_OFFLINE=1 must refuse lock too")
+        p = w.run("fetch-ref", env={"BLOODPIPE_OFFLINE": "1"})
+        check(p.returncode != 0 and "offline" in (p.stderr + p.stdout).lower(), "BLOODPIPE_OFFLINE=1 must refuse fetch-ref")
     finally:
         for h in (signer, other):
             subprocess.run(["gpgconf", "--homedir", h, "--kill", "all"], capture_output=True)

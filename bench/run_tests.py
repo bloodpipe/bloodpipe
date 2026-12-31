@@ -51,7 +51,7 @@ EXP = {
          "terminal_attempts": 2, "executor_run_ms": 50, "shuffle_write_bytes": 0, "shuffle_read_bytes": 10,
          "memory_spill_bytes": 0, "disk_spill_bytes": 0}],
     "sql_executions": 1, "totals": {"terminal_attempts": 7, "complete": 5, "failed": 2, "killed": 0, "speculative": 0,
-                                     "jobs": 2, "failed_jobs": 1}, "largest_stage_attempt": {"stage_id": 0, "attempt_id": 0},
+                                     "jobs": 2, "failed_jobs": 1, "stage_attempts": 2}, "largest_stage_attempt": {"stage_id": 0, "attempt_id": 0},
 }
 
 
@@ -228,6 +228,43 @@ def bloodpipe_arms(e):
     check((x.get("peak_rss_bytes") or 0) > 0 and (x.get("sides") or {}).get("baseline", {}).get("peak_rss_bytes") and
           (x.get("sides") or {}).get("candidate", {}).get("peak_rss_bytes") and x.get("exit") == 0,
           "diff records its peak and both sides' analyse peaks: %r" % x)
+
+
+def ref_parser_arm(e):
+    """T035: the probe decides whether the lightweight parser is measured, and the measured mode."""
+    shutil.rmtree(os.path.join(e.out, "runs"), ignore_errors=True)
+    env = dict(os.environ, BLOODPIPE_BENCH_OUT=e.out, BLOODPIPE_HOST_PIN=e.host_pin)
+
+    def parser(mode):
+        b = os.path.join(e.tmp, "ref-%s" % mode)
+        with open(b, "w") as f:
+            f.write("#!/bin/sh\nexec %s -I %s %s \"$@\"\n" % (sys.executable, os.path.join(HERE, "stub_ref_parser.py"), mode))
+        os.chmod(b, 0o755)
+        return b
+
+    def run(mode, *args):
+        return subprocess.run([sys.executable, "-I", RUN, "ref-parser", "tiny", "--parser", parser(mode), "--rehearsal"]
+                              + list(args), capture_output=True, text=True, env=env, timeout=300)
+
+    p = run("jobs-only", "--probe")
+    probe = os.path.join(e.out, "ref-parser", "probe-tiny.json")
+    pr = json.load(open(probe)) if os.path.exists(probe) else {}
+    check(p.returncode == 0 and pr.get("measured") is True and pr.get("matching") == ["jobs"],
+          "probe with the job count exposed: %d %r %s" % (p.returncode, pr, p.stderr[-300:]))
+    check(set(pr.get("compared", {})) == {"jobs", "stage_attempts", "terminal_attempts"}, "probe compares three totals")
+    p = run("jobs-only", "--reps", "1")
+    r = e.results()[-1][1] if e.results() else {}
+    reps = r.get("repetitions") or []
+    check(p.returncode == 0 and r.get("arm") == "ref-parser" and r.get("claim") is False and
+          [x.get("state") for x in reps] == ["validated", "validated"] and r.get("validated_on") == ["jobs"],
+          "measured ref-parser cell: %d %r" % (p.returncode, [(x.get("state"), x.get("validation_errors")) for x in reps]))
+    check(all((x.get("peak_rss_bytes") or 0) > 0 and x.get("wall_ms") for x in reps), "ref-parser timings")
+    p = run("none", "--probe")
+    pr = json.load(open(probe)) if os.path.exists(probe) else {}
+    check(pr.get("measured") is False and pr.get("matching") == [] and "reason" in pr,
+          "probe with no comparable total excludes the arm: %r" % pr)
+    p = run("none", "--reps", "0")
+    check(p.returncode != 0 and "excluded" in (p.stdout + p.stderr), "an excluded arm is never measured")
 
 
 def main():
@@ -414,6 +451,7 @@ def main():
         check(len(res) == 1 and len(res[0][1]["repetitions"]) == 2, "a complete cell is not rerun")
 
         bloodpipe_arms(e)
+        ref_parser_arm(e)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

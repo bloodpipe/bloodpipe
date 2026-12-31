@@ -289,6 +289,24 @@ process gets a private, owner-only `TMPDIR`, whose size is sampled every
 Before the timed runs, each binary must answer a probe on FX1's committed
 plain capture. If it cannot, the arm records why and is skipped.
 
+### Lightweight parser arm
+
+Section 14 asks for an existing lightweight parser where it exposes comparable
+output. The arm runs Sync Computing's `spark_log_parser` (Apache-2.0) at commit
+`798e2c2`, installed by `bench/shs-native/fetch.py fetch-ref` into an isolated
+environment under `bench/.out/` with a pinned CPython 3.11 and every
+dependency installed by its digest (`shs-native/ref-parser-requirements.txt`).
+It is a non-claim reference: it is run, never read, and supports no claim about
+Bloodpipe.
+
+`run.py ref-parser CASE --probe` compares the totals its output exposes with
+the generator's: jobs, stage attempts and terminal task attempts. The arm is
+measured only on the totals that match. On `n100k` (probe of 31 December
+2026), its job count matches (10 of 10); its stage count does not (10 stages
+against 11 stage attempts, because it keys stages by ID and not by attempt),
+nor does its task count (99,999 against 100,000, because it keys tasks by ID).
+So the arm is measured, validated on the job count only.
+
 ### Validation
 
 No timing is accepted without validation:

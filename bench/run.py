@@ -1403,6 +1403,105 @@ def summarise_bp(reps):
     return s
 
 
+# ------------------------------------------------------------------ lightweight parser arm (SHC-08; research R48)
+
+REF_OUT = os.path.join(OUT, "ref-parser")
+
+
+def ref_parser_bin():
+    return os.path.join(HERE, ".out", "ref-parser", native.platform_key(), "venv", "bin", "spark-log-parser")
+
+
+def ref_totals(parsed):
+    """The totals spark_log_parser's output exposes in common with the generator's expected counts."""
+    return {"jobs": len((parsed.get("jobData") or {}).get("job_id") or []),
+            "stage_attempts": len((parsed.get("stageData") or {}).get("stage_id") or []),
+            "terminal_attempts": len((parsed.get("taskData") or {}).get("task_id") or [])}
+
+
+def ref_once(a, parser, path):
+    res = tempfile.mkdtemp(prefix="ref-result-", dir=os.path.join(OUT, "tmp"))
+    try:
+        r, _ = run_one([parser, "-l", path, "-r", res], a)
+        parsed = None
+        for n in os.listdir(res):
+            if n.startswith("parsed-") and n.endswith(".json"):
+                with open(os.path.join(res, n)) as f:
+                    parsed = json.load(f)
+        return r, parsed
+    finally:
+        shutil.rmtree(res, ignore_errors=True)
+
+
+def run_ref_parser(a):
+    """--probe: record which validated totals the parser exposes; otherwise measure it on those only."""
+    root, man, exp = load_case(a.case)
+    os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
+    os.makedirs(REF_OUT, exist_ok=True)
+    parser = a.parser or ref_parser_bin()
+    if not os.path.exists(parser):
+        sys.exit("spark_log_parser is not installed: run `bench/shs-native/fetch.py fetch-ref`")
+    probe_path = os.path.join(REF_OUT, "probe-%s.json" % a.case)
+    t = exp["totals"]
+    want = {"jobs": t["jobs"], "stage_attempts": t["stage_attempts"], "terminal_attempts": t["terminal_attempts"]}
+    stage = stage_case(root, man, a.variant)
+    path = os.path.join(stage, case_files(man, a.variant)[0][1].split(os.sep)[0])
+    try:
+        if a.probe:
+            r, parsed = ref_once(a, parser, path)
+            got = ref_totals(parsed) if parsed else {}
+            matching = [k for k in want if got.get(k) == want[k]]
+            pr = {"case": a.case, "variant": a.variant, "exit": r["exit"],
+                  "compared": {k: {"expected": want[k], "exposed": got.get(k)} for k in want},
+                  "matching": matching, "measured": bool(matching)}
+            if not matching:
+                pr["reason"] = ("no output (exit %s)" % r["exit"]) if parsed is None else \
+                    "its output matches none of the validated totals (jobs, stage attempts, terminal task attempts)"
+            atomic_json(probe_path, pr)
+            print("ref-parser probe on %s: %s" % (a.case, "measured on %s" % ", ".join(matching) if matching
+                                                  else "excluded: %s" % pr["reason"]), flush=True)
+            return 0
+        try:
+            pr = json.load(open(probe_path))
+        except OSError:
+            sys.exit("no probe for %s: run `run.py ref-parser %s --probe` first" % (a.case, a.case))
+        if not pr.get("measured"):
+            print("ref-parser excluded on %s: %s" % (a.case, pr.get("reason")), flush=True)
+            return 1
+        hrec, name, ok, _ = host_record()
+        results = {"format": 2, "arm": "ref-parser", "claim": False, "case": a.case, "variant": a.variant,
+                   "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok,
+                   "note": "Non-claim reference arm: Sync Computing's spark_log_parser at the lock's commit.",
+                   "validated_on": pr["matching"], "log": log_summary(man, a.variant), "repetitions": []}
+        run_dir = make_run_dir("ref-parser", a.case, a.variant)
+        for i in range(1 + a.reps):
+            idle_rec, host_ok, diffs = gate_repetition(a)
+            if not idle_rec["accepted"]:
+                rec = {"state": "incomplete"}
+            elif not host_ok:
+                rec = {"state": "failed", "reason": "host_mismatch", "host_differs": diffs}
+                results["host_match"] = False
+            else:
+                r, parsed = ref_once(a, parser, path)
+                rec = dict(r)
+                got = ref_totals(parsed) if parsed else {}
+                errs = ["exit %s" % r["exit"]] if r["exit"] != 0 else []
+                errs += ["%s %s, expected %s" % (k, got.get(k), want[k]) for k in pr["matching"] if got.get(k) != want[k]]
+                rec.update(validation_errors=errs, state="failed_validation" if errs else "validated")
+            rec.update(rep=i, kind="first" if i == 0 else "warm", idle=idle_rec)
+            results["repetitions"].append(rec)
+            results["summary"] = summarise_bp(results["repetitions"])
+            write_results(run_dir, results, quiet=True)
+            print("  ref-parser run %d: %s ms, peak RSS %s, %s" % (i, rec.get("wall_ms"), mib(rec.get("peak_rss_bytes")),
+                                                                rec["state"]), flush=True)
+            if rec["state"] != "validated" and i == 0:
+                break
+        write_results(run_dir, results)
+        return 0 if all(x["state"] == "validated" for x in results["repetitions"]) else 1
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
 # ------------------------------------------------------------------ results
 
 def mib(b):
@@ -1474,6 +1573,12 @@ def main():
     p.add_argument("--rehearsal", action="store_true", help="record the idle gate without refusing; never published")
     p.add_argument("--session", default=None, help="the final session's ID")
     p.add_argument("--resume", metavar="PROGRESS", default=None, help="skip repetitions the progress file records")
+    p = sub.add_parser("ref-parser", help="the lightweight parser arm, a non-claim reference (SHC-08)")
+    common(p)
+    p.add_argument("--probe", action="store_true", help="record which validated totals its output exposes")
+    p.add_argument("--parser", default=None, help="the spark-log-parser command (default: the fetched one)")
+    p.add_argument("--rehearsal", action="store_true")
+    p.add_argument("--session", default=None)
     p = sub.add_parser("provenance", help="record a binary's SHA-256, build command and toolchain (SCL-10)")
     p.add_argument("--bin", required=True)
     p.add_argument("--build-command", required=True)
@@ -1521,6 +1626,10 @@ def main():
     elif a.cmd == "shs":
         r = run_shs(a)
         sys.exit(0 if r["summary"]["invalid_runs"] == 0 and r["summary"]["valid_runs"] else 1)
+    elif a.cmd == "ref-parser":
+        if a.nice == 10 and "--nice" not in sys.argv:
+            a.nice = 0
+        sys.exit(run_ref_parser(a))
     elif a.cmd == "provenance":
         rec = write_provenance(a.bin, a.build_command, a.out)
         print("recorded %s (%s)" % (rec["path"], rec["sha256"][:12]))

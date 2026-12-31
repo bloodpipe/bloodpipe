@@ -16,6 +16,7 @@ Usage:
     python3 -I bench/shs-native/fetch.py lock             maintainers: write the lock's digests for review
     python3 -I bench/shs-native/fetch.py record-command   maintainers: record the launcher's command
     python3 -I bench/shs-native/fetch.py paths            print SPARK_HOME and JAVA_HOME (relative)
+    python3 -I bench/shs-native/fetch.py fetch-ref        the lightweight parser arm (R48), from the lock's references
 Options: --lock PATH, --out DIR, --platform mac-aarch64|linux-x64.
 
 contracts/native-shs.md fixes the configuration and launch; bench/run.py
@@ -386,9 +387,79 @@ def record_command(lock_path, out, plat):
     print("recorded the %s command (%d arguments) in %s" % (plat, len(argv), os.path.relpath(lock_path, REPO)))
 
 
+REF_REPO = "https://github.com/synccomputingcode/spark_log_parser"
+REF_COMMIT = "798e2c2e09e80c5390226d5eb173772d55239cfa"
+REF_REQUIREMENTS = os.path.join(HERE, "ref-parser-requirements.txt")
+REF_PYTHON = "3.11.15"
+
+
+def ref_references(archive_sha256):
+    return {"spark_log_parser": {
+        "repository": REF_REPO, "commit": REF_COMMIT, "licence": "Apache-2.0",
+        "archive_url": "%s/archive/%s.tar.gz" % (REF_REPO, REF_COMMIT), "archive_sha256": archive_sha256,
+        "requirements": os.path.basename(REF_REQUIREMENTS),
+        "requirements_sha256": hashlib.sha256(open(REF_REQUIREMENTS, "rb").read()).hexdigest(),
+        "python": REF_PYTHON, "installer": "uv (managed CPython, pip install --require-hashes)",
+        "use": "Run as a non-claim reference arm only; never read for implementation."}}
+
+
+def fetch_ref(lock_path, out, plat):
+    """Install spark_log_parser at the lock's commit into bench/.out/ref-parser/<platform>/ (R48)."""
+    if offline():
+        raise Refused("BLOODPIPE_OFFLINE=1: fetch-ref needs the network")
+    lock = load_lock(lock_path)
+    ref = (lock.get("references") or {}).get("spark_log_parser")
+    if not ref:
+        raise Refused("the lock has no spark_log_parser reference: a maintainer runs `fetch.py lock-ref`")
+    if hashlib.sha256(open(REF_REQUIREMENTS, "rb").read()).hexdigest() != ref["requirements_sha256"]:
+        raise Refused("ref-parser-requirements.txt differs from the lock")
+    uv = shutil.which("uv")
+    if not uv:
+        raise Refused("uv is required to install the pinned CPython and the hashed requirements")
+    root = os.path.join(os.path.dirname(out), "ref-parser", plat)
+    shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(root)
+    arc = os.path.join(root, "source.tar.gz")
+    sha, _ = download(ref["archive_url"], arc)
+    if sha != ref["archive_sha256"]:
+        shutil.rmtree(root, ignore_errors=True)
+        raise Refused("spark_log_parser archive SHA-256 differs from the lock")
+    top = check_members(arc)
+    extract(arc, top, os.path.join(root, "source"))
+    env = {"PATH": "/usr/bin:/bin:" + os.path.dirname(uv), "UV_CACHE_DIR": os.path.join(root, "uv-cache"),
+           "UV_PYTHON_INSTALL_DIR": os.path.join(root, "python"), "HOME": root, "UV_NO_CONFIG": "1"}
+    venv = os.path.join(root, "venv")
+    for argv in ([uv, "venv", "-q", "--managed-python", "--python", ref["python"], venv],
+                 [uv, "pip", "install", "-q", "--python", os.path.join(venv, "bin", "python"), "--require-hashes",
+                  "-r", REF_REQUIREMENTS],
+                 [uv, "pip", "install", "-q", "--python", os.path.join(venv, "bin", "python"), "--no-deps",
+                  os.path.join(root, "source")]):
+        p = subprocess.run(argv, env=env, capture_output=True, text=True)
+        if p.returncode:
+            raise Refused("%s failed: %s" % (" ".join(argv[1:3]), p.stderr[-400:]))
+    shutil.rmtree(os.path.join(root, "uv-cache"), ignore_errors=True)
+    print("installed spark_log_parser %s into %s" % (ref["commit"][:7], os.path.relpath(venv, REPO)))
+
+
+def lock_ref(lock_path):
+    """Maintainers: record the parser's archive digest and the requirements digest in the lock."""
+    lock = load_lock(lock_path)
+    tmp = tempfile.mkdtemp(prefix="ref-")
+    try:
+        sha, _ = download("%s/archive/%s.tar.gz" % (REF_REPO, REF_COMMIT), os.path.join(tmp, "a.tgz"))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    lock.setdefault("references", {}).update(ref_references(sha))
+    with open(lock_path, "w") as f:
+        json.dump(lock, f, indent=1)
+        f.write("\n")
+    print("recorded spark_log_parser %s (archive %s) in the lock" % (REF_COMMIT[:7], sha[:12]))
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["fetch", "verify", "lock", "record-command", "paths"])
+    ap.add_argument("cmd", choices=["fetch", "verify", "lock", "record-command", "paths", "fetch-ref",
+                                       "lock-ref"])
     ap.add_argument("--lock", default=LOCK)
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--platform", default=None, help="mac-aarch64 or linux-x64 (default: this host)")
@@ -403,6 +474,10 @@ def main(argv):
             write_lock(a.lock, sorted(JDK_ARCHIVES))
         elif a.cmd == "record-command":
             record_command(a.lock, a.out, plat)
+        elif a.cmd == "fetch-ref":
+            fetch_ref(a.lock, a.out, plat)
+        elif a.cmd == "lock-ref":
+            lock_ref(a.lock)
         elif a.cmd == "paths":
             root = os.path.join(a.out, plat)
             print(json.dumps({"SPARK_HOME": os.path.relpath(os.path.join(root, "spark"), REPO),

@@ -296,6 +296,10 @@ output. The arm runs Sync Computing's `spark_log_parser` (Apache-2.0) at commit
 `798e2c2`, installed by `bench/shs-native/fetch.py fetch-ref` into an isolated
 environment under `bench/.out/` with a pinned CPython 3.11 and every
 dependency installed by its digest (`shs-native/ref-parser-requirements.txt`).
+The source comes from a shallow `git fetch` of the full commit SHA, and the
+fetch refuses unless the checked-out commit and its tree (`git rev-parse
+HEAD^{tree}`) equal the lock's, so the pin does not depend on how GitHub
+generates archive files.
 It is a non-claim reference: it is run, never read, and supports no claim about
 Bloodpipe.
 

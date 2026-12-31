@@ -16,7 +16,8 @@ Usage:
     python3 -I bench/shs-native/fetch.py lock             maintainers: write the lock's digests for review
     python3 -I bench/shs-native/fetch.py record-command   maintainers: record the launcher's command
     python3 -I bench/shs-native/fetch.py paths            print SPARK_HOME and JAVA_HOME (relative)
-    python3 -I bench/shs-native/fetch.py fetch-ref        the lightweight parser arm (R48), from the lock's references
+    python3 -I bench/shs-native/fetch.py fetch-ref        the lightweight parser arm (R48): its commit by a shallow
+                                                          git fetch, checked against the lock's commit and tree
 Options: --lock PATH, --out DIR, --platform mac-aarch64|linux-x64.
 
 contracts/native-shs.md fixes the configuration and launch; bench/run.py
@@ -393,14 +394,58 @@ REF_REQUIREMENTS = os.path.join(HERE, "ref-parser-requirements.txt")
 REF_PYTHON = "3.11.15"
 
 
-def ref_references(archive_sha256):
+def ref_references(tree):
     return {"spark_log_parser": {
-        "repository": REF_REPO, "commit": REF_COMMIT, "licence": "Apache-2.0",
-        "archive_url": "%s/archive/%s.tar.gz" % (REF_REPO, REF_COMMIT), "archive_sha256": archive_sha256,
+        "repository": REF_REPO, "commit": REF_COMMIT, "tree": tree, "licence": "Apache-2.0",
+        "fetch": "git fetch --depth 1 of the full commit SHA; the checked-out commit and its tree "
+                 "(git rev-parse HEAD^{tree}) must equal the lock's",
         "requirements": os.path.basename(REF_REQUIREMENTS),
         "requirements_sha256": hashlib.sha256(open(REF_REQUIREMENTS, "rb").read()).hexdigest(),
         "python": REF_PYTHON, "installer": "uv (managed CPython, pip install --require-hashes)",
         "use": "Run as a non-claim reference arm only; never read for implementation."}}
+
+
+def git(args, cwd=None):
+    """git with no user or system configuration, so no URL rewrite or hook applies."""
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0", "HOME": cwd or tempfile.gettempdir(),
+           "LC_ALL": "C"}
+    p = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull, "-c", "protocol.file.allow=always"] + args,
+                       cwd=cwd, env=env, capture_output=True, text=True)
+    if p.returncode:
+        raise Refused("git %s failed: %s" % (args[0], p.stderr.strip()[-300:]))
+    return p.stdout.strip()
+
+
+def git_source(url, commit, tree, dest):
+    """Fetch exactly `commit` (a full SHA) by a shallow fetch into the new directory dest, check out
+    its tree, and refuse unless HEAD is that commit and HEAD^{tree} is `tree` (when given).
+    Returns the tree. Links leaving the checkout are refused."""
+    if offline():
+        raise Refused("BLOODPIPE_OFFLINE=1: refusing to fetch %s" % url)
+    if not re.fullmatch(r"[0-9a-f]{40}", commit or ""):
+        raise Refused("the lock's commit must be a full 40-character SHA")
+    os.makedirs(dest)
+    git(["init", "-q", "."], cwd=dest)
+    git(["fetch", "-q", "--depth", "1", "--no-tags", url, commit], cwd=dest)
+    git(["-c", "advice.detachedHead=false", "checkout", "-q", "--detach", "FETCH_HEAD"], cwd=dest)
+    head = git(["rev-parse", "HEAD"], cwd=dest)
+    got = git(["rev-parse", "HEAD^{tree}"], cwd=dest)
+    if head != commit:
+        raise Refused("fetched commit %s, not the lock's %s" % (head[:12], commit[:12]))
+    if tree is not None and got != tree:
+        raise Refused("the checked-out tree %s differs from the lock's %s" % (got[:12], tree[:12]))
+    real = os.path.realpath(dest)
+    for dp, dns, fns in os.walk(dest):
+        if dp == dest and ".git" in dns:
+            dns.remove(".git")
+        for n in dns + fns:
+            pth = os.path.join(dp, n)
+            if os.path.islink(pth):
+                t = os.path.realpath(pth)
+                if not (t == real or t.startswith(real + os.sep)):
+                    raise Refused("a symbolic link in the checkout leaves the tree")
+    return got
 
 
 def fetch_ref(lock_path, out, plat):
@@ -409,8 +454,8 @@ def fetch_ref(lock_path, out, plat):
         raise Refused("BLOODPIPE_OFFLINE=1: fetch-ref needs the network")
     lock = load_lock(lock_path)
     ref = (lock.get("references") or {}).get("spark_log_parser")
-    if not ref:
-        raise Refused("the lock has no spark_log_parser reference: a maintainer runs `fetch.py lock-ref`")
+    if not ref or not ref.get("tree"):
+        raise Refused("the lock has no spark_log_parser commit and tree: a maintainer runs `fetch.py lock-ref`")
     if hashlib.sha256(open(REF_REQUIREMENTS, "rb").read()).hexdigest() != ref["requirements_sha256"]:
         raise Refused("ref-parser-requirements.txt differs from the lock")
     uv = shutil.which("uv")
@@ -419,41 +464,41 @@ def fetch_ref(lock_path, out, plat):
     root = os.path.join(os.path.dirname(out), "ref-parser", plat)
     shutil.rmtree(root, ignore_errors=True)
     os.makedirs(root)
-    arc = os.path.join(root, "source.tar.gz")
-    sha, _ = download(ref["archive_url"], arc)
-    if sha != ref["archive_sha256"]:
+    src = os.path.join(root, "source")
+    try:
+        git_source(ref["repository"], ref["commit"], ref["tree"], src)
+    except Refused:
         shutil.rmtree(root, ignore_errors=True)
-        raise Refused("spark_log_parser archive SHA-256 differs from the lock")
-    top = check_members(arc)
-    extract(arc, top, os.path.join(root, "source"))
+        raise
     env = {"PATH": "/usr/bin:/bin:" + os.path.dirname(uv), "UV_CACHE_DIR": os.path.join(root, "uv-cache"),
            "UV_PYTHON_INSTALL_DIR": os.path.join(root, "python"), "HOME": root, "UV_NO_CONFIG": "1"}
     venv = os.path.join(root, "venv")
     for argv in ([uv, "venv", "-q", "--managed-python", "--python", ref["python"], venv],
                  [uv, "pip", "install", "-q", "--python", os.path.join(venv, "bin", "python"), "--require-hashes",
                   "-r", REF_REQUIREMENTS],
-                 [uv, "pip", "install", "-q", "--python", os.path.join(venv, "bin", "python"), "--no-deps",
-                  os.path.join(root, "source")]):
+                 [uv, "pip", "install", "-q", "--python", os.path.join(venv, "bin", "python"), "--no-deps", src]):
         p = subprocess.run(argv, env=env, capture_output=True, text=True)
         if p.returncode:
             raise Refused("%s failed: %s" % (" ".join(argv[1:3]), p.stderr[-400:]))
     shutil.rmtree(os.path.join(root, "uv-cache"), ignore_errors=True)
-    print("installed spark_log_parser %s into %s" % (ref["commit"][:7], os.path.relpath(venv, REPO)))
+    print("installed spark_log_parser %s (tree %s) into %s" % (ref["commit"][:7], ref["tree"][:7],
+                                                              os.path.relpath(venv, REPO)))
 
 
 def lock_ref(lock_path):
-    """Maintainers: record the parser's archive digest and the requirements digest in the lock."""
+    """Maintainers: record the parser's commit, its tree and the requirements digest in the lock."""
     lock = load_lock(lock_path)
     tmp = tempfile.mkdtemp(prefix="ref-")
     try:
-        sha, _ = download("%s/archive/%s.tar.gz" % (REF_REPO, REF_COMMIT), os.path.join(tmp, "a.tgz"))
+        tree = git_source(REF_REPO, REF_COMMIT, None, os.path.join(tmp, "src"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    lock.setdefault("references", {}).update(ref_references(sha))
+    refs = lock.setdefault("references", {})
+    refs.update(ref_references(tree))
     with open(lock_path, "w") as f:
         json.dump(lock, f, indent=1)
         f.write("\n")
-    print("recorded spark_log_parser %s (archive %s) in the lock" % (REF_COMMIT[:7], sha[:12]))
+    print("recorded spark_log_parser %s (tree %s) in the lock" % (REF_COMMIT[:7], tree[:12]))
 
 
 def main(argv):

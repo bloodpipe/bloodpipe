@@ -145,6 +145,50 @@ class World:
         return os.path.isdir(os.path.join(self.out, PLATFORM)) and bool(os.listdir(os.path.join(self.out, PLATFORM)))
 
 
+def git_source_checks(tmp):
+    """fetch-ref's source: a shallow fetch of one full commit SHA, checked against the lock's commit and tree."""
+    sys.path.insert(0, HERE)
+    import fetch as F
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    up = os.path.join(tmp, "upstream")
+    os.makedirs(up)
+
+    def g(*args):
+        return subprocess.run(["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t"] + list(args),
+                              cwd=up, env=env, capture_output=True, text=True, check=True).stdout.strip()
+    g("init", "-q", ".")
+    g("config", "uploadpack.allowAnySHA1InWant", "true")
+    open(os.path.join(up, "parser.py"), "w").write("print('one')\n")
+    g("add", "-A")
+    g("commit", "-q", "-m", "one")
+    c1, t1 = g("rev-parse", "HEAD"), g("rev-parse", "HEAD^{tree}")
+    open(os.path.join(up, "parser.py"), "w").write("print('two')\n")
+    g("commit", "-qam", "two")
+    url = "file://" + up
+    got = F.git_source(url, c1, t1, os.path.join(tmp, "src-ok"))
+    check(got == t1 and open(os.path.join(tmp, "src-ok", "parser.py")).read() == "print('one')\n",
+          "git_source must check out exactly the pinned commit, not the branch head")
+    for label, commit, tree in (("a tree other than the lock's", c1, "0" * 40),
+                                ("an abbreviated SHA", c1[:12], t1)):
+        try:
+            F.git_source(url, commit, tree, os.path.join(tmp, "src-" + label.split()[1]))
+            check(False, "git_source must refuse %s" % label)
+        except F.Refused:
+            pass
+    old = os.environ.get("BLOODPIPE_OFFLINE")
+    os.environ["BLOODPIPE_OFFLINE"] = "1"
+    try:
+        F.git_source(url, c1, t1, os.path.join(tmp, "src-offline"))
+        check(False, "git_source must refuse offline")
+    except F.Refused:
+        pass
+    finally:
+        if old is None:
+            os.environ.pop("BLOODPIPE_OFFLINE")
+        else:
+            os.environ["BLOODPIPE_OFFLINE"] = old
+
+
 def main():
     if not shutil.which("gpg"):
         print("FAIL: gpg is required for the signature checks")
@@ -237,6 +281,7 @@ def main():
         check(p.returncode != 0, "BLOODPIPE_OFFLINE=1 must refuse lock too")
         p = w.run("fetch-ref", env={"BLOODPIPE_OFFLINE": "1"})
         check(p.returncode != 0 and "offline" in (p.stderr + p.stdout).lower(), "BLOODPIPE_OFFLINE=1 must refuse fetch-ref")
+        git_source_checks(tmp)
     finally:
         for h in (signer, other):
             subprocess.run(["gpgconf", "--homedir", h, "--kill", "all"], capture_output=True)

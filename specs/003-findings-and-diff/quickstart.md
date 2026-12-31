@@ -43,6 +43,12 @@ Expected: the text worked example in [contracts/text-output.md](./contracts/text
 
 Expected: `same` (958 bytes).
 
+```sh
+python3 -I tests/golden/test_diffs.py
+```
+
+Expected: a pass line for every pair in `oracle/diffs/`, in tolerant and strict mode and in each view, every summary size printed, and a median of at most 1,152 bytes.
+
 ## Diff: inconclusive and strict
 
 ```sh

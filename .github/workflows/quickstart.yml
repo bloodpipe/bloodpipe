@@ -1,5 +1,6 @@
-# Walks through specs/001-analyse-plain-log/quickstart.md on both target
-# platforms from brief section 9 (task T097; SO-04). Each workflow step runs
+# Walks through specs/001-analyse-plain-log/quickstart.md (task T097) and
+# specs/003-findings-and-diff/quickstart.md (task T068) on both target
+# platforms from brief section 9 (SO-04). Each workflow step runs
 # one quickstart step with exactly the commands the guide shows, then asserts
 # the outcome the guide states, so a step that does not behave as written
 # fails. It runs on demand only, under the oldest Python the guide supports,
@@ -20,6 +21,8 @@ env:
   BLOOD_TOOLCHAIN_AUTO: "0"
   QUICKSTART: specs/001-analyse-plain-log/quickstart.md
   CONTRACTS: specs/001-analyse-plain-log/contracts
+  QUICKSTART_003: specs/003-findings-and-diff/quickstart.md
+  CONTRACTS_003: specs/003-findings-and-diff/contracts
   ABRUPT: fixtures/spark/3.5.10/abrupt-plain/events/local-1798568655026.inprogress
 
 defaults:
@@ -186,7 +189,7 @@ jobs:
           stdout_has "$n suites, 0 failing"
           # "Every end-to-end suite below": each suite has its own command.
           for suite in $(python3 -I tests/run.py --list); do
-            grep -qF "tests/$suite" "$QUICKSTART" || fail "tests/$suite is not shown in the quickstart"
+            grep -qF "tests/$suite" "$QUICKSTART" "$QUICKSTART_003" || fail "tests/$suite is not shown in either quickstart"
           done
 
       - name: "US1: analyse --json on the idle vector"
@@ -198,10 +201,18 @@ jobs:
           import json, re, sys
           brief = open("docs/brief.md", encoding="utf-8").read()
           block = re.search(r"```json\n(.*?)\n```", brief[brief.index("## 6. JSON v1"):], re.S).group(1)
-          want = json.dumps(json.loads(block), separators=(",", ":"), ensure_ascii=False) + "\n"
-          got = open(sys.argv[1], encoding="utf-8").read()
-          assert got == want, "idle report differs from brief section 6:\n%s\n%s" % (got, want)
-          print("ok: equals brief section 6 in compact form")
+          want = json.loads(block)
+          got = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          # Schema 1.1 (slice 003) adds four result keys after `findings`;
+          # the rest is brief section 6 exactly, key order included.
+          added = [got["result"].pop(k) for k in ("wall_time", "task_time", "counters", "counter_samples")]
+          assert got.pop("schema_version") == "1.1"
+          want.pop("schema_version")
+          assert json.dumps(got) == json.dumps(want), "idle report differs from brief section 6:\n%s\n%s" % (got, want)
+          print("ok: equals brief section 6 apart from schema 1.1's additions")
+          fixture = json.load(open("schema/fixtures/1.1/analyse-idle.json", encoding="utf-8"))["result"]
+          assert added == [fixture[k] for k in ("wall_time", "task_time", "counters", "counter_samples")], added
+          print("ok: the additions equal schema-1.1.md section 6's idle values")
           PY
 
       - name: "US1: analyse text on baseline B"
@@ -212,13 +223,18 @@ jobs:
           stdout_has "Wall time: 12.00 s"
           stdout_has "8 success"
           stdout_has "shuffle read: 800 B"
-          python3 -I - "$OUT" "$CONTRACTS/text-output.md" <<'PY'
+          # 001a's worked example with slice 003's lines inserted or replaced
+          # (specs/003-findings-and-diff/contracts/text-output.md), which is
+          # the hand-updated golden.
+          cmp "$OUT" tests/golden/text/baseline-b.txt || fail "baseline B text differs from tests/golden/text/baseline-b.txt"
+          python3 -I - "$OUT" "$CONTRACTS_003/text-output.md" <<'PY'
           import re, sys
           doc = open(sys.argv[2], encoding="utf-8").read()
-          want = re.search(r"```text\n(.*?\n)```", doc[doc.index("## Worked example: baseline B"):], re.S).group(1)
+          part = doc[doc.index("## Worked example: baseline B"):doc.index("## `diff` layout")]
           got = open(sys.argv[1], encoding="utf-8").read()
-          assert got == want, "baseline B text differs from the worked example"
-          print("ok: equals the worked example in text-output.md")
+          for block in re.findall(r"```text\n(.*?\n)```", part, re.S):
+              assert block in got, "missing worked-example lines:\n" + block
+          print("ok: holds every changed line of slice 003's worked example")
           PY
 
       - name: "US1: tests/golden/test_vectors.py"
@@ -331,7 +347,7 @@ jobs:
           . "$RUNNER_TEMP/assert.sh"
           expect_exit 0 python3 -I tests/golden/test_views.py
           expect_exit 0 ./bloodpipe analyse --summary --json oracle/vectors/baseline-b/events.jsonl
-          cmp "$OUT" "$CONTRACTS/examples/summary-baseline-b.json" || fail "summary differs from contracts/examples/summary-baseline-b.json"
+          cmp "$OUT" "$CONTRACTS_003/examples/summary-baseline-b.json" || fail "summary differs from the 1.1 summary-baseline-b.json"
 
       - name: "US5: tests/cli/test_exit_codes.py"
         run: |
@@ -373,3 +389,82 @@ jobs:
           # shellcheck source=/dev/null
           . "$RUNNER_TEMP/assert.sh"
           expect_exit 0 python3 -I tests/policy/test_source_policy.py
+
+      # specs/003-findings-and-diff/quickstart.md (task T068), step by step.
+      - name: "003: analyse, the new fields"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 ./bloodpipe analyse oracle/vectors/baseline-b/events.jsonl --json --fields wall_time,task_time
+          stdout_has '"wall_time":{"stage_covered_ms":"9000","outside_stages_ms":"3000","busy_ms":"8000","idle_ms":"4000","job_without_task_ms":"1000","no_job_ms":"3000","untimed_stage_attempts":0,"untimed_task_attempts":0,"untimed_jobs":0}'
+          stdout_has '"task_time":{"gc_ratio":"0.00","fetch_wait_ratio":"0.00","shuffle_write_ratio":"0.00","cpu_ratio":"0.00","scheduler_delay_ms":"0"}'
+          expect_exit 0 ./bloodpipe analyse oracle/vectors/baseline-b/events.jsonl --json --fields findings
+          stdout_has '{"code":"DISK_SPILL","stage_id":"7","attempt_id":"0","evidence":{"disk_spill_bytes":"4096","measured_attempts":8,"memory_spill_bytes":"0"'
+          stdout_has '{"code":"LONG_TASK_TAIL","stage_id":"7","attempt_id":"0","evidence":{"duration_samples":8,"median_ms":"1000","max_ms":"8000","ratio":"8.00","slowest_task_id":"7","drag_ms":"7000","p95_ms":"8000"'
+
+      - name: "003: diff B against C"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 ./bloodpipe diff oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl
+          stdout_has "outside all stages: 3.00 s -> 6.00 s, +3.00 s (+100.00%)"
+          python3 -I - "$OUT" "$CONTRACTS_003/text-output.md" <<'PY'
+          import re, sys
+          doc = open(sys.argv[2], encoding="utf-8").read()
+          want = re.search(r"```text\n(.*?\n)```", doc[doc.index("## Worked example: B against C\n"):], re.S).group(1)
+          got = open(sys.argv[1], encoding="utf-8").read()
+          assert got == want, "B against C differs from the worked example"
+          print("ok: equals the worked example B against C")
+          PY
+          expect_exit 0 ./bloodpipe diff --summary --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl
+          cmp "$OUT" "$CONTRACTS_003/examples/diff-summary-b-vs-c.json" || fail "summary differs from diff-summary-b-vs-c.json"
+          [ "$(wc -c < "$OUT" | tr -d ' ')" = 958 ] || fail "the summary is not 958 bytes"
+          expect_exit 0 python3 -I tests/golden/test_diffs.py
+          stdout_has "summary median over"
+
+      - name: "003: diff inconclusive and strict"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 4 ./bloodpipe diff --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/truncated-last/events.jsonl
+          python3 -I -c '
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          assert d["status"] == "inconclusive", d["status"]
+          assert {x["reason"] for x in d["result"]["deltas"].values()} == {"PARTIAL_INPUT"}
+          assert "PARTIAL_INPUT" not in d["result"]["reasons"], d["result"]["reasons"]
+          assert [(w["code"], w["side"]) for w in d["warnings"]] == [("TRUNCATED_RECORD", "candidate")], d["warnings"]
+          print("ok: inconclusive, every delta PARTIAL_INPUT, the warning on the candidate")' "$OUT"
+          expect_exit 3 ./bloodpipe diff --json --strict oracle/vectors/baseline-b/events.jsonl oracle/vectors/truncated-last/events.jsonl
+          cmp "$OUT" "$CONTRACTS_003/examples/diff-strict-candidate-truncated-record.json" || fail "strict error differs from the contract example"
+
+      - name: "003: diff comparability"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 ./bloodpipe diff --json --fields comparability,reasons oracle/vectors/tested-version/events.jsonl oracle/vectors/untested-version/events.jsonl
+          stdout_has '"comparability":"changed"'
+          stdout_has '"reasons":["VERSION_CHANGED","WORKLOAD_UNVERIFIED"]'
+
+      - name: "003: diff --help"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          expect_exit 0 ./bloodpipe diff --help
+          stdout_has "Usage: bloodpipe diff"
+          stdout_has "SETTINGS_CHANGED"
+          stdout_has "UNTIMED_INTERVALS"
+          stdout_has "Stage IDs are local to each run and are never matched across runs."
+          stdout_has "JSON fields (path, type, unit, meaning):"
+          expect_exit 0 python3 -I tests/contract/test_fields.py
+
+      - name: "003: memory discipline"
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/assert.sh"
+          tmp=${TMPDIR:-/tmp}
+          before=$(find "$tmp" -maxdepth 1 -name 'bloodpipe-*' | wc -l)
+          expect_exit 0 python3 -I tests/limits/test_diff_memory.py
+          stdout_has "diff peak resident"
+          after=$(find "$tmp" -maxdepth 1 -name 'bloodpipe-*' | wc -l)
+          [ "$after" -le "$before" ] || fail "a bloodpipe-* directory was left under $tmp"

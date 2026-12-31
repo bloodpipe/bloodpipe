@@ -446,19 +446,9 @@ pub fn ShsKv.of_kind(kv: ShsKv, kind: u8) -> Vec<(StoreKey, KvEntry)> {
     out
 }
 
-/// Moves every entry of one kind out of the index, as the ordered list's
-/// entries, and rebuilds the index's arrays and text buffer with the rest, so
-/// their memory is freed: for kinds no answer looks up by key after load,
-/// whose ordered list then holds the only copy (ADR 0009, Measurements).
-pub fn ShsKv.take_kind(mut kv: ShsKv, kind: u8) -> Vec<Ordered> {
-    let out: Vec<Ordered> = Vec.with_capacity(kv.count(kind))
-    for k in 0..kv.slots.len() {
-        let s = kv.slots.at(k)
-        if s.live && s.kind == kind {
-            out.push(Ordered { key: kv.key_of(s), rec: RecordRef { offset: s.rec_offset, length: s.rec_len }, m1: s.m1, m2: s.m2, flag: s.flag })
-        }
-    }
-    // The rest, into new containers; the old ones are freed on replacement.
+/// Rebuilds the index without the entries of one kind, into new containers;
+/// the old ones are freed on replacement.
+priv fn ShsKv.drop_kind(mut kv: ShsKv, kind: u8) {
     let rest = ShsKv.new(kv.max_entities)
     for k in 0..kv.slots.len() {
         let s = kv.slots.at(k)
@@ -474,5 +464,40 @@ pub fn ShsKv.take_kind(mut kv: ShsKv, kind: u8) -> Vec<Ordered> {
     kv.counted = rest.counted
     kv.text_bytes = rest.text_bytes
     kv.kinds = rest.kinds
+}
+
+/// Moves every entry of one kind out of the index as its records, in Java
+/// string order of the keys' text, sorted through the index's own text
+/// buffer: no key is copied, and the list holds 16 bytes per entry (ADR
+/// 0009, Measurements). For processes, whose answer needs only that order.
+pub fn ShsKv.take_kind_by_text(mut kv: ShsKv, kind: u8) -> Vec<RecordRef> {
+    let ids: Vec<u32> = Vec.with_capacity(kv.count(kind))
+    for k in 0..kv.slots.len() {
+        let s = kv.slots.at(k)
+        if s.live && s.kind == kind { ids.push(k.to_u32()) }
+    }
+    ids.sort_by { x, y => jt_compare_java(kv.slot_text(kv.slots.at(x.to_u64())), kv.slot_text(kv.slots.at(y.to_u64()))) }
+    let out: Vec<RecordRef> = Vec.with_capacity(ids.len())
+    for k in ids {
+        let s = kv.slots.at(k.to_u64())
+        out.push(RecordRef { offset: s.rec_offset, length: s.rec_len })
+    }
+    kv.drop_kind(kind)
+    out
+}
+
+/// Moves every entry of one kind out of the index, as the ordered list's
+/// entries, and rebuilds the index's arrays and text buffer with the rest, so
+/// their memory is freed: for kinds no answer looks up by key after load,
+/// whose ordered list then holds the only copy (ADR 0009, Measurements).
+pub fn ShsKv.take_kind(mut kv: ShsKv, kind: u8) -> Vec<Ordered> {
+    let out: Vec<Ordered> = Vec.with_capacity(kv.count(kind))
+    for k in 0..kv.slots.len() {
+        let s = kv.slots.at(k)
+        if s.live && s.kind == kind {
+            out.push(Ordered { key: kv.key_of(s), rec: RecordRef { offset: s.rec_offset, length: s.rec_len }, m1: s.m1, m2: s.m2, flag: s.flag })
+        }
+    }
+    kv.drop_kind(kind)
     out
 }

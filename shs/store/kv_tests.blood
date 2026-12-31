@@ -284,3 +284,22 @@ test "kv: take_kind moves one kind out and compacts the rest, text included" {
     assert kv.get(StoreKey.ints(1, 42, 0)) is .Some(x) && x.rec.length == 3
     for i in 0u64..10_000 { assert kv.get(StoreKey.text(5, std.bytes.of_str("process-${i}"))).is_none() }
 }
+
+test "kv: take_kind_by_text gives records in Java string order of the keys, and keeps the rest" {
+    let kv = ShsKv.new(10_000)
+    // Supplementary characters sort below U+E000 to U+FFFF in Java's UTF-16
+    // order, unlike in byte order.
+    let names: Vec<str> = ["b", "a", "\u{1F600}x", "\u{FF5E}", "a\u{0}", "", "aa", "Z", "\u{10000}"]
+    for i in 0..names.len() {
+        kv.put(StoreKey.text(5, std.bytes.of_str(names[i])), RecordRef { offset: i, length: 1 }, 0, 0, 0)?
+    }
+    kv.put(StoreKey.text(3, std.bytes.of_str("keep")), RecordRef { offset: 99, length: 2 }, 0, 0, 0)?
+    let want: Vec<(str, u64)> = []
+    for i in 0..names.len() { want.push((names[i].clone(), i)) }
+    want.sort_by { a, b => jt_compare_java(std.bytes.of_str(a.0), std.bytes.of_str(b.0)) }
+    let got = kv.take_kind_by_text(5)
+    assert got.len() == names.len()
+    for i in 0..got.len() { assert got[i].offset == want[i].1 }
+    assert kv.len() == 1 && kv.count(5) == 0
+    assert kv.get(StoreKey.text(3, std.bytes.of_str("keep"))) is .Some(e) && e.rec.offset == 99
+}

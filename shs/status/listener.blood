@@ -635,17 +635,21 @@ priv fn StatusListener.on_exec_removed(mut l: StatusListener, mut w: ShsWriter, 
         }
         l.live_rdds.insert(rid, r)
     }
+    let gone_id = l.store.dict.find(eid.clone())
     for rid in l.rdd_order.clone() {
         let .Some(r) = l.live_rdds.remove(rid) else { continue }
         let k: u64 = 0
         while k < r.partitions.len() {
-            if r.partitions[k].gone || !r.partitions[k].executors.contains(eid) {
+            let p = r.partitions.at(k)
+            let execs = r.partition_execs(k)
+            let holds = if gone_id is .Some(g) { execs.contains(g.to_u32()) } else { false }
+            if p.gone || !holds {
                 k += 1
                 continue
             }
-            let n = r.partitions[k].executors.len().to_i64()
-            let mu = r.partitions[k].memory_used
-            let du = r.partitions[k].disk_used
+            let n = execs.len().to_i64()
+            let mu = p.memory_used
+            let du = p.disk_used
             if n == 1 {
                 r.remove_partition(k)
                 r.memory_used = ck_max0(r.memory_used, - mu) catch { e => fail lf_of(e) }
@@ -655,13 +659,15 @@ priv fn StatusListener.on_exec_removed(mut l: StatusListener, mut w: ShsWriter, 
             }
             r.memory_used = ck_max0(r.memory_used, - (mu / n)) catch { e => fail lf_of(e) }
             r.disk_used = ck_max0(r.disk_used, - (du / n)) catch { e => fail lf_of(e) }
-            let keep: Vec<JText> = []
-            for e in r.partitions[k].executors {
-                if e != eid { keep.push(e.clone()) }
+            let keep: Vec<u32> = []
+            for e in execs {
+                if gone_id != .Some(e.to_u64()) { keep.push(e) }
             }
-            r.partitions[k].executors = keep
-            r.partitions[k].memory_used = ck_max0(mu, - (mu / n)) catch { e => fail lf_of(e) }
-            r.partitions[k].disk_used = ck_max0(du, - (du / n)) catch { e => fail lf_of(e) }
+            r.set_partition_execs(k, keep.view_of())
+            let q = r.partitions.at(k)
+            q.memory_used = ck_max0(mu, - (mu / n)) catch { e => fail lf_of(e) }
+            q.disk_used = ck_max0(du, - (du / n)) catch { e => fail lf_of(e) }
+            r.partitions.set(k, q)
             k += 1
         }
         r.compact_partitions()
@@ -756,7 +762,7 @@ priv fn StatusListener.on_job_start(mut l: StatusListener, mut w: ShsWriter, jid
     l.jobs.push(LiveJob {
         jid, name, desc: props_get(props.clone(), "spark.job.description"), sub: if time > 0 { .Some(time) } else { .None },
         stage_ids: sids.clone(), group: props_get(props.clone(), "spark.jobGroup.id"), tags, num_tasks, active_tasks: 0,
-        completed_tasks: 0, failed_tasks: 0, killed_tasks: 0, completed_indices: Set.new(), killed_summary: [],
+        completed_tasks: 0, failed_tasks: 0, killed_tasks: 0, completed_indices: IndexSet.new(), killed_summary: [],
         skipped_tasks: 0, skipped_stages: Set.new(), status: JS_RUNNING, completion: .None, completed_stages: Set.new(),
         active_stages: 0, failed_stages: 0, written: false,
     })
@@ -812,7 +818,7 @@ priv fn StatusListener.on_stage_submitted(mut l: StatusListener, mut w: ShsWrite
     for r in st.info.rdds {
         if storage_level_valid(r.level) && !l.live_rdds.contains(r.id) {
             l.live_rdds.insert(r.id, LiveRdd { info: r.clone(), level: r.level, memory_used: 0, disk_used: 0,
-                partitions: [], distributions: [], written: false })
+                partitions: ChunkVec.new(), distributions: [], written: false })
             l.rdd_order.push(r.id)
         }
     }
@@ -1007,9 +1013,10 @@ priv fn StatusListener.on_stage_completed(mut l: StatusListener, mut w: ShsWrite
 
 priv fn StatusListener.on_unpersist(mut l: StatusListener, mut w: ShsWriter, rid: i64) needs { std.sys.Fs } fails { LoadFault } {
     if l.live_rdds.remove(rid) is .Some(r) {
-        for p in r.partitions {
-            if p.gone { continue }
-            for eid in p.executors {
+        for k in 0..r.partitions.len() {
+            if r.partitions.at(k).gone { continue }
+            for e in r.partition_execs(k) {
+                let .Some(eid) = l.store.dict.get(e.to_u64()) else { continue }
                 if l.live_execs.get_view(eid) is .Some(i) { l.execs[i].rdd_blocks -= 1 }
             }
         }
@@ -1126,7 +1133,9 @@ priv fn StatusListener.exec_mem_disk(mut l: StatusListener, i: u64, lv: StorageL
 }
 
 /// The RDD ID of a block named `rdd_<id>_<split>`.
-priv fn rdd_block_id(b: [u8]) -> Option<i64> {
+/// RDDBlockId's RDD ID and split index from `rdd_<rddId>_<split>`
+/// (BlockId.apply's RDD pattern, `rdd_([0-9]+)_([0-9]+)`).
+priv fn rdd_block_id(b: [u8]) -> Option<(i64, i64)> {
     if !jt_starts_with(b, "rdd_") { return .None }
     let rest = b[4..b.len()]
     let us: Option<u64> = .None
@@ -1140,7 +1149,9 @@ priv fn rdd_block_id(b: [u8]) -> Option<i64> {
     }
     let .Some(u) = us else { return .None }
     if u == 0 || u + 1 >= rest.len() { return .None }
-    jd_exact_long(rest[0..u])
+    let .Some(rid) = jd_exact_long(rest[0..u]) else { return .None }
+    let .Some(split) = jd_exact_long(rest[u + 1..rest.len()]) else { return .None }
+    .Some((rid, split))
 }
 
 priv fn StatusListener.on_block_updated(mut l: StatusListener, mut w: ShsWriter, bm: Option<BmId>, block: Option<JText>, lv: StorageLevel, mem: i64, disk: i64) needs { std.sys.Fs } fails { LoadFault } {
@@ -1153,34 +1164,36 @@ priv fn StatusListener.on_block_updated(mut l: StatusListener, mut w: ShsWriter,
         if l.live_execs.get_view(eid) is .Some(i) { l.exec_mem_disk(i, lv, md, dd)? }
         return
     }
-    let .Some(rid) = rdd_block_id(blk.view()) else { return }
+    let .Some((rid, split)) = rdd_block_id(blk.view()) else { return }
     let ex: Option<u64> = if l.live_execs.get_view(eid) is .Some(i) { .Some(i) } else { .None }
     let rbd: i64 = 0
     if ex is .Some(i) { l.exec_mem_disk(i, lv, md, dd)? }
     if l.live_rdds.remove(rid) is .Some(r) {
-        let k = match r.partition_index(blk.clone()) {
+        let k = match r.partition_index(split) {
             .Some(k) => k,
-            .None => r.add_partition(blk.clone()),
+            .None => r.add_partition(split),
         }
-        let execs: Vec<JText> = []
+        let me = l.store.dict.id(.Some(eid.clone())).to_u32()
+        let had = r.partition_execs(k)
+        let execs: Vec<u32> = []
         if storage_level_valid(lv) {
-            execs = r.partitions[k].executors.clone()
-            if !execs.contains(eid) {
+            execs = had
+            if !execs.contains(me) {
                 rbd = 1
-                execs.push(eid.clone())
+                execs.push(me)
             }
         } else {
             rbd = -1
-            for e in r.partitions[k].executors {
-                if e != eid { execs.push(e.clone()) }
+            for e in had {
+                if e != me { execs.push(e) }
             }
         }
         if !execs.is_empty() {
-            let mu = ck_max0(r.partitions[k].memory_used, md) catch { e => fail lf_of(e) }
-            let du = ck_max0(r.partitions[k].disk_used, dd) catch { e => fail lf_of(e) }
-            r.partitions[k].executors = execs
-            r.partitions[k].memory_used = mu
-            r.partitions[k].disk_used = du
+            let p = r.partitions.at(k)
+            p.memory_used = ck_max0(p.memory_used, md) catch { e => fail lf_of(e) }
+            p.disk_used = ck_max0(p.disk_used, dd) catch { e => fail lf_of(e) }
+            r.partitions.set(k, p)
+            r.set_partition_execs(k, execs.view_of())
         } else {
             r.remove_partition(k)
             r.compact_partitions()
@@ -1246,12 +1259,14 @@ pub fn StatusListener.flush(mut l: StatusListener, mut w: ShsWriter) needs { std
     for i in l.live_execs.values_view() { execs.push(i) }
     for i in execs { l.write_executor(mut w, i, false)? }
     // Running tasks: their records were written at their start or last update.
-    // The table is freed before the index is sorted.
+    // Shard by shard, each freed once indexed, so the table and the index
+    // it fills barely coexist (ADR 0009, Measurements).
     let running = std.mem.replace(mut l.live_tasks, RunningTasks.new())
     for sh in 0..running.shard_count() {
         for i in 0..running.shard_slots(sh) {
             if running.at_in(sh, i) is .Some(e) { l.index_task(mut w, e.0, e.1.sid, e.1.att, e.1.rec, l.now)? }
         }
+        running.release_shard(sh)
     }
     for rid in l.rdd_order.clone() {
         let .Some(r) = l.live_rdds.remove(rid) else { continue }
@@ -1276,7 +1291,7 @@ pub fn StatusListener.flush(mut l: StatusListener, mut w: ShsWriter) needs { std
     }
     for rid in l.rdd_order.clone() {
         let .Some(r) = l.live_rdds.get_view(rid) else { continue }
-        let t = r.partitions_toks()
+        let t = r.partitions_toks(l.store.dict)
         w.put(mut l.store, StoreKey.ints(SK_RDD_PARTS, rid, 0), t.view(), 0, 0, 0)?
     }
     if l.exec_owner.get_view(JText.from_str("driver")) is .Some(i) && peak_is_set(l.execs[i].peak) {

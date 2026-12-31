@@ -51,6 +51,16 @@ from memory:
 - Tests run offline. Fetching public fixtures is an opt-in script, separate
   from the test run.
 - Spark captures are generated in pinned containers, never on the host JVM.
+- Never run the full `tests/run.py` locally; it takes over an hour on a shared
+  machine. Locally, run `blood check`, `blood lint` in every package CI lints,
+  `blood test`, `blood build`, and only the suites a change touches. CI runs
+  the full suite (about 70 minutes) on every pull request push.
+- A pull request push cancels that branch's running CI. If you hold a commit
+  that replaces the code under test, push it now rather than waiting for the
+  older run to finish. Otherwise batch commits so CI runs once on the commit
+  that will merge.
+- Untimed scale checks (ceilings, scratch, memory) use `--warm 2`. Only the
+  published comparison in slice 004 uses the full repetition protocol.
 
 ## Public repository rules
 

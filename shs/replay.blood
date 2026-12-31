@@ -276,8 +276,7 @@ priv fn finish_store(mut l: StatusListener, mut q: SqlListener, mut w: ShsWriter
     execs.sort_by { a, b => jt_compare_java(a.0.t.view_of(), b.0.t.view_of()) }
     for e in move execs { s.executors.push(Ordered { key: e.0, rec: e.1.rec, m1: e.1.m1, m2: e.1.m2, flag: e.1.flag }) }
     // No answer looks up a process or a resource profile by key after load.
-    s.processes = s.kv.take_kind(SK_PROCESS)
-    s.processes.sort_by { a, b => jt_compare_java(a.key.t.view_of(), b.key.t.view_of()) }
+    s.processes = s.kv.take_kind_by_text(SK_PROCESS)
     s.profiles = s.kv.take_kind(SK_RP)
     s.profiles.sort_by { a, b => a.key.a.cmp(b.key.a) }
     // Cached RDDs with at least one cached partition, by ID.
@@ -335,7 +334,10 @@ priv fn finish_store(mut l: StatusListener, mut q: SqlListener, mut w: ShsWriter
         s.sqls.push(Ordered { key: StoreKey.ints(SK_SQL, id, 0), rec: r, m1: 0, m2: 0, flag: 0 })
     }
     // No answer may meet a record that was never written.
-    for list in [s.jobs.view_of(), s.stages.view_of(), s.executors.view_of(), s.processes.view_of(), s.profiles.view_of(),
+    for r in s.processes {
+        if r.offset == PENDING_OFFSET { fail LoadFault.Io }
+    }
+    for list in [s.jobs.view_of(), s.stages.view_of(), s.executors.view_of(), s.profiles.view_of(),
         s.rdds.view_of(), s.sqls.view_of()] {
         for e in list {
             if e.rec.offset == PENDING_OFFSET { fail LoadFault.Io }

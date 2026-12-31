@@ -93,6 +93,14 @@ pub fn RunningTasks.at_in(t: RunningTasks, sh: u64, i: u64) -> Option<(i64, Task
         att: st.attempt, has_metrics: m & RT_METRICS_BIT != 0 }))
 }
 
+/// Frees one shard's arrays once its tasks are taken: the final flush
+/// indexes shard by shard, so at most one shard's arrays coexist with the
+/// index it fills. A released shard reads as empty.
+pub fn RunningTasks.release_shard(mut t: RunningTasks, sh: u64) {
+    t.used -= t.shards[sh].used
+    t.shards[sh] = RtShard { ids: [], offsets: [], meta: [], used: 0 }
+}
+
 /// For shs/store/running_tests.blood.
 priv fn running_get(t: RunningTasks, id: i64) -> Option<TaskSlot> {
     let (sh, i, found) = rt_find(t, id)

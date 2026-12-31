@@ -82,7 +82,11 @@ priv fn chunk_vec_capacity<T>(c: ChunkVec<T>) -> u64 {
 }
 
 /// Text in chunks of 4 KiB doubling to 1 MiB; a text longer than a sixteenth
-/// of the current chunk size gets a chunk of its own, of its exact length. A text's place is
+/// of the largest chunk size (64 KiB) gets a chunk of its own, of its exact
+/// length. Measuring "long" against the current size instead kept every
+/// text over 256 bytes in its own allocation, and the chunk size never grew:
+/// about 1.14 bytes per text byte for 1,000-byte keys (ADR 0009,
+/// Measurements). A text's place is
 /// its chunk (high 24 bits) and offset (low 40 bits).
 pub struct ChunkText {
     priv chunks: Vec<std.bytes.Bytes>
@@ -122,10 +126,11 @@ priv fn ct_next_size(c: ChunkText) -> u64 {
 pub fn ChunkText.push(mut c: ChunkText, t: [u8]) -> u64 {
     c.len += t.len()
     let size = ct_next_size(c)
-    if t.len() > size / 16 {
-        // A chunk of its own; the open chunk stays open. Only texts of at
-        // most a sixteenth of a chunk share one, so a full chunk's unused
-        // tail is under a sixteenth of it.
+    if t.len() > CT_MAX_CHUNK / 16 {
+        // A chunk of its own; the open chunk stays open. Texts of at most a
+        // sixteenth of the largest chunk share one, so a full 1 MiB chunk's
+        // unused tail is under a sixteenth of it, and the smaller chunks
+        // before it total under 1 MiB.
         let own = std.bytes.Bytes.with_capacity(t.len())
         own.push_bytes(t)
         c.chunks.push(own)

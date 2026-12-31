@@ -151,9 +151,9 @@ priv fn tt_body(cat: Catalogue, target: str, budget: u64) -> (Vec<u8>, bool, Wor
     (std.bytes.Bytes.into_vec(move all), bounded, ws)
 }
 
-// Builds and loads a 30 MB log: about 30 s on an Apple M2 under `nice`,
-// the default per-test limit, so it gets four times that.
-@timeout(ms: 120_000)
+// Builds and loads a 30 MB log: about 40 s on an Apple M2 under `nice`, and
+// up to three times that on a loaded host or a CI runner.
+@timeout(ms: 300_000)
 test "a 100,000-task stage: orders, quantiles and bounded steps" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("tasks")?

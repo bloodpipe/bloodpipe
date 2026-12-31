@@ -56,7 +56,22 @@ test "ChunkText stores each text once and gives it back, long texts in chunks of
     }
     assert chunk_text_len(c) == want.len()
     for p in places { assert c.view(p.0, p.2) == want.view_of()[p.1..p.1 + p.2] }
-    // Chunks exceed the text by at most the open 1 MiB chunk and the unused
-    // tails of the full ones, each under a sixteenth of its chunk.
-    assert chunk_text_capacity(c) <= chunk_text_len(c) + chunk_text_len(c) / 15 + 1_048_576
+    // Chunks exceed the text by at most the open 1 MiB chunk, the growth
+    // chunks before it (under 1 MiB in all), and the unused tails of the full
+    // 1 MiB chunks, each under a sixteenth.
+    assert chunk_text_capacity(c) <= chunk_text_len(c) + chunk_text_len(c) / 15 + 2 * 1_048_576
+}
+
+test "ChunkText holds 1,000-byte keys in shared chunks: at most 1.07 bytes per text byte" {
+    let n: u64 = 100_000
+    let c = ChunkText.new()
+    let t: Vec<u8> = Vec.filled(1_000, 7)
+    let before = std.perf.heap_bytes()
+    for _ in 0..n { let _ = c.push(t.view_of()) }
+    let used = std.perf.heap_bytes() - before
+    // The text, a sixteenth for full chunks' tails, the growth chunks and the
+    // open chunk (2 MiB), and the chunk list's own growth.
+    assert used <= n * 1_000 + n * 1_000 / 16 + 2 * 1_048_576 + 65_536
+    // About a hundred 1 MiB chunks, not a chunk per key.
+    assert c.chunks.len() < 120
 }

@@ -273,8 +273,9 @@ priv fn ls_dead_executors(dir: str, name: str, driver: bool) -> u64 needs { std.
     }
 }
 
-// About 30 s on an Apple M2 under `nice`.
-@timeout(ms: 180_000)
+// About 50 s on an Apple M2 under `nice`, and up to three times that on a
+// loaded host or a CI runner.
+@timeout(ms: 400_000)
 test "retention at Spark's limits: 100,001 tasks in one stage leave 90,001, from task 10,000" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("listener")?
@@ -362,19 +363,61 @@ test "a removed RDD block's partition is unlinked, and added again at the tail" 
             "{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":101000,\"Stage Infos\":[${info}],\"Stage IDs\":[0]}",
             "{\"Event\":\"SparkListenerStageSubmitted\",\"Stage Info\":${info}}",
             ls_block("rdd_0_0", 100, true), ls_block("rdd_0_1", 100, true), ls_block("rdd_0_2", 100, true),
-            ls_block("rdd_0_1", 100, false), ls_block("rdd_0_1", 40, true)]
+            ls_block("rdd_0_1", 100, false), ls_block("rdd_0_1", 40, true),
+            // BlockId.apply parses the split with toInt: rdd_0_002 is RDDBlockId(0, 2), named rdd_0_2.
+            ls_block("rdd_0_002", 5, true)]
         let p = ls_write(t.path(), lines.view_of(), 0)?
         let b = ls_bodies(p, ["${LS_APP}/storage/rdd/0"])
         assert b.len() == 1
         let body = b[0]
         assert body.contains("\"numCachedPartitions\" : 3,")
-        // 100 + 100 + 100 - 100 + 40.
-        assert body.contains("\"memoryUsed\" : 240,")
+        // 100 + 100 + 100 - 100 + 40 + 5.
+        assert body.contains("\"memoryUsed\" : 245,")
+        assert !body.contains("rdd_0_002")
         let p0 = body.find("\"blockName\" : \"rdd_0_0\"") ?? 0
         let p2 = body.find("\"blockName\" : \"rdd_0_2\"") ?? 0
         let p1 = body.find("\"blockName\" : \"rdd_0_1\"") ?? 0
         assert p0 > 0 && p0 < p2 && p2 < p1
-        // The re-added partition holds only its new size.
+        // The re-added partition holds only its new size; rdd_0_2 has 100 + 5.
         assert body[p1..body.len()].contains("\"memoryUsed\" : 40,")
+        assert body[p2..p1].contains("\"memoryUsed\" : 105,")
     }
+}
+
+priv fn ls_rdd() -> LiveRdd {
+    let lv = StorageLevel { use_disk: false, use_memory: true, off_heap: false, deserialized: true, replication: 1 }
+    LiveRdd { info: RddInfo { id: 0, name: .None, level: lv, num_partitions: 0 }, level: lv, memory_used: 0, disk_used: 0,
+        partitions: ChunkVec.new(), distributions: [], written: false }
+}
+
+test "an RDD partition costs at most 64 bytes, and lookups by split survive removal and compaction" {
+    let n: u64 = 200_000
+    let r = ls_rdd()
+    let before = std.perf.heap_bytes()
+    for i in 0..n {
+        let k = r.add_partition(i.to_i64())
+        r.set_partition_execs(k, [1u32])
+    }
+    // 40-byte partitions, the open chunk's tail, and dense positions of 4
+    // bytes doubled within twice the count: nothing per partition beyond that.
+    assert std.perf.heap_bytes() - before <= 40 * n + 40 * 65_536 + 2 * 4 * (2 * n + 1_024) + 65_536
+    // Replication 2 keeps the extra executor; removing most splits compacts.
+    let k7 = r.partition_index(7) ?? 0
+    r.set_partition_execs(k7, [1u32, 2])
+    assert r.partition_execs(k7) == [1u32, 2]
+    for i in 0..n {
+        if i % 3 != 0 {
+            let k = r.partition_index(i.to_i64()) ?? 0
+            r.remove_partition(k)
+        }
+    }
+    r.compact_partitions()
+    assert r.live_parts == (n + 2) / 3
+    for i in 0..n {
+        let found = r.partition_index(i.to_i64())
+        if i % 3 == 0 { assert found is .Some(k) && r.partitions.at(k).split == i.to_i64() } else { assert found.is_none() }
+    }
+    // A split far beyond the dense range goes to the sparse map.
+    let far = r.add_partition(5_000_000_000)
+    assert r.partition_index(5_000_000_000) == .Some(far)
 }

@@ -60,7 +60,7 @@ test "a record of length 0 is refused" {
     assert r.is_err() && running_len(t) == 0
 }
 
-test "TaskIndex.finish sorts in place: at most 48 bytes allocated per entry, and adding allocates no more than the entries" {
+test "TaskIndex.finish sorts in place: at most 24 bytes allocated per entry, and adding allocates no more than the entries" {
     let n: u64 = 200_000
     let ti = TaskIndex.new(100_000_000)
     let stage = ShsStageKey { id: 0, attempt: 0 }
@@ -78,13 +78,29 @@ test "TaskIndex.finish sorts in place: at most 48 bytes allocated per entry, and
     let before = std.perf.heap_bytes()
     ti.finish()
     let used = std.perf.heap_bytes() - before
-    // The map order's hashes and result (4 + 4), and sc_immutable_map_order's
-    // two index arrays, improved hashes and output (8 + 8 + 4 + 8): 36 bytes
-    // per entry. The heap sort allocates nothing and the entries are never
-    // copied.
-    assert used <= 48 * n
+    // The map order's hashes, and sc_immutable_map_order_u32's improved
+    // hashes, two index arrays and output, which becomes the map order: 4
+    // bytes each, 20 per entry. The heap sort allocates nothing and the
+    // entries are never copied.
+    assert used <= 24 * n
     let v = ti.view(stage)
     assert v.n == n
     for k in 0..n { assert ti.at(v, k).task_id == k.to_i64() }
     assert ti.at(v, 7).rec.length == 11 && ti.at(v, 7).completion == 1
+}
+
+test "a released shard frees its arrays and reads as empty" {
+    let t = RunningTasks.new()
+    for i in 0u64..10_000 { t.insert(i.to_i64(), rn_slot(i))? }
+    let before = running_held_bytes(t)
+    let gone: u64 = 0
+    for sh in 0..t.shard_count() {
+        for i in 0..t.shard_slots(sh) {
+            if t.at_in(sh, i).is_some() { gone += 1 }
+        }
+        t.release_shard(sh)
+        assert t.shard_slots(sh) == 0
+    }
+    assert gone == 10_000 && running_len(t) == 0
+    assert running_held_bytes(t) < before / 100
 }

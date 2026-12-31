@@ -7,6 +7,7 @@ binary and captures what it did.
 """
 
 import fnmatch
+import json
 import os
 import pty
 import termios
@@ -216,6 +217,25 @@ def compare_goldens(cmd, ids, golden_root=COMMITTED, stage_hook=None, jobs=None,
         with concurrent.futures.ThreadPoolExecutor(jobs or max(1, (os.cpu_count() or 2) // 2)) as ex:
             outcomes.extend(ex.map(one, resp))
     return outcomes, skipped
+
+
+def shard(ids, spec):
+    """The inputs of shard `spec` ("K/N", K from 1): `ids` split into N parts
+    of about equal response counts (goldens/shs-4.1.4/index.json), largest
+    first, each to the part with the fewest so far. Every input is in exactly
+    one part, so the N shards together cover `ids`."""
+    k, n = (int(x) for x in spec.split("/"))
+    if not 1 <= k <= n:
+        raise SystemExit("shard %s: K must be 1 to N" % spec)
+    with open(os.path.join(COMMITTED, "index.json"), encoding="utf-8") as f:
+        weight = {r["input_id"]: max(1, r.get("responses", 1)) for r in json.load(f)["inputs"]}
+    loads = [0] * n
+    parts = [[] for _ in range(n)]
+    for i in sorted(ids, key=lambda i: (-weight.get(i, 1), i)):
+        j = loads.index(min(loads))
+        parts[j].append(i)
+        loads[j] += weight.get(i, 1)
+    return sorted(parts[k - 1])
 
 
 def unlisted_verdicts(cmd, ids, golden_root=COMMITTED, stage_hook=None):

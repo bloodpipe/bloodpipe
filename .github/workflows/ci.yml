@@ -177,6 +177,69 @@ jobs:
           done
           python3 -I tests/limits/test_codec_limits.py
 
+  # Slice 002 (task T060; spec SO-10): `api` against every FX1 and set golden,
+  # plain and wrapped as History Server-style ZIPs. About 55,000 responses
+  # (twice that wrapped) exceed one matrix job's limit, so each suite is
+  # split into six shards of about equal response counts
+  # (tests/api/lib.py `shard`), together covering every input once.
+  goldens-002:
+    name: Goldens 002 (${{ matrix.suite }} ${{ matrix.shard }}/6)
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [goldens, zipwrap]
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Read the pinned Blood version
+        run: |
+          ver=$(tr -d '[:space:]' < BLOOD_VERSION)
+          case "$ver" in
+            *[!0-9.]* | "") echo "::error::BLOOD_VERSION is not X.Y.Z: $ver"; exit 1 ;;
+          esac
+          echo "BLOOD_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Restore the Blood toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood
+          key: blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOD_VERSION }}-${{ env.BLOOD_INSTALLER_SHA256 }}
+
+      - name: Install Blood
+        run: |
+          installer="$RUNNER_TEMP/blood-install.sh"
+          curl -fsSL --proto '=https' --tlsv1.2 "$BLOOD_INSTALLER_URL" -o "$installer"
+          echo "$BLOOD_INSTALLER_SHA256  $installer" | sha256sum -c -
+          sh "$installer" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          blood pkg fetch
+          blood --frozen build
+
+      - name: FX1 and set goldens (plain inputs)
+        if: ${{ matrix.suite == 'goldens' }}
+        run: python3 -I tests/api/test_goldens.py --shard "${{ matrix.shard }}/6" 'fx1-*' 'set-*'
+
+      - name: FX1 and set goldens (ZIP-wrapped inputs)
+        if: ${{ matrix.suite == 'zipwrap' }}
+        run: python3 -I tests/api/zipwrap.py --shard "${{ matrix.shard }}/6" 'fx1-*' 'set-*'
+
   scheduled:
     name: Scheduled api suites (ubuntu-24.04)
     if: ${{ github.event_name == 'schedule' }}

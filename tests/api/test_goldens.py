@@ -2,9 +2,8 @@
 """Compare `bloodpipe api` with the committed History Server goldens (task T050).
 
 Runs every golden request of the slice-001 inputs (`eval-*`, `fx1-*-plain`,
-`fx1-*-abrupt-plain`) and, from slice 002 (task T060), every FX1 capture
-(rolling, compressed, gated codecs, abrupt, FX2) and every set golden of
-task T006, through goldens/check.py's staging, exit map
+`fx1-*-abrupt-plain`) by default, or of the inputs the globs name, through
+goldens/check.py's staging, exit map
 (`spec001`) and eval/parity/diff.py's compare(), and applies the strict
 rules: any difference fails; a `whitespace` note fails (equal only after
 re-serialising, which would hide layout, double and escape defects); a
@@ -13,8 +12,14 @@ responses.jsonl fails; at least 95% of responses must match exactly.
 Differences are listed by endpoint class (API-03, API-05, API-07, API-08;
 SO-07). The oracle is the History Server goldens alone.
 
+Slice 002 (task T060): every FX1 capture (rolling, compressed, gated codecs,
+abrupt, FX2) and every set golden of task T006 run as `'fx1-*' 'set-*'`, in
+CI's goldens-002 job, split with `--shard K/N` into parts of about equal
+response counts; an input the History Server does not list must be refused
+or listed as nothing, never answered.
+
 Usage:
-    python3 -I tests/api/test_goldens.py [ID-or-glob ...]
+    python3 -I tests/api/test_goldens.py [--shard K/N] [ID-or-glob ...]
 """
 
 import os
@@ -30,9 +35,15 @@ MIN_EXACT = 0.95
 
 def main(argv):
     lib.binary()
-    ids = lib.golden_ids(argv or (lib.SLICE_001 + lib.SLICE_002))
+    part = None
+    if argv[:1] == ["--shard"]:
+        part, argv = argv[1], argv[2:]
+    ids = lib.golden_ids(argv or None)
+    if part:
+        ids = lib.shard(ids, part)
+        print("shard %s: %d inputs" % (part, len(ids)))
     if not ids:
-        print("FAIL no golden input matches %s" % (argv or lib.SLICE_001 + lib.SLICE_002))
+        print("FAIL no golden input matches %s" % (argv or lib.SLICE_001))
         return 1
     outcomes, skipped = lib.compare_goldens(CMD, ids)
     # Inputs the History Server does not list: api must refuse them with a

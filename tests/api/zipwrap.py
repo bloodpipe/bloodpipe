@@ -97,11 +97,15 @@ def run(ids, method):
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", choices=["stored", "deflate", "both"], default="both")
+    ap.add_argument("--shard", help="K/N: one of N parts of about equal response counts")
     ap.add_argument("ids", nargs="*")
     a = ap.parse_args(argv)
-    ids = lib.golden_ids(lib.SLICE_001 + lib.SLICE_002)
+    ids = lib.golden_ids(lib.SLICE_001 + lib.SLICE_002) if a.ids else lib.golden_ids()
     if a.ids:
         ids = [i for i in ids if any(fnmatch.fnmatch(i, g) for g in a.ids)]
+    if a.shard:
+        ids = lib.shard(ids, a.shard)
+        print("shard %s: %d inputs" % (a.shard, len(ids)))
     methods = ["stored", "deflate"] if a.method == "both" else [a.method]
     failed = 0
     for m in methods:

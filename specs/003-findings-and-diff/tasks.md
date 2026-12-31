@@ -173,8 +173,8 @@ The root Blood package `bloodpipe` with module folders at the repository root an
 - [X] T064 [P] Extend `tests/offline/run.sh` to run `tests/golden/test_diffs.py` against read-only copies of the vectors with the network disabled (constitution I).
 - [X] T065 [P] Extend `tests/policy/test_source_policy.py` to fail if any file under `compare/` names `std.sys.Fs`, `std.sys.Env` or `std.sys.Random`, so the comparison stays free of file system access (brief section 9; plan structure decision).
 - [X] T066 OR1: run `uv run --no-project --with jsonschema python3 -I oracle/check.py --schema` against `schema/report-1.1.schema.json`, and record every reading the implementation needed that the spec left open in `oracle/OPEN-QUESTIONS.md` (constitution IX).
-- [ ] T067 Run the finish gate on both targets through CI: `blood --frozen check`, `blood --frozen lint`, `blood --frozen test`, `blood --frozen build` and `python3 -I tests/run.py` on `macos-15` and `ubuntu-24.04`; record the passing run's ID and date under a "Platform checks" heading in `specs/003-findings-and-diff/quickstart.md` (constitution VII; SO-04).
-- [ ] T068 Walk through `specs/003-findings-and-diff/quickstart.md` on macOS arm64 and Linux x86-64 and correct any step that does not behave as written (SO-04).
+- [X] T067 Run the finish gate on both targets through CI: `blood --frozen check`, `blood --frozen lint`, `blood --frozen test`, `blood --frozen build` and `python3 -I tests/run.py` on `macos-15` and `ubuntu-24.04`; record the passing run's ID and date under a "Platform checks" heading in `specs/003-findings-and-diff/quickstart.md` (constitution VII; SO-04).
+- [X] T068 Walk through `specs/003-findings-and-diff/quickstart.md` on macOS arm64 and Linux x86-64 and correct any step that does not behave as written (SO-04).
 
 **Checkpoint**: `python3 -I tests/run.py` passes locally and in CI on both platforms.
 

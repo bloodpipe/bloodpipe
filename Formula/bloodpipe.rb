@@ -9,7 +9,6 @@
 class Bloodpipe < Formula
   desc "Reports where a Spark run spent its time, offline, from its event log"
   homepage "https://github.com/haemodynamics/bloodpipe"
-  version "@VERSION@"
   license "MIT"
 
   on_macos do
@@ -17,7 +16,7 @@ class Bloodpipe < Formula
     depends_on macos: :sequoia
 
     on_arm do
-      url "https://github.com/haemodynamics/bloodpipe/releases/download/v#{version}/bloodpipe-#{version}-aarch64-apple-darwin.tar.gz"
+      url "https://github.com/haemodynamics/bloodpipe/releases/download/v@VERSION@/bloodpipe-@VERSION@-aarch64-apple-darwin.tar.gz"
       sha256 "@SHA256_AARCH64_APPLE_DARWIN@"
     end
   end
@@ -26,7 +25,7 @@ class Bloodpipe < Formula
     depends_on arch: :x86_64
 
     on_intel do
-      url "https://github.com/haemodynamics/bloodpipe/releases/download/v#{version}/bloodpipe-#{version}-x86_64-unknown-linux-gnu.tar.gz"
+      url "https://github.com/haemodynamics/bloodpipe/releases/download/v@VERSION@/bloodpipe-@VERSION@-x86_64-unknown-linux-gnu.tar.gz"
       sha256 "@SHA256_X86_64_UNKNOWN_LINUX_GNU@"
     end
   end

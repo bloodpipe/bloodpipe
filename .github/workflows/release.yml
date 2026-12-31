@@ -490,8 +490,11 @@ jobs:
           if brew trust --help > /dev/null 2>&1; then brew trust --tap bloodpipe-ci/release; fi
           tap="$(brew --repository bloodpipe-ci/release)"
           cp "$RUNNER_TEMP/formula/bloodpipe.rb" "$tap/Formula/bloodpipe.rb"
-          brew audit --strict --formula bloodpipe-ci/release/bloodpipe
-          sed -i.orig "s#https://github.com/haemodynamics/bloodpipe/releases/download/v\#{version}/#file://$RUNNER_TEMP/dist/#" "$tap/Formula/bloodpipe.rb"
+          # Without GITHUB_ACTIONS, brew prints each problem in the log rather
+          # than as an annotation on a file outside the repository, which
+          # GitHub drops.
+          env -u GITHUB_ACTIONS brew audit --strict --formula bloodpipe-ci/release/bloodpipe
+          sed -i.orig "s#https://github.com/haemodynamics/bloodpipe/releases/download/v$VERSION/#file://$RUNNER_TEMP/dist/#" "$tap/Formula/bloodpipe.rb"
           rm "$tap/Formula/bloodpipe.rb.orig"
           grep -n 'url ' "$tap/Formula/bloodpipe.rb"
           brew install --formula bloodpipe-ci/release/bloodpipe

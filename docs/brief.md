@@ -7,7 +7,8 @@
 > **Bloodpipe**, because `bloodspark` is already used by a Blood neural-network
 > library. The command is `bloodpipe`. The project lives at
 > `github.com/bloodpipe/bloodpipe` under the MIT licence. Nothing else in
-> revision 1.0 changed.
+> revision 1.0 changed. The repository moved to `github.com/haemodynamics/bloodpipe` on 31 December
+> 2026 (see the accepted change below).
 >
 > **Accepted change, 29 December 2026:** there are no practitioner interviews or
 > pilot users. Section 1's five interviews, SC-01, SC-06 and T22 are replaced
@@ -218,6 +219,15 @@
 > "require index 1" with AC-03. `api` and `serve` refuse gzip and Databricks
 > rollover inputs, which the pinned History Server cannot list. The `emr`
 > family needs the `-amzn-` version tag.
+
+> **Accepted change, 31 December 2026 (owner decision):** the repository moved
+> from the `bloodpipe` organisation to `haemodynamics`, as
+> `github.com/haemodynamics/bloodpipe`; the project and command stay
+> `bloodpipe`. GitHub redirects the old URLs, and the empty `bloodpipe`
+> organisation is kept so nobody can claim the name; no repository named
+> `bloodpipe` may ever be created in it, because that would end the redirects.
+> Published schema `$id` values keep the `github.com/bloodpipe/bloodpipe` form
+> as stable identifiers; new schemas use the new address.
 
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 

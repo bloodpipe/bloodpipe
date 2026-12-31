@@ -86,7 +86,7 @@ test "slice 002's codes have their registry effects, exits and locations" {
     }
     for c in [Code.CompactedSource, Code.MissingSegment, Code.IsolatedSegment, Code.TruncatedStream, Code.CorruptStreamData] {
         assert c.is_partial()
-        assert REGISTRY[c.order()].located
+        assert c.is_located()
         assert c.error_exit() == 3
     }
     // Segment-located warnings sit after the line-located ones and before

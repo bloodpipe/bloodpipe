@@ -191,7 +191,7 @@ pub struct ZipSet {
 }
 
 /// N5 for 001b: the one event member of a single-file archive.
-priv fn zip_locate(inp: OpenInput, limits: Limits) -> ZipMember needs { std.sys.Fs } fails { OpenError } {
+pub fn zip_locate(inp: OpenInput, limits: Limits) -> ZipMember needs { std.sys.Fs } fails { OpenError } {
     let set = zip_scan(inp, limits)?
     if !(set.report.form is .SingleFile) || set.members.len() != 1 { fail zip_refuse(.UnsupportedLayout) }
     set.members[0].clone()

@@ -576,11 +576,10 @@ priv fn Input.read_segment(mut i: Input, k: u64, budget: u64, on: (ReadEvent, [u
     .Some(left)
 }
 
-/// `bytes` (package-private: `analyse` does not need it; 001b's `api` does):
-/// the selected log's decoded bytes, in bounded chunks: every
+/// `bytes`: the selected log's decoded bytes, in bounded chunks: every
 /// segment in order through its codec; for a damaged ZIP member, up to the
 /// boundary.
-priv fn input_bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
+pub fn Input.bytes(mut i: Input, on: ([u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
     let budget = i.limits.max_decoded_bytes
     let n = i.segs.len()
     for k in 0..n {
@@ -609,11 +608,10 @@ priv fn Input.bytes_segment(mut i: Input, k: u64, budget: u64, on: ([u8]) -> () 
     .Some(if decoded < budget { budget - decoded } else { 0 })
 }
 
-/// `lines` (package-private, as `bytes`): one call per physical line with
-/// its location and kind, every
+/// `lines`: one call per physical line with its location and kind, every
 /// segment continued after its boundary (as `api` answers N13), except where
 /// the layer always stops.
-priv fn input_lines(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
+pub fn Input.lines(mut i: Input, on: (LineItem, [u8]) -> () fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
     i.read({ ev, body =>
         if ev is .Line(item) { on(item, body)? }
         SegmentAnswer.Continue

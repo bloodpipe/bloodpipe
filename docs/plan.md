@@ -30,12 +30,12 @@ verified it and committed it.
 | U2 | Log availability survey from public vendor docs: how to obtain a Spark event log on Databricks (classic, serverless, SQL), EMR, Dataproc, Glue, Synapse, Fabric and Kubernetes. | K1. | done |
 | S002 | Slice 002 (M2): rolling inventory, decoder, compaction, vendor variants (T11 to T14). (specified; implementing on branch `002-rolling`) | S001. | running |
 | S003 | Slice 003 (M2): findings and comparison (T15 to T18). (done: 68 of 68 tasks, merged in PR #2) | S001. | done |
-| S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | todo |
+| S004 | Slice 004 (M2): reference captures, scale suite, compatibility matrix, utility evaluation (T19 to T22). | S002, S003. | running |
 | S007 | Slice 007: capacity (core-time, idle share, peak concurrent cores, tasks per core, tiny tasks). | S004. | todo |
 | S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |
 | S009 | Slice 009: stage matching in `diff` with keyed plan hashes, evidence and confidence. | S003, S008. | todo |
 | S010 | Slice 010: critical-path and ideal-parallelism model, behind its own validation gate. | S007. | todo |
-| REL1 | Release pipeline: a tag-triggered workflow building macOS arm64 and Linux x86-64 binaries with SHA-256 checksums and provenance attestations on GitHub Releases; `install.sh` that picks the binary, verifies the checksum and installs to a chosen prefix; the `haemodynamics/homebrew-tap` formula updated by CI; README install section updated to lead with these. First release after S004's benchmarks and compatibility matrix. | S001, S004. | todo |
+| REL1 | Release pipeline: a tag-triggered workflow building macOS arm64 and Linux x86-64 binaries with SHA-256 checksums and provenance attestations on GitHub Releases; `install.sh` that picks the binary, verifies the checksum and installs to a chosen prefix; the `haemodynamics/homebrew-tap` formula updated by CI; README install section updated to lead with these. First release after S004's benchmarks and compatibility matrix. | S001, S004. | running |
 | S005 | Slice 005 (M3): `check` policy with runtime and opt-in metric limits, agent and CI recipes (T23 to T25). | S004. | todo |
 | S006 | Slice 006 (M4): terminal explorer (T26 to T28). | S004. | todo |
 

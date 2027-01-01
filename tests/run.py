@@ -96,6 +96,20 @@ SERVE_SUITES = [
 ]
 SUITES = SUITES + SERVE_SUITES
 SERVE_PATHS = [p for p, _ in SERVE_SUITES]
+
+# The `tui` suites of slice 006 (task T031), which run the explorer under a
+# PTY; tests/tui/vt_selftest.py checks their screen oracle first. About 280 s
+# on a loaded macOS host, most of it tests/tui/test_memory.py.
+TUI_SUITES = [
+    ("tui/vt_selftest.py", "python"),
+    ("tui/test_cli.py", "python"),
+    ("tui/test_session.py", "python"),
+    ("tui/test_privacy.py", "python"),
+    ("tui/test_determinism.py", "python"),
+    ("tui/test_memory.py", "python"),
+]
+SUITES = SUITES + TUI_SUITES
+TUI_PATHS = [p for p, _ in TUI_SUITES]
 HOOKS = os.path.join(TESTS, ".out", "bloodpipe-hooks")
 
 
@@ -189,13 +203,13 @@ SHARDS = {
             "api/test_cases.py 7/8",
             "api/test_cases.py 8/8",
         ],
-        # About 1,440 s.
+        # About 1,440 s, and the tui suites (slice 006, about 280 s).
         [
             "determinism/run_api.sh",
             "policy/test_api_policy.py",
             "policy/test_exception_boundary.py",
             "api/test_oracle_sensitivity.py",
-        ],
+        ] + TUI_PATHS,
     ],
     2: [
         # Estimated Linux seconds per shard in the comments.
@@ -213,8 +227,9 @@ SHARDS = {
             "determinism/run_api.sh",
             "policy/test_api_policy.py",
             "policy/test_exception_boundary.py",
-            # The serve suites (slice 001c): about 360 s in PR #4's CI runs.
-        ] + SERVE_PATHS,
+            # The serve suites (slice 001c): about 360 s in PR #4's CI runs;
+            # the tui suites (slice 006): about 280 s.
+        ] + SERVE_PATHS + TUI_PATHS,
         # About 1,530 s, with blood test (ci.yml runs it in this shard).
         [
             "inputs/test_damaged.py",

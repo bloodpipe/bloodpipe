@@ -114,9 +114,9 @@ Because Blood's allocator reuses freed blocks of similar sizes but never returns
 | --- | --- | --- |
 | Secrets and controls in every untrusted text field and in names | plain, Zstandard, rolling, ZIP | `tests/tui/test_privacy.py` |
 | Secrets and controls, other codecs and vendor forms | LZ4, Snappy, LZF, gzip, Databricks, EMR | Shared: the reading path is `analyse`'s (`run_side`), covered by C2 and V1; the screen draws no input text whatever the form (TSF-01, tested by `explore/screen_tests.blood`). |
-| Disk full | plain | `tests/tui/test_cli.py` (TMPDIR on a full file system: exit 6, terminal untouched, no scratch left); other forms shared with `analyse` (V3). |
-| Symlink change, input changed | plain | `tests/tui/test_cli.py` (input appended while read: the explorer opens partial with `INPUT_CHANGED`); other forms shared with `analyse` (V2). |
-| Interrupt | plain, rolling | `tests/tui/test_session.py` (SIGINT while reading: exit 130, no scratch, terminal untouched; SIGINT, SIGTERM, SIGHUP, SIGQUIT on screen: restored). |
+| Resource ceiling (the disk-full cell's outcome) | plain | `tests/tui/test_cli.py`: 100,001 stage attempts end with `RESOURCE_LIMIT`, exit 6, the screen never opened and no scratch left. A full disk itself is shared with `analyse` (V3, `tests/limits/test_v07_disk_full.py` on slice 004's branch): `tui` reads through `run_side`, whose scratch failures are `analyse`'s. |
+| Symlink change, input changed | plain | Shared with `analyse` (V2): the same reading path marks the report partial. `tests/tui/test_cli.py` covers how the explorer shows a partial input (an `.inprogress` name: `Coverage: partial`, `IN_PROGRESS_INPUT` in the warning view, `q` exits 4), deterministically, rather than racing an append. |
+| Interrupt | plain | `tests/tui/test_session.py`: SIGINT while reading (exit 130, `INTERRUPTED`, no scratch, the screen never opened, termios untouched); SIGINT, SIGTERM, SIGHUP and SIGQUIT on screen (restored, then death by the signal); the Ctrl-C key (exit 130). Other forms shared with `analyse` (V4). |
 
 ## R11: Documentation
 

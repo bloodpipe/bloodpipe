@@ -28,9 +28,10 @@ test "--help lists analyse and api and marks the four unavailable commands" {
         assert !r.out.contains("bloodpipe api  (not available")
         assert r.out.contains("  bloodpipe serve [--port N] [--bind ADDR]... [--] PATH...\n")
         assert !r.out.contains("bloodpipe serve  (not available")
-        for name in ["check", "tui"] {
-            assert r.out.contains("  bloodpipe $name  (not available in this build)\n")
-        }
+        // Slice 006: tui is available; check (slice 005) is not yet.
+        assert r.out.contains("  bloodpipe tui [--] PATH\n")
+        assert !r.out.contains("bloodpipe tui  (not available")
+        assert r.out.contains("  bloodpipe check  (not available in this build)\n")
         assert r.out.contains("Exit codes:")
         assert call(["-h"]).out == r.out
     }
@@ -75,7 +76,7 @@ test "unknown commands and options exit 2 without echoing the argument" {
 
 test "commands this build lacks exit 2 with the CLI-04 message" {
     provide { std.sys.Host } {
-        for name in ["check", "tui"] {
+        for name in ["check"] {
             let r = call([name.clone(), "a"])
             assert r.code == 2
             assert r.out == ""

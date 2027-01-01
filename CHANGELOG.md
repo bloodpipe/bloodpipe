@@ -7,6 +7,20 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
+### Added
+
+- `bloodpipe tui PATH` explores one run in the terminal, read-only: a fixed
+  header with coverage, wall time, jobs, warnings and the active sort and
+  filter, then every stage attempt, sortable by duration, shuffle read or disk
+  spill (`s`), filtered to those with failures (`f`), with each one's metrics,
+  findings and five slowest tasks (Enter), the warnings (`w`) and help (`?`).
+  It reads the log as `analyse` does, uses no colour, leaves mouse reporting
+  off, draws nothing from the log but numbers, registry codes and the
+  validated Spark version, and restores the terminal on every exit. `q` exits
+  0 for a complete report and 4 for a partial one; Ctrl-C exits 130.
+- `NOT_A_TERMINAL` (exit 2): `tui` refuses when standard input or output is
+  not a terminal, or `TERM` is unset or `dumb`, and suggests `analyse`.
+
 ## [0.1.1] - 2027-01-01
 
 The first release. Version 0.1.0 is skipped and never released: test runs of

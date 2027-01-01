@@ -95,7 +95,8 @@ runs; release binaries are linked to need only 2.34
 
 ## Commands
 
-Release 0.1.1 has these commands:
+These are Bloodpipe's commands; release 0.1.1 has all of them but `tui`, which
+follows in the next release:
 
 | Command | What it does |
 | --- | --- |
@@ -103,9 +104,10 @@ Release 0.1.1 has these commands:
 | `diff` | Compares two runs: directional deltas with both values, and the reasons the runs might not be comparable. Stage IDs are never matched across runs. |
 | `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same bytes as the pinned Spark History Server 4.1.4, with no server and no Java. |
 | `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. It loads each PATH once, listens on `127.0.0.1` and `::1` by default (port 18080) and refuses any non-loopback address. Stop it with Ctrl-C (exit 130) or SIGTERM (exit 143); open answers get 5 seconds. |
+| `tui` | Explores one run in the terminal, read-only: the same report as `analyse`, with every stage attempt, sortable by duration, shuffle read or disk spill, and each one's evidence and slowest tasks. Not in 0.1.1. |
 
-`check` (a CI verdict against limits you set) and `tui` (a read-only terminal
-browser) are planned, and exit 2 with `'NAME' is not available in this build.`
+`check` (a CI verdict against limits you set) is planned, and exits 2 with
+`'check' is not available in this build.`
 
 Usage looks like this:
 
@@ -115,6 +117,7 @@ bloodpipe analyse ./run --summary --json      # about 1 KB, for agents
 bloodpipe diff ./before ./after --json
 bloodpipe api ./run /applications             # History Server JSON, no server
 bloodpipe serve ./before ./after              # http://127.0.0.1:18080/api/v1
+bloodpipe tui ./run                           # explore in the terminal
 ```
 
 Every command takes each PATH as one of these:
@@ -142,6 +145,30 @@ or is damaged after usable events.
 input it cannot load, such as gzip content or Databricks rollover parts, `api`
 refuses with `HISTORY_SERVER_CANNOT_LOAD` and the cause, and `serve` leaves the
 input out of its listing with a note. `analyse` and `diff` read those inputs.
+
+### Explore a run in the terminal
+
+`bloodpipe tui PATH` reads the log as `analyse` does, then shows a fixed header
+(coverage, wall time, jobs, warnings, and the sort and filter in words) above
+the stage attempts. It needs a terminal of at least 80 × 24 on both standard
+input and output; otherwise it exits 2 with `NOT_A_TERMINAL` and suggests
+`analyse`.
+
+| Key | Action |
+| --- | --- |
+| Up and Down, `k` and `j`, Page Up and Page Down, Home and End, `g` and `G` | Move through the stage attempts, or scroll a text view. |
+| Enter | Open the selected stage attempt: its metrics with sample counts, durations, findings with their evidence, and its five slowest successful tasks. |
+| Esc | Return to the list, with the selection where you left it. |
+| `s` | Sort by duration, shuffle read or disk spill, largest first; missing values sort last. |
+| `f` | Show only the stage attempts with a failure, or all of them. |
+| `w`, `?` | The warnings, with counts and first locations; the keys. |
+| `q`, Ctrl-C | Quit: exit 0 for a complete report, 4 for a partial one, 130 for Ctrl-C. |
+
+The explorer uses no colour and leaves mouse reporting off, so your terminal's
+own selection copies any value. It draws nothing from the log but numbers,
+registry codes and the validated Spark version, and it restores the terminal
+on every exit, including SIGINT, SIGTERM, SIGHUP and SIGQUIT
+([decision 0014](docs/decisions/0014-terminal-explorer.md)).
 
 The exact contracts (flags, JSON, exit codes) are in brief sections 5 to 7,
 and the API endpoint list and every documented difference from the History

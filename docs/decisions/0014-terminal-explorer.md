@@ -75,12 +75,40 @@ SIGTERM, SIGHUP, SIGQUIT and two resizes (research R1 has the table). After a
 normal exit, the only termios difference was `PENDIN`, which the BSD tty
 driver sets itself when canonical mode returns; the PTY tests mask it.
 
-Binary size: 2,258,694 bytes before and after adding the dependencies
-unused; after the explorer: recorded by T029.
+Binary size (macOS arm64, `blood build`): 2,258,694 bytes before, and with the
+dependencies added but unused; 2,803,942 bytes with the explorer (+545,248
+bytes, 24 per cent).
 
 ## Memory
 
-Filled in by T029 from `tests/tui/test_memory.py`.
+Budget (spec TMEM-01, TMEM-02): at each section 13 ceiling `analyse` reaches,
+at its real value, the explorer's peak physical footprint is at most
+`analyse`'s on the same input plus 32 MiB and never above 1.5 GiB; and 10,000
+keys raise it by at most 4 MiB over 10 keys, because Blood's allocator keeps
+freed memory (`docs/blood-upstream.md`) and any per-key growth would show.
+
+Measured on 1 January 2027 by `tests/tui/test_memory.py` on the macOS
+reference host (Apple M2, macOS 27.2.1, arm64), one-minute load 8.0 while
+other work ran (memory, not time, so the load does not invalidate it), on the
+branch `006-tui` build. Medians of three runs; the PTY is 120 × 40:
+
+| Input | `analyse --json` peak footprint | `tui` peak footprint | Margin to `analyse` + 32 MiB |
+| --- | --- | --- | --- |
+| 100,000 stage attempts (the ceiling) | 402.4 MiB (421,937,944 bytes) | 402.4 MiB (421,937,944 bytes) | 32.0 MiB |
+| 100,000 jobs (the ceiling) | 20.8 MiB (21,840,328 bytes) | 21.0 MiB (22,053,320 bytes) | 31.8 MiB |
+| 100,000 task attempts | 82.3 MiB (86,311,416 bytes) | 82.5 MiB (86,508,024 bytes) | 31.8 MiB |
+
+TMEM-02 at the stage-attempt ceiling: 10 keys 421,954,328 bytes, 10,000 keys
+cycling movement, sorts, the filter and every view 421,954,328 bytes
+(samples 421,954,328, 421,970,736 and 421,954,328): no growth beyond 16 KiB
+between samples.
+
+The explorer's own structures (six orderings of at most 100,000 indices, one
+frame of lines, `tui`'s cell grid) fit within memory `analyse`'s peak has
+already claimed and freed, which is why the stage-ceiling figures are equal.
+The 10,000,000 task-attempt ceiling (`--heavy`) is measured separately when
+the host is quiet; the explorer adds nothing per task attempt, so its figure
+is expected to follow `analyse`'s.
 
 ## Consequences
 

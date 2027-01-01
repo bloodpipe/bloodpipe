@@ -36,7 +36,7 @@ Each row answers the principle's **Check** line (constitution 1.3.0).
 
 | Principle | Check line | Answer | Result |
 | --- | --- | --- | --- |
-| I. Offline operation | No network, process-spawning or remote-storage dependency; offline test with the network disabled and a read-only input directory. | `tui`, `terminal` and `ui.tokens` open no socket and start no process (their capabilities are `Env` and FFI for the terminal host; research R1). `main`'s `InboundOnly` and `NoSpawn` guards wrap `tui` as every command. `tests/offline/run.sh` gains a `tui` run under a PTY on a read-only input with the network disabled (T027). | Pass |
+| I. Offline operation | No network, process-spawning or remote-storage dependency; offline test with the network disabled and a read-only input directory. | `tui`, `terminal` and `ui.tokens` open no socket and start no process (their capabilities are `Env` and FFI for the terminal host; research R1). `main`'s `InboundOnly` and `NoSpawn` guards wrap `tui` as every command. Implementation found that the terminal host needs `std.os.Libc`, so the root manifest gains `ffi: Ffi {}` with no symbols, and `tests/policy/test_serve_policy.py`'s no-FFI rule is narrowed to exactly that use, with planted violations (ADR 0014). `tests/offline/run.sh` gains a `tui` run under a PTY on a read-only input with the network disabled (T027). | Pass |
 | II. Input privacy | Every decoded and emitted text field named; V07 canaries for each untrusted field touched; fixtures synthetic or manifested. | Nothing new is decoded. Emitted text: fixed labels, registry code names, integers formatted by `render/text.blood`, and the validated Spark version ([contracts/screens.md](./contracts/screens.md)); every drawn line passes `terminal` sanitisation (TSF-02). `tests/tui/test_privacy.py` plants the canary and ESC, BEL, CSI and OSC in every field `tests/privacy/test_canaries.py` plants, in plain, Zstandard, rolling and ZIP forms and in file names, visits every view, and checks the terminal stream and stderr (T024). New inputs are synthetic. | Pass |
 | III. Exact measured counters | Every metric maps to section 11; section 12 vectors are tests. | No new metric. Values come from `Analysis` through `analyse`'s formatters. The screen tests use section 12's B, C, R, D and M with values from the hand-checked vectors (T014). | Pass |
 | IV. Visible uncertainty | Each new failure mode has a code, status, exit and test; nothing turns unknown into zero. | One new code, `NOT_A_TERMINAL`, exit 2 ([contracts/registry.md](./contracts/registry.md)), tested (T022). Partial status is on every view's header; null values show `n/a` and sort last (TUI-05). | Pass |
@@ -93,7 +93,8 @@ explore/screen.blood            # header, list, detail, warnings, help, too-smal
 explore/host.blood              # the adapter: terminal.Event -> Key, Lines -> tui.View, tui.run (T017)
 explore/*_tests.blood           # unit tests beside each (T010, T012, T014, T016, T018)
 tests/tui/ptysession.py, leader.py     # PTY driver and session leader (T009)
-tests/tui/vt.py                 # VT interpreter and sequence allowlist (T009)
+tests/tui/vt.py, vt_selftest.py # VT interpreter, sequence allowlist and its self-test (T009)
+tests/tui/tuilib.py             # sessions, the 300-stage generator and its Python orders, restoration checks
 tests/tui/test_cli.py           # usage, help, non-TTY refusal, errors before the screen (T022)
 tests/tui/test_session.py       # AC-08 walk, keys, resize, stop/continue, signals, restoration (T023, T025)
 tests/tui/test_privacy.py       # V07 for tui (T024)
@@ -108,7 +109,7 @@ docs/decisions/0014-terminal-explorer.md (T003, T029)
 
 ## Complexity tracking
 
-No constitution exception. One addition to watch: the first third-party-looking dependency set (`tui`, `terminal`, `ui.tokens`, `ui.doc`, `fuzzy`, `ansi`), all first-party Blood packages at the pinned tag, recorded in ADR 0014 with the binary size change.
+No constitution exception. One narrowed policy: `serve`'s no-FFI source policy admits `ffi: Ffi {}` and `std.os.Libc` on the three lines that hand it to the terminal host (ADR 0014). One addition to watch: the first third-party-looking dependency set (`tui`, `terminal`, `ui.tokens`, `ui.doc`, `fuzzy`, `ansi`), all first-party Blood packages at the pinned tag, recorded in ADR 0014 with the binary size change.
 
 ## Changes needed outside this feature
 

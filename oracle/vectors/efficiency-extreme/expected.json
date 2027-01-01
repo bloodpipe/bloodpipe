@@ -1,0 +1,31 @@
+{
+  "vector": "efficiency-extreme",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 011's spec.md and data-model.md, on the huge-counters vector.",
+  "brief_states": [
+    "Slice 011 spec Edge cases: the largest scaled numerators over the smallest positive input print in full, with no exponent and no overflow."
+  ],
+  "hand_derived": [
+    "huge-counters with Bytes Read 1 and Executor CPU Time 18446744073709551615 (2^64 - 1) on both tasks: input_bytes 2 at both scopes; counters.executor_cpu_ns 2 x (2^64 - 1) = 36893488147419103230.",
+    "task_time.cpu_ratio 36893488147419103230 / (10^6 x 36893488147419103230) = 0.000001, rounded 0.00, as in huge-counters.",
+    "Efficiency: wall 4000 x 10^9 / 2 = 2000000000000.00; executor run 36893488147419103230 x 10^9 / 2 = 18446744073709551615000000000.00; CPU 36893488147419103230 x 10^3 / 2 = 18446744073709551615000.00; shuffle read, shuffle write and disk spill 0 / 2 = 0.00."
+  ],
+  "same_as": "huge-counters",
+  "set": {
+    "result.metrics.input_bytes": "2",
+    "result.stages.0.metrics.input_bytes": "2",
+    "result.counters.executor_cpu_ns": "36893488147419103230",
+    "result.efficiency.wall_ms_per_input_gb.value": "2000000000000.00",
+    "result.efficiency.wall_ms_per_input_gb.reason": null,
+    "result.efficiency.executor_run_ms_per_input_gb.value": "18446744073709551615000000000.00",
+    "result.efficiency.executor_run_ms_per_input_gb.reason": null,
+    "result.efficiency.executor_cpu_ms_per_input_gb.value": "18446744073709551615000.00",
+    "result.efficiency.executor_cpu_ms_per_input_gb.reason": null,
+    "result.efficiency.shuffle_read_bytes_per_input_byte.value": "0.00",
+    "result.efficiency.shuffle_read_bytes_per_input_byte.reason": null,
+    "result.efficiency.shuffle_write_bytes_per_input_byte.value": "0.00",
+    "result.efficiency.shuffle_write_bytes_per_input_byte.reason": null,
+    "result.efficiency.disk_spill_bytes_per_input_byte.value": "0.00",
+    "result.efficiency.disk_spill_bytes_per_input_byte.reason": null
+  }
+}

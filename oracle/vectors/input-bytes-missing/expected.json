@@ -8,7 +8,8 @@
   ],
   "hand_derived": [
     "B with Bytes Read removed from task 3: input_bytes null with 7 samples at both scopes. Input Metrics.Records Read is still written, so input_records_read is B's.",
-    "Task 3 is a winner lacking Bytes Read, so the three read fields of LONG_TASK_TAIL are null (FND-01)."
+    "Task 3 is a winner lacking Bytes Read, so the three read fields of LONG_TASK_TAIL are null (FND-01).",
+    "Slice 011 (data-model.md EfficiencyEntry rule 2): 7 of 8 measured attempts carried Bytes Read, so all six efficiency values are null with INCOMPLETE_INPUT."
   ],
   "same_as": "baseline-b",
   "set": {
@@ -18,6 +19,12 @@
     "result.stages.0.samples.input_bytes": 7,
     "result.findings.1.evidence.slowest_read_bytes": null,
     "result.findings.1.evidence.median_read_bytes": null,
-    "result.findings.1.evidence.read_ratio": null
+    "result.findings.1.evidence.read_ratio": null,
+    "result.efficiency.wall_ms_per_input_gb.reason": "INCOMPLETE_INPUT",
+    "result.efficiency.executor_run_ms_per_input_gb.reason": "INCOMPLETE_INPUT",
+    "result.efficiency.executor_cpu_ms_per_input_gb.reason": "INCOMPLETE_INPUT",
+    "result.efficiency.shuffle_read_bytes_per_input_byte.reason": "INCOMPLETE_INPUT",
+    "result.efficiency.shuffle_write_bytes_per_input_byte.reason": "INCOMPLETE_INPUT",
+    "result.efficiency.disk_spill_bytes_per_input_byte.reason": "INCOMPLETE_INPUT"
   }
 }

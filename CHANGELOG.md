@@ -7,15 +7,40 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
+### Added
+
+- Work per unit of input (slice 011): the full `analyse` report gains
+  `efficiency`, six ratios of the run's totals to the input bytes it read
+  (retries included, never a dataset size): wall, executor run and executor
+  CPU time in milliseconds per decimal GB, and shuffle read, shuffle write
+  and disk spill bytes per input byte. Each is exact to two places, or null
+  with a reason (`MISSING_INPUT`, `INCOMPLETE_INPUT`, `ZERO_INPUT`,
+  `MISSING_METRIC`, `INCOMPLETE_METRIC`). The full `diff` report gains
+  `efficiency_deltas`, computed from the exact ratios; it changes no
+  comparability reason, so `INPUT_BYTES_CHANGED` stays and a partial input
+  still makes the comparison inconclusive. Text mode shows both; the
+  `--summary` views are unchanged.
+
+### Changed
+
+- JSON output moves to report schema 1.3, published in `schema/` beside
+  1.0 to 1.2: 1.2 plus `efficiency` and `efficiency_deltas`.
+
 ### Fixed
 
 - A rolling directory whose segment changed after Bloodpipe listed the
   directory, but before it checked that segment's codec, was refused with
-  `INPUT_CHANGED` and no report. The changed segment is now skipped, as it is
-  during reading: the segments before it are read, and the report is partial
-  with `INPUT_CHANGED` (exit 4 for `analyse` and `diff`). If the first segment
-  changed, nothing is left to read, and the run still ends with the
-  `INPUT_CHANGED` error.
+  `INPUT_CHANGED` and no report. Reading now stops before the changed
+  segment, as it does for a segment that changes later: the segments before
+  it are read, none after it, and the report is partial with
+  `INPUT_CHANGED` (exit 4 for `analyse` and `diff`).
+- If a rolling directory's first segment changed before any of it was read,
+  `analyse` and `diff` ended with `NO_USABLE_EVENTS`, which hid the cause.
+  They now end with the `INPUT_CHANGED` error.
+- A rolling directory given through a symbolic link that was retargeted
+  while Bloodpipe read it could be listed from one directory and read from
+  another. Bloodpipe now resolves the directory once and reads only it; the
+  retarget makes the report partial with `INPUT_CHANGED`.
 
 ## [0.1.1] - 2027-01-01
 

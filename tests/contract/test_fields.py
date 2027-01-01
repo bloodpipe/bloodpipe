@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The JSON field dictionaries: help, both contracts/fields.md and the schemas agree (CLI-06, CLI-15; SO-06, SO-22).
+"""The JSON field dictionaries: help, every contracts/fields.md and the schemas agree (CLI-06, CLI-15; SO-06, SO-22).
 
-Parses the rows of specs/001-analyse-plain-log/contracts/fields.md, the
-`JSON fields` section of `./bloodpipe analyse --help`, and every leaf and
-array path of the full and summary views of schema/report-1.2.schema.json,
+Parses the rows of specs/001-analyse-plain-log/contracts/fields.md, slice
+003's and slice 011's additions, the `JSON fields` section of
+`./bloodpipe analyse --help` and `diff --help`, and every leaf and array path
+of the full and summary views of schema/report-1.3.schema.json,
 under the expansion rule that fields.md states. Fails unless the rows and the
 schema paths are the same set for each view, and the help prints the rows in
 the file's order, `PATH  TYPE  UNIT  MEANING`, unchanged.
@@ -50,7 +51,9 @@ def analyse_rows():
     evidence rows."""
     base = rows()
     new = rows(harness.CONTRACTS_003)
-    envelope = {p: r for r in new if r[0] == "Envelope" for p in [r[1]] if p != "error.side"}
+    new_011 = rows(CONTRACTS_011)
+    envelope = {p: r for r in new + new_011 if r[0] == "Envelope" for p in [r[1]] if p != "error.side"}
+    efficiency = [r for r in new_011 if r[0] == "Full"]
     additions = [r for r in new if r[0] == "Full"]
     replaced = {r[1]: r for r in additions if r[1] in {b[1] for b in base if b[0] == "Full"}}
     evidence = [r for r in additions if r[1].startswith("result.findings[].evidence.") and r[1] not in replaced]
@@ -69,6 +72,28 @@ def analyse_rows():
         if i == last_evidence:
             out.extend(("Full",) + x[1:] for x in evidence)
             out.extend(("Full",) + x[1:] for x in keys)
+            # Slice 011: the efficiency rows follow counter_samples.
+            out.extend(("Full",) + x[1:] for x in efficiency)
+    return out
+
+
+CONTRACTS_011 = os.path.join(harness.ROOT, "specs", "011-efficiency", "contracts")
+EFFICIENCY = ["wall_ms_per_input_gb", "executor_run_ms_per_input_gb", "executor_cpu_ms_per_input_gb",
+              "shuffle_read_bytes_per_input_byte", "shuffle_write_bytes_per_input_byte",
+              "disk_spill_bytes_per_input_byte"]
+
+
+def sections(folder):
+    """{heading: [(path, type, unit, meaning)]} of one fields.md, by full heading."""
+    out, heading = {}, None
+    with open(os.path.join(folder, "fields.md"), encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("## "):
+                heading = line[3:].strip()
+                out[heading] = []
+            elif line.startswith("| `") and heading:
+                cells = [c.strip() for c in line.strip().strip("|").split("|")]
+                out[heading].append((cells[0].strip("`"), cells[1], cells[2], cells[3]))
     return out
 
 
@@ -99,7 +124,11 @@ def diff_rows():
             out.append(r)
             if r[1] == "error.message":
                 out.append(("Envelope",) + side)
-    out += [("Full",) + r for r in secs["`diff` full result"]]
+    for r in secs["`diff` full result"]:
+        out.append(("Full",) + r)
+        if r[0] == "result.deltas.<delta>.reason":
+            # Slice 011: efficiency_deltas follows deltas.
+            out += [("Full",) + x for x in sections(CONTRACTS_011)["`diff` full result additions"]]
     out += [("Summary",) + r for r in secs["`diff` summary result (`--summary`)"]]
     return out
 
@@ -124,6 +153,8 @@ def expand_diff(path):
                 for section, p, kind, _, _ in diff_rows()
                 if section == "Summary" and p.startswith("result.baseline.") and not kind.startswith("object")
                 for p in expand_diff(p)]
+    if ".<efficiency>." in path:
+        return [x for k in EFFICIENCY for x in expand_diff(path.replace("<efficiency>", k))]
     if "<delta>" in path or "<metric delta>" in path:
         keys = DELTAS if "<delta>" in path else METRICS
         token = "<delta>" if "<delta>" in path else "<metric delta>"
@@ -134,6 +165,8 @@ def expand_diff(path):
 
 
 def expand(path):
+    if ".<efficiency>." in path:
+        return [x for k in EFFICIENCY for x in expand(path.replace("<efficiency>", k))]
     if path.endswith(".<counter>"):
         return [path[:-len("<counter>")] + c for c in counters()]
     if path.endswith(".<metric>"):
@@ -264,14 +297,14 @@ def main():
     suite = harness.Suite("test_fields")
     with open(os.path.join(harness.ROOT, "schema", "report-1.0.schema.json"), encoding="utf-8") as f:
         schema_10 = json.load(f)
-    with open(os.path.join(harness.ROOT, "schema", "report-1.2.schema.json"), encoding="utf-8") as f:
+    with open(os.path.join(harness.ROOT, "schema", "report-1.3.schema.json"), encoding="utf-8") as f:
         schema = json.load(f)
     # 001a's dictionary still describes the 1.0 schema exactly.
     for view in ("full", "summary"):
         want, got = row_paths(view, rows()), schema_paths(view, schema_10)
         suite.equal("1.0 %s: rows not in the schema" % view, sorted(want - got), [])
         suite.equal("1.0 %s: schema paths not in the rows" % view, sorted(got - want), [])
-    # Slices 003 and 002: analyse and diff against the 1.2 schema, each view separately.
+    # Slices 003, 002 and 011: analyse and diff against the 1.3 schema, each view separately.
     for view in ("full", "summary"):
         want, got = row_paths(view, analyse_rows()), schema_paths(view, schema, "analyse")
         suite.equal("analyse %s: rows not in the schema" % view, sorted(want - got), [])

@@ -1,0 +1,50 @@
+namespace bloodpipe
+
+// Deltas of the work-per-input ratios (slice 011 spec EFF-07 to EFF-10;
+// data-model.md EfficiencyDelta; research R7). Pure: computed from the two
+// frozen sides' exact fractions, never from rounded text, and never touching
+// comparability, reasons or status.
+
+/// One compared ratio, with every figure as JSON prints it.
+@derive(Eq)
+pub struct EfficiencyDelta {
+    pub before: Option<str>
+    pub after: Option<str>
+    pub absolute: Option<str>
+    pub percent: Option<str>
+    pub reason: Option<Code>
+}
+
+/// The delta of two entries: the first of PARTIAL_INPUT, MISSING_METRIC and
+/// ZERO_BASELINE, or a defined difference with a null reason.
+pub fn efficiency_delta_of(b: EfficiencyEntry, c: EfficiencyEntry, partial: bool) -> EfficiencyDelta fails { ArithOverflow, std.DivByZero } {
+    let d = EfficiencyDelta { before: b.value_text()?, after: c.value_text()?, absolute: .None, percent: .None, reason: .None }
+    if partial {
+        d.reason = .Some(.PartialInput)
+        return d
+    }
+    let .Some(before) = b.fraction else {
+        d.reason = .Some(.MissingMetric)
+        return d
+    }
+    let .Some(after) = c.fraction else {
+        d.reason = .Some(.MissingMetric)
+        return d
+    }
+    d.absolute = .Some(diff_2dp(before, after)?)
+    if before.is_zero() {
+        d.reason = .Some(.ZeroBaseline)
+    } else {
+        d.percent = .Some(percent_2dp(before, after)?)
+    }
+    d
+}
+
+/// The six deltas in EFFICIENCY_KEYS order.
+pub fn efficiency_deltas(b: [EfficiencyEntry; 6], c: [EfficiencyEntry; 6], partial: bool) -> Vec<EfficiencyDelta> fails { ArithOverflow, std.DivByZero } {
+    let out: Vec<EfficiencyDelta> = []
+    for i in 0..N_EFFICIENCY {
+        out.push(efficiency_delta_of(b[i], c[i], partial)?)
+    }
+    out
+}

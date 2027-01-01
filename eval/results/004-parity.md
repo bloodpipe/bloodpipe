@@ -51,8 +51,25 @@ python3 -I goldens/check.py --cmd 'bench/.out/bin-main/bloodpipe api {log} {endp
 | **Total** | **56** | **33,090** | **32,765** | **320** | **5** | **28** | **3** |
 
 - **Not listed by the History Server (28):** `api` refuses every one, as the contract requires: 27 with `HISTORY_SERVER_CANNOT_LOAD` naming the missing field or the missing application start, and one nested archive with `NESTED_ARCHIVE`.
-- **Several attempt logs (3):** `apache-broken-last-attempt-incomplete`, `apache-broken-previous-attempt-incomplete` and `apache-local-1430917381535-attempts` each hold two attempt logs of one application in one directory. `api` takes one log and refuses the directory with `UNSUPPORTED_LAYOUT`; merging attempts across PATHs is `serve`'s (slice 001b research R10), so these three are compared through `serve` in slice 001c, not here.
+- **Several attempt logs (3):** `apache-broken-last-attempt-incomplete`, `apache-broken-previous-attempt-incomplete` and `apache-local-1430917381535-attempts` each hold two attempt logs of one application in one directory. `api` takes one log and refuses the directory with `UNSUPPORTED_LAYOUT`; merging attempts across PATHs is `serve`'s (slice 001b research R10), so these three are compared through `serve` (below).
 - **Differ (5):** one defect, below.
+
+### Several attempt logs, through `serve`
+
+After slice 001c merged, the three directories of two attempt logs were served with each attempt log as one PATH, as the History Server reads its log directory, and every request of their goldens was sent over HTTP by 001c's parity harness. This used a release build of branch `004-evaluation` at `055e7b4` (main at `2649283` merged), run by:
+
+```sh
+SERVE_BINARY=<that build> python3 -I tests/serve/test_parity.py --root goldens/.local/shs-4.1.4 --no-zip \
+  apache-broken-last-attempt-incomplete apache-broken-previous-attempt-incomplete apache-local-1430917381535-attempts
+```
+
+| Input | Responses per locale | Exact | Normalised | Differ |
+| --- | --- | --- | --- | --- |
+| `apache-broken-last-attempt-incomplete` | 139 | 124 | 15 | 0 |
+| `apache-broken-previous-attempt-incomplete` | 139 | 124 | 15 | 0 |
+| `apache-local-1430917381535-attempts` | 139 | 126 | 13 | 0 |
+
+Each answer had the History Server's status, headers and body under both of the harness's locales (`LC_ALL=C TZ=UTC` and `LC_ALL=hu_HU.UTF-8 TZ=Pacific/Kiritimati`): 834 responses, 748 exact and 86 normalised. The merged attempts, their order and the application's name therefore match the History Server on all three.
 
 ## Vendor samples
 

@@ -134,6 +134,10 @@ def main_goldens(dirs, results, summary_path):
             versions = {log_version(r) for r in man["refs"]} - {None}
             rec = {"input": case, "history_server": shs_version, "refs": man["refs"],
                    "golden_dir": os.path.relpath(gdir, harness.ROOT)}
+            if not versions:
+                rec["outcome"] = "out of scope: not a Spark capture of a known version (synthetic, set or derived)"
+                summary.append(rec)
+                continue
             if versions != {shs_version}:
                 rec["outcome"] = "not on matching version"
                 summary.append(rec)

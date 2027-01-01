@@ -1,2 +1,2 @@
-# T13: outside Bloodpipe's output by design (section 13); the honest answer is that it cannot tell.
-"$BLOODPIPE" analyse "$LOG" --json > /dev/null; echo '{"answer":"unanswerable"}'
+# T13: spark.memory.fraction is one of analyse's allowlisted settings (schema 1.2), as written; null when absent.
+"$BLOODPIPE" analyse "$LOG" --json --fields settings | jq -c '{answer:{"spark.memory.fraction":.result.settings["spark.memory.fraction"]}}'

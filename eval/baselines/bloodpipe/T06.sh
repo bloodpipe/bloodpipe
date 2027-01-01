@@ -1,2 +1,2 @@
-# T06: failed, killed and speculative task attempts. Speculative flags exist only on retained successful slow tasks.
-"$BLOODPIPE" analyse "$LOG" --json --top 100 | jq -c '.result as $r | {answer:{failed_task_attempts:$r.tasks.failed, killed_task_attempts:$r.tasks.killed, speculative_task_attempts:([$r.stages[].slowest_tasks[] | select(.speculative==true)]|length)}}'
+# T06: failed, killed and speculative task attempts, from the summary's task counts.
+"$BLOODPIPE" analyse "$LOG" --json --summary | jq -c '.result.tasks as $t | {answer:{failed_task_attempts:$t.failed, killed_task_attempts:$t.killed, speculative_task_attempts:$t.speculative}}'

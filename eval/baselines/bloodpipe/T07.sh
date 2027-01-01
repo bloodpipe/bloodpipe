@@ -1,2 +1,2 @@
-# T07: stages with more than one attempt, and failed stage attempts.
-"$BLOODPIPE" analyse "$LOG" --json --top 100 | jq -c '.result as $r | {answer:{retried_stage_ids:([$r.stages[] | select((.attempt_id|tonumber)>0) | .stage_id|tonumber]|unique), failed_stage_attempts:([$r.stages[] | select(.outcome=="failed")]|length)}}'
+# T07: retried stages (any attempt above 0: a retry's earlier attempt can be skipped and never listed) and failed stage attempts, over every stage row (stages_omitted shows whether any were cut).
+"$BLOODPIPE" analyse "$LOG" --json --top 100 --fields stages_omitted,stages | jq -c '.result as $r | {stages_omitted:$r.stages_omitted, answer:{retried_stage_ids:([$r.stages[] | select((.attempt_id|tonumber)>0) | .stage_id|tonumber]|unique), failed_stage_attempts:([$r.stages[] | select(.outcome=="failed")]|length)}}'

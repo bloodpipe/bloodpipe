@@ -2394,7 +2394,7 @@
    "basis": "Slice 002 spec, Permitted exclusions (U2, docs/research/log-availability.md)."
   },
   {
-   "kind": "Archive formats other than ZIP (tar, tgz, 7z, rar), and any archive or compressed stream nested inside another (NESTED_ARCHIVE).",
+   "kind": "Archive formats other than ZIP (tar, tgz, 7z, rar); a ZIP inside a ZIP or inside a decoded stream (NESTED_ARCHIVE); a stream compressed twice (UNSUPPORTED_CODEC).",
    "basis": "Brief section 5; slice 002 spec, Permitted exclusions."
   },
   {

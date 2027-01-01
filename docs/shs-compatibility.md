@@ -100,8 +100,8 @@ These limits are inherent or deliberate:
 - **Thread dumps and live executors:** no History Server can give them; Bloodpipe returns the same 503.
 - **DStream streaming endpoints:** the History Server has no data for them either and answers 404, which Bloodpipe reproduces.
 - **Server configuration:** Bloodpipe assumes the History Server defaults listed under "Sources". A server with a different `spark.redaction.regex`, retention limits or ACLs gives different answers. View ACLs are not enforced, because `serve` binds to loopback only.
-- **Codecs:** the prototype reads plain and Zstandard logs (single file or rolling). LZ4, Snappy and LZF logs get a clear error. The Blood product follows brief sections 5 and 13.
-- **Compacted rolling logs:** reading starts at the last `.compact` file as Spark does, but no eval input is compacted, so this path is untested.
+- **Codecs:** Bloodpipe reads plain, Zstandard, LZ4, Snappy and LZF logs, single file or rolling (slice 002, [ADR 0010](decisions/0010-codecs.md)); an unsupported codec gets a clear error (brief sections 5 and 13). The earlier prototype read plain and Zstandard only.
+- **Compacted rolling logs:** reading starts at the last `.compact` file as Spark does; the FX2 capture `fx1-4.1.4-zstd-rolling-compacted` has a History Server golden and is compared in CI (slice 002).
 - **Merging attempts:** several attempt logs of one application in one directory are merged as the History Server does, newest start first; only Spark's own test logs exercise this.
 - **Logs the History Server cannot list:** a log whose application start event lacks a required field (for example `User`), or whose lines do not begin with exactly `{"Event":"SparkListener...`, is never listed by the History Server. Bloodpipe refuses such a log with an error that names the missing field, rather than guessing. Bloodpipe also reads logs named `*.json`, which the History Server misreads as a compression codec called `json`; the harness renames them, as U0 did.
 

@@ -51,8 +51,10 @@ The release workflow refuses a `v0.1.0` tag.
 
 ### Known limitations
 
-- On large logs, `api`'s first answer currently takes longer than the History
-  Server's start from cold.
+- Each `api` call replays the whole log, so several separate queries of a
+  large log take longer in total than the History Server's single load. To
+  ask several questions, use `serve`, which loads the log once. A planned
+  multi-threaded replay shortens each replay; it is not in this release.
 - A log whose Zstandard frames declare a window above 8 MiB needs up to
   128.1 MiB more memory for its decoder; such logs are still read.
 - `serve` loads at most 1,000,000 files across its PATHs.

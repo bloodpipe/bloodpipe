@@ -242,11 +242,11 @@ once.
 
 This release has these known limitations:
 
-- **`api`'s first answer on large logs.** On large logs, `api`'s first answer
-  currently takes longer than the History Server's start from cold. The
-  multi-threaded replay in the next release addresses it
-  ([brief](docs/brief.md), accepted change of 1 January 2027 on the first
-  release).
+- **Several questions with `api`.** Each `api` call replays the whole log, so
+  several separate queries of a large log take longer in total than the
+  History Server's single load. To ask several questions, use `serve`, which
+  loads the log once. A planned multi-threaded replay shortens each replay; it
+  is not in this release.
 - **Memory for high-window Zstandard.** A log whose Zstandard frames declare a
   window above 8 MiB, as Zstandard levels 20 and 21 write, needs extra memory
   for the decoder: up to twice the window plus 128 KiB, at most 128.1 MiB at

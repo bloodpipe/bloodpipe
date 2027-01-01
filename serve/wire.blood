@@ -1,0 +1,569 @@
+namespace bloodpipe
+
+// HTTP/1.1 on bytes only (spec SRV-04, SRV-05, SRV-11; research R4;
+// contracts/http.md): request heads in, response heads out, shaped like the
+// pinned History Server (Jetty 11 and Jersey under Spark 4.1.4) as its
+// captures record it (tests/serve/shs/). No sockets here. Ported from
+// spikes/serve/wire.blood; target decoding is the engine's (decode_target).
+
+/// Jersey's buffer: a body that fits is sent with `Content-Length`.
+pub const SERVE_BUFFERED_MAX: u64 = 8192
+
+/// The request method, as `serve` tells methods apart. Jetty matches
+/// method names case-sensitively, so `get` is `Other`.
+@derive(Copy, Eq, std.Show)
+pub enum Method {
+    Get
+    Head
+    Post
+    Other
+}
+
+/// One parsed request head.
+@derive(Eq, std.Show)
+pub struct RequestHead {
+    pub method: Method
+    /// The request target's path and query as sent, an absolute-form target
+    /// reduced to its path (Jetty's HttpURI); `*` for the asterisk form.
+    pub target: str
+    pub http10: bool
+    /// The connection closes after this answer because of the client.
+    pub client_close: bool
+    /// The client sent the `close` token (echoed as `Connection: close`).
+    pub close_token: bool
+    /// HTTP/1.0 with the `keep-alive` token (echoed as `Connection: keep-alive`).
+    pub keep_alive_echo: bool
+    /// `Content-Length` above zero, or any `Transfer-Encoding`: the body is
+    /// never read, so the connection closes after the answer.
+    pub has_body: bool
+}
+
+/// What the start of a connection's input holds.
+@derive(Eq, std.Show)
+pub enum HeadParse {
+    /// No complete head yet, and still within the head limit.
+    Incomplete
+    /// A whole head of `len` bytes.
+    Done { head: RequestHead, len: u64 }
+    /// A head Jetty answers with its bad-message page and this status and
+    /// reason; the connection then closes.
+    Bad { status: u16, reason: str }
+}
+
+priv fn wr_lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+priv fn wr_eq_ci(rx: [u8], from: u64, to: u64, word: str) -> bool {
+    if to - from != word.len() { return false }
+    for k in 0..word.len() {
+        if wr_lower(rx[from + k]) != word.byte(k) { return false }
+    }
+    true
+}
+
+priv fn wr_eq(rx: [u8], from: u64, to: u64, word: str) -> bool {
+    if to - from != word.len() { return false }
+    for k in 0..word.len() {
+        if rx[from + k] != word.byte(k) { return false }
+    }
+    true
+}
+
+priv fn wr_find_byte(rx: [u8], from: u64, to: u64, b: u8) -> u64 {
+    let i = from
+    while i < to {
+        if rx[i] == b { return i }
+        i += 1
+    }
+    to
+}
+
+priv fn wr_trim_from(rx: [u8], from: u64, to: u64) -> u64 {
+    let i = from
+    while i < to && (rx[i] == ' ' || rx[i] == '\t') { i += 1 }
+    i
+}
+
+priv fn wr_trim_to(rx: [u8], from: u64, to: u64) -> u64 {
+    let j = to
+    while j > from && (rx[j - 1] == ' ' || rx[j - 1] == '\t') { j -= 1 }
+    j
+}
+
+/// Whether the comma-separated list `rx[from..to]` holds `token`, ASCII
+/// case-insensitive.
+priv fn wr_has_token(rx: [u8], from: u64, to: u64, token: str) -> bool {
+    let at = from
+    while at < to {
+        let comma = wr_find_byte(rx, at, to, ',')
+        let a = wr_trim_from(rx, at, comma)
+        let b = wr_trim_to(rx, a, comma)
+        if wr_eq_ci(rx, a, b, token) { return true }
+        at = comma + 1
+    }
+    false
+}
+
+priv fn wr_bad(reason: str) -> HeadParse { .Bad { status: 400, reason: reason.clone() } }
+
+/// Jetty's reason for an illegal byte.
+priv fn wr_illegal(c: u8) -> HeadParse {
+    if c == ' ' { return wr_bad("Illegal character SPACE=' '") }
+    if c == '\t' { return wr_bad("Illegal character HTAB=0x9") }
+    if c == '\n' { return wr_bad("Illegal character LF=\\n") }
+    let s = std.bytes.Bytes.new()
+    s.push_str("Illegal character CNTL=0x")
+    s.push_hex(c.to_u64(), 1, .Lower)
+    wr_bad(std.text.from_utf8_lossy(s.view_of()))
+}
+
+/// One line of the head: [from, to) without its line end; `next` after it.
+@derive(Copy, Eq, std.Show)
+priv struct WrLine {
+    from: u64
+    to: u64
+    next: u64
+}
+
+/// The line starting at `at`, ended by LF (a CR before it is dropped), if
+/// the buffer holds its end.
+priv fn wr_line(rx: [u8], at: u64) -> Option<WrLine> {
+    let lf = wr_find_byte(rx, at, rx.len(), '\n')
+    if lf == rx.len() { return .None }
+    let to = if lf > at && rx[lf - 1] == '\r' { lf - 1 } else { lf }
+    .Some(WrLine { from: at, to, next: lf + 1 })
+}
+
+/// Methods Jetty's parser recognises by look-ahead (HttpMethod's cache):
+/// their name and the space after it are not counted against the head limit.
+priv const WR_CACHED_METHODS: [str; 11] = ["GET", "POST", "HEAD", "PUT", "OPTIONS", "DELETE", "TRACE", "CONNECT", "MOVE", "PROXY", "PRI"]
+
+/// Bytes of a known version and its line end that Jetty counts.
+priv const WR_VERSION_COUNTED: u64 = 4
+
+/// The position of the byte that takes the head past `max_head` as Jetty's
+/// HttpParser counts it, and whether that byte is in the request target or
+/// the space after it (414) rather than elsewhere (431). Fitted to
+/// tests/serve/shs/limits.shs.txt: a cached method and its space are not
+/// counted; an uncached method's space is not; of a known version and its
+/// line end only 4 bytes are; every header byte is, CRs included.
+priv fn wr_overflow(rx: [u8], max_head: u64) -> Option<(u64, bool)> {
+    let n = rx.len()
+    let lf = wr_find_byte(rx, 0, n, '\n')
+    let line_end = if lf < n && lf > 0 && rx[lf - 1] == '\r' { lf - 1 } else { lf }
+    let sp1 = wr_find_byte(rx, 0, line_end, ' ')
+    let sp2 = if sp1 < line_end { wr_find_byte(rx, sp1 + 1, line_end, ' ') } else { line_end }
+    let cached = false
+    if sp1 < line_end {
+        for m in WR_CACHED_METHODS {
+            if wr_eq(rx, 0, sp1, m) { cached = true }
+        }
+    }
+    let count: u64 = 0
+    let version_seen: u64 = 0
+    for i in 0..n {
+        let counts = if i < sp1 {
+            !cached
+        } else if i == sp1 {
+            false
+        } else if i <= sp2 {
+            true
+        } else if i <= lf {
+            version_seen += 1
+            version_seen <= WR_VERSION_COUNTED
+        } else {
+            true
+        }
+        if counts {
+            count += 1
+            if count > max_head { return .Some((i, i > sp1 && i <= sp2)) }
+        }
+        // The head ends at its first empty line.
+        if i > lf && rx[i] == '\n' && (rx[i - 1] == '\n' || (rx[i - 1] == '\r' && i >= 2 && rx[i - 2] == '\n')) { return .None }
+    }
+    .None
+}
+
+/// Parses the head at the start of `rx`, if it is complete. `max_head` is
+/// Jetty's `requestHeaderSize` (Ceilings.max_head_bytes), applied as Jetty
+/// counts head bytes.
+pub fn parse_head(rx: [u8], max_head: u64) -> HeadParse {
+    // Empty lines before a request are skipped, as Jetty skips them.
+    let start: u64 = 0
+    while start < rx.len() && (rx[start] == '\r' || rx[start] == '\n') { start += 1 }
+    let body = rx[start..rx.len()]
+    if wr_overflow(body, max_head) is .Some((_, in_target)) { return wr_oversized(in_target) }
+    let .Some(first) = wr_line(body, 0) else { return .Incomplete }
+    // The request line: METHOD SP TARGET [SP VERSION].
+    let sp1 = wr_find_byte(body, 0, first.to, ' ')
+    if sp1 == first.to || sp1 == 0 { return wr_bad(BAD_REQUEST) }
+    for i in 0..sp1 {
+        let c = body[i]
+        if c < 0x20 || c == 0x7F { return wr_illegal(c) }
+    }
+    let t0 = sp1 + 1
+    let sp2 = wr_find_byte(body, t0, first.to, ' ')
+    for i in t0..sp2 {
+        let c = body[i]
+        if c < 0x20 || c == 0x7F { return wr_illegal(c) }
+    }
+    if sp2 == first.to { return .Bad { status: 505, reason: "HTTP/0.9 not supported" } }
+    if sp2 == t0 { return wr_bad(BAD_REQUEST) }
+    for i in sp2 + 1..first.to {
+        let c = body[i]
+        if c <= ' ' || c == 0x7F { return wr_illegal(c) }
+    }
+    let http10 = if wr_eq(body, sp2 + 1, first.to, "HTTP/1.1") {
+        false
+    } else if wr_eq(body, sp2 + 1, first.to, "HTTP/1.0") {
+        true
+    } else if wr_eq(body, sp2 + 1, first.to, "HTTP/2.0") {
+        return .Bad { status: 426, reason: "Upgrade Required" }
+    } else {
+        return .Bad { status: 505, reason: "Unknown Version" }
+    }
+    let target = match wr_target(body, t0, sp2) {
+        .Some(t) => t,
+        .None => return wr_bad(BAD_REQUEST),
+    }
+    let close_token = false
+    let keep_token = false
+    let has_body = false
+    let hosts: u64 = 0
+    let lengths: u64 = 0
+    let at = first.next
+    loop {
+        let .Some(l) = wr_line(body, at) else { return .Incomplete }
+        at = l.next
+        if l.to == l.from { break }
+        let c0 = body[l.from]
+        if c0 == ' ' || c0 == '\t' || c0 == ':' { return wr_bad("Line Folding not supported") }
+        let colon = l.from
+        while colon < l.to && body[colon] != ':' {
+            let c = body[colon]
+            if c <= ' ' || c == 0x7F { return wr_illegal(c) }
+            colon += 1
+        }
+        if colon == l.to { return wr_illegal('\n') }
+        let v0 = wr_trim_from(body, colon + 1, l.to)
+        let v1 = wr_trim_to(body, v0, l.to)
+        for i in v0..v1 {
+            let c = body[i]
+            if (c < 0x20 && c != '\t') || c == 0x7F { return wr_illegal(c) }
+        }
+        if wr_eq_ci(body, l.from, colon, "host") {
+            hosts += 1
+            if hosts > 1 { return wr_bad("Duplicate Host Header") }
+        } else if wr_eq_ci(body, l.from, colon, "connection") {
+            if wr_has_token(body, v0, v1, "close") { close_token = true }
+            if wr_has_token(body, v0, v1, "keep-alive") { keep_token = true }
+        } else if wr_eq_ci(body, l.from, colon, "content-length") {
+            lengths += 1
+            if lengths > 1 { return wr_bad("Multiple Content-Lengths") }
+            if v1 == v0 { return wr_bad("Invalid Content-Length Value") }
+            let zero = true
+            for i in v0..v1 {
+                let c = body[i]
+                if c < '0' || c > '9' { return wr_bad("Invalid Content-Length Value") }
+                if c != '0' { zero = false }
+            }
+            if !zero { has_body = true }
+        } else if wr_eq_ci(body, l.from, colon, "transfer-encoding") {
+            // Jetty accepts only a coding list that ends in chunked.
+            let last = v0
+            let k = v0
+            while k < v1 {
+                if body[k] == ',' { last = k + 1 }
+                k += 1
+            }
+            let a = wr_trim_from(body, last, v1)
+            if !wr_eq_ci(body, a, v1, "chunked") { return wr_bad("Bad Transfer-Encoding, chunked not last") }
+            has_body = true
+        }
+    }
+    if !http10 && hosts == 0 { return wr_bad("No Host") }
+    let method = if wr_eq(body, 0, sp1, "GET") {
+        Method.Get
+    } else if wr_eq(body, 0, sp1, "HEAD") {
+        Method.Head
+    } else if wr_eq(body, 0, sp1, "POST") {
+        Method.Post
+    } else {
+        Method.Other
+    }
+    // Jetty: an HTTP/1.0 client that names keep-alive keeps the connection,
+    // even beside close; an HTTP/1.1 client that names close ends it.
+    let keep10 = http10 && keep_token
+    let client_close = if http10 { !keep10 } else { close_token }
+    let head = RequestHead { method, target, http10, client_close, close_token, keep_alive_echo: keep10, has_body }
+    .Done { head, len: start + at }
+}
+
+/// The target of `rx[from..to]`: origin form as is, an absolute form
+/// reduced to its path and query, the asterisk form as `*`.
+priv fn wr_target(rx: [u8], from: u64, to: u64) -> Option<str> {
+    if rx[from] == '/' { return .Some(std.text.from_utf8_lossy(rx[from..to])) }
+    if to - from == 1 && rx[from] == '*' { return .Some("*") }
+    let scheme = if wr_eq_ci(rx, from, std.num.min(from + 7, to), "http://") { 7 } else if wr_eq_ci(rx, from, std.num.min(from + 8, to), "https://") { 8 } else { return .None }
+    let p = wr_find_byte(rx, from + scheme, to, '/')
+    let q = wr_find_byte(rx, from + scheme, to, '?')
+    if p == to && q == to { return .Some("/") }
+    if q < p { return .Some("/${std.text.from_utf8_lossy(rx[q..to])}") }
+    .Some(std.text.from_utf8_lossy(rx[p..to]))
+}
+
+/// The answer to a head over the limit: 414 while the request line is still
+/// open, 431 once it has ended (Jetty's HttpParser).
+priv fn wr_oversized(in_line: bool) -> HeadParse {
+    if in_line { return .Bad { status: 414, reason: "URI Too Long" } }
+    .Bad { status: 431, reason: "Request Header Fields Too Large" }
+}
+
+/// The reason phrase Jetty 11 writes. `500` is Jetty's `Server Error`.
+pub fn reason_phrase(status: u16) -> str {
+    match status {
+        200 => "OK",
+        400 => "Bad Request",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        414 => "URI Too Long",
+        426 => "Upgrade Required",
+        431 => "Request Header Fields Too Large",
+        500 => "Server Error",
+        503 => "Service Unavailable",
+        505 => "HTTP Version Not Supported",
+        _ => "Unknown",
+    }
+}
+
+/// Which History Server layer would have written the answer: each has its own
+/// header set (contracts/http.md, Answer kinds and header sets).
+@derive(Copy, Eq, std.Show)
+pub enum Style {
+    /// A Jersey resource: JSON, or the `/logs` ZIP.
+    Api
+    /// Spark's own `text/plain` error.
+    SparkError
+    /// Jetty's HTML error page (Jersey 404, 405, every 500).
+    JettyError
+    /// Jetty's bare page for a request it cannot parse; no `Date`, closes.
+    BadMessage
+    /// Jetty's error with no page: methods other than GET, POST and HEAD get
+    /// `Date`, the security headers, `Allow` on a 405 and a zero length.
+    Empty
+    /// Jetty's answer to `OPTIONS *`.
+    Options
+}
+
+/// How the body is delimited on the wire.
+@derive(Copy, Eq, std.Show)
+pub enum Framing {
+    Length { n: u64 }
+    Chunked
+    /// No length: the body ends when the connection closes.
+    CloseDelimited
+}
+
+/// The `Connection` header written once after `Date`.
+@derive(Copy, Eq, std.Show)
+pub enum Echo {
+    None
+    Close
+    KeepAlive
+    /// `Connection: ` with no value: Jetty's answer to an HTTP/1.0 keep-alive
+    /// client when a 500 ends the connection (captured).
+    Empty
+}
+
+/// Everything a response head needs.
+@derive(Eq, std.Show)
+pub struct HeadSpec {
+    pub status: u16
+    pub style: Style
+    pub content_type: str
+    pub framing: Framing
+    pub echo: Echo
+    /// `Connection: close` as the last header: Jetty closing on its own (a
+    /// 500 for a client that did not ask to close).
+    pub close_last: bool
+    /// `HEAD`: no `Vary`, and a zero length where `GET` would not give one.
+    pub head_only: bool
+    /// Lines between the security headers and `Content-Type`
+    /// (`Content-Disposition`), or `Allow` on a 405; each ends in CRLF.
+    pub extra: str
+}
+
+/// Writes the status line and headers of `h`, then the blank line. `date` is
+/// the whole `Date: ...\r\n` line.
+pub fn write_head(mut tx: std.bytes.Bytes, h: HeadSpec, date: str) {
+    tx.push_str("HTTP/1.1 ")
+    tx.push_u64(h.status.to_u64())
+    tx.push_byte(' ')
+    tx.push_str(reason_phrase(h.status))
+    tx.push_str("\r\n")
+    if !(h.style is .BadMessage) { tx.push_str(date) }
+    if !(h.style is .BadMessage) {
+        match h.echo {
+            .Close => tx.push_str("Connection: close\r\n"),
+            .KeepAlive => tx.push_str("Connection: keep-alive\r\n"),
+            .Empty => tx.push_str("Connection: \r\n"),
+            .None => {},
+        }
+    }
+    match h.style {
+        .Api | .SparkError | .Options => {
+            tx.push_str("Cache-Control: no-cache, no-store, must-revalidate\r\n")
+            wr_push_security(mut tx)
+            tx.push_str(h.extra)
+        },
+        .JettyError => {
+            wr_push_security(mut tx)
+            tx.push_str(h.extra)
+            tx.push_str("Cache-Control: must-revalidate,no-cache,no-store\r\n")
+        },
+        .Empty => {
+            wr_push_security(mut tx)
+            tx.push_str(h.extra)
+        },
+        .BadMessage => {},
+    }
+    if !h.content_type.is_empty() {
+        tx.push_str("Content-Type: ")
+        tx.push_str(h.content_type)
+        tx.push_str("\r\n")
+    }
+    if h.style is .Api && !h.head_only { tx.push_str("Vary: Accept-Encoding\r\n") }
+    match h.framing {
+        .Length { n } => {
+            tx.push_str("Content-Length: ")
+            tx.push_u64(n)
+            tx.push_str("\r\n")
+        },
+        .Chunked => {
+            if h.head_only { tx.push_str("Content-Length: 0\r\n") } else { tx.push_str("Transfer-Encoding: chunked\r\n") }
+        },
+        .CloseDelimited => {
+            if h.head_only { tx.push_str("Content-Length: 0\r\n") }
+        },
+    }
+    if h.close_last || h.style is .BadMessage { tx.push_str("Connection: close\r\n") }
+    tx.push_str("\r\n")
+}
+
+priv fn wr_push_security(mut tx: std.bytes.Bytes) {
+    tx.push_str("X-Frame-Options: SAMEORIGIN\r\n")
+    tx.push_str("X-XSS-Protection: 1; mode=block\r\n")
+    tx.push_str("X-Content-Type-Options: nosniff\r\n")
+}
+
+/// Appends one chunk of `data`; nothing for an empty slice, which would end
+/// the body.
+pub fn push_chunk(mut tx: std.bytes.Bytes, data: [u8]) {
+    if data.len() == 0 { return }
+    tx.push_hex(data.len(), 1, .Lower)
+    tx.push_str("\r\n")
+    tx.push_bytes(data)
+    tx.push_str("\r\n")
+}
+
+/// The last chunk.
+pub fn push_last_chunk(mut tx: std.bytes.Bytes) { tx.push_str("0\r\n\r\n") }
+
+/// Escapes `s` for an HTML text node as Jetty's error page does.
+pub fn html_escape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '&' {
+            out.push_str("&amp;")
+        } else if c == '<' {
+            out.push_str("&lt;")
+        } else if c == '>' {
+            out.push_str("&gt;")
+        } else if c == '"' {
+            out.push_str("&quot;")
+        } else if c == '\'' {
+            out.push_str("&apos;")
+        } else {
+            out.push_byte(c)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Jersey's servlet name in Jetty's error pages: the History Server's carries
+/// a per-process hash (normalisations N3 and N4); `serve`'s is fixed.
+pub const SERVLET_NAME: str = "org.glassfish.jersey.servlet.ServletContainer-00000000"
+
+/// Jetty 11's HTML error page, as the ISO-8859-1 bytes Jetty sends: a
+/// character above U+00FF becomes `?`. `uri` is the raw request path.
+pub fn jetty_error_page(uri: str, status: u16, message: str) -> Vec<u8> {
+    let code = "${status}"
+    let m = html_escape(message)
+    let s = "<html>\n<head>\n<meta http-equiv=\"Content-Type\" content=\"text/html;charset=ISO-8859-1\"/>\n"
+    s.push("<title>Error $code $m</title>\n</head>\n<body><h2>HTTP ERROR $code $m</h2>\n<table>\n")
+    s.push("<tr><th>URI:</th><td>${html_escape(uri)}</td></tr>\n")
+    s.push("<tr><th>STATUS:</th><td>$code</td></tr>\n")
+    s.push("<tr><th>MESSAGE:</th><td>$m</td></tr>\n")
+    s.push("<tr><th>SERVLET:</th><td>${html_escape(SERVLET_NAME)}</td></tr>\n")
+    s.push("</table>\n\n</body>\n</html>\n")
+    latin1(s)
+}
+
+/// `s` as ISO-8859-1 bytes; `?` for a character above U+00FF.
+pub fn latin1(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in s.chars() {
+        if c <= 0xFF { out.push(c.to_u8()) } else { out.push('?') }
+    }
+    out
+}
+
+/// Jetty's page for a request it cannot parse; the reason is one of
+/// `serve`'s fixed texts, written as is.
+pub fn bad_message_page(status: u16, reason: str) -> str {
+    "<h1>Bad Message ${status}</h1><pre>reason: ${reason}</pre>"
+}
+
+priv const WR_DAYS: [str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+priv const WR_MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+priv fn wr_push2(mut s: str, v: u64) {
+    if v < 10 { s.push("0") }
+    s.push("$v")
+}
+
+/// The `Date: Wed, 30 Dec 2026 20:45:37 GMT\r\n` line for `secs` after the
+/// Unix epoch (RFC 9110 IMF-fixdate; Hinnant's civil-from-days).
+pub fn date_line(secs: u64) -> str {
+    let days = secs / 86400
+    let rem = secs % 86400
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y = yoe + era * 400 + (if m <= 2 { 1 } else { 0 })
+    let s = "Date: "
+    s.push(WR_DAYS[days % 7])
+    s.push(", ")
+    wr_push2(mut s, d)
+    s.push(" ")
+    s.push(WR_MONTHS[m - 1])
+    s.push(" $y ")
+    wr_push2(mut s, rem / 3600)
+    s.push(":")
+    wr_push2(mut s, rem % 3600 / 60)
+    s.push(":")
+    wr_push2(mut s, rem % 60)
+    s.push(" GMT\r\n")
+    s
+}
+
+/// The `Date` line for now: the only wall-clock read in Bloodpipe (ADR 0008).
+pub fn now_date_line() -> str needs { std.sys.Clock } {
+    let ns = std.time.wall_ns()
+    date_line(if ns > 0 { (ns / 1_000_000_000).to_u64() } else { 0 })
+}

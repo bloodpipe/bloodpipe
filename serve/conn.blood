@@ -1,0 +1,148 @@
+namespace bloodpipe
+
+// One client connection's state and its deadlines (data-model.md Connection
+// and Ceilings; spec SRV-09 to SRV-11; research R5, R6; ADRs 0007 and 0008).
+// Times are monotonic nanoseconds passed in by the caller, so every rule is
+// testable with an injected clock; only serve/server.blood reads the clock.
+
+/// `serve`'s own ceilings. Defaults are fixed in the build; only the test
+/// hook program (research R11) builds other values.
+@derive(Copy, Eq, std.Show)
+pub struct Ceilings {
+    pub max_connections: u64 = 128
+    pub max_large_answers: u64 = 16
+    pub slot_wait_ns: u64 = 30_000_000_000
+    pub accept_backoff_ns: u64 = 1_000_000_000
+    pub max_head_bytes: u64 = 8192
+    pub send_queue_bytes: u64 = 262_144
+    pub fill_budget_bytes: u64 = 65_536
+    pub buffered_max_bytes: u64 = 8192
+    pub idle_ns: u64 = 8_000_000_000
+    pub drain_ns: u64 = 5_000_000_000
+    pub linger_bytes: u64 = 65_536
+    pub linger_ns: u64 = 2_000_000_000
+}
+
+pub fn Ceilings.defaults() -> Ceilings { Ceilings {} }
+
+/// Where a connection is in its life (data-model.md, State transitions).
+@derive(Copy, Eq, std.Show)
+pub enum ConnState {
+    /// Reading a request head; no answer open.
+    ReadingHead
+    /// A `Large` answer waits for a slot; its idle deadline is suspended.
+    WaitingForSlot
+    /// An answer is open: its head is queued and its producer may step.
+    Answering
+    /// Sending is shut down; input is discarded until the linger ends.
+    Lingering
+}
+
+/// One client.
+pub struct Connection {
+    pub state: ConnState = .ReadingHead
+    pub inbox: std.bytes.Bytes
+    pub outbox: std.bytes.Bytes
+    /// The open answer's framing is chunked.
+    pub chunked: bool = false
+    /// The open or waiting answer is `Large` and holds (or waits for) a slot.
+    pub large: bool = false
+    /// The waiting or open request is `HEAD`.
+    pub head_only: bool = false
+    /// The request the waiting answer belongs to, kept for its head.
+    pub pending: Option<RequestHead> = .None
+    /// Close (lingering) once `outbox` drains and no answer is open.
+    pub close_after: bool = false
+    /// Close without lingering once `outbox` drains (an abandoned answer).
+    pub abort: bool = false
+    /// Body bytes the open answer's producer has made (the hook program's
+    /// failing producer counts these).
+    pub produced: u64 = 0
+    /// Monotonic time when the connection closes unless a byte moves.
+    pub deadline_ns: u64 = 0
+    /// Monotonic time when a waiting request's connection closes unanswered.
+    pub slot_deadline_ns: u64 = 0
+    /// Monotonic time when a lingering close ends.
+    pub linger_deadline_ns: u64 = 0
+    /// Input discarded while lingering.
+    pub lingered: u64 = 0
+}
+
+pub fn Connection.new(now_ns: u64, c: Ceilings) -> Connection {
+    Connection { inbox: std.bytes.Bytes.with_capacity(4096), outbox: std.bytes.Bytes.with_capacity(4096), deadline_ns: now_ns + c.idle_ns }
+}
+
+/// A byte moved: the idle deadline starts again (research R5).
+pub fn Connection.touch(mut k: Connection, now_ns: u64, c: Ceilings) { k.deadline_ns = now_ns + c.idle_ns }
+
+/// Whether the producer may step: an answer is open and less than the send
+/// queue's ceiling is queued (SRV-09).
+pub fn Connection.may_fill(k: Connection, c: Ceilings) -> bool {
+    k.state == .Answering && k.outbox.len() < c.send_queue_bytes
+}
+
+/// Starts waiting for a `Large` slot: the idle deadline is suspended and the
+/// slot deadline set (SRV-10).
+pub fn Connection.wait_for_slot(mut k: Connection, now_ns: u64, c: Ceilings) {
+    k.state = .WaitingForSlot
+    k.slot_deadline_ns = now_ns + c.slot_wait_ns
+}
+
+/// Starts a lingering close (SRV-11): the caller has shut down sending.
+pub fn Connection.start_linger(mut k: Connection, now_ns: u64, c: Ceilings) {
+    k.state = .Lingering
+    k.inbox.clear()
+    k.lingered = 0
+    k.linger_deadline_ns = now_ns + c.linger_ns
+}
+
+/// Counts discarded input; true when the linger should end.
+pub fn Connection.discard(mut k: Connection, n: u64, c: Ceilings) -> bool {
+    k.lingered += n
+    k.lingered >= c.linger_bytes
+}
+
+/// The deadline that governs the connection now: the slot wait, the linger,
+/// or the idle timer.
+pub fn Connection.next_deadline(k: Connection) -> u64 {
+    match k.state {
+        .WaitingForSlot => k.slot_deadline_ns,
+        .Lingering => k.linger_deadline_ns,
+        _ => k.deadline_ns,
+    }
+}
+
+/// Whether the governing deadline has passed.
+pub fn Connection.expired(k: Connection, now_ns: u64) -> bool { now_ns >= k.next_deadline() }
+
+/// No request in progress and nothing to send: the drain closes it at once.
+pub fn Connection.idle(k: Connection) -> bool {
+    k.state == .ReadingHead && k.outbox.is_empty() && k.inbox.is_empty()
+}
+
+/// How a producer step ended.
+@derive(Copy, Eq, std.Show)
+pub enum StepEnd {
+    /// More body to come.
+    Open
+    /// The body is complete; a chunked body has its last chunk queued.
+    Done
+    /// The producer failed: no last chunk, and the connection must close.
+    Failed
+}
+
+/// One producer step of at most `fill_budget_bytes` (plus the engine's 8,192
+/// bytes and a chunk header) into `outbox`, framed as the answer is. With
+/// `fail_after` (the hook program only), the producer counts as failed once
+/// it has made that many bytes.
+pub fn Connection.step(mut k: Connection, mut a: Answer, cat: Catalogue, mut scratch: std.bytes.Bytes, c: Ceilings, fail_after: Option<u64>) -> StepEnd needs { std.sys.Fs } {
+    scratch.clear()
+    let done = a.body.fill(cat, mut scratch, c.fill_budget_bytes)
+    k.produced += scratch.len()
+    let failed = a.body.failure().is_some() || (if fail_after is .Some(n) { k.produced >= n } else { false })
+    if failed { return .Failed }
+    if k.chunked { push_chunk(mut k.outbox, scratch.view_of()) } else { k.outbox.push_bytes(scratch.view_of()) }
+    if !done { return .Open }
+    if k.chunked { push_last_chunk(mut k.outbox) }
+    .Done
+}

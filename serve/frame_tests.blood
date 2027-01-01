@@ -1,0 +1,111 @@
+namespace bloodpipe
+
+priv fn ft_head(method: Method, http10: bool, close_token: bool, keep: bool, has_body: bool) -> RequestHead {
+    RequestHead {
+        method,
+        target: "/api/v1/version",
+        http10,
+        client_close: if http10 { !keep } else { close_token },
+        close_token,
+        keep_alive_echo: http10 && keep,
+        has_body,
+    }
+}
+
+test "a body of 8,192 bytes is framed by length; one passing 8,192 is chunked on keep-alive HTTP/1.1" {
+    let h = ft_head(.Get, false, false, false, false)
+    let p = plan_frame(h, 200, .Api, .Some(8192))
+    assert p.framing == Framing.Length { n: 8192 }
+    assert !p.close_after
+    let q = plan_frame(h, 200, .Api, .None)
+    assert q.framing == .Chunked
+    assert q.echo == .None
+    assert !q.close_after
+}
+
+test "Connection: close and HTTP/1.0 make a long body close-delimited" {
+    let c = plan_frame(ft_head(.Get, false, true, false, false), 200, .Api, .None)
+    assert c.framing == .CloseDelimited
+    assert c.echo == .Close
+    assert c.close_after
+    let d = plan_frame(ft_head(.Get, true, false, false, false), 200, .Api, .None)
+    assert d.framing == .CloseDelimited
+    assert d.echo == .None
+    assert d.close_after
+}
+
+test "HTTP/1.0 keep-alive is echoed always and kept only for a framed body" {
+    let a = plan_frame(ft_head(.Get, true, false, true, false), 200, .Api, .Some(23))
+    assert a.echo == .KeepAlive
+    assert !a.close_after
+    let b = plan_frame(ft_head(.Get, true, false, true, false), 200, .Api, .None)
+    assert b.echo == .KeepAlive
+    assert b.framing == .CloseDelimited
+    assert b.close_after
+    let both = plan_frame(ft_head(.Get, true, true, true, false), 200, .Api, .Some(23))
+    assert both.echo == .KeepAlive
+    assert !both.close_after
+    let plain = plan_frame(ft_head(.Get, true, false, false, false), 200, .Api, .Some(23))
+    assert plain.echo == .None
+    assert plain.close_after
+}
+
+test "a 500 closes, with Connection: close last unless the client sent it" {
+    let a = plan_frame(ft_head(.Get, false, false, false, false), 500, .JettyError, .Some(400))
+    assert a.close_last
+    assert a.close_after
+    let b = plan_frame(ft_head(.Get, false, true, false, false), 500, .JettyError, .Some(400))
+    assert !b.close_last
+    assert b.echo == .Close
+}
+
+test "a 500 on HTTP/1.0 keep-alive echoes an empty Connection and adds no last one" {
+    let a = plan_frame(ft_head(.Get, true, false, true, false), 500, .JettyError, .Some(472))
+    assert a.echo == .Empty
+    assert !a.close_last
+    assert a.close_after
+    let b = plan_frame(ft_head(.Get, true, false, false, false), 500, .JettyError, .Some(472))
+    assert b.echo == .None
+    assert !b.close_last
+}
+
+test "an empty error closing the connection has no length" {
+    let a = plan_frame(ft_head(.Other, false, true, false, false), 405, .Empty, .Some(0))
+    assert a.framing == .CloseDelimited
+    let b = plan_frame(ft_head(.Other, false, false, false, false), 405, .Empty, .Some(0))
+    assert b.framing == Framing.Length { n: 0 }
+    assert !b.close_after
+}
+
+test "a request with a body, and a bad message, close after the answer" {
+    assert plan_frame(ft_head(.Get, false, false, false, true), 200, .Api, .Some(23)).close_last
+    assert plan_frame(ft_head(.Get, false, false, false, true), 200, .Api, .Some(23)).close_after
+    assert plan_frame(ft_head(.Get, false, false, false, false), 400, .BadMessage, .Some(50)).close_after
+}
+
+test "HEAD keeps the framing GET would get and writes no Vary" {
+    let h = ft_head(.Head, false, false, false, false)
+    let p = plan_frame(h, 200, .Api, .None)
+    assert p.head_only
+    let tx = std.bytes.Bytes.new()
+    write_head(mut tx, HeadSpec { status: 200, style: .Api, content_type: CT_JSON, framing: p.framing, echo: p.echo, close_last: false, head_only: true, extra: "" }, "Date: x\r\n")
+    let s = tx.to_str()?
+    assert s.contains("Content-Length: 0\r\n")
+    assert !s.contains("Vary")
+    assert !s.contains("Transfer-Encoding")
+}
+
+test "kind styles carry the captured content types and the Content-Disposition line" {
+    let (st, ct, extra) = kind_style(.Logs { file_name: JText.from_str("eventLogs-app-1.zip") })
+    assert st == .Api
+    assert ct == "application/octet-stream"
+    assert extra == "Content-Disposition: attachment; filename=eventLogs-app-1.zip\r\n"
+    let (s2, c2, _) = kind_style(.SparkText)
+    assert s2 == .SparkError
+    assert c2 == "text/plain"
+}
+
+test "header text cannot end a header line" {
+    assert header_text(b"a\r\nX-Evil: 1") == "a  X-Evil: 1"
+    assert header_text(std.bytes.of_str("caf\u{e9}").view_of()) == "caf?"
+}

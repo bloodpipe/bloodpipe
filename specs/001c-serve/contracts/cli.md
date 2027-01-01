@@ -30,7 +30,7 @@ Without `--bind`, `serve` listens on `127.0.0.1` and `::1` (IPv6 only) at the po
 | Outcome | stderr | Exit |
 | --- | --- | --- |
 | Usage error. | `bloodpipe: USAGE: The command line is not valid. Run 'bloodpipe serve --help' for usage.` | 2 |
-| Non-loopback `--bind`. | `bloodpipe: NON_LOOPBACK_BIND: serve listens on loopback addresses only (127.0.0.0/8 and ::1).` | 2 |
+| Non-loopback `--bind`. | `bloodpipe: NON_LOOPBACK_BIND: serve listens on loopback addresses only (127.0.0.0 to 127.255.255.255, and ::1).` | 2 |
 | A PATH refused by the reading layer or the engine. | `bloodpipe: input N: CODE: message`, with the registry's fixed message (`serve`'s row of `contracts/registry.md` where it has one). N counts PATHs from 1 in command-line order; the engine's `input_index` counts from 0. | 3 |
 | The same application attempt in two PATHs, or two attempts with equal log names. | `bloodpipe: DUPLICATE_ATTEMPT: ...` or `bloodpipe: AMBIGUOUS_LOG_NAME: ...` (001b's registry). | 3 |
 | A ceiling reached or a counter overflowing while loading. | `bloodpipe: RESOURCE_LIMIT: ...` or `bloodpipe: ARITHMETIC_OVERFLOW: ...` | 6 |

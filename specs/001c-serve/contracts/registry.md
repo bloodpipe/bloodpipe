@@ -6,7 +6,7 @@ This feature adds rows to the one code registry (`specs/001-analyse-plain-log/co
 
 | Code | Exit | When | Message |
 | --- | --- | --- | --- |
-| `NON_LOOPBACK_BIND` | 2 | A `--bind` IP literal outside `127.0.0.0/8` and `::1` (spec SRV-02). | `serve listens on loopback addresses only (127.0.0.0/8 and ::1).` |
+| `NON_LOOPBACK_BIND` | 2 | A `--bind` IP literal outside `127.0.0.0/8` and `::1` (spec SRV-02). | `serve listens on loopback addresses only (127.0.0.0 to 127.255.255.255, and ::1).` |
 | `PORT_UNAVAILABLE` | 3 | A required loopback address cannot be bound at the port: in use, not permitted, or an explicit address that does not exist (spec SRV-07). | `The port cannot be used on a loopback address.` |
 | `TERMINATED` | 143 | SIGTERM stopped `serve`, during startup or after (spec SRV-06; brief section 5). | `Terminated; the server stopped.` |
 

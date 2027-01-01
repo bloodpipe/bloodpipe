@@ -250,10 +250,11 @@ def idle_case(host, port, raw, limit):
     return outcome, dt, got
 
 
-def bisect_case(host, port, make, lo, hi):
-    """The largest n in [lo, hi] for which make(n) (raw bytes) is answered 200.
+def bisect_case(host, port, make, lo, hi, over=(414, 431)):
+    """The largest n in [lo, hi] for which make(n) (raw bytes) is not answered
+    with a status in `over` (an oversized head).
 
-    Assumes 200 at lo and not at hi. Returns (n, status_at_n_plus_1, head_at_n_plus_1).
+    Assumes lo passes and hi does not. Returns (n, status_at_n_plus_1, head_at_n_plus_1).
     """
     def status(n):
         res, _ = exchange(host, port, [{"raw": make(n)}], observe=0.05)
@@ -261,10 +262,13 @@ def bisect_case(host, port, make, lo, hi):
             return None, None
         h = res[0]["head"]
         return int(h.split(b" ")[1]), h
-    assert status(lo)[0] == 200, "bisect: low end not answered 200"
+    def ok(n):
+        st = status(n)[0]
+        return st is not None and st not in over
+    assert ok(lo), "bisect: low end refused"
     while hi - lo > 1:
         mid = (lo + hi) // 2
-        if status(mid)[0] == 200:
+        if ok(mid):
             lo = mid
         else:
             hi = mid
@@ -301,8 +305,9 @@ def run_case(host, port, case):
         return title + text
     if kind == "bisect":
         make = BISECTS[case["make"]]
-        n, st, h = bisect_case(host, port, lambda k: make(k, case), case["lo"], case["hi"])
-        text = "=== bisect %s\n--- largest answered 200: %d bytes (%s)\n--- at %d bytes: status %s\n%s\n" % (
+        n, st, h = bisect_case(host, port, lambda k: make(k, case), case["lo"], case["hi"],
+                               tuple(case.get("over", (414, 431))))
+        text = "=== bisect %s\n--- largest not refused as oversized: %d bytes (%s)\n--- at %d bytes: status %s\n%s\n" % (
             case["make"], n, case["measure"], n + 1, st,
             (h or b"").decode("latin-1").replace("\r\n", "\\r\\n\n").rstrip("\n"))
         return title + text
@@ -311,18 +316,26 @@ def run_case(host, port, case):
 
 
 def head_of_size(n, case):
-    """A GET of case["path"] whose whole head, blank line included, is n bytes."""
-    base = "GET %s HTTP/1.1\r\nHost: %s\r\nX-Pad: " % (case["path"], case["host"])
-    pad = n - len(base) - len("\r\n\r\n")
-    return (base + "a" * max(pad, 0) + "\r\n\r\n").encode("ascii")
+    """A request of case["path"] whose whole head, blank line included, is n
+    bytes, padded in a last X-Pad header; case may set `method`, `version`,
+    `eol` and `extra` (header lines placed before the padding)."""
+    eol = case.get("eol", "\r\n")
+    base = "%s %s %s%sHost: %s%s" % (case.get("method", "GET"), case["path"], case.get("version", "HTTP/1.1"),
+                                     eol, case["host"], eol)
+    base += "".join(h + eol for h in case.get("extra", []))
+    base += "X-Pad: "
+    pad = n - len(base) - 2 * len(eol)
+    return (base + "a" * max(pad, 0) + eol + eol).encode("ascii")
 
 
 def line_of_size(n, case):
-    """A GET whose request line, CRLF excluded, is n bytes, padded in the query."""
-    base = "GET %s?pad=" % case["path"]
-    tail = " HTTP/1.1"
+    """A request whose request line, line end excluded, is n bytes, padded in
+    the query; case may set `eol`, `method` and `version`."""
+    eol = case.get("eol", "\r\n")
+    base = "%s %s?pad=" % (case.get("method", "GET"), case["path"])
+    tail = " " + case.get("version", "HTTP/1.1")
     pad = n - len(base) - len(tail)
-    return (base + "a" * max(pad, 0) + tail + "\r\nHost: %s\r\n\r\n" % case["host"]).encode("ascii")
+    return (base + "a" * max(pad, 0) + tail + eol + "Host: %s" % case["host"] + eol + eol).encode("ascii")
 
 
 BISECTS = {"head": head_of_size, "request-line": line_of_size}

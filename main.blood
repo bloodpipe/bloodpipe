@@ -10,11 +10,16 @@ pub const VERSION: str = "0.1.0"
 /// Exit status for an unexpected internal failure or an output failure.
 pub const EXIT_INTERNAL: u8 = 1
 
+// Every command runs inside the guards of serve/guard.blood (001c research
+// R2): no outbound network operation and no process start, whatever a
+// command does. tests/policy/test_serve_policy.py pins this nesting.
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let args = std.os.args()
-        if !args.is_empty() && args[0] == "api" { return api_main(args.view_of()[1..args.len()], ShsLimits.defaults()) }
-        write_outcome(run(args, Limits.brief()))
+        provide { InboundOnly, NoSpawn } {
+            let args = std.os.args()
+            if !args.is_empty() && args[0] == "api" { return api_main(args.view_of()[1..args.len()], ShsLimits.defaults()) }
+            write_outcome(run(args, Limits.brief()))
+        }
     }
 }
 

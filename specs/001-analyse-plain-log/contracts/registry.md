@@ -41,7 +41,7 @@ Two outcomes have no stdout document, so they appear only on stderr:
 | Code | Exit | When | Stderr text |
 | --- | --- | --- | --- |
 | `OUTPUT_FAILED` | 1 | Writing to stdout failed, including a broken pipe. | `bloodpipe: OUTPUT_FAILED: The report could not be written.` |
-| `INTERRUPTED` | 130 | SIGINT or SIGTERM arrived. | `bloodpipe: INTERRUPTED: Interrupted; no report was written.` |
+| `INTERRUPTED` | 130 | SIGINT, or SIGTERM outside `serve` (which exits 143 with `TERMINATED`, slice 001c). | `bloodpipe: INTERRUPTED: Interrupted; no report was written.` |
 
 A command this build lacks (`api` and `serve` until 001b and 001c land, and `diff`, `check`, `tui`) exits 2 with `bloodpipe: 'NAME' is not available in this build.` on stderr and no code (spec CLI-04).
 

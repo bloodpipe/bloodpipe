@@ -1,0 +1,85 @@
+{
+ "golden_version": 1,
+ "input_id": "serve-attempts-pair",
+ "family": "serve",
+ "refs": [
+  "serve-attempts-pair"
+ ],
+ "aliases": [],
+ "origin": "derived from the FX1 4.1.4 plain capture",
+ "input_sha256": "d0d9f89ff9d36030937c8cb8d2990569f7644fe6b7cfbb5edbc2de66fc06be52",
+ "input_sha256_scheme": "sha256 of the concatenated file SHA-256s, in staged order",
+ "input_bytes": 4718206,
+ "committed_input": true,
+ "staged_log_directory": [
+  {
+   "name": "local-1798569272368_1",
+   "kind": "file",
+   "source": "tests/serve/inputs/attempts/local-1798569272368_1",
+   "renamed": false,
+   "files": [
+    {
+     "staged": "local-1798569272368_1",
+     "source": "tests/serve/inputs/attempts/local-1798569272368_1",
+     "bytes": 2359103,
+     "sha256": "0cce1681b682a61bf00d3b79dd3ee2999c82190007acb51d5931726d0fba55c2"
+    }
+   ]
+  },
+  {
+   "name": "local-1798569272368_2",
+   "kind": "file",
+   "source": "tests/serve/inputs/attempts/local-1798569272368_2",
+   "renamed": false,
+   "files": [
+    {
+     "staged": "local-1798569272368_2",
+     "source": "tests/serve/inputs/attempts/local-1798569272368_2",
+     "bytes": 2359103,
+     "sha256": "41decdc3e990779af5bd83052e9f95cbc2d1356de2f545820dac617837063180"
+    }
+   ]
+  }
+ ],
+ "server": {
+  "spark_version": "4.1.4",
+  "image": "apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "image_digest": "sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7",
+  "settings": "-Dspark.history.fs.logDirectory=file:/logs -Dspark.history.fs.update.interval=1s -Dspark.history.ui.port=18080 -Dspark.history.retainedApplications=50",
+  "request_headers": "Python urllib inside the container: Host, User-Agent Python-urllib/3.x, Accept-Encoding identity, Connection close.",
+  "volatile_headers": [
+   "Date"
+  ]
+ },
+ "captured_utc": "2026-12-31T23:58:41Z",
+ "load": {
+  "listed": true,
+  "loaded": true,
+  "listed_app_ids": [
+   "local-1798569272368"
+  ]
+ },
+ "incomplete": false,
+ "location": "committed",
+ "files": {
+  "responses": "responses.jsonl.zstd",
+  "bodies": "bodies.bin.zstd"
+ },
+ "responses": 3131,
+ "distinct_bodies_stored": 691,
+ "bodies_bytes_decoded": 7393290,
+ "bodies_sha256_decoded": "274de3690751e273bcc918391b31092ab4819856e94f596d101aa22d7efd81e5",
+ "normalisations": {
+  "applies": {
+   "N1": 10,
+   "N5": 3,
+   "N3": 11
+  },
+  "documented_in": "docs/shs-compatibility.md#normalisations"
+ },
+ "endpoints": {
+  "count": 3131,
+  "plan": "eval/parity/endpoints.py",
+  "list": "every request, in order, with its status and normalisations, is in responses.jsonl.zstd"
+ }
+}

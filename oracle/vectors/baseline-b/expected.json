@@ -40,7 +40,7 @@
      "note": "Slice 001a spec US5 scenario 6: exactly the hand-written 879-byte contract example, as published for schema 1.1 by slice 003 (only schema_version changes; slice 003 data-model.md AnalyseAdditions)."},
     {"args": ["--fields", "tasks,runtime_ms"],
      "note": "Spec US5 scenario 7: only runtime_ms then tasks, in full-report order, with full values and the normal envelope.",
-     "expect": {"schema_version": "1.2", "tool_version": "0.1.0", "command": "analyse", "status": "complete",
+     "expect": {"schema_version": "1.2", "tool_version": "0.1.1", "command": "analyse", "status": "complete",
                 "result": {"runtime_ms": "12000", "tasks": {"success": 8, "failed": 0, "killed": 0, "other": 0, "speculative": 0}},
                 "warnings": [], "warnings_omitted": 0, "error": null}},
     {"args": ["--fields", "nope"], "error": "USAGE", "note": "Spec US5 scenario 7: an unknown field name is a usage error."},
@@ -49,7 +49,7 @@
   ],
   "expect": {
     "schema_version": "1.2",
-    "tool_version": "0.1.0",
+    "tool_version": "0.1.1",
     "command": "analyse",
     "status": "complete",
     "result": {

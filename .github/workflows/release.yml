@@ -139,9 +139,13 @@ jobs:
           PUBLISH: ${{ steps.plan.outputs.publish }}
         run: |
           fail() { echo "::error::$*"; exit 1; }
+          dated="^## \[$(printf '%s' "$VERSION" | sed 's/\./\\./g')\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$"
           if [ "$PUBLISH" = true ]; then
-            grep -qE "^## \[$(printf '%s' "$VERSION" | sed 's/\./\\./g')\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md \
-              || fail "CHANGELOG.md has no '## [$VERSION] - YYYY-MM-DD' section"
+            grep -qE "$dated" CHANGELOG.md || fail "CHANGELOG.md has no '## [$VERSION] - YYYY-MM-DD' section"
+            heading="## [$VERSION]"
+          elif grep -qE "$dated" CHANGELOG.md; then
+            # Release preparation has dated this version's section, so a dry
+            # run checks the notes the release will carry.
             heading="## [$VERSION]"
           else
             heading="## [Unreleased]"
@@ -311,7 +315,7 @@ jobs:
                 *) fail "needs $v, which glibc 2.34 lacks" ;;
               esac
             done
-            if readelf -d bloodpipe | grep -q '(RELR'; then fail "the binary uses DT_RELR relocations"; fi
+            if grep -q '(RELR' <<< "$(readelf -d bloodpipe)"; then fail "the binary uses DT_RELR relocations"; fi
             echo "glibc versions needed: $(echo "$needs" | tr '\n' ' ')"
           fi
 
@@ -355,9 +359,33 @@ jobs:
           path: dist/bloodpipe-${{ env.PKG }}-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
+      # serve's suites drive the test-only hook program (testhooks/main.blood,
+      # slice 001c research R11), and the verify runners have no Blood. It is
+      # built here with the same toolchain and release flags as the product,
+      # with a manifest naming this run, commit and target, and kept as its
+      # own artifact. Its name does not match bloodpipe-*, so it never enters
+      # the tarball, SHA256SUMS, the attestations, the release or the tap.
+      - name: Build the test hook program (never released)
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then export BLOOD_NO_RELR=1 BLOOD_LLVM_BIN="$LINUX_LLVM_BIN"; fi
+          mkdir -p hooks
+          blood --frozen build bloodpipe.testhooks.main --release --lto full -o hooks/bloodpipe-hooks
+          sum=$(if command -v sha256sum > /dev/null; then sha256sum hooks/bloodpipe-hooks; else shasum -a 256 hooks/bloodpipe-hooks; fi | cut -d' ' -f1)
+          printf '{"run_id":"%s","run_attempt":"%s","commit":"%s","target":"%s","sha256":"%s"}\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$TARGET" "$sum" > hooks/manifest.json
+          cat hooks/manifest.json
+          file hooks/bloodpipe-hooks
+
+      - name: Keep the test hook program
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-hooks-${{ matrix.target }}
+          path: hooks/
+          if-no-files-found: error
+
   # Each target's full end-to-end suite runs once, on the packaged tarball,
   # on a clean runner without Blood, split into tests/run.py's shards as in
-  # ci.yml: three on macos-15, the hard gate for the macOS 15.0 minimum, and
+  # ci.yml: five on macos-15, the hard gate for the macOS 15.0 minimum, and
   # two on ubuntu-24.04. macos-26 runs the install test and golden smoke
   # checks on the same tarball.
   verify:
@@ -371,9 +399,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 1/3", id: macos-15-1 }
-          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 2/3", id: macos-15-2 }
-          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 3/3", id: macos-15-3 }
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 1/5", id: macos-15-1 }
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 2/5", id: macos-15-2 }
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 3/5", id: macos-15-3 }
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 4/5", id: macos-15-4 }
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 5/5", id: macos-15-5 }
           - { os: macos-26, target: aarch64-apple-darwin, macos-major: "26", check: smoke, id: macos-26 }
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, check: "suites 1/2", id: ubuntu-24.04-1 }
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, check: "suites 2/2", id: ubuntu-24.04-2 }
@@ -449,6 +479,35 @@ jobs:
       - name: Install the test harness
         if: matrix.check != 'smoke'
         run: tests/setup.sh
+
+      - name: Download the test hook program
+        if: matrix.check != 'smoke'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-hooks-${{ matrix.target }}
+          path: ${{ runner.temp }}/hooks
+
+      # The hook program must come from this run's build job, for this commit
+      # and target, and be the file that job recorded. tests/run.py uses it
+      # only because this runner has no Blood to rebuild it.
+      - name: Check the test hook program's provenance
+        if: matrix.check != 'smoke'
+        run: |
+          python3 -I - "$RUNNER_TEMP/hooks" <<'PY'
+          import hashlib, json, os, sys
+          d = sys.argv[1]
+          m = json.load(open(os.path.join(d, "manifest.json")))
+          want = {"run_id": os.environ["GITHUB_RUN_ID"], "commit": os.environ["GITHUB_SHA"], "target": os.environ["TARGET"]}
+          for k, v in want.items():
+              assert m[k] == v, "hook program %s is %r, expected %r" % (k, m[k], v)
+          got = hashlib.sha256(open(os.path.join(d, "bloodpipe-hooks"), "rb").read()).hexdigest()
+          assert got == m["sha256"], "hook program digest %s differs from the manifest's %s" % (got, m["sha256"])
+          print("ok: hook program %s from run %s attempt %s, commit %s, target %s" % (got[:12], m["run_id"], m["run_attempt"], m["commit"][:12], m["target"]))
+          PY
+          file "$RUNNER_TEMP/hooks/bloodpipe-hooks"
+          mkdir -p tests/.out
+          cp "$RUNNER_TEMP/hooks/bloodpipe-hooks" tests/.out/bloodpipe-hooks
+          chmod 755 tests/.out/bloodpipe-hooks
 
       - name: End-to-end suites on the released binary (${{ matrix.check }})
         if: matrix.check != 'smoke'
@@ -710,7 +769,7 @@ jobs:
       - name: Check SHA256SUMS against the verified digests
         run: |
           fail() { echo "::error::$*"; exit 1; }
-          for want in macos-15-1 macos-15-2 macos-15-3 macos-26 ubuntu-24.04-1 ubuntu-24.04-2 ubuntu-22.04-glibc-2.35; do
+          for want in macos-15-1 macos-15-2 macos-15-3 macos-15-4 macos-15-5 macos-26 ubuntu-24.04-1 ubuntu-24.04-2 ubuntu-22.04-glibc-2.35; do
             f="verified/$want.sha256"
             [ -s "$f" ] || fail "no verified digest from $want"
             line=$(cat "$f")
@@ -870,7 +929,7 @@ jobs:
         run: |
           refs=$(git ls-remote "$TAP_REMOTE_URL" HEAD refs/heads/main)
           echo "$refs"
-          echo "$refs" | grep -q 'refs/heads/main$' || { echo "::error::the tap has no main branch"; exit 1; }
+          grep -q 'refs/heads/main$' <<< "$refs" || { echo "::error::the tap has no main branch"; exit 1; }
           echo "ok: the deploy key reads $TAP_REMOTE_URL"
 
       # Proves the key can also write, without touching main: push a

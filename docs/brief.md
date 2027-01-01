@@ -417,6 +417,18 @@
 >   reported on that build as measured, passed or not; it is re-measured after
 >   S014 merges.
 
+> **Accepted change, 1 January 2027 (owner decision on features before measurement):**
+>
+> * Feature work starts now rather than after slice 004. Slices 005, 011,
+>   S014, 006 and 007 are active; 008 still waits for S014.
+> * Slice 004's agent evaluation (T045, T046) and final idle session (T058 to
+>   T061), with slice 002's T073, move to after S014 merges. They freeze and
+>   measure the release that includes S014, not 0.1.1, so gate 2's criterion 6
+>   is reported once, on the pipeline build. Until then the README keeps its
+>   preliminary comparison.
+> * Slice 004 finishes its other open tasks (the rehearsal, T050, T051, T056,
+>   T057 and PR #13) now, then waits for S014.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

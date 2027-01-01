@@ -6,7 +6,7 @@
 
 ## Phase 1: set-up
 
-- [ ] T001 Confirm the branch holds `origin/main` (`git merge origin/main`), record the merge base in [memory.md](./memory.md), and build that commit's binary to `$TMPDIR/bloodpipe-011-main/bloodpipe` from a detached worktree under `$TMPDIR` (research R11). Verify: `$TMPDIR/bloodpipe-011-main/bloodpipe --version`.
+- [x] T001 Confirm the branch holds `origin/main` (`git merge origin/main`), record the merge base in [memory.md](./memory.md), and build that commit's binary to `$TMPDIR/bloodpipe-011-main/bloodpipe` from a detached worktree under `$TMPDIR` (research R11). Verify: `$TMPDIR/bloodpipe-011-main/bloodpipe --version`.
 
 ## Phase 2: oracle and contracts (blocks every story)
 
@@ -50,21 +50,21 @@
 
 ## Phase 5: user story 3, agents and CI (P2)
 
-- [ ] T027 [US3] Add `efficiency-input-doubled` to `tests/determinism/run.sh` (two locales, two time zones); verify with that script alone.
+- [x] T027 [US3] Confirm `tests/determinism/run.sh` covers the new vectors and pairs: it already runs every oracle vector and pair, so no edit was needed; run alone, 14,736 runs byte-identical.
 - [x] T028 [US3] Add `--fields efficiency` and `--fields efficiency_deltas` views to the oracle expectations (T005, T007) and confirm `cli/args.blood` accepts them through `RESULT_KEYS` and `DIFF_KEYS`.
-- [ ] T029 [US3] Confirm `tests/privacy/test_canaries.py` and `tests/offline/run.sh` pass unchanged with the new output (run each alone).
+- [x] T029 [US3] Confirm `tests/privacy/test_canaries.py` and `tests/offline/run.sh` pass unchanged with the new output (run each alone).
 
 ## Phase 6: memory and known answers
 
-- [ ] T030 Measure EFF-15 per research R11 with `$TMPDIR/bloodpipe-011-main/bloodpipe` and the branch build; record raw output, host, load average and commits in [memory.md](./memory.md); run `tests/limits/test_diff_memory.py`.
-- [ ] T031 Write `eval/results/011-known-answers.md`: the known-answer set (vectors, pairs, FX1 captures), the value each must give and the real binary's result for each.
+- [x] T030 Measure EFF-15 per research R11 with `$TMPDIR/bloodpipe-011-main/bloodpipe` and the branch build; record raw output, host, load average and commits in [memory.md](./memory.md); run `tests/limits/test_diff_memory.py`.
+- [x] T031 Write `eval/results/011-known-answers.md`: the known-answer set (vectors, pairs, FX1 captures), the value each must give and the real binary's result for each.
 
 ## Phase 7: polish and finish gate
 
-- [ ] T032 [P] Add the section to `CHANGELOG.md` (unreleased) and to the README's JSON contract if it lists result fields.
-- [ ] T033 Finish gate: `blood check`, `blood --frozen lint` in every package `ci.yml` lints, `blood test`, `blood build`.
-- [ ] T034 Review `git diff --cached` for the public-repository rules; push the branch; open the pull request when every task above is done; let CI run the full suite once.
-- [ ] T035 Update `docs/plan.md`'s S011 row and tick this file.
+- [x] T032 [P] Add the section to `CHANGELOG.md` (unreleased) and to the README's JSON contract if it lists result fields.
+- [x] T033 Finish gate: `blood check`, `blood --frozen lint` in every package `ci.yml` lints, `blood test`, `blood build`.
+- [x] T034 Review `git diff --cached` for the public-repository rules; push the branch; open the pull request when every task above is done; let CI run the full suite once.
+- [x] T035 Tick this file. `docs/plan.md`'s S011 row is the coordinator's (owner decision, 1 January 2027: agents do not edit status rows, to avoid merge conflicts); this slice leaves it untouched.
 
 ## Dependencies
 

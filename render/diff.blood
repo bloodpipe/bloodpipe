@@ -100,13 +100,13 @@ priv fn JsonOut.diff_value(mut o: JsonOut, d: DiffResult, k: u64, limits: Limits
 priv fn JsonOut.efficiency_delta(mut o: JsonOut, d: EfficiencyDelta) {
     o.open()
     o.key("before")
-    o.opt_text(d.before.clone())
+    o.opt_text(d.before)
     o.key("after")
-    o.opt_text(d.after.clone())
+    o.opt_text(d.after)
     o.key("absolute")
-    o.opt_text(d.absolute.clone())
+    o.opt_text(d.absolute)
     o.key("percent")
-    o.opt_text(d.percent.clone())
+    o.opt_text(d.percent)
     o.key("reason")
     o.opt_text(if d.reason is .Some(c) { .Some(c.name()) } else { .None })
     o.close()
@@ -369,7 +369,7 @@ pub fn efficiency_delta_text(unit: str, d: EfficiencyDelta) -> str {
         .Some(t) => if t.starts_with("-") || t == "0.00" { t } else { "+$t" },
         .None => "n/a",
     }
-    let s = "${d.before.clone() ?? "n/a"} -> ${d.after.clone() ?? "n/a"} $unit, $abs (${percent_text(d.percent.clone())}"
+    let s = "${d.before.clone() ?? "n/a"} -> ${d.after.clone() ?? "n/a"} $unit, $abs (${percent_text(d.percent)}"
     if d.reason is .Some(c) { s.push(", ${c.name()}") }
     s.push(")")
     s

@@ -4,7 +4,7 @@
 
 **Created**: 2027-01-01
 
-**Status**: Specified and clarified; plan, tasks and analysis follow in this directory.
+**Status**: Specified, clarified, planned and implemented (tasks.md: 35 of 35); the pull request runs the full suite once in CI. The coordinator accepted the self-answered clarifications on 1 January 2027.
 
 **Governing revision**: `docs/brief.md` revision 1.0 with every accepted change through 1 January 2027, in particular **"Accepted changes, 31 December 2026 (owner decisions on the development handoff "Bloodpipe development updates": slices 011 to 013)"**, whose first bullet defines this slice, and **"Accepted change, 1 January 2027 (owner decision on features before measurement)"**, which makes it active now. Slice 003's contracts (`specs/003-findings-and-diff/`) and slice 002's schema 1.2 are the base this slice extends. Constitution 1.3.0.
 

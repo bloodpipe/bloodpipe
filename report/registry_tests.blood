@@ -177,7 +177,7 @@ test "the efficiency reasons are registered in precedence order and change nothi
         assert REGISTRY[c.order()].effect is .EfficiencyReason
         assert REGISTRY[c.order()].exit == 0
         assert !c.is_partial()
-        assert !c.is_located()
+        assert !REGISTRY[c.order()].located
     }
     assert Code.MissingInput.order() < Code.IncompleteInput.order()
     assert Code.IncompleteInput.order() < Code.ZeroInput.order()

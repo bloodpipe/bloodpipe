@@ -13,75 +13,18 @@ from one small native binary, with no Java and no server to keep running. It
 adds analysis the History Server lacks: findings with the counters behind them,
 a comparison of two runs, and a check that CI can fail on.
 
-> **Status: pre-release.** There are no release binaries yet. `analyse` and
-> `diff` are complete on `main` and build from source; `api` is in review on a
-> branch, and rolling, compressed and Databricks inputs (slice 002) are in
-> review on the `002-rolling` branch.
+> **Release 0.1.1** is the first release. It has four commands: `analyse`,
+> `diff`, `api` and `serve`. `check` and `tui` follow in later releases.
 
 The specification is [`docs/brief.md`](docs/brief.md); read its accepted
-changes at the top first. Progress is tracked in [`docs/plan.md`](docs/plan.md).
-
-## Commands
-
-The table shows each command's state and the slice of
-[`docs/plan.md`](docs/plan.md) that delivers it:
-
-| Command | What it does | State |
-| --- | --- | --- |
-| `analyse` | Reports where one run spent its time: wall time, job and task outcomes, resource totals, the longest stage attempts, and findings. | On `main` (slice 001a). |
-| `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same JSON as the pinned Spark History Server 4.1.4. | In review (slice 001b). |
-| `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. | Specified (slice 001c). |
-| `diff` | Compares two runs: directional deltas with both values, and the reasons the runs might not be comparable. | On `main` (slice 003). |
-| `check` | Gives CI a verdict against limits you set explicitly, with distinct exit codes for pass, breach and inconclusive. | Planned (slice 005). |
-| `tui` | Browses one run's stages and tasks in the terminal, read-only. | Planned (slice 006). |
-
-Usage looks like this:
-
-```sh
-bloodpipe analyse ./run                       # text report
-bloodpipe analyse ./run --summary --json      # about 1 KB, for agents
-bloodpipe api ./run /applications             # History Server JSON, no server
-bloodpipe serve ./before ./after              # http://127.0.0.1:18080/api/v1
-bloodpipe diff ./before ./after --json
-bloodpipe check ./before ./after --comparable --max-runtime-increase-pct 10
-bloodpipe tui ./run
-```
-
-`analyse` and `diff` take each PATH as one of these:
-
-* **A single event file**, plain or compressed with Zstandard, gzip, LZ4,
-  Snappy or LZF. Bloodpipe recognises the codec from the file's content, so a
-  renamed file still reads, and refuses a file whose name and content name
-  different codecs. LZ4, Snappy and LZF ship because each passed a gate
-  against Spark's own reader ([decision 0010](docs/decisions/0010-codecs.md)).
-* **A Spark rolling directory** (`eventlog_v2_<app>/`, with
-  `spark.eventLog.rolling.enabled=true`), read in index order, including one
-  that the History Server has compacted.
-* **A Databricks classic rollover directory**, read in the order its metadata
-  records number the parts, never by name or time.
-* **A ZIP holding one of these**, at its root or in one top-level folder, such
-  as a History Server `/logs` download.
-
-Give the log of one application attempt. A report is marked partial, not
-refused, when segments are missing from a rolling or rollover set, when it
-starts from a compacted file (whose finished jobs Spark has already dropped),
-when the input is one segment of a set, or when a compressed stream ends early
-or is damaged after usable events.
-
-The exact contracts (flags, JSON v1, exit codes) are in brief sections 5 to 7,
-and the API endpoint list is in
-[`docs/shs-compatibility.md`](docs/shs-compatibility.md).
+changes at the top first. Progress is tracked in [`docs/plan.md`](docs/plan.md),
+and each release's changes are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Install
 
-Bloodpipe runs on macOS on Apple silicon (macOS 15 or later) and Linux on
-x86-64 (glibc 2.34 or later, with an AVX2 CPU). There is no release yet, so
-for now you [build it from source](#build-from-source).
-
-### Release channels (available from the first release)
-
-From the first release, which follows slice 004's benchmarks and
-compatibility matrix, you can install Bloodpipe in three ways:
+Bloodpipe runs on macOS on Apple silicon (macOS 15 or later) and on Linux on
+x86-64 (glibc 2.34 or later, with an AVX2 CPU). Each release is one binary,
+linked only against the system C library. You can install it in three ways:
 
 - **Install script:** picks the binary for your machine, verifies its SHA-256
   checksum (and its build attestation if the GitHub CLI is installed and
@@ -112,11 +55,17 @@ compatibility matrix, you can install Bloodpipe in three ways:
   The `--source-ref` option matters: it accepts only an attestation made while
   the release workflow ran on that version's tag, not one from a test run.
 
-Each release's notes are its section of [`CHANGELOG.md`](CHANGELOG.md).
+Release binaries are built by CI from the tagged commit, with full link-time
+optimisation, and CI checks that a second build from a fresh store gives the
+same bytes. Before anything is published, each target's full test suite runs
+on the packaged binary on a clean machine, macOS 15 for the macOS binary and
+Ubuntu 24.04 for the Linux one, and the Linux binary also runs smoke checks in
+a stock Ubuntu 22.04 (glibc 2.35).
 
 ### Build from source
 
-Building needs a C toolchain (`clang`), which Blood uses to link.
+To build Bloodpipe yourself, you need a C toolchain (`clang`), which Blood
+uses to link.
 
 To install the pinned Blood toolchain, run:
 
@@ -140,24 +89,154 @@ blood build
 The result is one binary, `bloodpipe`, linked only against the system C
 library. Copy it anywhere on your `PATH`; to uninstall, delete it. Blood is
 pre-alpha, so use the exact version in [`BLOOD_VERSION`](BLOOD_VERSION): other
-versions are not tested.
+versions are not tested. On Linux, a default build needs glibc 2.36 wherever it
+runs; release binaries are linked to need only 2.34
+([ADR 0001](docs/decisions/0001-toolchain.md)).
+
+## Commands
+
+Release 0.1.1 has these commands:
+
+| Command | What it does |
+| --- | --- |
+| `analyse` | Reports where one run spent its time: wall time split into stage-covered, busy, idle and outside-stage time, job and task outcomes, resource totals, the longest stage attempts, and findings with the counters behind them. |
+| `diff` | Compares two runs: directional deltas with both values, and the reasons the runs might not be comparable. Stage IDs are never matched across runs. |
+| `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same bytes as the pinned Spark History Server 4.1.4, with no server and no Java. |
+| `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. It listens on `127.0.0.1` and `::1` only and refuses any other address. |
+
+`check` (a CI verdict against limits you set) and `tui` (a read-only terminal
+browser) are planned, and exit 2 with `'NAME' is not available in this build.`
+
+Usage looks like this:
+
+```sh
+bloodpipe analyse ./run                       # text report
+bloodpipe analyse ./run --summary --json      # about 1 KB, for agents
+bloodpipe diff ./before ./after --json
+bloodpipe api ./run /applications             # History Server JSON, no server
+bloodpipe serve ./before ./after              # http://127.0.0.1:18080/api/v1
+```
+
+Every command takes each PATH as one of these:
+
+* **A single event file**, plain or compressed with Zstandard, gzip, LZ4,
+  Snappy or LZF. Bloodpipe recognises the codec from the file's content, so a
+  renamed file still reads, and refuses a file whose name and content name
+  different codecs. LZ4, Snappy and LZF ship because each passed a gate
+  against Spark's own reader ([decision 0010](docs/decisions/0010-codecs.md)).
+* **A Spark rolling directory** (`eventlog_v2_<app>/`, with
+  `spark.eventLog.rolling.enabled=true`), read in index order, including one
+  that the History Server has compacted.
+* **A Databricks classic rollover directory**, read in the order its metadata
+  records number the parts, never by name or time.
+* **A ZIP holding one of these**, at its root or in one top-level folder, such
+  as a History Server `/logs` download.
+
+Give the log of one application attempt. A report is marked partial, not
+refused, when segments are missing from a rolling or rollover set, when it
+starts from a compacted file (whose finished jobs Spark has already dropped),
+when the input is one segment of a set, or when a compressed stream ends early
+or is damaged after usable events.
+
+`api` and `serve` answer as the History Server answers the same files, so
+they refuse what it cannot load, such as gzip content and Databricks rollover
+parts, with `HISTORY_SERVER_CANNOT_LOAD` and the cause. `analyse` and `diff`
+read those inputs.
+
+The exact contracts (flags, JSON, exit codes) are in brief sections 5 to 7,
+and the API endpoint list and every documented difference from the History
+Server are in [`docs/shs-compatibility.md`](docs/shs-compatibility.md).
+
+## What has been checked
+
+These results do not depend on the machine or its load:
+
+- **The same answers as the History Server.** `api` is compared byte for byte
+  with answers the pinned Spark History Server 4.1.4 recorded for the same
+  logs. Over every Spark capture and rolling-set case, 56,327 responses:
+  56,018 identical and 309 equal after a documented normalisation, such as a
+  timestamp taken from the file's modification time; 0 differ. The same holds
+  when each input is wrapped in a ZIP, stored or deflated
+  ([slice 002's parity record](eval/results/002-parity.md)). Over the
+  committed slice 001 goldens, 9,196 responses: 8,937 identical, 0 differ
+  ([slice 001b's parity record](eval/results/001b-parity.md)).
+- **Expected outputs never come from Bloodpipe.** `analyse` and `diff` are
+  checked against hand-written vectors and a reference reducer written in
+  Python ([`oracle/`](oracle/)).
+- **Refusals.** An input Bloodpipe cannot read is refused, never answered in
+  part, with a fixed code, a fixed message that names no path or input value,
+  and a documented exit status: 3 for an unreadable or unsupported input. A
+  report with a detected defect is marked partial (exit 4), and `--strict`
+  refuses it instead.
+- **Ceilings.** Every structure has a ceiling, checked before it grows:
+  16 MiB per line, a 64 MiB codec window, 10,000 segments, 100,000 jobs and
+  100,000 stage attempts, 10 million task attempts, and 4 GiB of scratch per
+  process, among others ([brief](docs/brief.md) section 13,
+  [ADR 0009](docs/decisions/0009-api-ceilings.md)). Reaching one ends the run
+  with `RESOURCE_LIMIT`, exit 6, with no partial output and no scratch left.
+- **Memory budgets.** `api` and `serve` are held to a peak footprint of at
+  most 1.5 GiB on the macOS reference host at any one ceiling at its real
+  value; a ceiling that breaks the budget is fixed or lowered, never the
+  budget raised ([brief](docs/brief.md), accepted
+  changes of 31 December 2026 and 1 January 2027).
+- **Deterministic output.** The same input and flags give byte-identical
+  output, whatever the locale, time zone or terminal width.
 
 ## Performance
 
-Bloodpipe's own speed and memory have not been measured yet; they will be
-measured under brief section 14's protocol once `api` is merged, and published
-here with the method and raw data. The target, set before any measurement, is
-against the pinned Spark History Server 4.1.4 on the same logs
-([baseline](bench/results/shs-baseline.md)):
+This release publishes no general performance figures. They follow from the
+idle-machine measurement session under brief section 14's protocol, in the
+next release, with the method and raw data.
 
-| Log | History Server, first answer | History Server, peak memory | Bloodpipe target |
-| --- | --- | --- | --- |
-| 100,000 tasks | 6.94 s | 672 MiB | At most 0.69 s and 168 MiB. |
-| 1 million tasks | 45.1 s | 1,527 MiB | At most 4.51 s and 382 MiB. |
-| 5 million tasks | Out of heap on a 2 GiB heap | Not applicable | Completes, or a documented limit. |
+### Preliminary comparison (preliminary, measured on a busy machine)
 
-How Bloodpipe got here, including the earlier design that failed its utility
-test, is in [`docs/history.md`](docs/history.md).
+> **DRAFT SLOT, NOT FOR RELEASE: awaiting slice 004's numbers.** This section
+> states, for one early comparison on the macOS reference host on 1 January
+> 2027: the load recorded for each repetition, the build and its commit, the
+> cases, the number of repetitions and the host. It is phrased "on this
+> machine, the History Server took X and Bloodpipe took Y", with no general
+> speed claim and no gate verdict. The idle-session figures in the next
+> release replace it ([brief](docs/brief.md), accepted change of 1 January
+> 2027 on early figures).
+
+## Known limitations
+
+This release has these known limitations:
+
+- **`api`'s first answer on large logs.** On large logs, `api`'s first answer
+  currently takes longer than the History Server's start from cold. The
+  multi-threaded replay in the next release addresses it
+  ([brief](docs/brief.md), accepted change of 1 January 2027 on the first
+  release).
+- **Memory for high-window Zstandard.** A log whose Zstandard frames declare a
+  window above 8 MiB, as Zstandard levels 20 and 21 write, needs extra memory
+  for the decoder: up to twice the window plus 128 KiB, at most 128.1 MiB at
+  the 64 MiB window ceiling. The memory budgets allow exactly that, read from
+  the frame header before allocation. Such logs are still read, not refused; a
+  window above 64 MiB, such as level 22's, is refused with `RESOURCE_LIMIT`
+  ([ADR 0003](docs/decisions/0003-zstandard.md)).
+- **`serve` loads at most 1,000,000 files.** Across all its PATHs, `serve`
+  loads at most 1,000,000 files; beyond that, loading ends with
+  `RESOURCE_LIMIT`, exit 6. It also takes at most 10,000 PATHs
+  ([ADR 0009](docs/decisions/0009-api-ceilings.md)).
+- **Directory entries.** A rolling or rollover directory may hold at most
+  32,768 entries, a provisional value
+  ([ADR 0011](docs/decisions/0011-directory-entries.md)).
+- **No tailing.** Bloodpipe reads the bytes present when it starts. It never
+  follows a growing log, and never orders parts by modification time. An
+  in-progress log is reported partial.
+- **Tested versions.** Spark 3.5.10 and 4.1.4 are tested. Other versions are
+  read, and `analyse` adds the `UNTESTED_VERSION` warning. Databricks runtimes
+  and EMR releases other than the tested samples, Photon-specific behaviour,
+  and the Fabric and Synapse diagnostic-emitter envelope are outside the
+  tested scope.
+- **Not read.** Archives other than ZIP (tar, tgz, 7z, rar), a whole
+  `spark.eventLog.dir` of several applications, Zstandard frames that need a
+  dictionary, and Databricks serverless and SQL warehouse query profiles.
+- **Host names and job groups.** `analyse` and `diff` leave out host names,
+  user names, application names, paths and SQL text, so they cannot answer
+  questions that need them; `api` and `serve` return those fields as the
+  History Server does.
 
 ## Where event logs come from
 

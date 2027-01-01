@@ -131,9 +131,13 @@ jobs:
           PUBLISH: ${{ steps.plan.outputs.publish }}
         run: |
           fail() { echo "::error::$*"; exit 1; }
+          dated="^## \[$(printf '%s' "$VERSION" | sed 's/\./\\./g')\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$"
           if [ "$PUBLISH" = true ]; then
-            grep -qE "^## \[$(printf '%s' "$VERSION" | sed 's/\./\\./g')\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md \
-              || fail "CHANGELOG.md has no '## [$VERSION] - YYYY-MM-DD' section"
+            grep -qE "$dated" CHANGELOG.md || fail "CHANGELOG.md has no '## [$VERSION] - YYYY-MM-DD' section"
+            heading="## [$VERSION]"
+          elif grep -qE "$dated" CHANGELOG.md; then
+            # Release preparation has dated this version's section, so a dry
+            # run checks the notes the release will carry.
             heading="## [$VERSION]"
           else
             heading="## [Unreleased]"

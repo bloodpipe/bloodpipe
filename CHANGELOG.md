@@ -7,10 +7,13 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
-The first release is 0.1.1. Version 0.1.0 is skipped and never released:
-test runs of the release workflow left permanent public build attestations on
-files named `bloodpipe-0.1.0-<target>.tar.gz`, so no released file may share
-that name. The release workflow refuses a `v0.1.0` tag.
+<!-- Release preparation renames this section to "## [0.1.1] - YYYY-MM-DD" on
+the release day and opens a new, empty [Unreleased] section above it. -->
+
+The first release. Version 0.1.0 is skipped and never released: test runs of
+the release workflow left permanent public build attestations on files named
+`bloodpipe-0.1.0-<target>.tar.gz`, so no released file may share that name.
+The release workflow refuses a `v0.1.0` tag.
 
 ### Added
 
@@ -23,17 +26,35 @@ that name. The release workflow refuses a `v0.1.0` tag.
   with both values, and the reasons the runs might not be comparable, such as
   `VERSION_CHANGED`, `SETTINGS_CHANGED` or `PARTIAL_INPUT`. Stage IDs are
   never matched across runs.
-- ZIP input: `analyse` and `diff` read a plain Spark listener event log, or a
-  ZIP archive holding one, such as a History Server `/logs` download.
-- JSON output (`--json`) under report schema 1.1, published in `schema/`, with
+- `bloodpipe api PATH ENDPOINT` prints the Spark History Server's `/api/v1`
+  answer for one endpoint, byte for byte as the pinned History Server 4.1.4
+  answers the same log, with no server and no Java.
+- `bloodpipe serve PATH...` answers the same endpoints over HTTP in the
+  foreground, on loopback addresses only, so existing History Server clients
+  work unchanged.
+- Rolling and compressed inputs: a single event file plain or compressed with
+  Zstandard, gzip, LZ4, Snappy or LZF, recognised from its content; a Spark
+  rolling directory, including a compacted one; a Databricks classic rollover
+  directory, ordered by its metadata records; and a ZIP holding any of these,
+  such as a History Server `/logs` download.
+- JSON output (`--json`) under report schema 1.2, published in `schema/`, with
   a short summary view (`--summary`) for agents and `--fields` to select
   top-level result keys.
-- Damaged and in-progress logs are reported as partial (exit 4) with the
-  first occurrence of each defect; `--strict` refuses them instead (exit 3).
+- Damaged, incomplete and in-progress inputs are reported as partial (exit 4)
+  with the first occurrence of each defect; `--strict` refuses them instead
+  (exit 3).
 - Distinct exit codes from brief section 5, fixed resource ceilings (exit 6),
   and byte-identical output whatever the locale, time zone or terminal width.
-- Release channels, available from the first release: GitHub Releases with
-  SHA-256 checksums and build provenance attestations, `install.sh`, and the
+- Release channels: GitHub Releases with SHA-256 checksums and build
+  provenance attestations bound to the release tag, `install.sh`, and the
   Homebrew tap `haemodynamics/tap`.
+
+### Known limitations
+
+- On large logs, `api`'s first answer currently takes longer than the History
+  Server's start from cold.
+- A log whose Zstandard frames declare a window above 8 MiB needs up to
+  128.1 MiB more memory for its decoder; such logs are still read.
+- `serve` loads at most 1,000,000 files across its PATHs.
 
 [Unreleased]: https://github.com/haemodynamics/bloodpipe/commits/main

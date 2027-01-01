@@ -68,28 +68,29 @@ priv fn sr_load_error(e: LoadError) -> u8 needs { std.sys.Stdio } {
     sr_err(e.code)
 }
 
-priv fn sr_watcher() -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
-    let opened = try std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])
-    match move opened {
-        .Ok(x) => .Some(x),
-        .Err(_) => .None,
-    }
-}
-
 /// Runs `serve` with the arguments after `serve`; writes its own stdout and
-/// stderr and answers the exit status.
-pub fn serve_main(args: [str], limits: ShsLimits, ceilings: Ceilings, faults: Faults) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.sys.Net, std.sys.Poll, std.sys.Clock } {
-    let a = match parse_serve_args(args) {
-        .Help => return write_outcome(Outcome { code: 0, out: serve_help(), err: "" }),
-        .Usage => {
-            sr_line("bloodpipe: ${Code.Usage.name()}: ${usage_message("serve")}\n")
-            return 2
-        },
-        .NonLoopback => return sr_err(.NonLoopbackBind),
-        .Run(x) => x,
+/// stderr and answers the exit status. Takes and closes the two watchers
+/// `main` opened first: `serve_w` for serving, `load_w` for the engine's load.
+pub fn serve_main_watched(args: [str], limits: ShsLimits, ceilings: Ceilings, faults: Faults, move serve_w: Option<std.sys.SignalWatcher>, move load_w: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let parsed = parse_serve_args(args)
+    let .Run(a) = parsed else {
+        close_watcher(move serve_w)
+        close_watcher(move load_w)
+        return match parsed {
+            .Help => write_outcome(Outcome { code: 0, out: serve_help(), err: "" }),
+            .Usage => {
+                sr_line("bloodpipe: ${Code.Usage.name()}: ${usage_message("serve")}\n")
+                2
+            },
+            .NonLoopback => sr_err(.NonLoopbackBind),
+            .Run(_) => sr_err(.InternalError),
+        }
     }
-    let .Some(w) = sr_watcher() else { return sr_err(.InternalError) }
-    let loaded = try shs_load(a.paths.view_of(), LoadOptions { limits, watcher: sr_watcher() })
+    let .Some(w) = serve_w else {
+        close_watcher(move load_w)
+        return sr_err(.InternalError)
+    }
+    let loaded = try shs_load(a.paths.view_of(), LoadOptions { limits, watcher: load_w })
     let res = match move loaded {
         .Ok(r) => r,
         .Err(e) => {

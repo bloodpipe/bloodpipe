@@ -118,18 +118,23 @@ priv fn th_fuzz() -> u8 needs { std.sys.Stdio } {
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         provide { bloodpipe.InboundOnly, bloodpipe.NoSpawn } {
+            // As in bloodpipe's main: the watchers before anything else.
+            let serve_w = bloodpipe.open_signals()
+            let load_w = bloodpipe.open_signals()
             let h = th_parse(std.os.args())
-            if h.fuzz { return th_fuzz() }
-            if h.bad {
+            if h.fuzz || h.bad {
+                bloodpipe.close_watcher(move serve_w)
+                bloodpipe.close_watcher(move load_w)
+                if h.fuzz { return th_fuzz() }
                 std.sys.Stdio.eprintln("bloodpipe-hooks: usage: bloodpipe-hooks [HOOK...] serve ARGS...")
                 return 2
             }
             if h.no_ipv6 {
                 provide { NoIpv6Loopback } {
-                    bloodpipe.serve_main(h.rest.view_of(), h.limits, h.ceilings, h.faults)
+                    bloodpipe.serve_main_watched(h.rest.view_of(), h.limits, h.ceilings, h.faults, serve_w, load_w)
                 }
             } else {
-                bloodpipe.serve_main(h.rest.view_of(), h.limits, h.ceilings, h.faults)
+                bloodpipe.serve_main_watched(h.rest.view_of(), h.limits, h.ceilings, h.faults, serve_w, load_w)
             }
         }
     }

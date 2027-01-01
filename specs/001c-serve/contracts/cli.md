@@ -43,6 +43,8 @@ Without `--bind`, `serve` listens on `127.0.0.1` and `::1` (IPv6 only) at the po
 | An answer failure on one connection (`INPUT_CHANGED`, `INPUT_UNREADABLE`, `INTERNAL_ERROR` from a producer). | Nothing; the client's stream is cut and `serve` keeps running. | None. |
 | An unexpected internal failure (for example the readiness queue cannot be created). | `bloodpipe: INTERNAL_ERROR: An unexpected internal error occurred.` | 1 |
 
+"During startup" begins when `main` opens `serve`'s two signal watchers, its first act; a signal before that, while the process is still being started, ends it by the signal itself (the known limit in the [registry](../../001-analyse-plain-log/contracts/registry.md), measured at under 5.5 ms on macOS and under 0.5 ms on Linux, plus 70 to 80 ms on a binary's first macOS launch).
+
 If every PATH is unlisted, `serve` still listens and `/applications` answers the engine's empty listing, as the History Server does with an empty log directory.
 
 ## Help

@@ -25,6 +25,10 @@ provides around every command. This check keeps them the only way in:
    guards.
 6. `Faults` is constructed only by `Faults.none()` and under testhooks/, and
    no module outside testhooks/ names it.
+7. Inside the guards, both mains begin by opening two signal watchers
+   (`open_signals()`), before the arguments are read or anything else runs,
+   so a signal meets the default action only while the process is still
+   being started (registry.md's known limit; PR #4's second run).
 
 Planted violations are checked in memory against the same functions.
 
@@ -192,13 +196,14 @@ def check_main(text):
     if inner[ge + 1:].strip():
         problems.append("main.blood: code after the guard provide, outside the guards")
     guarded = inner[gs + 1:ge]
-    if "serve_main(" not in guarded:
+    problems += signals_first("main.blood", guarded, "")
+    if not re.search(r"serve_main(_watched)?\(", guarded):
         problems.append("main.blood: serve is not dispatched inside the guards")
-    for m in re.finditer(r"serve_main\(([^\n]*)\)", stripped):
+    for m in re.finditer(r"serve_main(?:_watched)?\(([^\n]*)\)", stripped):
         if "Faults.none()" not in m.group(1):
             problems.append("main.blood: serve_main is called without Faults.none(): %s" % m.group(0))
     outside = stripped.replace(guarded, "")
-    for call in ("run(", "api_main(", "serve_main(", "write_outcome("):
+    for call in ("run(", "api_main(", "serve_main(", "run_watched(", "api_main_watched(", "serve_main_watched(", "write_outcome("):
         if re.search(r"(?<![\w.])%s" % re.escape(call), outside.split("pub fn main()", 1)[1].split("\npub fn", 1)[0]):
             problems.append("main.blood: %s is reachable outside the guards" % call)
     return problems
@@ -221,6 +226,15 @@ def check_hooks(text):
     gs, ge = block_at(inner, inner.index("{", len("provide { bloodpipe.InboundOnly, bloodpipe.NoSpawn }")))
     if inner[ge + 1:].strip() or body[he + 1:].strip():
         return ["testhooks/main.blood: code outside the guards"]
+    return signals_first("testhooks/main.blood", inner[gs + 1:ge], "bloodpipe.")
+
+
+def signals_first(rel, guarded, prefix):
+    """Rule 7: the first two statements open the signal watchers."""
+    stmts = [l.strip() for l in guarded.strip().split("\n") if l.strip()]
+    want = re.compile(r"let \w+ = %sopen_signals\(\)$" % re.escape(prefix))
+    if len(stmts) < 2 or not want.match(stmts[0]) or not want.match(stmts[1]):
+        return ["%s: main does not open its two signal watchers before anything else: %r" % (rel, stmts[:2])]
     return []
 
 
@@ -271,6 +285,15 @@ def main():
     main_src = sources["main.blood"]
     outside = re.sub(r"provide \{ InboundOnly, NoSpawn \} \{", "{", main_src, count=1)
     caught("dispatch outside the guards", planted("main.blood", outside), "InboundOnly, NoSpawn")
+    late = main_src.replace("            let first = open_signals()\n            let second = open_signals()\n            let args = std.os.args()\n",
+                            "            let args = std.os.args()\n            let first = open_signals()\n            let second = open_signals()\n")
+    suite.check("the planted late watchers differ from main.blood", late != main_src, "")
+    caught("watchers opened after the arguments", planted("main.blood", late), "before anything else")
+    hooks_src = sources["testhooks/main.blood"]
+    late_hooks = hooks_src.replace("            let load_w = bloodpipe.open_signals()\n", "", 1).replace(
+        "            let h = th_parse(std.os.args())\n", "            let h = th_parse(std.os.args())\n            let load_w = bloodpipe.open_signals()\n", 1)
+    suite.check("the planted late hook watcher differs from testhooks/main.blood", late_hooks != hooks_src, "")
+    caught("a hook watcher opened after the arguments", planted("testhooks/main.blood", late_hooks), "before anything else")
     tail = main_src.replace("Faults.none()", "Faults.hooked()")
     if tail != main_src:
         caught("serve without Faults.none()", planted("main.blood", tail), "without Faults.none()")

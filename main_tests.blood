@@ -4,7 +4,7 @@ namespace bloodpipe
 // CLI-04, CLI-06).
 
 priv fn call(args: Vec<str>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
-    run(args, Limits.brief())
+    run_watched(args, Limits.brief(), open_signals())
 }
 
 test "--version prints the name and version" {

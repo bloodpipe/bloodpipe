@@ -43,6 +43,8 @@ Two outcomes have no stdout document, so they appear only on stderr:
 | `OUTPUT_FAILED` | 1 | Writing to stdout failed, including a broken pipe. | `bloodpipe: OUTPUT_FAILED: The report could not be written.` |
 | `INTERRUPTED` | 130 | SIGINT, or SIGTERM outside `serve` (which exits 143 with `TERMINATED`, slice 001c). | `bloodpipe: INTERRUPTED: Interrupted; no report was written.` |
 
+**Known limit: a signal during process start-up.** Every command opens its signal watchers as the first thing `main` does, before it reads its arguments or touches a file (001c, PR #4), and keeps one open until it exits. A SIGINT or SIGTERM that arrives before then, while the operating system is still starting the process (`exec`, the dynamic loader, and Blood's runtime start-up), meets the signal's default action: the process ends by the signal itself, with no stderr line, no exit status of ours, and nothing written, since no file or scratch directory exists yet. No program code runs in that window, so it cannot be closed from within `bloodpipe`. Measured on 1 January 2027 from the moment `exec` succeeds, 20 to 30 signals at each delay: on macOS 27.2 (Apple silicon, load average 4 to 8), every signal within 1 ms, a few up to 5 ms, and none from 5.5 ms; on Linux (Ubuntu 24.04 in a container on the same host), 3 of 20 at 0.2 ms and none from 0.5 ms. On macOS the first launch of a newly built or newly signed binary adds 70 to 80 ms of signature checking to that window, more on a loaded host.
+
 A command this build lacks (`api` and `serve` until 001b and 001c land, and `diff`, `check`, `tui`) exits 2 with `bloodpipe: 'NAME' is not available in this build.` on stderr and no code (spec CLI-04).
 
 ## Warnings

@@ -7,6 +7,14 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A rolling directory whose segment changed after Bloodpipe listed the
+  directory, but before it checked that segment's codec, was refused with
+  `INPUT_CHANGED` and no report. The changed segment is now skipped, as it is
+  during reading: the segments before it are read, and the report is partial
+  with `INPUT_CHANGED` (exit 4 for `analyse` and `diff`).
+
 ## [0.1.1] - 2027-01-01
 
 The first release. Version 0.1.0 is skipped and never released: test runs of

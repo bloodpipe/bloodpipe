@@ -445,3 +445,56 @@ test "every member of a ZIP set is verified before the first line" {
         if r is .Err(e) { assert e.code == Code.CorruptArchive }
     }
 }
+
+/// A file system that appends a line to segment 2 of rolling-b3 just before
+/// it is opened, once: the change lands after the inventory recorded the
+/// segment and before `select` opens it to choose its codec.
+layer GrowSegmentTwoOnOpenFs: std.sys.Fs needs { std.sys.Fs } {
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        let named = try path.clone().to_str()
+        if named is .Ok(p) && p.ends_with("/events_2_app-synthetic-0001") {
+            let data = std.sys.Fs.read(p)?
+            let n = data.len()
+            let grown = n >= 3 && data.view_of()[n - 3..n] == std.bytes.of_str("{}\n").view_of()
+            if !grown {
+                let more = std.bytes.Bytes.new()
+                more.push_bytes(data.view_of())
+                more.push_str("{}\n")
+                std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move more))?
+            }
+        }
+        std.sys.Fs.open_mode_os(path, how, mode)?
+    }
+    ..
+}
+
+// Found by slice 004's V07 review (task T027, tests/inputs/test_v07_changes.py
+// on a CI runner): a segment that changes between the inventory and
+// `select`'s codec check was refused with INPUT_CHANGED as a fatal error
+// (exit 3, no report), where INV-09 and IN-03 make it a partial report, and
+// the contract's `select` lists no such refusal. As during replay, the
+// changed segment is not read, the segments before it are, and `finish`
+// reports `changed`.
+test "a segment changed between the inventory and select is not read, and select does not refuse" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = std.path.join(t.path(), "set")
+        copy_set("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", d)?
+        let i = reading_open(d, Limits.brief(), .None)?
+        let s = provide { GrowSegmentTwoOnOpenFs } { try i.select() }
+        if s.is_err() {
+            i.close()
+            assert false
+        }
+        let starts: u64 = 0
+        let r = try i.read({ ev, _ =>
+            if ev is .SegmentStart { .. } { starts += 1 }
+            SegmentAnswer.Continue
+        })
+        let end = i.finish()
+        assert r.is_ok()
+        assert starts == 1
+        assert end.changed
+    }
+}

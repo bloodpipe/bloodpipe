@@ -422,7 +422,13 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
                 device: e.device, inode: e.inode, last: k + 1 == n,
             }
             let opened = open_segment(i.path_s, seg, i.limits)?
-            let .Some(f) = opened else { fail OpenError { code: .InputChanged } }
+            // A segment that no longer matches its inventory record is not
+            // read, as during replay (INV-09): the segments before it are,
+            // and `finish` reports the change (IN-03). No refusal.
+            let .Some(f) = opened else {
+                i.moved = true
+                break
+            }
             let chosen = try file_codec(f, seg.name, .Member, k == 0, i.limits)
             f.close()
             seg.codec = chosen?

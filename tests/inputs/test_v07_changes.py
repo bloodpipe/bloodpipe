@@ -17,8 +17,14 @@ Two kinds of change, each made while the run reads the input:
 most once); `api` and `serve` must refuse at load with exit 3 and their
 load-phase INPUT_CHANGED line, answering nothing. No run may leave scratch.
 
-Each case first runs unchanged, to time it; the change is made at 40 per
-cent of that time. A run that finishes before the change fails the test.
+Each case first runs unchanged and must succeed. Then the change is made
+while the run holds the input open (tests/lib/openfiles.py): the process is
+stopped (SIGSTOP) at a moment it has the input, or a file of the set, open,
+changed under, and resumed. A process that is merely alive is not enough:
+it may not have opened its input yet, or may have closed it, and then an
+unreported change is correct. (An earlier version changed the input at 40
+per cent of the unchanged run's time; on a CI runner whose exec was slower,
+the change landed before the open, and the run rightly read the new target.)
 
 Usage:
     python3 -I tests/inputs/test_v07_changes.py
@@ -31,7 +37,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.dirname(HERE)
@@ -40,6 +45,7 @@ sys.path.insert(0, os.path.join(TESTS, "api"))
 import harness  # noqa: E402
 import gen_large  # noqa: E402
 import v07_inputs  # noqa: E402
+import openfiles  # noqa: E402
 
 # api: "bloodpipe: INPUT_CHANGED: ..."; serve names the input by position: "bloodpipe: input 1: INPUT_CHANGED: ...".
 LOAD_CHANGED = b"INPUT_CHANGED: The input changed or disappeared while it was being read; no answer was given.\n"
@@ -95,25 +101,27 @@ def finish(p, serve):
     return out, err, p.returncode
 
 
-def case(label, argv, prepare, change, tmp, fails):
+def case(label, argv, prepare, change, target, tmp, fails):
+    """`target()` answers the path the run must be holding open when `change()` is made."""
     serve = argv[0] == "serve"
     prepare()
-    t0 = time.monotonic()
     p = start(argv, tmp)
     out, err, code = finish(p, serve)
-    d = time.monotonic() - t0
-    if code not in (0, "listened") or d < 0.1 or b"note:" in err:
-        fails.append("%s: the unchanged run exits %s in %.2f s; it must succeed and take at least 0.1 s: %r"
-                     % (label, code, d, err[-200:]))
+    if code not in (0, "listened") or b"note:" in err:
+        fails.append("%s: the unchanged run exits %s: %r" % (label, code, err[-200:]))
         return
     prepare()
+    held = target()
     p = start(argv, tmp)
-    time.sleep(d * 0.4)
-    if p.poll() is not None:
+    # The change is made while the run holds the input open: the process is stopped at such a moment,
+    # changed under, and resumed. A process that is merely alive may not have opened its input yet, or
+    # may have closed it already, and then an unreported change is correct, not a missed one.
+    if not openfiles.stop_while_reading(p, held):
         p.communicate()
-        fails.append("%s: finished (exit %s) before the change" % (label, p.returncode))
+        fails.append("%s: never caught holding %s open (exit %s)" % (label, os.path.basename(held), p.returncode))
         return
     change()
+    p.send_signal(signal.SIGCONT)
     out, err, code = finish(p, serve)
     if argv[0] in ("analyse", "diff"):
         doc = None
@@ -131,7 +139,7 @@ def case(label, argv, prepare, change, tmp, fails):
     left = os.listdir(tmp)
     if left:
         fails.append("%s: scratch left: %r" % (label, left))
-    print("%s: unchanged %.2f s; changed at %.2f s: exit %s" % (label, d, d * 0.4, code))
+    print("%s: changed while held open: exit %s" % (label, code))
 
 
 def main():
@@ -162,7 +170,7 @@ def main():
         os.makedirs(os.path.dirname(link))
         for cmd in ("analyse", "diff") if form in v07_inputs.NOT_READ_BY_SHS else ("analyse", "diff", "api", "serve"):
             case("%s, %s, symlink retargeted" % (cmd, form), command(cmd, link),
-                 lambda: link_to(link, a), lambda: link_to(link, b), tmp, fails)
+                 lambda: link_to(link, a), lambda: link_to(link, b), lambda: a, tmp, fails)
 
     def appender(path):
         def go():
@@ -175,12 +183,16 @@ def main():
     shutil.copy(plain_a, original)
     seg = os.path.join(forms["rolling"][0], "events_2_" + app)
     seg_original = os.path.join(out, "segment-original")
+    # Held open means a segment file: the set's directory is open during its inventory too, before the
+    # listing a later change is checked against, and a change made then is read, not missed.
+    segments = [os.path.join(forms["rolling"][0], n) for n in sorted(os.listdir(forms["rolling"][0]))
+                if n.startswith("events_")]
     shutil.copy(seg, seg_original)
     for cmd in ("analyse", "diff"):
         case("%s, plain, appended" % cmd, command(cmd, plain_a), lambda: shutil.copy(original, plain_a),
-             appender(plain_a), tmp, fails)
+             appender(plain_a), lambda: plain_a, tmp, fails)
         case("%s, rolling, last segment appended" % cmd, command(cmd, forms["rolling"][0]),
-             lambda: shutil.copy(seg_original, seg), appender(seg), tmp, fails)
+             lambda: shutil.copy(seg_original, seg), appender(seg), lambda: segments, tmp, fails)
 
     for f in fails:
         print("FAIL " + f)

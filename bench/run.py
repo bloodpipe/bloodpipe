@@ -39,6 +39,7 @@ import host as hostrec  # noqa: E402
 import idle  # noqa: E402
 import native  # noqa: E402
 import stopping  # noqa: E402
+import zstd_window  # noqa: E402
 OUT = os.environ.get("BLOODPIPE_BENCH_OUT") or os.path.join(HERE, ".out")
 GEN = os.path.join(OUT, "gen")
 LOCK = os.path.join(HERE, "shs-native", "lock.json")
@@ -764,6 +765,7 @@ def cell_specs(results):
                      "threshold": 500}] if dec is not None and dec < 5 * MIB_ else []
         if case in TIMED_BUDGETS:
             t, m = TIMED_BUDGETS[case]
+            m += zstd_window.allowance((results.get("log") or {}).get("zstd_max_window_bytes"))
             return [{"name": "budget_time", "kind": "median_le", "sample": [r["wall_ms"] for r in warm], "threshold": t},
                     {"name": "budget_rss", "kind": "max_le", "threshold": m,
                      # bench/report.py judges the peak budget on the largest peak of every summarised run.
@@ -1799,6 +1801,7 @@ def run_capture(a):
         results = {"format": 2, "started_utc": started_utc(), "arm": arm, "mode": a.mode, "case": a.name, "variant": "capture", "capture": True,
                    "session": session_name(a), "host": hrec, "host_record": name, "host_match": ok, "binary": prov,
                    "nice": a.nice, "log": {"case": a.name, "decoded_bytes": capture_decoded(a.path),
+                                           "zstd_max_window_bytes": zstd_window.max_window(log),
                                            "path": os.path.relpath(log, REPO)}, "repetitions": []}
         run_dir = make_run_dir(arm, a.name, "capture")
         done = set()
@@ -1965,6 +1968,8 @@ def mib(b):
 def log_summary(man, variant):
     o = variant_entry(man, variant)
     return {"case": man["case"], "variant": variant, "app_id": man["app_id"],
+            # The largest window the frame headers declare (T038; the brief's high-window allowance).
+            "zstd_max_window_bytes": zstd_window.max_window(log_path(man, variant)),
             "terminal_attempts": man["counts"]["terminal_attempts"], "stage_attempts": man["counts"]["stage_attempts"],
             "decoded_bytes": man["counts"]["decoded_bytes"], "decoded_sha256": man["counts"]["decoded_sha256"],
             "encoded_bytes": sum(f["bytes"] for f in o["files"]), "files": len(o["files"]),

@@ -226,6 +226,23 @@ def unit_checks():
           "a capture under 5 MiB: 500 ms passes, memory is not budgeted")
     check(budget(analyse("fx1-4.1.4-plain", "plain", 100.0, [501.0] * 10, 50 * MIB, decoded=4 * MIB)) == "miss",
           "a capture under 5 MiB: 501 ms misses")
+    # The high-window Zstandard allowance (brief, accepted changes of 1 January 2027): derived from the window the
+    # frame headers declared, recorded in log.zstd_max_window_bytes, never from the case or variant name.
+    def windowed(peak, window, variant="zstd21"):
+        r = analyse("n100k", variant, 1000.0, [1000.0] * 10, peak)
+        r["log"]["zstd_max_window_bytes"] = window
+        return budget(r)
+    check(windowed(int(225.8 * MIB), 64 * MIB) == "pass", "a 64 MiB window: 225.8 MiB is within 192 MiB + 128.1 MiB")
+    check(windowed(192 * MIB + 128 * MIB + 128 * 1024, 64 * MIB) == "pass", "exactly the budget plus the allowance passes")
+    check(windowed(192 * MIB + 128 * MIB + 128 * 1024 + 1, 64 * MIB) == "miss", "one byte over the allowance misses")
+    check(windowed(int(225.8 * MIB), 512 * 1024) == "miss", "a 512 KiB window gets no allowance, whatever the name")
+    check(windowed(193 * MIB, 8 * MIB) == "miss", "exactly 8 MiB gets no allowance")
+    check(windowed(int(225.8 * MIB), 64 * MIB, variant="plain") == "pass", "the allowance follows the header, not the variant")
+    check(windowed(int(225.8 * MIB), None) == "miss", "a plain log (no window) gets no allowance")
+    r = analyse("n100k", "zstd21", 1000.0, [1000.0] * 10, 100 * MIB)
+    r["log"]["zstd_max_window_bytes"] = 64 * MIB
+    check("allowance" in report.cell_summary(r)["budget_rule"]["text"], "the budget text states the allowance")
+
     # Full protocol under the stopping rule: 5 to 10 warm repetitions, fewer than 10 only when decided.
     c = report.cell_summary(analyse("n100k", "plain", 1000.0, [1000.0] * 5, 100 * MIB))
     check(c["full_protocol"] is True and c["budget"] == "pass", "5 warm repetitions with every verdict decided: %r" % c)
@@ -334,6 +351,8 @@ def e2e_checks(tmp):
                     check("](bench/results/raw/" in cell, "figure without a raw link: %r in %r" % (cell, line))
     nat = read(native)
     check("disk" in nat and "88.0 s" in nat, "native.md prints the disk-store cell's figures")
+    check("declare a window above 8 MiB" in b and "2 x window + 128 KiB" in b,
+          "the README block states the high-window Zstandard allowance")
     check("ten warm" not in nat and "ten warm" not in b, "no generated text claims ten warm repetitions for every cell")
     check("Why it stopped" in nat and "maximum of 10 warm repetitions reached" in nat,
           "native.md reports each cell's warm repetitions and why it stopped")

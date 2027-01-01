@@ -75,6 +75,10 @@ MIN_WARM = 5       # the fewest; between them, the stopping rule decides (bench/
 # Brief, accepted changes of 31 December 2026 on the scope of the published comparison: these cases are
 # tested for their ceilings but never timed or published, for either tool.
 UNTIMED = ("n5m", "n10m", "hot10m", "hot10m-over")
+ZSTD_ALLOWANCE_SENTENCE = ("A log whose Zstandard frames declare a window above 8 MiB (Spark's levels 20 and 21) has "
+                           "its memory budget raised by the decoder's bound for that window, 2 x window + 128 KiB "
+                           "(at most 128.1 MiB at the 64 MiB ceiling), read from the frame headers; such logs are read, "
+                           "not refused.")
 CEILINGS_SENTENCE = ("The 10-million-task ceiling and the 4 GiB scratch limit are tested, not timed: `hot10m-over` "
                      "must end with `RESOURCE_LIMIT`, and no figure from the 5M or 10M logs is a performance figure; "
                      "see %s.")
@@ -246,8 +250,28 @@ ARM_WORDS = {"shs-native": "History Server", "bloodpipe-api": "Bloodpipe `api`",
              "ref-parser": "Lightweight parser (non-claim reference)"}
 
 
-def budget_rule(arm, case, decoded):
-    """Section 14's row for this cell (contracts/bench-results.md), or None."""
+def zstd_allowance(window):
+    """The brief's high-window Zstandard allowance (accepted changes of 1 January 2027, owner decisions on
+    memory): 2 x window + 128 KiB for a log whose frames declare a window above 8 MiB, read from the frame
+    headers when the run was recorded (log.zstd_max_window_bytes), never inferred from the case name."""
+    if not window or window <= 8 * MIB:
+        return 0
+    return 2 * window + 128 * 1024
+
+
+def budget_rule(arm, case, decoded, window=None):
+    """Section 14's row for this cell (contracts/bench-results.md), or None; a peak budget carries the
+    high-window Zstandard allowance of the log's declared window."""
+    rule = _budget_rule(arm, case, decoded)
+    extra = zstd_allowance(window)
+    if rule and rule.get("peak_bytes") is not None and extra:
+        rule = dict(rule, peak_bytes=rule["peak_bytes"] + extra, allowance_bytes=extra,
+                    text=rule["text"] + " + %s allowance for a %s Zstandard window" % (
+                        fmib(extra), fmib(window)))
+    return rule
+
+
+def _budget_rule(arm, case, decoded):
     if case == "hot10m-over":
         return {"kind": "over", "text": "Exit 6, `RESOURCE_LIMIT`, no scratch left"} if arm == "bloodpipe-analyse" else None
     if case in LARGE:
@@ -330,7 +354,8 @@ def cell_summary(r, linux=False):
          "largest": {m: stats([g(x) for x in ok]) for m, g, _, _ in metrics}}
     c["stopping"] = r.get("stopping") or {}
     c["full_protocol"] = full_protocol(r, reps, okreps, first, warm)
-    rule = budget_rule(arm, r.get("case"), (r.get("log") or {}).get("decoded_bytes"))
+    rule = budget_rule(arm, r.get("case"), (r.get("log") or {}).get("decoded_bytes"),
+                       (r.get("log") or {}).get("zstd_max_window_bytes"))
     c["budget_rule"] = rule
     c["budget"], c["outcome"] = None, None
     if rule is None:
@@ -627,7 +652,7 @@ def budgets(cells, ctx):
                      link(counts_text(c), ctx.raw(c)), verdict_text(c)])
     return ["The table below judges every `analyse` cell against brief section 14's budgets, from the median of its 5 to "
             "10 warm repetitions and the largest peak RSS of all its summarised runs:", ""] + table(
-        ["Log", "Budget", "Median time", "Largest peak RSS", "Runs", "Verdict"], rows)
+        ["Log", "Budget", "Median time", "Largest peak RSS", "Runs", "Verdict"], rows) + ["", ZSTD_ALLOWANCE_SENTENCE]
 
 
 OUTCOME_WORDS = {"completed": "Completed", "limit": "Ended with `RESOURCE_LIMIT` (exit 6), a documented limit",

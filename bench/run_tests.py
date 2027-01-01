@@ -411,7 +411,9 @@ def main():
 
         # ---- a good rehearsal: two repetitions, format 2.
         p = e.run("--reps", "1")
-        check(p.returncode == 0, "good run exits %d: %s %s" % (p.returncode, p.stdout[-800:], p.stderr[-800:]))
+        tails = [x.get("log_tail") for _, r_ in e.results() for x in r_.get("repetitions") or [] if x.get("log_tail")]
+        check(p.returncode == 0, "good run exits %d: %s %s; server log: %s" % (p.returncode, p.stdout[-800:],
+                                                                             p.stderr[-800:], (tails or [""])[0][-1500:]))
         res = e.results()
         check(len(res) == 1, "one results.json per cell: %d" % len(res))
         if res:

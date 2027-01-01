@@ -170,15 +170,17 @@ The 10-million-task ceiling and the 4 GiB scratch limit are tested, not timed. S
 
 ### Ceiling checks (task T037)
 
-> **Placeholder.** Task T037 records here, as test results, the outcomes of the untimed ceiling checks: `n10m` and `hot10m` (Zstandard) through `analyse` and `api`, each completing or ending with a documented `RESOURCE_LIMIT` with scratch under 4 GiB, and `hot10m-over` (plain) ending with exit 6, `RESOURCE_LIMIT` and no scratch left, each with its scratch high-water mark. They are never performance figures ([004 spec](../specs/004-captures-scale-evaluation/spec.md) SCL-08; [tasks](../specs/004-captures-scale-evaluation/tasks.md) T037 and T038).
+These are test results, not performance figures ([ADR 0013](decisions/0013-high-window-zstandard-allowance.md)). `analyse` ran on each generated 10 million shape, with one first run and two warm repetitions:
 
-## Budget misses and limits seen in the rehearsal (unpublished; replaced by the final session's results)
+| Case | Outcome | Peak scratch |
+| --- | --- | --- |
+| 10,000,000 task attempts over 1,000 stages, Zstandard | Completes. | 3,435 MiB, under the 4 GiB budget. |
+| 10,000,000 task attempts in one stage, Zstandard | Completes. | 3,382 MiB. |
+| One task attempt over the ceiling, plain | `RESOURCE_LIMIT`, exit 6, no scratch left. | 2,416 MiB. |
 
-These observations come from the rehearsal on a loaded machine. They are not published performance and are replaced by the final session's results (task T061):
+## High-window Zstandard
 
-- On the 100,000-task `zstd21` variant (Zstandard level 21), `analyse` peaked at 225.8 MiB and `api` at 189.0 MiB, against section 14's peak-memory budget of 192 MiB for 100,000 attempts ([brief](brief.md) section 14). `analyse` misses the budget. Peak memory does not depend on machine load.
-- ADR 0003 predicted this cost: at the 64 MiB window ceiling the decoder alone can hold about 152 MiB, which matters only for logs written at Zstandard levels 20 and 21 ([ADR 0003](decisions/0003-zstandard.md), consequences).
-- The owner decides how level-21 Zstandard logs are treated (a window limit with a named refusal, a cap on decoder memory, or a budget exception), and the decision is recorded under `docs/decisions/` before release ([tasks](../specs/004-captures-scale-evaluation/tasks.md) T038; [004 spec](../specs/004-captures-scale-evaluation/spec.md) REF-05).
+A log whose Zstandard frames declare a window above 8 MiB (Spark's levels 20 and 21) needs more memory, because the decoder holds up to 2 × window + 128 KiB. That is at most 128.1 MiB at the 64 MiB ceiling. Section 14's memory budgets carry an allowance of exactly that amount for such logs. The allowance is read from the frame headers, and such logs are read, not refused ([brief](brief.md), accepted changes of 1 January 2027; [ADR 0013](decisions/0013-high-window-zstandard-allowance.md)). On the 100,000-task generated log, level 21 raised `analyse`'s peak from about 80 MiB to 225.8 MiB, and `api`'s from about 52 MiB to 189 to 191 MiB. Windows above 64 MiB (level 22) are refused with `WindowTooLarge` ([ADR 0003](decisions/0003-zstandard.md)).
 
 ## Utility evaluation losses
 

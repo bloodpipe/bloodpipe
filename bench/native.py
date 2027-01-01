@@ -307,7 +307,9 @@ def json_get(url, timeout=7200):
     except urllib.error.HTTPError as e:
         status, body = e.code, e.read()
     except Exception as e:  # recorded, never hidden
-        return {"status": None, "error": type(e).__name__, "ms": (time.monotonic() - t) * 1000, "body": b""}
+        detail = getattr(e, "reason", None) or e
+        return {"status": None, "error": "%s: %s" % (type(e).__name__, str(detail)[:200]),
+                "ms": (time.monotonic() - t) * 1000, "body": b""}
     return {"status": status, "ms": (time.monotonic() - t) * 1000, "body": body, "bytes": len(body)}
 
 

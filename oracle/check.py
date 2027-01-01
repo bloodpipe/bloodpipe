@@ -109,7 +109,7 @@ def diff_usage_message():
 def check_usage_message():
     """The check USAGE message from slice 005's contracts/registry.md "USAGE message"."""
     with open(os.path.join(CONTRACTS_005, "registry.md"), encoding="utf-8") as f:
-        found = re.search(r"for `check` it is `(.*?)`", f.read())
+        found = re.search(r"^\| `check` \| `(.*?)` \|$", f.read(), re.M)
     if not found:
         raise ValueError("no check USAGE message in slice 005's registry.md")
     return found.group(1)
@@ -789,11 +789,11 @@ def self_tests():
 
 
 def load_schema():
-    """The published 1.2 schema (slice 003 T061 for 1.1; slice 002 renumbered it 1.2), which every expectation now targets."""
+    """The published 1.3 schema (slice 003 T061 for 1.1; slice 002 renumbered it 1.2; slice 005 publishes 1.3), which every expectation now targets."""
     import jsonschema  # only with --schema; not needed for the ordinary run
-    path = os.path.join(ROOT, "schema", "report-1.2.schema.json")
+    path = os.path.join(ROOT, "schema", "report-1.3.schema.json")
     if not os.path.exists(path):
-        raise SystemExit("--schema needs schema/report-1.2.schema.json")
+        raise SystemExit("--schema needs schema/report-1.3.schema.json")
     return jsonschema.Draft202012Validator(load(path))
 
 

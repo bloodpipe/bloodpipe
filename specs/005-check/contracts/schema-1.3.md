@@ -15,9 +15,9 @@ Slice 013 widens `limit_result` in its own minor version by adding values to the
 | `properties.status.enum` | `complete`, `partial`, `inconclusive`, `error` | adds `breach` |
 | `properties.result.anyOf` | ... `diff_selection` | adds `check`, `check_summary`, `check_selection` |
 | `properties.error.oneOf` | `error`, `diff_error` | unchanged: a `check` error uses `diff_error` |
-| `allOf` (the `if` on `command`) | branches for `analyse` and `diff` | adds a branch: `if command is check`, `then` `status` in `complete`, `breach`, `inconclusive`, `error`; `result` null or one of the three `check` shapes; `error` null or `diff_error`; each warning's `side` `baseline` or `candidate` |
+| `allOf` (the `if` on `command`) | one `if command is diff`, `then` diff's narrowing, `else` analyse's | three `if`/`then` branches without `else`, in the order `diff`, `check`, `analyse`: the `diff` and `analyse` branches hold 1.2's `then` and `else` unchanged; the `check` branch is the `diff` branch with `status` in `complete`, `breach`, `inconclusive`, `error` and `result` null or one of the three `check` shapes; its `error` (null or `diff_error`) and warning `side` (`baseline` or `candidate`) are the `diff` branch's |
 
-The `analyse` and `diff` branches gain `status` `not: {const: breach}`, so only `check` can carry it.
+The `diff` and `analyse` branches keep 1.2's status lists, which do not include `breach`, so only `check` can carry it.
 
 ## New definitions
 

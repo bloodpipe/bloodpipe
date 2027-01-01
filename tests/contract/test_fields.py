@@ -3,7 +3,7 @@
 
 Parses the rows of specs/001-analyse-plain-log/contracts/fields.md, the
 `JSON fields` section of `./bloodpipe analyse --help`, and every leaf and
-array path of the full and summary views of schema/report-1.2.schema.json,
+array path of the full and summary views of schema/report-1.3.schema.json,
 under the expansion rule that fields.md states. Fails unless the rows and the
 schema paths are the same set for each view, and the help prints the rows in
 the file's order, `PATH  TYPE  UNIT  MEANING`, unchanged.
@@ -51,6 +51,8 @@ def analyse_rows():
     base = rows()
     new = rows(harness.CONTRACTS_003)
     envelope = {p: r for r in new if r[0] == "Envelope" for p in [r[1]] if p != "error.side"}
+    # Slice 005's envelope changes replace slice 003's (specs/005-check/contracts/fields.md).
+    envelope.update({p: r for r in rows(harness.CONTRACTS_005) if r[0] == "Envelope" for p in [r[1]] if p != "error.side"})
     additions = [r for r in new if r[0] == "Full"]
     replaced = {r[1]: r for r in additions if r[1] in {b[1] for b in base if b[0] == "Full"}}
     evidence = [r for r in additions if r[1].startswith("result.findings[].evidence.") and r[1] not in replaced]
@@ -74,8 +76,13 @@ def analyse_rows():
 
 def sections_003():
     """{heading: [(path, type, unit, meaning)]} of slice 003's fields.md, by full heading."""
+    return sections(harness.CONTRACTS_003)
+
+
+def sections(contracts):
+    """{heading: [(path, type, unit, meaning)]} of one feature's fields.md, by full heading."""
     out, heading = {}, None
-    with open(os.path.join(harness.CONTRACTS_003, "fields.md"), encoding="utf-8") as f:
+    with open(os.path.join(contracts, "fields.md"), encoding="utf-8") as f:
         for line in f:
             if line.startswith("## "):
                 heading = line[3:].strip()
@@ -92,7 +99,7 @@ def diff_rows():
     the `diff` full result rows, then the `diff` summary rows, each section in
     file order. Sections are "Envelope", "Full" and "Summary"."""
     secs = sections_003()
-    side = [r for r in secs["Envelope changes"] if r[0] == "error.side"][0]
+    side = [r for r in sections(harness.CONTRACTS_005)["Envelope changes"] if r[0] == "error.side"][0]
     out = []
     for r in analyse_rows():
         if r[0] == "Envelope":
@@ -234,7 +241,12 @@ def schema_paths(view, schema, command="analyse"):
     for branch in schema.get("allOf", []):
         cond = branch.get("if", {}).get("properties", {}).get("command")
         if cond is not None:
-            chosen = branch["then"] if cond.get("const") == command else branch["else"]
+            if "else" in branch:
+                chosen = branch["then"] if cond.get("const") == command else branch["else"]
+            elif cond.get("const") == command:
+                chosen = branch["then"]  # 1.3: one branch per command, without else
+            else:
+                continue
             for key, sub in chosen.get("properties", {}).items():
                 if key in ("error",):
                     narrowed[key] = sub
@@ -264,14 +276,14 @@ def main():
     suite = harness.Suite("test_fields")
     with open(os.path.join(harness.ROOT, "schema", "report-1.0.schema.json"), encoding="utf-8") as f:
         schema_10 = json.load(f)
-    with open(os.path.join(harness.ROOT, "schema", "report-1.2.schema.json"), encoding="utf-8") as f:
+    with open(os.path.join(harness.ROOT, "schema", "report-1.3.schema.json"), encoding="utf-8") as f:
         schema = json.load(f)
     # 001a's dictionary still describes the 1.0 schema exactly.
     for view in ("full", "summary"):
         want, got = row_paths(view, rows()), schema_paths(view, schema_10)
         suite.equal("1.0 %s: rows not in the schema" % view, sorted(want - got), [])
         suite.equal("1.0 %s: schema paths not in the rows" % view, sorted(got - want), [])
-    # Slices 003 and 002: analyse and diff against the 1.2 schema, each view separately.
+    # Slices 003, 002 and 005: analyse and diff against the 1.3 schema, each view separately.
     for view in ("full", "summary"):
         want, got = row_paths(view, analyse_rows()), schema_paths(view, schema, "analyse")
         suite.equal("analyse %s: rows not in the schema" % view, sorted(want - got), [])

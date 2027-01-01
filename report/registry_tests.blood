@@ -5,11 +5,11 @@ namespace bloodpipe
 
 test "every code has an effect, an exit and a message" {
     let rows = REGISTRY
-    assert rows.len() == 73
+    assert rows.len() == 76
     for row in rows {
         assert !row.name.is_empty()
         assert row.code.name() == row.name
-        if row.effect is .Fatal | .StderrOnly | .Partial | .Info | .Reason | .ChangingReason | .DeltaReason {
+        if row.effect is .Fatal | .StderrOnly | .Partial | .Info | .Reason | .ChangingReason | .DeltaReason | .PolicyReason {
             assert !row.message.is_empty()
         }
         if row.effect is .Fatal | .StderrOnly {
@@ -168,4 +168,20 @@ test "the diff outcome-to-exit mapping matches data-model.md" {
     assert Code.ResourceLimit.error_exit() == 6
     assert Code.InternalError.error_exit() == 1
     assert Code.Usage.error_exit() == 2
+}
+
+test "slice 005's policy reasons, the breach status and the check USAGE message are registered" {
+    for c in [Code.ComparableNotAsserted, Code.NoSuccessfulJob, Code.FailedJob] {
+        assert REGISTRY[c.order()].effect is .PolicyReason
+        assert REGISTRY[c.order()].exit == 0
+        assert !c.is_partial()
+        assert !c.is_located()
+    }
+    assert Code.ComparableNotAsserted.name() == "COMPARABLE_NOT_ASSERTED"
+    assert Code.ComparableNotAsserted.message() == "The comparable-workload assertion was not given, so no verdict is reported."
+    assert Code.NoSuccessfulJob.message() == "At least one run has no successful job."
+    assert Code.FailedJob.message() == "At least one run has a failed job."
+    assert Status.Breach.name() == "breach"
+    assert exit_for_status(.Breach) == 5
+    assert usage_message("check") == "The command line is not valid. Run 'bloodpipe check --help' for usage."
 }

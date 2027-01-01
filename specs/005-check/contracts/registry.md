@@ -36,4 +36,8 @@ These existing codes also appear in `result.policy.reasons`, with their registry
 
 ## `USAGE` message
 
-The message names the command: for `check` it is `The command line is not valid. Run 'bloodpipe check --help' for usage.`
+The message names the command. Slice 003's table gains this row:
+
+| Command | Message |
+| --- | --- |
+| `check` | `The command line is not valid. Run 'bloodpipe check --help' for usage.` |

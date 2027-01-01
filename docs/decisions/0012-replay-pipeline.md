@@ -219,6 +219,21 @@ arrival order) fail it. `tests/determinism/test_replay_workers.py` runs every
 committed golden through `serve` and `api` at `BLOOD_THREADS` = 2, 3 and the
 default against `BLOOD_THREADS` = 1; the arrival-order mutant fails it too.
 
+Shorter loads broke three tests that acted "during the load" after a fixed
+sleep (`tests/api/test_streams.py`'s growing and unreadable inputs and
+SIGINT at load, `tests/serve/test_signals.py`'s signals at load): since the
+listing scope, `/logs` on a 95 MB log loads in well under a tenth of a
+second. They now stop the process at a moment it provably loads
+(`tests/api/loadphase.py`: the input open and a scratch file open for
+writing, which only the load holds) and act while it is stopped. PR #16's
+first Linux run also counted one descriptor more than the catalogue's
+record log while a load's catalogue was open; it did not reproduce on Linux
+arm64 at width 4, where the runtime held no descriptor of its own, so
+`shs/catalogue_tests.blood` counts the descriptors that name files (on
+Linux, by `/proc/self/fd`) and prints the whole table if that count is
+off, and a second test loads a 1,000-file set ten times and requires every
+descriptor count, the runtime's included, to stay the same.
+
 ### The calling thread (story 4)
 
 Profiled on n100k with `sample` at 1 kHz at the default `W`, with the

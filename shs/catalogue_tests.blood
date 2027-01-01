@@ -162,12 +162,38 @@ test "outcomes follow argument order: loaded and unlisted PATHs" {
     }
 }
 
+/// Every open descriptor, the runtime's included.
 priv fn ct_open_fds() -> u64 needs { std.sys.Fs } {
     let r = try std.sys.Fs.list("/dev/fd")
     match r {
         .Ok(v) => v.len(),
         .Err(_) => 0,
     }
+}
+
+/// The descriptors that name a file or directory: Bloodpipe's own. On Linux,
+/// `/proc/self/fd` says what each one is, and an anonymous descriptor (an
+/// eventfd or epoll the runtime's thread pool may create, slice 014), a pipe
+/// or a socket is never one the catalogue holds; the listing's own handle on
+/// `/proc/self/fd` is not counted either. Elsewhere every descriptor counts.
+priv fn ct_open_files() -> u64 needs { std.sys.Fs } {
+    let r = try std.sys.Fs.list("/proc/self/fd")
+    let .Ok(v) = r else { return ct_open_fds() }
+    let n: u64 = 0
+    for e in v {
+        let l = std.sys.Fs.read_link(std.path.join("/proc/self/fd", e.name)) ?? ""
+        if l.starts_with("/") && !l.starts_with("/proc/") { n += 1 }
+    }
+    n
+}
+
+/// Every descriptor and what it is, for a failing assertion's output.
+priv fn ct_fd_table() -> str needs { std.sys.Fs } {
+    let r = try std.sys.Fs.list("/proc/self/fd")
+    let .Ok(v) = r else { return "(no /proc/self/fd)" }
+    let s = ""
+    for e in v { s.push(" ${e.name}=${std.sys.Fs.read_link(std.path.join("/proc/self/fd", e.name)) ?? "?"}") }
+    s
 }
 
 test "after load the catalogue holds exactly one descriptor, and none after close" {
@@ -177,15 +203,59 @@ test "after load the catalogue holds exactly one descriptor, and none after clos
             defer std.r#test.TempDir.close_quiet(move t)
             let a = ct_write(t.path(), "a", [CT_START, CT_JOB, CT_END])?
             let b = ct_write(t.path(), "b", [ct_start("2"), CT_JOB1, CT_END])?
-            let before = ct_open_fds()
+            let before = ct_open_files()
             let r = shs_load([a, b], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
             let LoadResult { catalogue, .. } = r
-            let during = ct_open_fds()
+            let during = ct_open_files()
+            let table = ct_fd_table()
             catalogue.close()
-            let after = ct_open_fds()
+            let after = ct_open_files()
+            if during != before + 1 || after != before { dbg("descriptors: before ${before}, during ${during}, after ${after}; during load:${table}") }
             assert before > 0
             assert during == before + 1
             assert after == before
+        }
+    }
+}
+
+// Slice 014: the pipeline's threads leave no descriptor behind. Ten loads of
+// a rolling set of 1,000 files at the host's worker count: each load holds
+// exactly one file (the record log) until close, and the count of every
+// descriptor, the runtime's included, is the same after each load as after
+// the first, so nothing grows per load or per file.
+test "ten loads of a 1,000-file set leave no descriptor behind" {
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("catalogue")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let d = std.path.join(t.path(), "eventlog_v2_app-synthetic-0001")
+            std.sys.Fs.make_dir_all(d)?
+            std.sys.Fs.write(std.path.join(d, "appstatus_app-synthetic-0001"), [])?
+            let base = std.sys.Fs.read_text("oracle/vectors/baseline-b/events.jsonl")?.lines()
+            for f in 1u64..1_001 {
+                let b = std.bytes.Bytes.new()
+                if f == 1 { for k in 0..3 { b.push_str(base[k]); b.push_byte('\n') } }
+                if f > 1 && f < 1_000 { b.push_str(base[3]); b.push_byte('\n') }
+                if f == 1_000 { for k in 3..base.len() { b.push_str(base[k]); b.push_byte('\n') } }
+                std.sys.Fs.write(std.path.join(d, "events_${f}_app-synthetic-0001"), std.bytes.Bytes.into_vec(move b))?
+            }
+            let files = ct_open_files()
+            let all: Option<u64> = .None
+            for k in 0u64..10 {
+                let r = shs_load([d.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+                let LoadResult { catalogue, outcomes } = r
+                assert outcomes.len() == 1 && outcomes[0] is .Loaded { .. }
+                let during = ct_open_files()
+                catalogue.close()
+                let now = ct_open_fds()
+                if during != files + 1 || ct_open_files() != files || (all is .Some(a) && now != a) {
+                    dbg("load ${k}: files ${files}, during ${during}, all ${now}:${ct_fd_table()}")
+                }
+                assert during == files + 1
+                assert ct_open_files() == files
+                if all is .Some(a) { assert now == a }
+                all = .Some(now)
+            }
         }
     }
 }

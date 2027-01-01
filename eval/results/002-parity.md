@@ -37,11 +37,23 @@ Two further History Server outcomes from the same captures matter for `api` in p
 | `Blood (ubuntu-24.04)` | `blood check`, `blood lint` and `blood test` over every CI package, `blood build`, `python3 -I oracle/check.py` (526 runs across 215 vectors and 26 diff pairs, 0 failing), `python3 -I tests/run.py` (38 suites, 0 failing). | Passed. |
 | `Blood (macos-15)` | The same. Its first attempt was assigned no runner and was cancelled; the re-run of that job alone passed (about 106 of its 120 minutes). | Passed. |
 
-Still open: T080 also asks for the scheduled job's vendor, fuzz and memory suites in CI. They run only on the weekly schedule (`cron: "17 3 * * 1"`), so this pull-request run did not include them; T080 is ticked when the first scheduled run on `main` passes. Locally, the vendor suite passed with the corpus fetched (99 of 99) and the codec fuzz ran with seeds 1 to 3 with no unsafe acceptance (`docs/decisions/0010-codecs.md`).
+The scheduled job's vendor, fuzz and memory suites: [dispatched run 53126142344](https://github.com/haemodynamics/bloodpipe/actions/runs/53126142344), on `bb18ac5` (pull request #7, merged as `2649283`), 1 January 2027. This run carries every gate step above as well, on both platforms, with the CI jobs now sharded: `oracle/check.py` gave 526 runs across 215 vectors and 26 diff pairs, 0 failing, in each of the five Blood jobs; `tests/run.py` gave 0 failing suites in every shard. It also ran the separate scheduled `api` suites job (38 suites, 0 failing). The scheduled suites ran in `Blood (macos-15 3/3)` and `Blood (ubuntu-24.04 2/2)`, with these results:
+
+| Suite | macOS arm64 | Linux x86-64 |
+| --- | --- | --- |
+| `tests/inputs/test_vendor.py`, corpus fetched | 99 of 99. | 99 of 99. |
+| Codec fuzz, seeds 1 to 3, 3,000 cases per codec per seed | 0 unsafe acceptances. | 0 unsafe acceptances. |
+| `tests/limits/test_codec_limits.py` (SO-12, SO-13) | 14 of 14. | 14 of 14. |
+| 3 GiB Zstandard stream against the same cut short | 197.4 MB against 194.0 MB. | 186.3 MB against 186.3 MB. |
+| 1,000 segments against 100 | 192.2 MB against 191.9 MB. | 185.6 MB against 185.8 MB. |
+| gzip above 100 to 1 against the same cut short | 186.3 MB against 186.2 MB. | 178.8 MB against 179.0 MB. |
+| 64 MiB window against its bound (level-1 peak, plus 2 × window + 128 KiB, plus 16 MiB) | 240.9 MB against 345.3 MB. | 224.7 MB against 337.4 MB. |
+
+Earlier dispatched runs failed these suites: 53054678980 (fuzz timeout, and growth with input length from the task store's merge) and 53116288064 (macOS only, allocator-held blocks). Pull request #7 fixed both, recorded in the amendment to `docs/decisions/0004-task-store.md`.
 
 ## Acceptance (T082)
 
-Recorded as each part completes; T082 is ticked when every part, CI's included, has passed. Everything below has passed; T082 waits only for T080's scheduled suites.
+Every part below has passed, CI's included: T080's scheduled suites passed in dispatched run 53126142344, so T082 is complete.
 
 ### FX1, FX2 and set goldens ([CI run 53027302218](https://github.com/haemodynamics/bloodpipe/actions/runs/53027302218))
 

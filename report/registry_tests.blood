@@ -175,7 +175,7 @@ test "slice 005's policy reasons, the breach status and the check USAGE message 
         assert REGISTRY[c.order()].effect is .PolicyReason
         assert REGISTRY[c.order()].exit == 0
         assert !c.is_partial()
-        assert !c.is_located()
+        assert !REGISTRY[c.order()].located
     }
     assert Code.ComparableNotAsserted.name() == "COMPARABLE_NOT_ASSERTED"
     assert Code.ComparableNotAsserted.message() == "The comparable-workload assertion was not given, so no verdict is reported."

@@ -371,3 +371,73 @@ test "a signal during a multi-segment read, plain or Zstandard, stops it with IN
         }
     }
 }
+
+// Slice 005 (tasks.md T023; spec CHK-08, POL-11, LIM-08): `check` runs
+// `diff`'s order of work, then its policy.
+
+priv fn check_args(json: bool, b: str, c: str, comparable: bool, runtime: u64) -> CommandLine {
+    let p = PolicyArgs { comparable }
+    p.limits[RUNTIME_LIMIT] = .Some(runtime)
+    CommandLine { command: .Check, path: b.clone(), path2: c.clone(), json, policy: p }
+}
+
+test "check: a fatal baseline is reported with command check and side baseline, the candidate never opened" {
+    provide { std.sys.Host } {
+        let (o, log) = run_check_watched(check_args(true, vec_path("empty"), "oracle/vectors/does-not-exist.jsonl", true, 1000), Limits.brief(), open_signals())
+        assert o.code == 3
+        assert o.out == check_error_envelope(.NoUsableEvents, .Some(.Baseline))
+        assert log.is_empty()
+    }
+}
+
+test "check: each verdict gives its status and exit, after both sides are finished" {
+    provide { std.sys.Host } {
+        let c = vec_path("candidate-c")
+        let (breach, log) = run_check_watched(check_args(true, BASELINE_B, c, true, 1000), Limits.brief(), open_signals())
+        assert breach.code == 5 && breach.out.contains("\"status\":\"breach\"")
+        assert created(log) * 2 == log.len()
+        let (pass, _) = run_check_watched(check_args(true, BASELINE_B, c, true, 2500), Limits.brief(), open_signals())
+        assert pass.code == 0 && pass.out.contains("\"status\":\"complete\"")
+        let (unasserted, _) = run_check_watched(check_args(true, BASELINE_B, c, false, 1000), Limits.brief(), open_signals())
+        assert unasserted.code == 4 && unasserted.out.contains("\"COMPARABLE_NOT_ASSERTED\"")
+        let (text, _) = run_check_watched(check_args(false, BASELINE_B, c, true, 1000), Limits.brief(), open_signals())
+        assert text.code == 5 && text.out.starts_with("Check: breach\n") && text.err == ""
+    }
+}
+
+test "check: the baseline's scratch directory is removed before the candidate's is created" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("check")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            // As diff's test: each side needs well over half of the budget.
+            let limits = Limits { spill_buffer_records: 4, max_scratch_bytes: 3000, ..Limits.brief() }
+            let (o, log) = run_check_watched(check_args(true, vec_path("variant-r"), vec_path("variant-r"), true, 0), limits, open_signals())
+            assert o.code == 0
+            assert log.len() == 4
+            assert log[0] is .Created(_) && log[1] is .Removed(_) && log[2] is .Created(_) && log[3] is .Removed(_)
+            assert scratch_dirs(t.path())? == 0
+        }
+    }
+}
+
+test "check: a signal between the sides exits 130 with no document and no scratch left" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("check")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            provide { std.sys.Signals.Test } {
+                let limits = Limits { spill_buffer_records: 4, ..Limits.brief() }
+                let opened = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                let w: Option<std.sys.SignalWatcher> = .Some(opened)
+                let (o, log) = check_sides(check_args(true, vec_path("variant-r"), vec_path("variant-r"), true, 1000), limits, mut w, { =>
+                    std.sys.Signals.Test.inject(.Int)
+                })
+                close_watcher(move w)
+                assert o.code == 130 && o.out == ""
+                assert created(log) * 2 == log.len()
+                assert scratch_dirs(t.path())? == 0
+            }
+        }
+    }
+}

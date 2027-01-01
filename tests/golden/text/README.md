@@ -48,3 +48,16 @@ sharing no code with Bloodpipe. `python3 -I tests/golden/text/derive.py --check`
 confirms it reproduces the five hand-written goldens above; it then wrote the
 three new ones, `shuffle-read-tail.txt`, `failed-attempts-cost.txt` and
 `wall-time-untimed.txt`, from those vectors' hand-written expectations.
+
+## Slice 005: `check` goldens
+
+Each file is the text `bloodpipe check` prints for one pair, written by hand:
+the policy block of `specs/005-check/contracts/text-output.md`'s worked
+example, verbatim, then slice 003's `diff` golden for the same pair, verbatim
+(`check` prints `diff`'s text unchanged after its block, spec CHK-11). None
+was produced by Bloodpipe.
+
+| File | Command | Derivation |
+| --- | --- | --- |
+| `check-b-vs-c.txt` | `check --comparable --max-runtime-increase-pct 10 B C` | Worked example "B against C, runtime limit 10", then `diff-b-vs-c.txt`. |
+| `check-summary-not-asserted.txt` | `check --summary --max-runtime-increase-pct 10 --max-stage-covered-increase-pct 0 B C` | Worked example "B against C, summary, without `--comparable`, with a stage-covered limit", then `diff-summary-b-vs-c.txt`. |

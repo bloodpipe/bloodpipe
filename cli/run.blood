@@ -10,6 +10,10 @@ namespace bloodpipe
 // CMP-08, CMP-10, LIM-05) runs the same side pipeline on the baseline,
 // freezes it and removes its scratch directory before the candidate is
 // opened, then compares the two frozen sides and renders one document.
+//
+// `check` (slice 005; contracts/cli.md "Order of work and precedence") runs
+// exactly `diff`'s comparison, then evaluates the policy on it (spec CHK-08)
+// and renders `diff`'s document with `policy` added.
 
 /// What one invocation writes to stdout and stderr, and the status it exits with.
 @derive(Eq, std.Show)
@@ -33,8 +37,9 @@ pub fn error_outcome(code: Code, json: bool) -> Outcome {
 /// and the signal watcher `main` opened first, which it takes and closes.
 pub fn run_watched(args: Vec<str>, limits: Limits, move w: Option<std.sys.SignalWatcher>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     let parsed = parse_args(args)
-    if parsed is .Run(cl) && (cl.command is .Analyse || cl.command is .Diff) {
+    if parsed is .Run(cl) && (cl.command is .Analyse || cl.command is .Diff || cl.command is .Check) {
         if cl.command is .Analyse { return analyse_watched(cl, limits, w) }
+        if cl.command is .Check { return run_check_watched(cl, limits, w).0 }
         return run_diff_watched(cl, limits, w).0
     }
     close_watcher(move w)
@@ -44,8 +49,12 @@ pub fn run_watched(args: Vec<str>, limits: Limits, move w: Option<std.sys.Signal
         // `api` streams its answer: main.blood runs it with api_main_watched; here
         // only the outcomes that end before any I/O are given.
         .Api(a) => api_outcome(a),
-        .Usage { reason, json, diff } => {
-            if diff {
+        .Usage { reason, json, diff, check } => {
+            if check {
+                if json { Outcome { code: 2, out: check_error_envelope(.Usage, .None), err: "" } } else {
+                    Outcome { code: 2, out: "", err: "bloodpipe: $reason\nRun 'bloodpipe check --help' for usage.\n" }
+                }
+            } else if diff {
                 if json { Outcome { code: 2, out: diff_error_envelope(.Usage, .None), err: "" } } else {
                     Outcome { code: 2, out: "", err: "bloodpipe: $reason\nRun 'bloodpipe diff --help' for usage.\n" }
                 }
@@ -60,6 +69,8 @@ pub fn run_watched(args: Vec<str>, limits: Limits, move w: Option<std.sys.Signal
             .Analyse => analyse_watched(cl, limits, open_signals()),
             .DiffHelp => Outcome { code: 0, out: diff_help(), err: "" },
             .Diff => run_diff_watched(cl, limits, open_signals()).0,
+            .CheckHelp => Outcome { code: 0, out: check_help(), err: "" },
+            .Check => run_check_watched(cl, limits, open_signals()).0,
         },
     }
 }
@@ -95,9 +106,12 @@ pub fn analyse_watched(cl: CommandLine, limits: Limits, move w: Option<std.sys.S
 
 /// A `diff` error: the envelope with its side in JSON mode, else the stderr
 /// line `bloodpipe: <side>: CODE: message` (contracts/registry.md).
-pub fn diff_error_outcome(code: Code, side: Option<Side>, json: bool) -> Outcome {
+pub fn diff_error_outcome(code: Code, side: Option<Side>, json: bool) -> Outcome { pair_error_outcome("diff", code, side, json) }
+
+/// A `diff` or `check` (`command`) error, as diff_error_outcome describes.
+pub fn pair_error_outcome(command: str, code: Code, side: Option<Side>, json: bool) -> Outcome {
     let exit = code.error_exit()
-    if json && !(REGISTRY[code.order()].effect is .StderrOnly) { return Outcome { code: exit, out: diff_error_envelope(code, side), err: "" } }
+    if json && !(REGISTRY[code.order()].effect is .StderrOnly) { return Outcome { code: exit, out: pair_error_envelope(command, code, side), err: "" } }
     let prefix = match side {
         .Some(s) => "${s.name()}: ",
         .None => "",
@@ -114,26 +128,76 @@ pub fn run_diff_watched(cl: CommandLine, limits: Limits, move w: Option<std.sys.
     out
 }
 
+/// The comparison of both sides, or the error that ended it with its side.
+pub enum PairOutcome {
+    Compared(DiffResult)
+    Failed { code: Code, side: Option<Side> }
+}
+
 /// Both sides in order; `between` runs after the baseline's scratch directory
 /// is removed and before the candidate is opened (tests raise signals there).
-priv fn diff_sides(cl: CommandLine, limits: Limits, mut w: Option<std.sys.SignalWatcher>, between: () -> ()) -> (Outcome, Vec<ScratchEvent>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
-    let log: Vec<ScratchEvent> = []
+/// `log` gains both sides' scratch-directory events. Shared by `diff` and
+/// `check` (slice 005 spec CHK-08).
+priv fn compare_pair(cl: CommandLine, limits: Limits, mut w: Option<std.sys.SignalWatcher>, between: () -> (), mut log: Vec<ScratchEvent>) -> PairOutcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     let base = try run_side(cl.path, cl.strict, limits, mut w, mut log)
     let b = match base {
         .Ok(a) => freeze(a, .Baseline, limits),
-        .Err(f) => return (diff_error_outcome(f.code, side_of(f.code, .Baseline), cl.json), log),
+        .Err(f) => return .Failed { code: f.code, side: side_of(f.code, .Baseline) },
     }
     between()
     let cand = try run_side(cl.path2, cl.strict, limits, mut w, mut log)
     let c = match cand {
         .Ok(a) => freeze(a, .Candidate, limits),
-        .Err(f) => return (diff_error_outcome(f.code, side_of(f.code, .Candidate), cl.json), log),
+        .Err(f) => return .Failed { code: f.code, side: side_of(f.code, .Candidate) },
     }
     let compared: Option<DiffResult> = try compare_sides(b, c)
-    let .Some(d) = compared else { return (diff_error_outcome(.ArithmeticOverflow, .None, cl.json), log) }
+    let .Some(d) = compared else { return .Failed { code: .ArithmeticOverflow, side: .None } }
+    .Compared(d)
+}
+
+priv fn diff_sides(cl: CommandLine, limits: Limits, mut w: Option<std.sys.SignalWatcher>, between: () -> ()) -> (Outcome, Vec<ScratchEvent>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let log: Vec<ScratchEvent> = []
+    let d = match move compare_pair(cl, limits, mut w, between, mut log) {
+        .Compared(d) => d,
+        .Failed { code, side } => return (diff_error_outcome(code, side, cl.json), log),
+    }
     let rendered: Option<str> = try render_diff(cl, d, limits)
     let .Some(out) = rendered else { return (diff_error_outcome(.ArithmeticOverflow, .None, cl.json), log) }
     (Outcome { code: exit_for_status(d.status), out, err: "" }, log)
+}
+
+/// Runs `check`: the outcome and every scratch-directory event of both sides.
+/// Takes and closes the caller's signal watcher.
+pub fn run_check_watched(cl: CommandLine, limits: Limits, move w: Option<std.sys.SignalWatcher>) -> (Outcome, Vec<ScratchEvent>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let out = check_sides(cl, limits, mut w, { => })
+    close_watcher(move w)
+    out
+}
+
+/// `diff`'s comparison, then the policy (spec POL-05 to POL-15), then one
+/// document. An overflow in the policy is ARITHMETIC_OVERFLOW with no side.
+priv fn check_sides(cl: CommandLine, limits: Limits, mut w: Option<std.sys.SignalWatcher>, between: () -> ()) -> (Outcome, Vec<ScratchEvent>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let log: Vec<ScratchEvent> = []
+    let d = match move compare_pair(cl, limits, mut w, between, mut log) {
+        .Compared(d) => d,
+        .Failed { code, side } => return (pair_error_outcome("check", code, side, cl.json), log),
+    }
+    let checked: Option<CheckResult> = try check_pair(move d, cl.policy)
+    let .Some(c) = checked else { return (pair_error_outcome("check", .ArithmeticOverflow, .None, cl.json), log) }
+    let rendered: Option<str> = try render_check(cl, c, limits)
+    let .Some(out) = rendered else { return (pair_error_outcome("check", .ArithmeticOverflow, .None, cl.json), log) }
+    (Outcome { code: exit_for_status(c.status), out, err: "" }, log)
+}
+
+priv fn render_check(cl: CommandLine, c: CheckResult, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
+    if cl.view is .Summary {
+        return if cl.json { check_summary_json(c) } else { check_summary_text(c)? }
+    }
+    if cl.json {
+        let mask = if cl.view is .Fields { cl.fields } else { all_check_keys() }
+        return check_json(c, mask, limits)?
+    }
+    check_text(c, limits)?
 }
 
 /// An interrupt belongs to no side; every other error to the side being read.

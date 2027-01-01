@@ -1,0 +1,69 @@
+namespace bloodpipe
+
+// `check` rendering (slice 005 tasks.md T015; spec POL-10, CHK-11;
+// contracts/text-output.md). Expected bytes are written by hand from the
+// spec's scenario 1 and the contract's worked examples.
+
+priv fn policy_of(comparable: bool, move reasons: Vec<EligibilityReason>, move results: Vec<LimitResult>, runtime: Option<u64>) -> Policy {
+    let verdicts: Vec<Verdict> = []
+    for r in results { verdicts.push(r.verdict) }
+    let verdict = aggregate(!reasons.is_empty(), verdicts.view_of())
+    Policy { comparable, reasons, results, verdict, runtime_limit: runtime }
+}
+
+priv fn runtime_result(value: u64, blocked: bool) -> LimitResult fails { ArithOverflow } {
+    evaluate_limit(0, value, delta_of(.Some(Sum.of(12000)), .Some(Sum.of(15000)), false, false)?, blocked)?
+}
+
+priv fn policy_json(p: Policy) -> str {
+    let o = JsonOut.new()
+    o.policy(p)
+    o.into_str()
+}
+
+test "the policy object of spec scenario 1, byte for byte" {
+    let p = policy_of(true, [], [runtime_result(1000, false)?], .Some(1000))
+    assert policy_json(p) == r#"{"comparable":true,"verdict":"breach","reasons":[],"max_runtime_increase_pct":"10.00","limits":[{"name":"max_runtime_increase_pct","figure":"runtime_ms","limit":"10.00","before":"12000","after":"15000","absolute":"3000","percent":"25.00","verdict":"breach","reason":null}]}"#
+}
+
+test "reasons, an absolute limit, a null operand and a missing runtime limit" {
+    let f = PolicyFacts { partial: false, comparable: false, changing: [], baseline_runtime: .Some(12000), succeeded: (1, 1), failed: (0, 0) }
+    let reasons = eligibility(f)
+    let spill = evaluate_limit(3, 0, delta_of(.Some(Sum.of(4096)), .None, false, false)?, true)?
+    let failed = evaluate_limit(4, 0, failed_attempts_delta(0, 1, false)?, true)?
+    let p = policy_of(false, reasons, [spill, failed], .None)
+    assert policy_json(p) == r#"{"comparable":false,"verdict":"inconclusive","reasons":["COMPARABLE_NOT_ASSERTED"],"max_runtime_increase_pct":null,"limits":[{"name":"max_disk_spill_increase_bytes","figure":"metrics.disk_spill_bytes","limit":"0","before":"4096","after":null,"absolute":null,"percent":null,"verdict":"inconclusive","reason":"MISSING_METRIC"},{"name":"max_failed_attempts_increase","figure":"tasks.failed","limit":"0","before":"0","after":"1","absolute":"1","percent":null,"verdict":"inconclusive","reason":"ZERO_BASELINE"}]}"#
+}
+
+test "the text block of the first worked example" {
+    let p = policy_of(true, [], [runtime_result(1000, false)?], .Some(1000))
+    assert policy_text(p)? == "Check: breach\nComparable workloads: asserted\nLimits:\n  wall time: 12.00 s -> 15.00 s, +3.00 s (+25.00%); limit 10.00%: breach\nPolicy reasons: none\nA single pair of runs measures one observed difference; treat the verdict as advisory until run-to-run variance is known.\n\n"
+}
+
+test "the text block of the second worked example" {
+    let f = PolicyFacts { partial: false, comparable: false, changing: [], baseline_runtime: .Some(12000), succeeded: (1, 1), failed: (0, 0) }
+    let stage = evaluate_limit(1, 0, delta_of(.Some(Sum.of(9000)), .Some(Sum.of(9000)), false, false)?, true)?
+    let p = policy_of(false, eligibility(f), [runtime_result(1000, true)?, stage], .Some(1000))
+    assert policy_text(p)? == "Check: inconclusive\nComparable workloads: not asserted\nLimits:\n  wall time: 12.00 s -> 15.00 s, +3.00 s (+25.00%); limit 10.00%: inconclusive\n  stage-covered time: 9.00 s -> 9.00 s, 0 ms (0.00%); limit 0.00%: inconclusive\nPolicy reasons: COMPARABLE_NOT_ASSERTED\nA single pair of runs measures one observed difference; treat the verdict as advisory until run-to-run variance is known.\n\n"
+}
+
+test "absolute limits are exact in text, and counts are plain integers" {
+    let spill = evaluate_limit(3, 4096, delta_of(.Some(Sum.of(4096)), .Some(Sum.of(8192)), false, false)?, false)?
+    assert limit_line(spill)? == "  disk spill: 4.00 KiB -> 8.00 KiB, +4.00 KiB (+100.00%); limit 4096 B: pass\n"
+    let failed = evaluate_limit(4, 0, failed_attempts_delta(0, 1, false)?, false)?
+    assert limit_line(failed)? == "  failed task attempts: 0 -> 1, +1 (n/a, ZERO_BASELINE); limit 0: breach\n"
+    let partial = evaluate_limit(4, 0, failed_attempts_delta(2, 3, true)?, true)?
+    assert limit_line(partial)? == "  failed task attempts: 2 -> 3, n/a (n/a, PARTIAL_INPUT); limit 0: inconclusive\n"
+    let down = evaluate_limit(4, 0, failed_attempts_delta(3, 1, false)?, false)?
+    assert limit_line(down)? == "  failed task attempts: 3 -> 1, -2 (-66.67%); limit 0: pass\n"
+}
+
+test "policy is the key after diff's, and the check key mask covers them all" {
+    assert check_policy_bit() == DIFF_KEYS.len()
+    assert all_check_keys() == (1 << (DIFF_KEYS.len() + 1)) - 1
+}
+
+test "a check error envelope names check and its side" {
+    assert check_error_envelope(.Usage, .None) == "{\"schema_version\":\"$SCHEMA_VERSION\",\"tool_version\":\"$VERSION\",\"command\":\"check\",\"status\":\"error\",\"result\":null,\"warnings\":[],\"warnings_omitted\":0,\"error\":{\"code\":\"USAGE\",\"message\":\"The command line is not valid. Run 'bloodpipe check --help' for usage.\",\"side\":null}}\n"
+    assert check_error_envelope(.NoUsableEvents, .Some(.Baseline)).contains("\"side\":\"baseline\"")
+}

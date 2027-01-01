@@ -4,7 +4,7 @@ This file extends the dictionaries of slice 001a (`specs/001-analyse-plain-log/c
 
 New units: `percent` (a decimal string with two places, a percentage of the baseline), and `figure` (the unit of the limit's figure: `ms` for `runtime_ms` and `wall_time.stage_covered_ms`, `bytes` for `metrics.disk_spill_bytes`, `count` for `tasks.failed`).
 
-New expansion placeholders: `<diff result path>` expands to every path of slice 003's "`diff` full result" section with the leading `result.` removed, and `<diff summary result path>` to every path of its "`diff` summary result" section with the leading `result.` removed; both follow any path a later slice adds to those sections.
+New expansion placeholders: `<diff result path>` expands to every path of slice 003's "`diff` full result" section with the leading `result.` removed, and `<diff summary result path>` to every path of its "`diff` summary result" section with the leading `result.` removed; both follow any path a later slice adds to those sections. In the summary section, the `result.policy` row stands for every `result.policy` row of the full result.
 
 ## Envelope changes
 

@@ -353,8 +353,11 @@ def main():
     d["status"] = "partial"
     broken.append(("status partial under command check", d))
     d = copy.deepcopy(cfull)
-    del d["result"]["policy"]
-    broken.append(("a full check result without policy", d))
+    d["result"] = {}
+    broken.append(("a check result with no key (an empty selection)", d))
+    d = copy.deepcopy(cfull)
+    d["result"]["efficiency_report"] = {}
+    broken.append(("a check result with a key neither diff nor check defines", d))
     d = copy.deepcopy(cfull)
     d["result"]["policy"]["verdict"] = "fail"
     broken.append(("an unknown verdict", d))

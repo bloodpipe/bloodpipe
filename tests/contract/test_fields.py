@@ -111,6 +111,42 @@ def diff_rows():
     return out
 
 
+def check_rows():
+    """`check --help`'s rows (slice 005 contracts/fields.md): the `diff`
+    envelope rows, then the `check` full result rows, then the `check`
+    summary rows, each in file order."""
+    secs = sections(harness.CONTRACTS_005)
+    out = [r for r in diff_rows() if r[0] == "Envelope"]
+    out += [("Full",) + r for r in secs["`check` full result"]]
+    out += [("Summary",) + r for r in secs["`check` summary result (`--summary`)"]]
+    return out
+
+
+def expand_check(path):
+    """slice 005's placeholders: `<diff result path>` and `<diff summary result path>`."""
+    for token, view in (("<diff result path>", "Full"), ("<diff summary result path>", "Summary")):
+        if token in path:
+            prefix = path.split(token)[0]
+            return [prefix + x[len("result."):] for section, p, kind, _, _ in diff_rows()
+                    if section == view and not kind.startswith("object") for x in expand_diff(p)]
+    return expand_diff(path)
+
+
+def check_row_paths(view):
+    """In the summary view, the `result.policy` row stands for every
+    `result.policy` row of the full result (slice 005 contracts/fields.md)."""
+    sections_ = {"Envelope", "Full" if view == "full" else "Summary"}
+    rows_ = check_rows()
+    out = set()
+    for section, path, kind, _, _ in rows_:
+        if section in sections_ and not kind.startswith("object"):
+            out.update(expand_check(path))
+        if view == "summary" and section == "Summary" and path == "result.policy":
+            out.update(p for s_, p, k, _, _ in rows_
+                       if s_ == "Full" and p.startswith("result.policy.") and not k.startswith("object"))
+    return out
+
+
 DELTAS = ["runtime_ms"] + METRICS + ["stage_covered_ms", "outside_stages_ms", "busy_ms", "idle_ms",
                                      "job_without_task_ms", "no_job_ms"]
 DELTA_KEYS = ["before", "after", "absolute", "percent", "reason"]
@@ -252,6 +288,8 @@ def schema_paths(view, schema, command="analyse"):
                     narrowed[key] = sub
     if command == "diff":
         result = "diff" if view == "full" else "diff_summary"
+    elif command == "check":
+        result = "check" if view == "full" else "check_summary"
     else:
         result = "analysis" if view == "full" else "summary"
     out = set()
@@ -291,8 +329,12 @@ def main():
         want, got = diff_row_paths(view), schema_paths(view, schema, "diff")
         suite.equal("diff %s: rows not in the schema" % view, sorted(want - got), [])
         suite.equal("diff %s: schema paths not in the rows" % view, sorted(got - want), [])
+        # Slice 005 (SO-52).
+        want, got = check_row_paths(view), schema_paths(view, schema, "check")
+        suite.equal("check %s: rows not in the schema" % view, sorted(want - got), [])
+        suite.equal("check %s: schema paths not in the rows" % view, sorted(got - want), [])
     heading = "JSON fields (path, type, unit, meaning):\n"
-    for command, expected_rows in (("analyse", analyse_rows()), ("diff", diff_rows())):
+    for command, expected_rows in (("analyse", analyse_rows()), ("diff", diff_rows()), ("check", check_rows())):
         help_text = harness.run([command, "--help"]).out.decode("utf-8")
         suite.check("%s help has the JSON fields heading" % command, heading in help_text, help_text[-300:])
         listed = help_text.split(heading, 1)[-1].splitlines()

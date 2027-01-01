@@ -58,7 +58,7 @@ test "help and version stand alone" {
 }
 
 test "unavailable commands are refused whatever follows" {
-    for name in ["check", "tui"] {
+    for name in ["tui"] {
         let args: Vec<str> = [name.clone(), "x", "--json"]
         assert parse_args(args) == .Unavailable { name: name.clone() }
     }
@@ -237,4 +237,105 @@ test "serve --help before -- is help" {
     assert sv(["x", "--help"]) == .Help
     let .Run(a) = sv(["--", "--help"]) else { assert false }
     assert a.paths == ["--help"]
+}
+
+// Slice 005 (tasks.md T014; spec CHK-01 to CHK-03, POL-01; contracts/cli.md).
+
+priv fn check_line(args: [str]) -> Option<CommandLine> {
+    let v: Vec<str> = ["check"]
+    for a in args { v.push(a.clone()) }
+    if parse_args(v) is .Run(cl) { .Some(cl) } else { .None }
+}
+
+priv fn is_check_usage(args: [str]) -> bool {
+    let v: Vec<str> = ["check"]
+    for a in args { v.push(a.clone()) }
+    parse_args(v) is .Usage { check: true, .. }
+}
+
+priv fn check_json_usage(args: [str]) -> bool {
+    let v: Vec<str> = ["check"]
+    for a in args { v.push(a.clone()) }
+    parse_args(v) is .Usage { check: true, json: true, .. }
+}
+
+test "check takes two paths, the assertion and the runtime limit, in any order" {
+    let .Some(cl) = check_line(["--comparable", "--max-runtime-increase-pct", "10", "b", "c"]) else { fail std.NotFound {} }
+    assert cl.command is .Check
+    assert cl.path == "b" && cl.path2 == "c"
+    assert cl.policy.comparable
+    assert cl.policy.limits[0] == .Some(1000)
+    for k in 1..5 { assert cl.policy.limits[k].is_none() }
+    let .Some(m) = check_line(["b", "--max-runtime-increase-pct", "24.99", "--json", "--", "-x"]) else { fail std.NotFound {} }
+    assert m.path == "b" && m.path2 == "-x"
+    assert !m.policy.comparable && m.json
+    assert m.policy.limits[0] == .Some(2499)
+    assert is_check_usage(["b", "--max-runtime-increase-pct", "10", "c", "--", "-x"])
+}
+
+test "every metric limit is parsed into its slot" {
+    let .Some(cl) = check_line(["--max-failed-attempts-increase", "3", "--max-disk-spill-increase-bytes", "4096", "--max-disk-spill-increase-pct", "50", "--max-stage-covered-increase-pct", "0.5", "--max-runtime-increase-pct", "10000", "b", "c"]) else { fail std.NotFound {} }
+    assert cl.policy.limits[0] == .Some(1000000)
+    assert cl.policy.limits[1] == .Some(50)
+    assert cl.policy.limits[2] == .Some(5000)
+    assert cl.policy.limits[3] == .Some(4096)
+    assert cl.policy.limits[4] == .Some(3)
+}
+
+test "the runtime limit is required (escalation E1), and --comparable is not" {
+    assert is_check_usage(["--comparable", "b", "c"])
+    assert is_check_usage(["--comparable", "--max-disk-spill-increase-pct", "50", "b", "c"])
+    assert check_line(["--max-runtime-increase-pct", "10", "b", "c"]).is_some()
+}
+
+test "limit values outside POL-01's grammars are usage errors" {
+    for bad in ["10.001", "10001", "10000.01", "-1", "+1", "01", "1e1", ".5", "10.", ""] {
+        assert is_check_usage(["--max-runtime-increase-pct", bad.clone(), "b", "c"])
+    }
+    for bad in ["18446744073709551616", "-0", "+1", "01", "1.0", ""] {
+        assert is_check_usage(["--max-runtime-increase-pct", "10", "--max-disk-spill-increase-bytes", bad.clone(), "b", "c"])
+        assert is_check_usage(["--max-runtime-increase-pct", "10", "--max-failed-attempts-increase", bad.clone(), "b", "c"])
+    }
+    assert is_check_usage(["b", "c", "--max-runtime-increase-pct"])
+    assert check_line(["--max-runtime-increase-pct", "10", "--max-disk-spill-increase-bytes", "18446744073709551615", "b", "c"]).is_some()
+}
+
+test "repeats, unknown options, --top and wrong path counts are usage errors" {
+    assert is_check_usage(["--comparable", "--comparable", "--max-runtime-increase-pct", "10", "b", "c"])
+    assert is_check_usage(["--max-runtime-increase-pct", "10", "--max-runtime-increase-pct", "10", "b", "c"])
+    assert is_check_usage(["--max-runtime-increase-pct", "10", "--max-disk-spill-increase-pct", "5", "--max-disk-spill-increase-pct", "5", "b", "c"])
+    assert is_check_usage(["--comparable=yes", "--max-runtime-increase-pct", "10", "b", "c"])
+    assert is_check_usage(["--top", "3", "--max-runtime-increase-pct", "10", "b", "c"])
+    assert is_check_usage(["--max-runtime-increase-pct", "10", "b"])
+    assert is_check_usage(["--max-runtime-increase-pct", "10", "b", "c", "d"])
+    assert is_check_usage(["--max-memory-spill-increase-pct", "10", "--max-runtime-increase-pct", "10", "b", "c"])
+}
+
+test "check accepts --strict, --summary and --fields as diff does, with policy as a key (escalation E2)" {
+    let .Some(s) = check_line(["--strict", "--summary", "--max-runtime-increase-pct", "10", "b", "c"]) else { fail std.NotFound {} }
+    assert s.strict && s.view is .Summary
+    let .Some(f) = check_line(["--json", "--fields", "policy", "--max-runtime-increase-pct", "10", "b", "c"]) else { fail std.NotFound {} }
+    assert f.view is .Fields
+    assert f.fields == 1 << DIFF_KEYS.len()
+    let .Some(g) = check_line(["--json", "--fields", "reasons,policy", "--max-runtime-increase-pct", "10", "b", "c"]) else { fail std.NotFound {} }
+    assert g.fields == (1 << 3) | (1 << DIFF_KEYS.len())
+    assert is_check_usage(["--fields", "policy", "--max-runtime-increase-pct", "10", "b", "c"])
+    assert is_check_usage(["--json", "--summary", "--fields", "policy", "--max-runtime-increase-pct", "10", "b", "c"])
+    assert is_check_usage(["--json", "--fields", "nope", "--max-runtime-increase-pct", "10", "b", "c"])
+    assert is_check_usage(["--json", "--fields", "policy,policy", "--max-runtime-increase-pct", "10", "b", "c"])
+    assert is_check_usage(["--json", "--fields", "", "--max-runtime-increase-pct", "10", "b", "c"])
+}
+
+test "JSON mode is recognised for check usage errors only before --" {
+    assert check_json_usage(["--json", "--comparable", "b", "c"])
+    assert !check_json_usage(["--comparable", "b", "c"])
+    assert !check_json_usage(["--comparable", "b", "c", "--", "--json"])
+}
+
+test "check --help stands alone" {
+    let v: Vec<str> = ["check", "--help"]
+    assert parse_args(v) is .Run(CommandLine { command: .CheckHelp, .. })
+    let w: Vec<str> = ["check", "-h"]
+    assert parse_args(w) is .Run(CommandLine { command: .CheckHelp, .. })
+    assert is_check_usage(["--help", "b"])
 }

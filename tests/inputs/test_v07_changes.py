@@ -1,32 +1,53 @@
 #!/usr/bin/env python3
 """An input that changes while a command reads it (slice 004 task T027; SEC-01, SEC-02; brief V07).
 
-Two kinds of change, each made while the run reads the input:
+Each case runs the command unchanged first (it must succeed), then again,
+stopped (SIGSTOP) in a known phase of reading its input, changed under and
+resumed (tests/lib/openfiles.py `stop_in_phase`). The phase is observed,
+not assumed from timing, and each phase has one correct outcome:
+
+- **Reading:** the process holds the file, or a named segment of the set,
+  open and has used at least 10 ms of CPU while holding it, so replay of it
+  is under way (checking a segment's codec reads only its first bytes).
+  Something has been read, so `analyse` and `diff` must give a partial
+  report with the `INPUT_CHANGED` warning and exit 4.
+- **Before reading** (a rolling set only): the process holds the set's
+  directory, and no file of the set is or has been seen held, with no two
+  polls more than 20 ms apart. For the PATH, a link retargeted to another
+  directory, the one outcome is the same as while reading: the reading
+  layer reads the directory it resolved when it began, whole, and the
+  PATH's change makes the report partial with `INPUT_CHANGED`, exit 4.
+
+The other outcome, the `INPUT_CHANGED` error when a change leaves nothing to
+read, needs a segment to change after the inventory recorded it and before
+any of it is replayed. From outside the process that moment cannot be told
+apart from the inventory itself (a change before the inventory is simply
+read), so the reading layer's own tests pin it, with a file-system layer
+that changes the segment at the exact call: source/reading_tests.blood,
+"the first segment changed between the inventory and select" and "the
+first segment changed after select".
+
+`api` and `serve` must refuse at load in either phase: exit 3 and their
+load-phase INPUT_CHANGED line, answering nothing. No run may leave scratch.
+A phase that is not observed within 20 attempts fails the case.
+
+The changes:
 
 - **Symlink retarget:** the PATH is a symbolic link, atomically retargeted
   (rename over it) to a byte-identical copy with another inode. The link has
-  the target's name, which decides the codec and layout. Covers every form
-  of tests/lib/v07_inputs.py: plain, Zstandard, Snappy, LZF, gzip (`analyse`
-  and `diff` only: `api` and `serve` refuse gzip by its name), rolling,
-  Databricks, EMR and ZIP.
-- **Append:** a plain file or a rolling set's last segment gains a line.
+  the target's name, which decides the codec and layout. Every form of
+  tests/lib/v07_inputs.py while reading it (gzip through `analyse` and
+  `diff` only: `api` and `serve` refuse gzip by its name), and the rolling
+  set before reading it too. For `analyse`, the report must cover the whole
+  log: the records of one directory, never a mix of two.
+- **Append:** a plain file, or a rolling set's last segment while its first
+  is read.
+- **Stop, not skip:** a five-segment set whose segment 3 grows while segment
+  1 or 2 is read. The report must be partial with `INPUT_CHANGED` and cover
+  segments 1 and 2 only: its records equal those of a set of just those two
+  segments, so nothing after the change was read.
 
-`analyse` and `diff` (changing the baseline; the candidate is the small
-`baseline-b` vector, so the baseline takes most of the run) must finish with exit 4,
-`status` `partial` and the `INPUT_CHANGED` warning (registry: Partial, at
-most once), or, when the change leaves nothing to read (a set's first
-segment changed before it was read), refuse with the `INPUT_CHANGED` error
-and exit 3; `api` and `serve` must refuse at load with exit 3 and their
-load-phase INPUT_CHANGED line, answering nothing. No run may leave scratch.
-
-Each case first runs unchanged and must succeed. Then the change is made
-while the run holds the input open (tests/lib/openfiles.py): the process is
-stopped (SIGSTOP) at a moment it has the input, or a file of the set, open,
-changed under, and resumed. A process that is merely alive is not enough:
-it may not have opened its input yet, or may have closed it, and then an
-unreported change is correct. (An earlier version changed the input at 40
-per cent of the unchanged run's time; on a CI runner whose exec was slower,
-the change landed before the open, and the run rightly read the new target.)
+`diff` changes its baseline; its candidate is the small `baseline-b` vector.
 
 Usage:
     python3 -I tests/inputs/test_v07_changes.py
@@ -38,7 +59,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.dirname(HERE)
@@ -51,6 +71,8 @@ import openfiles  # noqa: E402
 
 # api: "bloodpipe: INPUT_CHANGED: ..."; serve names the input by position: "bloodpipe: input 1: INPUT_CHANGED: ...".
 LOAD_CHANGED = b"INPUT_CHANGED: The input changed or disappeared while it was being read; no answer was given.\n"
+ATTEMPTS = 20
+PARTIAL = "partial report with INPUT_CHANGED, exit 4"
 
 
 def free_port():
@@ -69,7 +91,22 @@ def inputs(out):
         gen_large.generate("tasks-100k")
     app, a = v07_inputs.build(log, os.path.join(out, "a"), copy_plain=True)
     _, b = v07_inputs.build(log, os.path.join(out, "b"), copy_plain=True)
-    return {form: [a[form], b[form]] for form in a}, app
+    return {form: [a[form], b[form]] for form in a}, app, log
+
+
+def split_set(log, d, app, n, keep=None):
+    """`log` as a rolling set of `n` segments of equal line counts in `d`; with `keep`, only the first
+    `keep` segments are written."""
+    os.makedirs(d)
+    lines = open(log, "rb").read().split(b"\n")
+    if lines and lines[-1] == b"":
+        lines.pop()
+    size = -(-len(lines) // n)
+    for k in range(keep or n):
+        part = lines[k * size:(k + 1) * size]
+        open(os.path.join(d, "events_%d_%s" % (k + 1, app)), "wb").write(b"\n".join(part) + b"\n")
+    open(os.path.join(d, "appstatus_" + app), "wb").close()
+    return d
 
 
 def link_to(link, target):
@@ -103,48 +140,59 @@ def finish(p, serve):
     return out, err, p.returncode
 
 
-def case(label, argv, prepare, change, target, tmp, fails):
-    """`target()` answers the path the run must be holding open when `change()` is made."""
+def records(doc):
+    """The records a report covers (analyse's coverage.records)."""
+    return ((doc or {}).get("result") or {}).get("coverage", {}).get("records")
+
+
+def case(label, argv, prepare, change, container, segment, phase, tmp, fails, check_doc=None):
     serve = argv[0] == "serve"
     prepare()
-    p = start(argv, tmp)
-    out, err, code = finish(p, serve)
+    out, err, code = finish(start(argv, tmp), serve)
     if code not in (0, "listened") or b"note:" in err:
         fails.append("%s: the unchanged run exits %s: %r" % (label, code, err[-200:]))
         return
-    prepare()
-    held = target()
-    p = start(argv, tmp)
-    # The change is made while the run holds the input open: the process is stopped at such a moment,
-    # changed under, and resumed. A process that is merely alive may not have opened its input yet, or
-    # may have closed it already, and then an unreported change is correct, not a missed one.
-    if not openfiles.stop_while_reading(p, held):
+    for attempt in range(1, ATTEMPTS + 1):
+        prepare()
+        p = start(argv, tmp)
+        if openfiles.stop_in_phase(p, container, segment, phase):
+            break
+        # Not caught in that phase this time: end this attempt (a serve would otherwise listen on).
+        p.send_signal(signal.SIGCONT)
+        p.kill()
         p.communicate()
-        fails.append("%s: never caught holding %s open (exit %s)" % (label, os.path.basename(held), p.returncode))
+        for n in os.listdir(tmp):
+            shutil.rmtree(os.path.join(tmp, n), ignore_errors=True)
+    else:
+        fails.append("%s: the %s phase was not observed in %d attempts" % (label, phase, ATTEMPTS))
         return
     change()
     p.send_signal(signal.SIGCONT)
     out, err, code = finish(p, serve)
     if argv[0] in ("analyse", "diff"):
-        doc = None
         try:
             doc = json.loads(out)
         except ValueError:
-            pass
-        # Partial with the INPUT_CHANGED warning; or, when the change left nothing to read (a set's first
-        # segment changed before it was read), the INPUT_CHANGED refusal itself.
+            doc = None
+        want = PARTIAL
+        status = (doc or {}).get("status")
         error = ((doc or {}).get("error") or {}).get("code")
-        ok = (code == 4 and "INPUT_CHANGED" in json.dumps(doc)) or (code == 3 and error == "INPUT_CHANGED")
+        ok = code == 4 and status not in ("error", None) and error is None and "INPUT_CHANGED" in json.dumps(doc)
+        if ok and check_doc:
+            problem = check_doc(doc)
+            if problem:
+                ok = False
+                want += "; " + problem
         if not ok:
-            fails.append("%s: exit %s, INPUT_CHANGED %s, stdout %r, stderr %r"
-                         % (label, code, "INPUT_CHANGED" in json.dumps(doc), out[:300], err[-300:]))
+            fails.append("%s (%s): expected %s; got exit %s, status %s, error %s, stderr %r, stdout %r"
+                         % (label, phase, want, code, status, error, err[-200:], out[:300]))
     else:
         if code != 3 or out != b"" or not err.startswith(b"bloodpipe: ") or not err.endswith(LOAD_CHANGED):
-            fails.append("%s: exit %s, stdout %d bytes, stderr %r" % (label, code, len(out), err[-300:]))
+            fails.append("%s (%s): exit %s, stdout %d bytes, stderr %r" % (label, phase, code, len(out), err[-300:]))
     left = os.listdir(tmp)
     if left:
         fails.append("%s: scratch left: %r" % (label, left))
-    print("%s: changed while held open: exit %s" % (label, code))
+    print("%s: changed %s (attempt %d): exit %s" % (label, phase, attempt, code), flush=True)
 
 
 def main():
@@ -152,12 +200,12 @@ def main():
     out = os.path.join(harness.OUT, "v07-changes")
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
-    forms, app = inputs(out)
+    forms, app, log = inputs(out)
     tmp = os.path.join(out, "tmp")
     os.makedirs(tmp)
     fails = []
-    # diff's candidate is small, so the baseline (the changed input) takes most of the run.
     small = harness.vector_input("baseline-b")
+    R, B = openfiles.READING, openfiles.BEFORE_READING
 
     def command(cmd, path):
         if cmd == "analyse":
@@ -168,14 +216,22 @@ def main():
             return ["api", path, "/applications/%s/jobs" % app]
         return ["serve", "--port", str(free_port()), "--", path]
 
+    all_records = records(json.loads(harness.run(["analyse", "--json", "--", log]).out))
+
+    def whole(doc):
+        got = records(doc)
+        return None if got == all_records else "records %r, but the whole log holds %r" % (got, all_records)
+
     for form in forms:
         a, b = forms[form]
-        # The link keeps the target's name: the name decides the codec and the layout, as Spark's does.
         link = os.path.join(out, "links", form, os.path.basename(a))
         os.makedirs(os.path.dirname(link))
+        rolling = os.path.isdir(a)
+        held = os.path.join(a, "events_1_" + app) if rolling else a
         for cmd in ("analyse", "diff") if form in v07_inputs.NOT_READ_BY_SHS else ("analyse", "diff", "api", "serve"):
-            case("%s, %s, symlink retargeted" % (cmd, form), command(cmd, link),
-                 lambda: link_to(link, a), lambda: link_to(link, b), lambda: a, tmp, fails)
+            for phase in (B, R) if rolling else (R,):
+                case("%s, %s, symlink retargeted" % (cmd, form), command(cmd, link), lambda: link_to(link, a),
+                     lambda: link_to(link, b), a, held, phase, tmp, fails, check_doc=whole if cmd == "analyse" else None)
 
     def appender(path):
         def go():
@@ -183,28 +239,43 @@ def main():
                 f.write(b'{"Event":"SparkListenerLogStart","Spark Version":"4.1.4"}\n')
         return go
 
+    def restorer(path, original):
+        return lambda: shutil.copy(original, path)
+
     plain_a = forms["plain"][0]
-    original = os.path.join(out, "plain-original")
-    shutil.copy(plain_a, original)
-    seg = os.path.join(forms["rolling"][0], "events_2_" + app)
-    seg_original = os.path.join(out, "segment-original")
-    # Held open means a segment file: the set's directory is open during its inventory too, before the
-    # listing a later change is checked against, and a change made then is read, not missed.
-    segments = [os.path.join(forms["rolling"][0], n) for n in sorted(os.listdir(forms["rolling"][0]))
-                if n.startswith("events_")]
-    shutil.copy(seg, seg_original)
+    plain_original = os.path.join(out, "plain-original")
+    shutil.copy(plain_a, plain_original)
+    roll = forms["rolling"][0]
+    last = os.path.join(roll, "events_2_" + app)
+    last_original = os.path.join(out, "last-original")
+    shutil.copy(last, last_original)
+    five = split_set(log, os.path.join(out, "five", "eventlog_v2_" + app), app, 5)
+    two = split_set(log, os.path.join(out, "two", "eventlog_v2_" + app), app, 5, keep=2)
+    third = os.path.join(five, "events_3_" + app)
+    third_original = os.path.join(out, "third-original")
+    shutil.copy(third, third_original)
+    first_two = records(json.loads(harness.run(["analyse", "--json", "--", two]).out))
+
+    def only_first_two(doc):
+        got = records(doc)
+        return None if got == first_two else "records %r, but segments 1 and 2 hold %r" % (got, first_two)
+
     for cmd in ("analyse", "diff"):
-        case("%s, plain, appended" % cmd, command(cmd, plain_a), lambda: shutil.copy(original, plain_a),
-             appender(plain_a), lambda: plain_a, tmp, fails)
-        case("%s, rolling, last segment appended" % cmd, command(cmd, forms["rolling"][0]),
-             lambda: shutil.copy(seg_original, seg), appender(seg), lambda: segments, tmp, fails)
+        case("%s, plain, appended" % cmd, command(cmd, plain_a), restorer(plain_a, plain_original),
+             appender(plain_a), plain_a, plain_a, R, tmp, fails)
+        case("%s, rolling, last segment appended" % cmd, command(cmd, roll), restorer(last, last_original),
+             appender(last), roll, os.path.join(roll, "events_1_" + app), R, tmp, fails)
+        for k in (1, 2):
+            case("%s, 5 segments, segment 3 grows while segment %d is read" % (cmd, k), command(cmd, five),
+                 restorer(third, third_original), appender(third), five, os.path.join(five, "events_%d_%s" % (k, app)),
+                 R, tmp, fails, check_doc=only_first_two if cmd == "analyse" else None)
 
     for f in fails:
         print("FAIL " + f)
     shutil.rmtree(out, ignore_errors=True)
     if fails:
         return 1
-    print("ok: a retargeted link or an appended input is reported, never answered from")
+    print("ok: each change has the one outcome its phase allows")
     return 0
 
 

@@ -96,3 +96,85 @@ def stop_while_reading(proc, target, timeout=120, attempts=1000):
             tries += 1
             proc.send_signal(signal.SIGCONT)
     return False
+
+
+PROC_PIDTASKINFO = 4
+TASKINFO_SIZE = 96  # struct proc_taskinfo; pti_total_user at 16, pti_total_system at 24 (mach time units)
+_timebase = None
+
+
+def cpu_ns(pid):
+    """The CPU time `pid` has used so far, in nanoseconds, or None once it has exited."""
+    if sys.platform.startswith("linux"):
+        try:
+            return int(open("/proc/%d/schedstat" % pid).read().split()[0])
+        except (OSError, ValueError, IndexError):
+            return None
+    global _timebase
+    if _timebase is None:
+        class Timebase(ctypes.Structure):
+            _fields_ = [("numer", ctypes.c_uint32), ("denom", ctypes.c_uint32)]
+        tb = Timebase()
+        ctypes.CDLL(ctypes.util.find_library("System") or "/usr/lib/libSystem.dylib").mach_timebase_info(ctypes.byref(tb))
+        _timebase = (tb.numer, tb.denom)
+    buf = ctypes.create_string_buffer(TASKINFO_SIZE)
+    if _lib().proc_pidinfo(pid, PROC_PIDTASKINFO, 0, buf, TASKINFO_SIZE) != TASKINFO_SIZE:
+        return None
+    ticks = int.from_bytes(buf.raw[16:24], sys.byteorder) + int.from_bytes(buf.raw[24:32], sys.byteorder)
+    return ticks * _timebase[0] // _timebase[1]
+
+
+BEFORE_READING = "before reading"
+READING = "reading"
+
+
+def stop_in_phase(proc, container, segment, phase, timeout=60, max_gap=0.02, cpu_reading_ns=10_000_000):
+    """Stops `proc` in a known phase of reading the input `container` (a directory, or the file itself),
+    and answers True; False if that phase was never observed with certainty (the caller retries).
+
+    - BEFORE_READING: `proc` holds `container` open, no file of it other than `container` itself is held
+      now, none was seen held at any earlier poll, and no two polls so far were more than `max_gap` apart.
+      Replaying a segment holds it open for far longer than one poll, so no segment's replay has begun.
+    - READING: `proc` holds `segment` open, and has used at least `cpu_reading_ns` of CPU time while every
+      poll since first seeing it found it held. Checking a segment's codec reads only its first bytes
+      and uses far less, so replay of `segment` is under way.
+    """
+    import signal
+    import time
+    t0 = last = time.monotonic()
+    tight = True
+    seen_member = False
+    held_since = None
+    real = os.path.realpath(container)
+    while proc.poll() is None and time.monotonic() - t0 < timeout:
+        now = time.monotonic()
+        if now - last > max_gap:
+            tight = False
+        last = now
+        paths = open_paths(proc.pid)
+        inside = [p for p in paths if p.startswith(real + os.sep)]
+        if phase == BEFORE_READING:
+            if inside:
+                return False
+            if real in paths and tight and not seen_member:
+                proc.send_signal(signal.SIGSTOP)
+                again = open_paths(proc.pid)
+                if not [p for p in again if p.startswith(real + os.sep)]:
+                    return True
+                proc.send_signal(signal.SIGCONT)
+                return False
+        else:
+            if holds(proc.pid, segment):
+                c = cpu_ns(proc.pid)
+                if held_since is None:
+                    held_since = c
+                elif c is not None and held_since is not None and c - held_since >= cpu_reading_ns:
+                    proc.send_signal(signal.SIGSTOP)
+                    if holds(proc.pid, segment):
+                        return True
+                    proc.send_signal(signal.SIGCONT)
+                    return False
+            else:
+                held_since = None
+        seen_member = seen_member or bool(inside)
+    return False

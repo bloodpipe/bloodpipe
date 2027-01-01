@@ -37,6 +37,7 @@ def app_of(data):
 
 def build(log, out, copy_plain=False):
     """With `copy_plain`, the plain form is a copy under `out` rather than `log` itself."""
+    out = os.path.abspath(out)
     data = open(log, "rb").read()
     app = app_of(data)
     shutil.rmtree(out, ignore_errors=True)

@@ -5,7 +5,7 @@ namespace bloodpipe
 
 test "every code has an effect, an exit and a message" {
     let rows = REGISTRY
-    assert rows.len() == 70
+    assert rows.len() == 73
     for row in rows {
         assert !row.name.is_empty()
         assert row.code.name() == row.name
@@ -13,7 +13,7 @@ test "every code has an effect, an exit and a message" {
             assert !row.message.is_empty()
         }
         if row.effect is .Fatal | .StderrOnly {
-            assert row.exit == 1 || row.exit == 2 || row.exit == 3 || row.exit == 6 || row.exit == 130
+            assert row.exit == 1 || row.exit == 2 || row.exit == 3 || row.exit == 6 || row.exit == 130 || row.exit == 143
         }
     }
 }

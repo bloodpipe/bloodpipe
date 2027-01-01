@@ -16,6 +16,11 @@ memory (API-09, API-15; research R9). The shapes:
                      resident key text of max_resident_text_bytes
   rdd-partitions N   one cached RDD with N partitions, all in one stored
                      record (max_record_bytes)
+  tasks-100k-wide    one stage of 100,000 successful tasks whose task ends
+                     each carry WIDE_ACCUMULABLES named accumulables, so the
+                     stage's task list is above 200 MB (001c task T003)
+  paths N            N small distinct one-application logs in a directory,
+                     for the PATH ceiling through `serve` (001c task T046)
   over-4gib          a plain log above 4 GiB: a valid log whose middle is a
                      repeated block of unknown events (Spark skips them), for
                      ZIP64 (`/logs`)
@@ -188,6 +193,49 @@ def shape_rdd_partitions(n):
     yield from end(t + 1000)
 
 
+WIDE_ACCUMULABLES = 16
+
+
+def wide_pair(sid, tid, idx, t):
+    accs = [{"ID": 1000 + k, "Name": "bloodpipe.wide.accumulable.%02d" % k, "Update": str(tid + k),
+             "Value": str(tid * 16 + k), "Internal": False, "Count Failed Values": True}
+            for k in range(WIDE_ACCUMULABLES)]
+    yield line({"Event": "SparkListenerTaskStart", "Stage ID": sid, "Stage Attempt ID": 0, "Task Info": tinfo(tid, idx, t)})
+    info = tinfo(tid, idx, t, t + 2)
+    info["Accumulables"] = accs
+    yield line({"Event": "SparkListenerTaskEnd", "Stage ID": sid, "Stage Attempt ID": 0, "Task Type": "ResultTask",
+                "Task End Reason": {"Reason": "Success"}, "Task Info": info, "Task Metrics": METRICS})
+
+
+def shape_tasks_wide(n):
+    yield from head("local-large-tasks-wide")
+    t = T0 + 100
+    yield line({"Event": "SparkListenerJobStart", "Job ID": 0, "Submission Time": t,
+                "Stage Infos": [stage_info(0, n)], "Stage IDs": [0], "Properties": {}})
+    yield line({"Event": "SparkListenerStageSubmitted", "Stage Info": stage_info(0, n, t), "Properties": {}})
+    for i in range(n):
+        yield from wide_pair(0, i, i, t + 1)
+    yield line({"Event": "SparkListenerStageCompleted", "Stage Info": stage_info(0, n, t, t + 5)})
+    yield line({"Event": "SparkListenerJobEnd", "Job ID": 0, "Completion Time": t + 6,
+                "Job Result": {"Result": "JobSucceeded"}})
+    yield from end(T0 + 1000)
+
+
+def generate_paths(n, out=None):
+    """N one-application logs, each with its own application ID, in one
+    directory; returns the directory. Existing files are rewritten."""
+    d = out or os.path.join(OUT, "paths-%d" % n)
+    os.makedirs(d, exist_ok=True)
+    for i in range(n):
+        app = "local-path-%05d" % i
+        with open(os.path.join(d, app), "wb") as f:
+            for chunk in head(app):
+                f.write(chunk)
+            for chunk in end(T0 + 1000 + i):
+                f.write(chunk)
+    return d
+
+
 def shape_over_4gib(_n):
     yield from head("local-large-over-4gib")
     yield from one_stage(0, 4, T0 + 100)
@@ -204,6 +252,7 @@ def shape_over_4gib(_n):
 
 SHAPES = {
     "tasks-100k": (lambda n: shape_tasks(100_000), None),
+    "tasks-100k-wide": (lambda n: shape_tasks_wide(100_000), None),
     "jobs": (shape_jobs, 100_000),
     "stages": (shape_stages, 100_000),
     "task-starts": (shape_task_starts, 10_000_000),
@@ -233,10 +282,13 @@ def generate(shape, n=None, out=None):
 
 def main(argv):
     ap = argparse.ArgumentParser()
-    ap.add_argument("shape", choices=sorted(SHAPES))
+    ap.add_argument("shape", choices=sorted(SHAPES) + ["paths"])
     ap.add_argument("n", nargs="?", type=int)
     ap.add_argument("--out")
     a = ap.parse_args(argv)
+    if a.shape == "paths":
+        print(generate_paths(a.n or 10_000, a.out))
+        return 0
     print(generate(a.shape, a.n, a.out))
     return 0
 

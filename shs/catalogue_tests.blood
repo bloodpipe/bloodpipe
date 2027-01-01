@@ -253,3 +253,27 @@ test "a middle file whose last line is not JSON is skipped in progress, and the 
         }
     }
 }
+
+// Owner decision O3 (accepted change of 1 January 2027; 001c): a
+// catalogue-wide ceiling on loaded files, LoadedLog.files over every input,
+// checked before each insertion.
+test "max_loaded_files counts every input's files over the whole catalogue, before insertion" {
+    provide { std.sys.Host } {
+        assert ShsLimits.defaults().max_loaded_files == 1_000_000
+        let t = std.r#test.TempDir.with_prefix("cat-files")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            let set = "oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001"
+            let plain = ct_write(t.path(), "x1", [CT_START, CT_JOB, CT_END])?
+            let four = ShsLimits { max_loaded_files: 4, ..ShsLimits.defaults() }
+            assert ct_code([set.clone()], four).is_none()
+            let e = ct_code([set.clone(), plain.clone()], four)
+            assert e is .Some(LoadError { code: .ResourceLimit, input_index: .Some(1), .. })
+            let e2 = ct_code([plain.clone(), set.clone()], four)
+            assert e2 is .Some(LoadError { code: .ResourceLimit, input_index: .Some(1), .. })
+            let five = ShsLimits { max_loaded_files: 5, ..ShsLimits.defaults() }
+            assert ct_code([set.clone(), plain.clone()], five).is_none()
+            assert scratch_dirs(t.path())? == 0
+        }
+    }
+}

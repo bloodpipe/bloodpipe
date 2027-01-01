@@ -11,7 +11,7 @@ priv const AT_APP: str = "/applications/app-synthetic-0001"
 priv fn at_run(args: [str], tty: bool) -> (u8, Vec<u8>, Vec<u8>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     provide { std.sys.Stdio.Capture } {
         std.sys.Stdio.Capture.set_tty(tty)
-        let code = api_main(args, ShsLimits.defaults())
+        let code = api_main_watched(args, ShsLimits.defaults(), open_signals(), open_signals())
         (code, std.sys.Stdio.Capture.stdout_bytes(), std.sys.Stdio.Capture.stderr_bytes())
     }
 }

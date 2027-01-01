@@ -1,0 +1,263 @@
+# History Server 4.1.4 head limits and parser cases for serve (001c T004), captured 2027-01-01T00:01:10Z
+# image apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7
+# app local-1798569272368 (fixtures/spark/4.1.4/plain)
+
+### head, GET, CRLF
+=== bisect head
+--- largest not refused as oversized: 8202 bytes (whole head, blank line included)
+--- at 8203 bytes: status 431
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+
+### head, GET, CRLF, ten more headers
+=== bisect head
+--- largest not refused as oversized: 8202 bytes (whole head, blank line included)
+--- at 8203 bytes: status 431
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+
+### head, GET, bare LF
+=== bisect head
+--- largest not refused as oversized: 8201 bytes (whole head, blank line included)
+--- at 8202 bytes: status 431
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+
+### head, HEAD, CRLF
+=== bisect head
+--- largest not refused as oversized: 8203 bytes (whole head, blank line included)
+--- at 8204 bytes: status 431
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+
+### head, FROB, CRLF
+=== bisect head
+--- largest not refused as oversized: 8199 bytes (whole head, blank line included)
+--- at 8200 bytes: status 431
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+
+### head, get, CRLF
+=== bisect head
+--- largest not refused as oversized: 8199 bytes (whole head, blank line included)
+--- at 8200 bytes: status 431
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+
+### head, GET, HTTP/1.0, CRLF
+=== bisect head
+--- largest not refused as oversized: 8202 bytes (whole head, blank line included)
+--- at 8203 bytes: status 431
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+
+### head, GET, long path
+=== bisect head
+--- largest not refused as oversized: 8202 bytes (whole head, blank line included)
+--- at 8203 bytes: status 431
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+
+### request line, GET, CRLF (414 only)
+=== bisect request-line
+--- largest not refused as oversized: 8204 bytes (request line without its line end)
+--- at 8205 bytes: status 414
+HTTP/1.1 414 URI Too Long\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 55\r\n
+Connection: close\r\n
+\r\n
+
+### request line, GET, bare LF (414 only)
+=== bisect request-line
+--- largest not refused as oversized: 8204 bytes (request line without its line end)
+--- at 8205 bytes: status 414
+HTTP/1.1 414 URI Too Long\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 55\r\n
+Connection: close\r\n
+\r\n
+
+### request line, FROB, CRLF (414 only)
+=== bisect request-line
+--- largest not refused as oversized: 8201 bytes (request line without its line end)
+--- at 8202 bytes: status 414
+HTTP/1.1 414 URI Too Long\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 55\r\n
+Connection: close\r\n
+\r\n
+
+### HEAD on an unmatched path
+=== HEAD /api/v1/no-such-resource HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Fri, 01 Jan 2027 00:01:05 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 433\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### HEAD with a body on a matched path
+=== HEAD /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Fri, 01 Jan 2027 00:01:06 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### OPTIONS on a matched resource
+=== OPTIONS /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Fri, 01 Jan 2027 00:01:07 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/vnd.sun.wadl+xml\r\n
+Allow: HEAD,GET,OPTIONS\r\n
+Last-Modified: Fri, 01 Jan 2027 00:01:07 UTC\r\n
+Content-Length: 549\r\n
+\r\n
+--- body: content-length, 549 bytes, sha256 ed914562eb5ad3b74ab93128a2aac6f33ca8db5a20afa354fb4d5882e04494aa
+--- after last response: still open after 1 s
+
+### POST with Content-Length 0 on a matched resource, HTTP/1.0
+=== POST /api/v1/version HTTP/1.0
+HTTP/1.1 405 Method Not Allowed\r\n
+Date: Fri, 01 Jan 2027 00:01:08 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Allow: GET,OPTIONS\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 451\r\n
+\r\n
+--- body: content-length, 451 bytes, sha256 a70435c376c9fae3ebabe5639e8070a63e483c124dfd65c95674cc0b4adeafb7
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 405 Method Not Allowed</title>\n</head>\n<body><h2>HTTP ERROR 405 Method Not Allowed</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/version</td></tr>\n<tr><th>STATUS:</th><td>405</td></tr>\n<tr><th>MESSAGE:</th><td>Method Not Allowed</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: closed by server
+
+### DELETE with Connection: close
+=== DELETE /api/v1/version HTTP/1.1
+HTTP/1.1 405 Method Not Allowed\r\n
+Date: Fri, 01 Jan 2027 00:01:08 GMT\r\n
+Connection: close\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Allow: GET,OPTIONS\r\n
+\r\n
+--- body: close-delimited, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: closed by server
+
+### tab before the colon
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 69\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 69 bytes, sha256 46aefd295ac94b524f423388e3d840a9b7bad7d6bebc0748567d981f31dbfa76
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Illegal character HTAB=0x9</pre>'
+--- after last response: closed by server
+
+### control byte in a header value
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 69\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 69 bytes, sha256 1261707b5d87d8c48cf4caa3df6aa4bb05b9ed9ea3d12795f4c0eab329338586
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Illegal character CNTL=0x1</pre>'
+--- after last response: closed by server
+
+### non-ASCII byte in a header value
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Fri, 01 Jan 2027 00:01:08 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### empty request line before the request
+=== 
+HTTP/1.1 200 OK\r\n
+Date: Fri, 01 Jan 2027 00:01:09 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### Transfer-Encoding gzip
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 82\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 82 bytes, sha256 c22a8efc008b4bd69666b6602710aedb677f6df7b7d4e7845dd13fe447f29f2a
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Bad Transfer-Encoding, chunked not last</pre>'
+--- after last response: closed by server
+
+### Content-Length with a plus sign
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 71\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 71 bytes, sha256 5eadf0eb0df1868f236147d9acce2876fd013d358d82f2af108e4232376ebbe2
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Invalid Content-Length Value</pre>'
+--- after last response: closed by server
+

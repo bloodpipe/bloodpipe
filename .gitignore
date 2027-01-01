@@ -34,3 +34,6 @@ __pycache__/
 /tests/.out/large/
 /tests/.out/zips/
 /tests/.out/jars/
+
+# 001c: the attempt pair is regenerated from the FX1 capture (tests/serve/capture_extra.py).
+/tests/serve/inputs/attempts/

@@ -125,7 +125,7 @@ def usage_contract():
             if section == "`USAGE` message" and line.startswith("|"):
                 cells = _cells(line)
                 command = _tick(cells[0])
-                if command in ("analyse", "diff", "api") and len(cells) == 2:
+                if command in ("analyse", "diff", "api", "serve") and len(cells) == 2:
                     rows[command] = _tick(cells[1])
     return rows
 
@@ -334,7 +334,8 @@ def main():
         suite.check("message of %s is printable ASCII" % code,
                     all(0x20 <= ord(c) < 0x7F for c in message) and len(message) <= 200, message)
     usage_want = usage_contract()
-    suite.check("slice 003 USAGE table parsed", set(usage_want) == {"analyse", "diff", "api"}, usage_want)
+    # 001c (task T009) adds `serve`'s row to slice 003's table, the one home of USAGE messages.
+    suite.check("slice 003 USAGE table parsed", set(usage_want) == {"analyse", "diff", "api", "serve"}, usage_want)
     suite.equal("USAGE messages by command", usage_blood(), usage_want)
     suite.equal("analyse USAGE is the registry row's message", usage_want.get("analyse"),
                 want.get("USAGE", (None, None, None, None))[3])

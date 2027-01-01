@@ -1,0 +1,18 @@
+{
+ "path": "bench/.out/frozen/bloodpipe",
+ "sha256": "34bd6e61494a42ba4eb80fd0db2f74fbd5c5f1d50f5e764e55c4d144c219db93",
+ "build_command": "blood --frozen build --release --lto full (release workflow run 53165579500, tag v0.1.1, target aarch64-apple-darwin)",
+ "blood_version": "blood 0.0.26 (the pinned toolchain, BLOOD_VERSION at v0.1.1)",
+ "commit": "9803c5a22db4dbeb0c53e0c73ddb099294f0f41f",
+ "dirty": false,
+ "libraries": [
+  "libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)"
+ ],
+ "tag": "v0.1.1",
+ "target": "aarch64-apple-darwin",
+ "tarball": {
+  "name": "bloodpipe-0.1.1-aarch64-apple-darwin.tar.gz",
+  "sha256": "707e9c92757000cb3a22fb7d465a364471e730a4089e49b9a4d511caee9204aa"
+ },
+ "release_run": "53165579500"
+}

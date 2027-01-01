@@ -66,9 +66,9 @@ jobs:
   # The end-to-end suites took about 106 minutes in one macOS job, so each
   # platform splits them into shards (tests/run.py SHARDS, balanced by
   # measured suite times): three on macOS, two on Linux. Every shard builds
-  # once and runs its suites against that build; blood test runs in shard 1
-  # only. Scheduled and dispatched runs add the vendor, fuzz and memory step
-  # to each platform's last shard.
+  # once and runs its suites against that build. blood test, and on scheduled
+  # and dispatched runs the vendor, fuzz and memory step, run only in each
+  # platform's last shard, the shortest.
   blood:
     name: Blood (${{ matrix.platform == 'macos' && ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'macos-15' || 'macos-26') || 'ubuntu-24.04' }} ${{ matrix.shard }}/${{ matrix.shards }})
     # Pushes and pull requests use macos-26, because the macos-15 pool is often
@@ -162,7 +162,7 @@ jobs:
           done
 
       - name: blood test
-        if: ${{ !cancelled() && steps.check.outcome == 'success' && matrix.shard == 1 }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' && matrix.shard == matrix.shards }}
         run: |
           for p in $PACKAGES; do
             echo "::group::blood test $p"

@@ -73,7 +73,8 @@ API_SUITES = [
 SUITES = SUITES + API_SUITES
 
 # The `serve` suites of slice 001c, in their fixed order (task T039). The
-# hook program (tests/.out/bloodpipe-hooks, research R11) is built first.
+# hook program (tests/.out/bloodpipe-hooks, research R11) is built first,
+# by any run that includes one of them.
 SERVE_SUITES = [
     ("policy/test_serve_policy.py", "python"),
     ("serve/test_cli.py", "python"),
@@ -91,7 +92,7 @@ SERVE_SUITES = [
     ("serve/fuzz_wire.py", "python"),
 ]
 SUITES = SUITES + SERVE_SUITES
-SERVE_PATHS = {p for p, _ in SERVE_SUITES}
+SERVE_PATHS = [p for p, _ in SERVE_SUITES]
 HOOKS = os.path.join(TESTS, ".out", "bloodpipe-hooks")
 
 
@@ -104,46 +105,45 @@ def build_hooks():
         sys.stdout.write(proc.stdout.decode("utf-8", "replace")[-4000:])
     return proc.returncode == 0
 
-
-# CI's splits of SUITES (ci.yml: three shards on macOS, two on Linux), by
-# suite wall time measured in CI, so each shard takes about the same time.
-# A suite added to SUITES must be added to one shard of every split, or every
-# run fails (tests/run_tests.py checks this too). Rebalance from the
-# `(N s)` times each CI shard prints.
+# The serve suites (slice 001c) joined the last macOS shard and the first
+# Linux one, at about 360 s each in PR #4's first CI run.
+# CI's splits of SUITES (ci.yml: three shards on macOS, two on Linux),
+# balanced by the suite times of CI run 53057471075 (seconds, macos-26 and
+# ubuntu-24.04). api/test_cases.py alone takes 4,392 s on macOS and 1,253 s
+# on Linux, so it has a shard to itself with only the quick suites, and no
+# split of whole suites makes macOS shorter than it. A suite added to SUITES
+# must be added to one shard of every split, or every run fails
+# (tests/run_tests.py checks this too). Rebalance from the `(N s)` times each
+# CI shard prints.
+_QUICK = [
+    "contract/test_registry.py",
+    "golden/test_vectors.py",
+    "golden/test_diffs.py",
+    "contract/test_fields.py",
+    "privacy/test_canaries.py",
+    "cli/test_exit_codes.py",
+    "policy/test_source_policy.py",
+    "api/test_cases.py",
+    "policy/test_api_policy.py",
+    "policy/test_exception_boundary.py",
+]
 SHARDS = {
     3: [
+        # About 4,410 s on macOS.
+        _QUICK,
+        # About 1,940 s on macOS.
         [
-            "contract/test_registry.py",
-            "golden/test_vectors.py",
             "golden/test_captures.py",
             "golden/test_views.py",
-            "golden/test_diffs.py",
-            "contract/test_fields.py",
-            "privacy/test_canaries.py",
-            "cli/test_exit_codes.py",
             "contract/test_schema.py",
-            "api/test_cases.py",
-            "privacy/test_api_canaries.py",
-            "policy/test_serve_policy.py",
-            "serve/test_cli.py",
-            "serve/test_bind.py",
-            "serve/test_startup.py",
-            "serve/test_sockets.py",
-            "serve/test_privacy.py",
-        ],
-        [
             "determinism/run.sh",
             "offline/run.sh",
-            "policy/test_source_policy.py",
             "api/test_goldens.py",
+            "privacy/test_api_canaries.py",
             "determinism/run_api.sh",
-            "policy/test_api_policy.py",
-            "policy/test_exception_boundary.py",
-            "serve/test_wire.py",
-            "serve/test_parity.py",
-            "serve/test_sets.py",
-            "serve/fuzz_wire.py",
         ],
+        # About 1,030 s on macOS, plus blood test (ci.yml runs it in the last
+        # shard).
         [
             "inputs/test_damaged.py",
             "inputs/test_zip.py",
@@ -165,45 +165,22 @@ SHARDS = {
             "api/test_streams.py",
             "api/test_ceilings.py",
             "api/test_oracle_sensitivity.py",
-            "serve/test_ceilings.py",
-            "serve/test_signals.py",
-            "serve/test_stream.py",
-            "serve/test_memory.py",
-        ],
+        ] + SERVE_PATHS,
     ],
     2: [
+        # About 1,260 s on Linux, and the serve suites (about 360 s in PR
+        # #4's first run).
+        _QUICK + SERVE_PATHS,
+        # About 1,160 s on Linux, plus blood test.
         [
-            "contract/test_registry.py",
-            "golden/test_vectors.py",
             "golden/test_captures.py",
-            "golden/test_views.py",
-            "golden/test_diffs.py",
-            "contract/test_fields.py",
-            "privacy/test_canaries.py",
-            "cli/test_exit_codes.py",
-            "contract/test_schema.py",
-            "policy/test_source_policy.py",
-            "api/test_cases.py",
-            "privacy/test_api_canaries.py",
-            "determinism/run_api.sh",
-            "policy/test_api_policy.py",
-            "policy/test_exception_boundary.py",
-            "policy/test_serve_policy.py",
-            "serve/test_cli.py",
-            "serve/test_bind.py",
-            "serve/test_startup.py",
-            "serve/test_wire.py",
-            "serve/test_parity.py",
-            "serve/test_sets.py",
-            "serve/test_sockets.py",
-            "serve/test_privacy.py",
-        ],
-        [
             "inputs/test_damaged.py",
             "inputs/test_zip.py",
             "limits/test_zip_memory.py",
             "limits/test_diff_memory.py",
+            "golden/test_views.py",
             "limits/test_ceilings.py",
+            "contract/test_schema.py",
             "determinism/run.sh",
             "offline/run.sh",
             "inputs/test_rolling.py",
@@ -221,12 +198,9 @@ SHARDS = {
             "api/test_logs_zip.py",
             "api/test_streams.py",
             "api/test_ceilings.py",
+            "privacy/test_api_canaries.py",
+            "determinism/run_api.sh",
             "api/test_oracle_sensitivity.py",
-            "serve/test_ceilings.py",
-            "serve/test_signals.py",
-            "serve/test_stream.py",
-            "serve/test_memory.py",
-            "serve/fuzz_wire.py",
         ],
     ],
 }

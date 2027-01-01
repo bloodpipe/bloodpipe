@@ -1,0 +1,21 @@
+{
+  "vector": "efficiency-cpu-incomplete",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 011's spec.md and data-model.md, on brief section 12's baseline B.",
+  "brief_states": [
+    "Slice 011 spec US1 scenario 5: with the CPU counter absent from one task, INCOMPLETE_METRIC."
+  ],
+  "hand_derived": [
+    "E without Executor CPU Time on task 3: counters.executor_cpu_ns null with 7 samples of 8 measured; task_time.cpu_ratio null at both scopes.",
+    "data-model.md rule 5: samples 7 is above 0 and below 8."
+  ],
+  "same_as": "efficiency-e",
+  "set": {
+    "result.counters.executor_cpu_ns": null,
+    "result.counter_samples.executor_cpu_ns": 7,
+    "result.task_time.cpu_ratio": null,
+    "result.stages.0.task_time.cpu_ratio": null,
+    "result.efficiency.executor_cpu_ms_per_input_gb.value": null,
+    "result.efficiency.executor_cpu_ms_per_input_gb.reason": "INCOMPLETE_METRIC"
+  }
+}

@@ -7,6 +7,25 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
+### Added
+
+- Work per unit of input (slice 011): the full `analyse` report gains
+  `efficiency`, six ratios of the run's totals to the input bytes it read
+  (retries included, never a dataset size): wall, executor run and executor
+  CPU time in milliseconds per decimal GB, and shuffle read, shuffle write
+  and disk spill bytes per input byte. Each is exact to two places, or null
+  with a reason (`MISSING_INPUT`, `INCOMPLETE_INPUT`, `ZERO_INPUT`,
+  `MISSING_METRIC`, `INCOMPLETE_METRIC`). The full `diff` report gains
+  `efficiency_deltas`, computed from the exact ratios; it changes no
+  comparability reason, so `INPUT_BYTES_CHANGED` stays and a partial input
+  still makes the comparison inconclusive. Text mode shows both; the
+  `--summary` views are unchanged.
+
+### Changed
+
+- JSON output moves to report schema 1.3, published in `schema/` beside
+  1.0 to 1.2: 1.2 plus `efficiency` and `efficiency_deltas`.
+
 ## [0.1.1] - 2027-01-01
 
 The first release. Version 0.1.0 is skipped and never released: test runs of

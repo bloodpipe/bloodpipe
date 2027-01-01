@@ -1,0 +1,251 @@
+{
+  "name": "efficiency-input-doubled",
+  "baseline": "efficiency-e",
+  "candidate": "efficiency-e2",
+  "oracle": "Hand calculation from brief section 7, slice 003's delta rules and slice 011's spec and data-model.md.",
+  "brief_states": [
+    "Slice 011 spec US2 scenario 1: INPUT_BYTES_CHANGED kept, comparability changed, status complete, input_bytes +2000000000 (+100.00%), every efficiency delta -50.00%; disk spill 0.00 to 0.00 with absolute 0.00 and percent -50.00 from exact fractions."
+  ],
+  "hand_derived": [
+    "Each side's result is its vector's hand-written analyse result, whose single stage row is within slice 003's five (Limits.diff_rows).",
+    "Both sides have no Spark version and no settings: VERSION_UNKNOWN, WORKLOAD_UNVERIFIED, settings_changes empty.",
+    "Input 2000000000 against 4000000000: INPUT_BYTES_CHANGED; the input delta is 2000000000, 100.00%; every other figure is E's on both sides.",
+    "Efficiency deltas: wall 3000.00 - 6000.00 = -3000.00, -50.00%; executor run -3750.00; CPU -1875.00; shuffle read 0.30 - 0.60 = -0.30; shuffle write -0.10; each -50.00% because every numerator is unchanged over a doubled denominator.",
+    "Disk spill: 4096/4000000000 - 4096/2000000000 = -0.000001024, which rounds to 0.00 with no sign; the percentage is 100 x (-2048/2000000000) / (4096/2000000000) = -50.00."
+  ],
+  "expect": {
+    "schema_version": "1.3",
+    "tool_version": "0.1.1",
+    "command": "diff",
+    "status": "complete",
+    "result": {
+      "baseline": {
+        "$vector": "efficiency-e"
+      },
+      "candidate": {
+        "$vector": "efficiency-e2"
+      },
+      "comparability": "changed",
+      "reasons": [
+        "INPUT_BYTES_CHANGED",
+        "VERSION_UNKNOWN",
+        "WORKLOAD_UNVERIFIED"
+      ],
+      "settings_changes": [],
+      "deltas": {
+        "runtime_ms": {
+          "before": "12000",
+          "after": "12000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "executor_run_ms": {
+          "before": "15000",
+          "after": "15000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "jvm_gc_ms": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "input_bytes": {
+          "before": "2000000000",
+          "after": "4000000000",
+          "absolute": "2000000000",
+          "percent": "100.00",
+          "reason": null
+        },
+        "shuffle_read_bytes": {
+          "before": "1200000000",
+          "after": "1200000000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "shuffle_write_bytes": {
+          "before": "400000000",
+          "after": "400000000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "disk_spill_bytes": {
+          "before": "4096",
+          "after": "4096",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "memory_spill_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "max_task_peak_execution_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "stage_covered_ms": {
+          "before": "9000",
+          "after": "9000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "outside_stages_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "busy_ms": {
+          "before": "8000",
+          "after": "8000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "idle_ms": {
+          "before": "4000",
+          "after": "4000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "job_without_task_ms": {
+          "before": "1000",
+          "after": "1000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "no_job_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        }
+      },
+      "efficiency_deltas": {
+        "wall_ms_per_input_gb": {
+          "before": "6000.00",
+          "after": "3000.00",
+          "absolute": "-3000.00",
+          "percent": "-50.00",
+          "reason": null
+        },
+        "executor_run_ms_per_input_gb": {
+          "before": "7500.00",
+          "after": "3750.00",
+          "absolute": "-3750.00",
+          "percent": "-50.00",
+          "reason": null
+        },
+        "executor_cpu_ms_per_input_gb": {
+          "before": "3750.00",
+          "after": "1875.00",
+          "absolute": "-1875.00",
+          "percent": "-50.00",
+          "reason": null
+        },
+        "shuffle_read_bytes_per_input_byte": {
+          "before": "0.60",
+          "after": "0.30",
+          "absolute": "-0.30",
+          "percent": "-50.00",
+          "reason": null
+        },
+        "shuffle_write_bytes_per_input_byte": {
+          "before": "0.20",
+          "after": "0.10",
+          "absolute": "-0.10",
+          "percent": "-50.00",
+          "reason": null
+        },
+        "disk_spill_bytes_per_input_byte": {
+          "before": "0.00",
+          "after": "0.00",
+          "absolute": "0.00",
+          "percent": "-50.00",
+          "reason": null
+        }
+      }
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  },
+  "views": [
+    {
+      "args": [
+        "--json",
+        "--fields",
+        "efficiency_deltas"
+      ],
+      "note": "Slice 011 EFF-13: --fields efficiency_deltas selects only that key.",
+      "same_as_tolerant": true,
+      "set": {
+        "result": {
+          "efficiency_deltas": {
+            "wall_ms_per_input_gb": {
+              "before": "6000.00",
+              "after": "3000.00",
+              "absolute": "-3000.00",
+              "percent": "-50.00",
+              "reason": null
+            },
+            "executor_run_ms_per_input_gb": {
+              "before": "7500.00",
+              "after": "3750.00",
+              "absolute": "-3750.00",
+              "percent": "-50.00",
+              "reason": null
+            },
+            "executor_cpu_ms_per_input_gb": {
+              "before": "3750.00",
+              "after": "1875.00",
+              "absolute": "-1875.00",
+              "percent": "-50.00",
+              "reason": null
+            },
+            "shuffle_read_bytes_per_input_byte": {
+              "before": "0.60",
+              "after": "0.30",
+              "absolute": "-0.30",
+              "percent": "-50.00",
+              "reason": null
+            },
+            "shuffle_write_bytes_per_input_byte": {
+              "before": "0.20",
+              "after": "0.10",
+              "absolute": "-0.10",
+              "percent": "-50.00",
+              "reason": null
+            },
+            "disk_spill_bytes_per_input_byte": {
+              "before": "0.00",
+              "after": "0.00",
+              "absolute": "0.00",
+              "percent": "-50.00",
+              "reason": null
+            }
+          }
+        },
+        "warnings": []
+      }
+    }
+  ]
+}

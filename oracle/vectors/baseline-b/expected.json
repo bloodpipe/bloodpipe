@@ -33,14 +33,15 @@
     "Counters: each task has 40 remote and 60 local bytes, so the generator writes Remote Blocks Fetched 1 and Local Blocks Fetched 1: 8 x 1 = 8 each; Remote Bytes Read To Disk 8 x 10 = 80; Peak On Heap and Off Heap 0 (max of 0); every other counter written as 0; all 8 task ends carry all 27, so 8 samples each.",
     "Checking US3 scenario 1: winner durations 1000 x 7 and 8000; drag 8000 - 1000 = 7000; p95 rank (95 x 8 + 99) // 100 = 8, the 8th smallest, 8000. Read bytes per winner: Bytes Read 0 + 60 + 40 = 100; slowest (task 7) 100; median of eight 100s is 100; ratio 100 / 100 = 1.00.",
     "Checking US3 scenario 2: disk spill population over the 8 measured attempts is seven 0s and 4096: max 4096, median (v[4] + v[5]) / 2 = (0 + 0) / 2 = 0; memory spill total 0, all eight 0, so max 0 and median 0.",
-    "Task time in the stage row equals the application's, as stage 7.0 holds every task."
+    "Task time in the stage row equals the application's, as stage 7.0 holds every task.",
+    "Slice 011 (spec US1 scenario 2; data-model.md EfficiencyEntry rule 3): input_bytes is a measured 0 with every measured attempt sampled, so all six efficiency values are null with ZERO_INPUT."
   ],
   "views": [
     {"args": ["--summary"], "expect_file": "../../../specs/003-findings-and-diff/contracts/examples/summary-baseline-b.json",
      "note": "Slice 001a spec US5 scenario 6: exactly the hand-written 879-byte contract example, as published for schema 1.1 by slice 003 (only schema_version changes; slice 003 data-model.md AnalyseAdditions)."},
     {"args": ["--fields", "tasks,runtime_ms"],
      "note": "Spec US5 scenario 7: only runtime_ms then tasks, in full-report order, with full values and the normal envelope.",
-     "expect": {"schema_version": "1.2", "tool_version": "0.1.1", "command": "analyse", "status": "complete",
+     "expect": {"schema_version": "1.3", "tool_version": "0.1.1", "command": "analyse", "status": "complete",
                 "result": {"runtime_ms": "12000", "tasks": {"success": 8, "failed": 0, "killed": 0, "other": 0, "speculative": 0}},
                 "warnings": [], "warnings_omitted": 0, "error": null}},
     {"args": ["--fields", "nope"], "error": "USAGE", "note": "Spec US5 scenario 7: an unknown field name is a usage error."},
@@ -48,7 +49,7 @@
     {"args": ["--top", "1"], "same_as_tolerant": true, "set": {}, "note": "One stage attempt, so --top 1 changes nothing."}
   ],
   "expect": {
-    "schema_version": "1.2",
+    "schema_version": "1.3",
     "tool_version": "0.1.1",
     "command": "analyse",
     "status": "complete",
@@ -141,7 +142,8 @@
         "push_merged_remote_bytes_read": 8, "push_merged_local_bytes_read": 8, "push_merged_remote_requests_ms": 8,
         "shuffle_write_time_ns": 8, "shuffle_records_written": 8, "input_records_read": 8,
         "output_bytes_written": 8, "output_records_written": 8
-      }
+      },
+      "efficiency": {"wall_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_run_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_cpu_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_read_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_write_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "disk_spill_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}}
     },
     "warnings": [],
     "warnings_omitted": 0,

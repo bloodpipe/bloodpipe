@@ -154,6 +154,7 @@ HARNESS_SUITES = [
     ("bench/idle_tests.py", "python"),
     ("bench/stopping_tests.py", "python"),
     ("bench/zstd_window_tests.py", "python"),
+    ("bench/freeze_tests.py", "python"),
     ("bench/shs-native/fetch_tests.py", "python"),
     ("bench/run_tests.py", "python"),
     ("bench/gen/generate_tests.py", "python"),

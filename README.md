@@ -184,20 +184,59 @@ These results do not depend on the machine or its load:
 
 ## Performance
 
-This release publishes no general performance figures. They follow from the
-idle-machine measurement session under brief section 14's protocol, in the
-next release, with the method and raw data.
+Apart from the one preliminary comparison below, this release publishes no
+performance figures. They follow from the idle-machine measurement session
+under brief section 14's protocol, in the next release, with the method and
+raw data.
 
 ### Preliminary comparison (preliminary, measured on a busy machine)
 
-> **DRAFT SLOT, NOT FOR RELEASE: awaiting slice 004's numbers.** This section
-> states, for one early comparison on the macOS reference host on 1 January
-> 2027: the load recorded for each repetition, the build and its commit, the
-> cases, the number of repetitions and the host. It is phrased "on this
-> machine, the History Server took X and Bloodpipe took Y", with no general
-> speed claim and no gate verdict. The idle-session figures in the next
-> release replace it ([brief](docs/brief.md), accepted change of 1 January
-> 2027 on early figures).
+This is one early comparison, **preliminary, measured on a busy machine**. It
+makes no general speed claim and passes no verdict on the project's budgets.
+The idle-session figures in the next release replace it.
+
+- **Build:** `main` at `b4f7d3f`, a release build with `--lto full`, SHA-256
+  prefix `99c2041ab23a`. This build predates 0.1.1's `serve` and merge
+  changes, so it is not byte-identical to the 0.1.1 release binary.
+- **Host:** the macOS reference host, a Mac14,2 with an Apple M2 (4
+  performance and 4 efficiency cores) and 24 GiB of memory, on macOS 27.2.1
+  with an internal SSD (APFS), on AC power with Low Power Mode off, measured
+  on 1 January 2027 while other work ran.
+- **History Server:** the pinned Spark History Server 4.1.4. "First answer"
+  is the time from launching it to its first correct answer for the log
+  (brief section 14).
+- **Protocol:** one first run, then 5 warm runs, for each arm. The History
+  Server and `api` runs were interleaved in pairs, all under `nice 10`.
+  Memory is macOS's peak physical footprint: of the JVM for the History
+  Server, and for `api` the largest of its ten query processes.
+- **Logs:** generated synthetic plain (uncompressed) event logs.
+- **Load:** the one-minute load average at each run, first run first, is
+  listed beside each result.
+
+On this machine, with the 100,000-task log (`n100k`, 608.8 MiB), the History
+Server took 8.61 s to its first answer and Bloodpipe's `api` took 2.60 s for
+one query, as warm medians. Every run is in this table:
+
+| Arm | First run | Warm median (range) | Peak footprint | One-minute load per run |
+| --- | --- | --- | --- | --- |
+| History Server, first answer | 7.20 s | 8.61 s (6.58 to 9.67 s) | 480 to 583 MiB | 4.1, 6.4, 6.8, 6.8, 5.4, 6.0 |
+| `api`, one query (Q04) | 2.82 s | 2.60 s (2.54 to 4.04 s) | 50.6 to 52.3 MiB | 4.0, 6.6, 8.5, 6.3, 5.5, 5.7 |
+| `analyse` | 0.87 s | 0.93 s (0.84 to 1.05 s) | 77.4 MiB | 4.7, 4.7, 4.7, 4.7, 4.5, 4.5 |
+
+On this machine, with the 1,000,000-task log (`n1m`, 6.1 GiB), the History
+Server took 61.03 s to its first answer and Bloodpipe's `api` took 28.75 s for
+one query, as warm medians. Every run is in this table:
+
+| Arm | First run | Warm median (range) | Peak footprint | One-minute load per run |
+| --- | --- | --- | --- | --- |
+| History Server, first answer | 73.46 s | 61.03 s (44.21 to 66.86 s) | 1,190 to 1,330 MiB | 5.2, 4.4, 5.2, 7.3, 3.8, 4.2 |
+| `api`, one query (Q04) | 34.32 s | 28.75 s (26.12 to 32.74 s) | 110.5 to 116.8 MiB | 7.4, 4.6, 5.2, 5.0, 4.1, 3.8 |
+| `analyse` | 9.23 s | 12.09 s (9.73 to 15.06 s) | 193.0 to 194.8 MiB | 5.5, 5.3, 5.1, 4.9, 5.3, 5.2 |
+
+Each `api` call reads the whole log, so ten separate queries took about ten
+times as long as one: warm medians of 26.6 s for `n100k` and 299.8 s for
+`n1m`. To ask several questions of one log, use `serve`, which loads it
+once.
 
 ## Known limitations
 

@@ -41,6 +41,9 @@ pub fn shs_answer(cat: Catalogue, r: Request) -> Answer needs { std.sys.Fs } {
     let .Some(ai) = find_app(cat, rt.app) else { return Answer.spark_text(404, "no such app: ${app_key}") }
     let .Some(ti) = find_attempt(cat, ai, rt.attempt.clone()) else { return Answer.spark_text(404, "no such app: ${app_key}") }
     if cat.apps[ai].attempts[ti].build is .CannotBuild { explanation } { return Answer.server_error(explanation) }
+    // Only the listing routes, answered above, may come from a listing-scope
+    // load (LSC-04): reaching here with no replay is a defect, never an answer.
+    if cat.apps[ai].attempts[ti].build is .NotReplayed { return Answer.internal_error() }
     let at = AttemptRef { app: ai, attempt: ti }
     if k == RT_JOBS { return jobs_answer(cat, at, rt) }
     if k == RT_JOB { return job_answer(cat, at, rt) }
@@ -60,6 +63,20 @@ pub fn shs_answer(cat: Catalogue, r: Request) -> Answer needs { std.sys.Fs } {
     if k == RT_SQL { return sql_answer(cat, at, rt, app_key) }
     if k == RT_STREAMING { return streaming_answer(cat, ai) }
     Answer.jersey_not_found()
+}
+
+/// What a request needs loaded (contracts/engine.md `load_scope`; API-16,
+/// "Session 2027-01-01"): the History Server answers these routes from its
+/// listing, so `api` loads them in listing scope. Routed exactly as
+/// `shs_answer` routes, so the two never disagree; anything unmatched or
+/// unroutable is `Full`.
+pub fn load_scope(r: Request) -> LoadScope {
+    if match_path(r) is .Unmatched { return .Full }
+    let routed = route_request(r)
+    let .Ok(rt) = routed else { return .Full }
+    let k = rt.kind
+    if k == RT_VERSION || k == RT_APPLICATIONS || k == RT_APPLICATION || k == RT_ATTEMPT || k == RT_LOGS { return .Listing }
+    .Full
 }
 
 /// HttpServletRequest.getRequestURI: the path as requested, without the query.

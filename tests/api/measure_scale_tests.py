@@ -308,5 +308,23 @@ class Runs(unittest.TestCase):
         self.assertIn("refusing to start tiny_jobs", errors[0])
 
 
+class FullRoute(unittest.TestCase):
+    """Slice 014: every at-ceiling run asks a full-scope route naming the
+    log's real application, so a load that succeeds exits 0."""
+
+    def test_every_shape_names_its_application(self):
+        import gen_large
+        with tempfile.TemporaryDirectory() as d:
+            for shape in ("rdd-partitions", "misc", "jobs"):
+                path = gen_large.generate(shape, 10, os.path.join(d, shape))
+                self.assertEqual(ms.full_route(path), "/applications/local-large-%s/environment" % shape)
+
+    def test_a_log_without_an_application_start_falls_back(self):
+        with tempfile.NamedTemporaryFile("wb", suffix=".json") as f:
+            f.write(b'{"Event":"SparkListenerLogStart","Spark Version":"4.1.4"}\n')
+            f.flush()
+            self.assertEqual(ms.full_route(f.name), "/applications/_/environment")
+
+
 if __name__ == "__main__":
     unittest.main()

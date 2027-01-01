@@ -1,0 +1,7 @@
+Package {
+    name: "pipeline_spike"
+    version: "0.1.0"
+    entry: "pipeline_spike.main"
+    toolchain: "0.0.26"
+    caps: [.Stdio, .Env, .Scheduler]
+}

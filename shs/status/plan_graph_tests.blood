@@ -20,7 +20,7 @@ priv fn pg_node(name: str, children: [str]) -> str {
     s
 }
 
-priv fn pg_answer(plan: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { std.sys.IoError } {
+priv fn pg_answer(plan: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError } {
     let t = std.r#test.TempDir.with_prefix("plangraph")?
     defer std.r#test.TempDir.close_quiet(move t)
     let p = std.path.join(t.path(), "events")
@@ -69,27 +69,31 @@ priv fn pg_list(key: str, items: [str]) -> str {
 }
 
 test "clusters take their ID before their nodes; InputAdapter takes none; nodes by ID descending" {
-    provide { std.sys.Host } {
-        let range = pg_node("Range", [])
-        let inner = pg_node("WholeStageCodegen (1)", [pg_node("HashAggregate", [range])])
-        let exchange = pg_node("Exchange", [inner])
-        let plan = pg_node("WholeStageCodegen (2)", [pg_node("HashAggregate", [pg_node("InputAdapter", [exchange])])])
-        let got = pg_answer(plan)?
-        let nodes = pg_list("nodes", [pg_n(5, "Range", .Some(1)), pg_n(4, "HashAggregate", .Some(1)),
-            pg_n(3, "WholeStageCodegen (1)", .None), pg_n(2, "Exchange", .None), pg_n(1, "HashAggregate", .Some(2)),
-            pg_n(0, "WholeStageCodegen (2)", .None)])
-        let edges = pg_list("edges", [pg_e(2, 1), pg_e(4, 2), pg_e(5, 4)])
-        assert got == "${nodes},\n  ${edges}\n}"
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let range = pg_node("Range", [])
+            let inner = pg_node("WholeStageCodegen (1)", [pg_node("HashAggregate", [range])])
+            let exchange = pg_node("Exchange", [inner])
+            let plan = pg_node("WholeStageCodegen (2)", [pg_node("HashAggregate", [pg_node("InputAdapter", [exchange])])])
+            let got = pg_answer(plan)?
+            let nodes = pg_list("nodes", [pg_n(5, "Range", .Some(1)), pg_n(4, "HashAggregate", .Some(1)),
+                pg_n(3, "WholeStageCodegen (1)", .None), pg_n(2, "Exchange", .None), pg_n(1, "HashAggregate", .Some(2)),
+                pg_n(0, "WholeStageCodegen (2)", .None)])
+            let edges = pg_list("edges", [pg_e(2, 1), pg_e(4, 2), pg_e(5, 4)])
+            assert got == "${nodes},\n  ${edges}\n}"
+        }
     }
 }
 
 test "a ReusedExchange adds only an edge from the exchange it equals" {
-    provide { std.sys.Host } {
-        let exchange = pg_node("Exchange", [pg_node("Range", [])])
-        let plan = pg_node("SortMergeJoin", [exchange.clone(), pg_node("ReusedExchange", [exchange])])
-        let got = pg_answer(plan)?
-        let nodes = pg_list("nodes", [pg_n(2, "Range", .None), pg_n(1, "Exchange", .None), pg_n(0, "SortMergeJoin", .None)])
-        let edges = pg_list("edges", [pg_e(1, 0), pg_e(2, 1), pg_e(1, 0)])
-        assert got == "${nodes},\n  ${edges}\n}"
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let exchange = pg_node("Exchange", [pg_node("Range", [])])
+            let plan = pg_node("SortMergeJoin", [exchange.clone(), pg_node("ReusedExchange", [exchange])])
+            let got = pg_answer(plan)?
+            let nodes = pg_list("nodes", [pg_n(2, "Range", .None), pg_n(1, "Exchange", .None), pg_n(0, "SortMergeJoin", .None)])
+            let edges = pg_list("edges", [pg_e(1, 0), pg_e(2, 1), pg_e(1, 0)])
+            assert got == "${nodes},\n  ${edges}\n}"
+        }
     }
 }

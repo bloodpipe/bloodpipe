@@ -8,7 +8,11 @@ T050's strict rules, except two groups whose expected outcome is a refusal:
   must refuse with `HISTORY_SERVER_CANNOT_LOAD`, exit 3, naming the field;
 - the documented differences of docs/shs-compatibility.md ("Differences in
   arithmetic" and the nesting-depth ceiling): `api` must refuse with
-  `ARITHMETIC_OVERFLOW` or `RESOURCE_LIMIT`, exit 6, for every request.
+  `ARITHMETIC_OVERFLOW` or `RESOURCE_LIMIT`, exit 6, for every request the
+  History Server answers from more than its listing. Since 1 January 2027
+  (API-16, "Session 2027-01-01"; slice 014 T020) the listing routes load in
+  listing scope, which never reads the damaged lines, so those responses are
+  compared with their goldens under the strict rules like any other.
 
 A case without a captured golden is reported as skipped with the reason
 "golden not captured (owner item O4)", and any skip fails this suite, because
@@ -55,6 +59,31 @@ REFUSED = {
     "synthetic-value-above-2p63": b"ARITHMETIC_OVERFLOW",
     "synthetic-sql-plan-deep": b"RESOURCE_LIMIT",
 }
+
+
+# The application-scoped resources of shs/route.blood (SUBRESOURCES), which
+# load_scope routes as the engine does.
+SUBRESOURCES = {"jobs", "executors", "threads", "allexecutors", "allmiscellaneousprocess", "stages",
+                "storage", "environment", "logs", "sql", "streaming"}
+
+
+def listing_route(path):
+    """Whether `api` loads `path` in listing scope (contracts/engine.md
+    `load_scope`): /version, /applications, an application, an attempt, or a
+    /logs route."""
+    p = path.split("?", 1)[0]
+    if p.startswith("/api/v1"):
+        p = p[len("/api/v1"):]
+    segs = p.strip("/").split("/")
+    if segs == ["version"]:
+        return True
+    if not segs or segs[0] != "applications":
+        return False
+    if len(segs) <= 2:
+        return True
+    if len(segs) == 3:
+        return segs[2] == "logs" or segs[2] not in SUBRESOURCES
+    return len(segs) == 4 and segs[2] not in SUBRESOURCES and segs[3] == "logs"
 
 
 def staged_log(input_id):
@@ -112,7 +141,7 @@ def main(argv):
                 print("FAIL %s: cannot stage (%s)" % (case, err))
                 failed += 1
                 continue
-            paths = [e["path"] for e in resp] if case in REFUSED else ["/applications"]
+            paths = [e["path"] for e in resp if not listing_route(e["path"])] if case in REFUSED else ["/applications"]
             bad = 0
             for p in paths[:50]:
                 r = lib.api([log, p])
@@ -125,6 +154,15 @@ def main(argv):
                     print("FAIL %s %s: %r" % (case, p, r))
             print("%s %s: implementation refuses as documented" % ("ok  " if not bad else "FAIL", case))
             failed += bad
+            if case in REFUSED:
+                listing = {i for i, e in enumerate(resp) if listing_route(e["path"])}
+                outcomes, skipped = lib.compare_goldens(CMD, [case], picked={case: listing.__contains__})
+                s = lib.summarise(outcomes)
+                print("%s %s: %d listing-route responses, exact %d, normalised %s" % (
+                    "ok  " if not s["failures"] and not skipped and listing else "FAIL", case, s["responses"], s["exact"], s["normalised"] or "none"))
+                for o, why in s["failures"][:20]:
+                    print("FAIL %s %s: %s" % (o.input_id, o.path, why))
+                failed += len(s["failures"]) + len(skipped) + (0 if listing else 1)
             continue
         strict.append(case)
     if strict:

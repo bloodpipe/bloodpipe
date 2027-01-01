@@ -29,34 +29,36 @@ priv fn ap_count(body: str) -> u64 {
 }
 
 test "the filters, the limit, and the epoch members last" {
-    provide { std.sys.Host } {
-        let r = shs_load(["oracle/vectors/baseline-b/events.jsonl"], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        // baseline-b: start 100000 (1970-01-01T00:01:40Z), completed.
-        // The default minDate and minEndDate (2010-01-01) leave a 1970 log out.
-        let (_, dflt) = ap_body(catalogue, "/applications")
-        let base = "/applications?minDate=1970-01-01&minEndDate=1970-01-01"
-        let (_, all) = ap_body(catalogue, base)
-        let (_, done) = ap_body(catalogue, "${base}&status=completed")
-        let (_, running) = ap_body(catalogue, "${base}&status=RUNNING")
-        let (_, none) = ap_body(catalogue, "${base}&limit=0")
-        let (_, late) = ap_body(catalogue, "/applications?minDate=1970-01-02&minEndDate=1970-01-01")
-        let (_, end_max) = ap_body(catalogue, "${base}&maxEndDate=1970-01-01T00:00:01.000GMT")
-        let (s_bad, bad) = ap_body(catalogue, "/applications?minDate=yesterday")
-        let (s_jersey, _) = ap_body(catalogue, "/applications?status=done")
-        catalogue.close()
-        assert ap_count(dflt) == 0
-        assert ap_count(all) == 1 && ap_count(done) == 1
-        assert ap_count(running) == 0 && ap_count(none) == 0
-        assert ap_count(late) == 0
-        assert ap_count(end_max) == 0
-        assert s_bad == 400 && bad == "Couldn't parse date: yesterday"
-        assert s_jersey == 404
-        // N6: the three epoch members end each attempt object, in this order.
-        let e = all.find("\"endTimeEpoch\"") ?? 0
-        let l = all.find("\"lastUpdatedEpoch\"") ?? 0
-        let s = all.find("\"startTimeEpoch\"") ?? 0
-        let v = all.find("\"appSparkVersion\"") ?? 0
-        assert v < e && e < l && l < s
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let r = shs_load(["oracle/vectors/baseline-b/events.jsonl"], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            // baseline-b: start 100000 (1970-01-01T00:01:40Z), completed.
+            // The default minDate and minEndDate (2010-01-01) leave a 1970 log out.
+            let (_, dflt) = ap_body(catalogue, "/applications")
+            let base = "/applications?minDate=1970-01-01&minEndDate=1970-01-01"
+            let (_, all) = ap_body(catalogue, base)
+            let (_, done) = ap_body(catalogue, "${base}&status=completed")
+            let (_, running) = ap_body(catalogue, "${base}&status=RUNNING")
+            let (_, none) = ap_body(catalogue, "${base}&limit=0")
+            let (_, late) = ap_body(catalogue, "/applications?minDate=1970-01-02&minEndDate=1970-01-01")
+            let (_, end_max) = ap_body(catalogue, "${base}&maxEndDate=1970-01-01T00:00:01.000GMT")
+            let (s_bad, bad) = ap_body(catalogue, "/applications?minDate=yesterday")
+            let (s_jersey, _) = ap_body(catalogue, "/applications?status=done")
+            catalogue.close()
+            assert ap_count(dflt) == 0
+            assert ap_count(all) == 1 && ap_count(done) == 1
+            assert ap_count(running) == 0 && ap_count(none) == 0
+            assert ap_count(late) == 0
+            assert ap_count(end_max) == 0
+            assert s_bad == 400 && bad == "Couldn't parse date: yesterday"
+            assert s_jersey == 404
+            // N6: the three epoch members end each attempt object, in this order.
+            let e = all.find("\"endTimeEpoch\"") ?? 0
+            let l = all.find("\"lastUpdatedEpoch\"") ?? 0
+            let s = all.find("\"startTimeEpoch\"") ?? 0
+            let v = all.find("\"appSparkVersion\"") ?? 0
+            assert v < e && e < l && l < s
+        }
     }
 }

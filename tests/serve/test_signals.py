@@ -25,6 +25,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import harness as H  # noqa: E402
+sys.path.append(os.path.join(H.TESTS, "api"))
+import loadphase  # noqa: E402
 import rawclient  # noqa: E402
 
 INT = b"bloodpipe: INTERRUPTED: Interrupted; the server stopped.\n"
@@ -137,8 +139,14 @@ def main():
         port = H.free_port()
         p = subprocess.Popen([H.binary(), "serve", "--port", str(port), wide], stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=H.base_env(), cwd=H.ROOT)
-        time.sleep(0.3)
+        # The signal is sent while the process is stopped at a moment it is
+        # provably loading (tests/api/loadphase.py): since slice 014 the load
+        # is too short for a fixed sleep to prove it.
+        caught = loadphase.stop_while_loading(p, wide, H.private_tmp())
+        suite.check("%s during the load: caught loading" % sig.name, caught)
         p.send_signal(sig)
+        if caught:
+            p.send_signal(signal.SIGCONT)
         out, err = p.communicate(timeout=60)
         suite.check("%s during the load: exit %d before any socket" % (sig.name, want_code),
                     p.returncode == want_code and b"serving" not in err and err.endswith(line), (p.returncode, err[-300:]))

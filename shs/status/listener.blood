@@ -302,9 +302,10 @@ priv fn StatusListener.write_rdd(mut l: StatusListener, mut w: ShsWriter, mut r:
 }
 
 /// Appends a task's record; its location and completion index value.
-priv fn StatusListener.append_task(mut l: StatusListener, mut w: ShsWriter, lt: LiveTask) -> (RecordRef, i64) needs { std.sys.Fs } fails { LoadFault } {
+priv fn StatusListener.append_task(mut l: StatusListener, mut w: ShsWriter, info: TaskInfo, metrics: [i64], error: Option<JText>) -> (RecordRef, i64) needs { std.sys.Fs } fails { LoadFault } {
     let b = std.bytes.Bytes.new()
-    let h = lt.record(l.now, mut l.store.dict, mut b) catch { e => fail lf_of(e) }
+    let now = l.now
+    let h = task_record(info, now, metrics, error, now, mut l.store.dict, mut b) catch { e => fail lf_of(e) }
     if l.store.dict.bytes + l.store.kv.text_bytes() > w.limits.max_resident_text_bytes { fail LoadFault.Limit }
     let rec = w.lw.append(b.view_of(), mut w.sc) catch { e => fail lf_store(e) }
     let completion = ck_add(h.launch, h.duration) catch { e => fail lf_of(e) }
@@ -319,10 +320,10 @@ priv fn StatusListener.index_task(mut l: StatusListener, mut w: ShsWriter, tid: 
     w.task_ends += 1
 }
 
-priv fn StatusListener.write_task(mut l: StatusListener, mut w: ShsWriter, lt: LiveTask) needs { std.sys.Fs } fails { LoadFault } {
+priv fn StatusListener.write_task(mut l: StatusListener, mut w: ShsWriter, info: TaskInfo, sid: i64, att: i64, metrics: [i64], error: Option<JText>) needs { std.sys.Fs } fails { LoadFault } {
     if w.task_ends >= w.limits.base.max_task_ends { fail LoadFault.Limit }
-    let (rec, completion) = l.append_task(mut w, lt)?
-    l.index_task(mut w, lt.info.task_id, lt.sid, lt.att, rec, completion)?
+    let (rec, completion) = l.append_task(mut w, info, metrics, error)?
+    l.index_task(mut w, info.task_id, sid, att, rec, completion)?
 }
 
 /// Appends a running task's record with new metrics: the same head and tail,
@@ -832,8 +833,7 @@ priv fn StatusListener.on_task_start(mut l: StatusListener, mut w: ShsWriter, si
         if w.task_starts >= w.limits.base.max_task_starts { fail LoadFault.Limit }
         w.task_starts += 1
     }
-    let lt = LiveTask { info: info.clone(), sid, att, last_update: l.now, metrics: metrics_of(-1), error: .None }
-    let (rec, completion) = l.append_task(mut w, lt)?
+    let (rec, completion) = l.append_task(mut w, info, metrics_of(-1), .None)?
     // A running task's completion index value is always "now": its duration
     // runs to the log's modification time, so the slot need not keep it.
     let _ = completion
@@ -870,12 +870,10 @@ priv fn StatusListener.on_task_start(mut l: StatusListener, mut w: ShsWriter, si
 priv fn StatusListener.on_task_end(mut l: StatusListener, mut w: ShsWriter, sid: i64, att: i64, reason: Reason, info: TaskInfo, em: Vec<i64>, tm: Vec<i64>) needs { std.sys.Fs } fails { LoadFault } {
     let delta: Option<Vec<i64>> = .None
     if l.live_tasks.remove(info.task_id) is .Some(slot) {
-        let task = LiveTask { info: info.clone(), sid: slot.sid, att: slot.att, last_update: l.now, metrics: metrics_of(-1), error: .None }
-        task.error = if reason.kind == RS_SUCCESS { .None } else if reason.kind == RS_KILLED { .Some(reason.kill_key.clone()) } else { .Some(reason.error.clone()) }
+        let error: Option<JText> = if reason.kind == RS_SUCCESS { .None } else if reason.kind == RS_KILLED { .Some(reason.kill_key.clone()) } else { .Some(reason.error.clone()) }
         let old = l.slot_metrics(w, slot)?
-        task.metrics = tm.clone()
         delta = .Some(if old[0] >= 0 { metrics_add(tm, old, -1) catch { e => fail lf_of(e) } } else { tm.clone() })
-        l.write_task(mut w, task)?
+        l.write_task(mut w, info, slot.sid, slot.att, tm, error)?
     }
     let k = reason.kind
     let cd: i64 = 0

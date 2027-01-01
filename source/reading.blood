@@ -117,6 +117,32 @@ pub fn signalled(w: Option<std.sys.SignalWatcher>) -> bool needs { std.sys.Signa
     false
 }
 
+/// Decoded line bytes between two polls of the watcher while lines are read.
+/// A poll is a kqueue system call; polled once per 1 MiB chunk, it took 16%
+/// of `analyse`'s samples on a loaded host. A signal is seen within this many
+/// decoded bytes, plus the line in hand, and the read stops at that line's
+/// boundary.
+pub const READ_POLL_LINE_BYTES: u64 = 8_388_608
+
+/// Stored bytes between two polls while a segment is read, for input that
+/// yields no complete line (READ_POLL_LINE_BYTES never comes due). Each
+/// segment also polls at its first chunk.
+pub const READ_POLL_STORED_BYTES: u64 = 67_108_864
+
+/// When to poll: once every `every` bytes counted.
+priv struct ReadPoll {
+    every: u64
+    since: u64
+}
+
+/// Counts `n` bytes; whether a poll is due.
+priv fn ReadPoll.due(mut r: ReadPoll, n: u64) -> bool {
+    r.since += n
+    if r.since < r.every { return false }
+    r.since = 0
+    true
+}
+
 /// Closes a watcher, if there is one.
 pub fn close_watcher(move w: Option<std.sys.SignalWatcher>) needs { std.sys.Signals } {
     match move w {
@@ -516,9 +542,10 @@ priv fn Input.stored(mut i: Input, k: u64, on: ([u8]) -> () fails E) -> Option<(
         let v = i.members[k].clone()
         let limit = if v.damaged && i.segs[k].codec != Codec.Plain { v.decoded_bytes } else { v.replay_bytes }
         let w = i.watcher
+        let poll = ReadPoll { every: READ_POLL_STORED_BYTES, since: READ_POLL_STORED_BYTES }
         let _ = zip_decode(i.inp, v.member, i.limits, { chunk =>
             if sent < limit {
-                if signalled(w) { fail OpenError { code: .Interrupted } }
+                if poll.due(chunk.len()) && signalled(w) { fail OpenError { code: .Interrupted } }
                 let part = chunk[0..std.num.min(chunk.len(), limit - sent)]
                 sent += part.len()
                 crc = std.hash.crc32_from(crc, part)
@@ -528,12 +555,13 @@ priv fn Input.stored(mut i: Input, k: u64, on: ([u8]) -> () fails E) -> Option<(
         return .Some((sent, crc))
     }
     let buf = std.bytes.Bytes.with_capacity(READ_CHUNK_BYTES)
+    let poll = ReadPoll { every: READ_POLL_STORED_BYTES, since: READ_POLL_STORED_BYTES }
     if i.container is .File {
         let at: u64 = 0
         loop {
             let n = i.inp.read_at(at, READ_CHUNK_BYTES, mut buf)?
             if n == 0 { break }
-            if signalled(i.watcher) { fail OpenError { code: .Interrupted } }
+            if poll.due(n) && signalled(i.watcher) { fail OpenError { code: .Interrupted } }
             at += n
             sent += n
             on(buf.view_of())?
@@ -547,7 +575,7 @@ priv fn Input.stored(mut i: Input, k: u64, on: ([u8]) -> () fails E) -> Option<(
     loop {
         let n = f.read_at(at, READ_CHUNK_BYTES, mut buf)?
         if n == 0 { break }
-        if signalled(i.watcher) { fail OpenError { code: .Interrupted } }
+        if poll.due(n) && signalled(i.watcher) { fail OpenError { code: .Interrupted } }
         at += n
         sent += n
         on(buf.view_of())?
@@ -581,9 +609,14 @@ priv fn Input.read_segment(mut i: Input, k: u64, budget: u64, on: (ReadEvent, [u
     let d = Decoder.new(seg.codec, budget, i.limits.max_codec_window_bytes)
     let reader = LineReader.for_segment(i.limits.max_line_bytes, seg.ordinal)
     let fault: Option<CodecFault> = .None
+    let lines = ReadPoll { every: READ_POLL_LINE_BYTES, since: 0 }
+    let w = i.watcher
     let stored = i.stored(k, { chunk =>
         if fault.is_none() {
-            fault = d.push(chunk, { piece => reader.feed(piece, { item, body => let _ = on(.Line(item), body)? })? })?
+            fault = d.push(chunk, { piece => reader.feed(piece, { item, body =>
+                if lines.due(body.len() + 1) && signalled(w) { fail OpenError { code: .Interrupted } }
+                let _ = on(.Line(item), body)?
+            })? })?
         }
     })?
     let .Some((sent, crc)) = stored else {

@@ -53,6 +53,10 @@ priv struct ReplayState {
     fault: Option<PathFault>
     /// The file being read: its segment ordinal (slice 002).
     file: u64 = 1
+    /// Every line is parsed into this one document, reusing its buffers.
+    doc: JDoc = JDoc.new()
+    /// The last line was longer than RP_KEEP_DOC_BYTES.
+    doc_long: bool = false
 }
 
 /// Lines between two polls of the engine's SIGTERM watcher.
@@ -246,30 +250,33 @@ priv fn rp_line(mut st: ReplayState, mut w: ShsWriter, item: LineItem, bytes: [u
         st.stopped = true
         return
     }
-    let parsed = rp_parse(bytes)
-    if parsed.kind == RP_TOO_DEEP {
+    // A long line's buffers are not kept for the rest of the replay: the
+    // memory ceilings were measured with each line's document freed.
+    if st.doc_long { st.doc = JDoc.new() }
+    st.doc_long = bytes.len() > RP_KEEP_DOC_BYTES
+    let parsed = rp_parse(mut st.doc, bytes)
+    if parsed == RP_TOO_DEEP {
         st.fault = .Some(pf(.ResourceLimit))
         return
     }
-    if parsed.kind == RP_NOT_JSON {
+    if parsed == RP_NOT_JSON {
         if listing { st.listing.offer(st.file, item.start_offset, .None, .None, false) }
         if !st.stopped && st.cannot_build.is_none() { st.pending_bad = .Some(item.line) }
         return
     }
-    let d = parsed.doc
-    let decoded = rp_decode(d)
+    let decoded = rp_decode(st.doc)
     if decoded.kind == RP_OVERFLOW {
         st.fault = .Some(pf(.ArithmeticOverflow))
         return
     }
     if decoded.kind == RP_STOP {
-        if listing { st.listing.offer(st.file, item.start_offset, .Some(d), .None, true) }
+        if listing { st.listing.offer(st.file, item.start_offset, .Some(st.doc.clone()), .None, true) }
         st.stopped = true
         return
     }
     match decoded.ev {
         ev => {
-            if listing { st.listing.offer(st.file, item.start_offset, .Some(d), ev.clone(), false) }
+            if listing { st.listing.offer(st.file, item.start_offset, .Some(st.doc.clone()), ev.clone(), false) }
             if st.stopped || st.cannot_build.is_some() { return }
             let .Some(e) = ev else { return }
             let r = try {
@@ -384,18 +391,16 @@ priv const RP_TOO_DEEP: u8 = 2
 priv const RP_STOP: u8 = 3
 priv const RP_OVERFLOW: u8 = 4
 
-priv struct RpParsed {
-    kind: u8
-    doc: JDoc
-}
+/// Lines longer than this get a fresh document after use.
+priv const RP_KEEP_DOC_BYTES: u64 = 1_048_576
 
-priv fn rp_parse(bytes: [u8]) -> RpParsed {
-    let empty = JDoc { nodes: [], buf: std.bytes.Bytes.new() }
-    let r = JDoc.parse(bytes) catch {
-        NotJson { .. } => return RpParsed { kind: RP_NOT_JSON, doc: empty },
-        JDepth { .. } => return RpParsed { kind: RP_TOO_DEEP, doc: empty },
+/// Parses one line into `doc`; answers RP_OK, RP_NOT_JSON or RP_TOO_DEEP.
+priv fn rp_parse(mut doc: JDoc, bytes: [u8]) -> u8 {
+    JDoc.parse_into(mut doc, bytes) catch {
+        NotJson { .. } => return RP_NOT_JSON,
+        JDepth { .. } => return RP_TOO_DEEP,
     }
-    RpParsed { kind: RP_OK, doc: r }
+    RP_OK
 }
 
 priv struct RpDecoded {

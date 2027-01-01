@@ -8,9 +8,16 @@ priv const DT_STOP: u8 = 1
 priv const DT_OVERFLOW: u8 = 2
 priv const DT_BAD: u8 = 3
 
+/// One line's document, as replay parses it.
+priv fn jd_test_parse(line: [u8]) -> JDoc fails { NotJson, JDepth } {
+    let d = JDoc.new()
+    JDoc.parse_into(mut d, line)?
+    d
+}
+
 /// Decodes one line: the event, or why it stopped.
 priv fn dt(line: str) -> Result<Option<ShsEvent>, u8> {
-    let d = JDoc.parse(std.bytes.of_str(line)) catch { _ => return .Err(DT_BAD) }
+    let d = jd_test_parse(std.bytes.of_str(line)) catch { _ => return .Err(DT_BAD) }
     let r = decode_event(d) catch {
         ShsStop { .. } => return .Err(DT_STOP),
         ShsOverflow { .. } => return .Err(DT_OVERFLOW),
@@ -85,4 +92,65 @@ test "every Task End Reason variant decodes" {
         let line = "{\"Event\":\"SparkListenerTaskEnd\",\"Stage ID\":0,\"Stage Attempt ID\":0,\"Task Type\":\"ResultTask\",\"Task End Reason\":${reason},\"Task Info\":{\"Task ID\":1,\"Index\":0,\"Attempt\":0,\"Launch Time\":1,\"Executor ID\":\"1\",\"Host\":\"h\",\"Locality\":\"ANY\",\"Speculative\":false,\"Getting Result Time\":0,\"Finish Time\":2,\"Failed\":false,\"Killed\":false,\"Accumulables\":[]}}"
         assert dt(line) is .Ok(.Some(.TaskEnd { .. }))
     }
+}
+
+test "a key table answers a repeated key with its last member, as Jackson's get" {
+    // Objects of JD_TABLE_MIN or more members are looked up through a key
+    // table; a repeated key must still give its last member, and an absent
+    // key none.
+    let line = r#"{"a":1,"b":2,"c":3,"a":4,"d":5,"e":6,"f":7,"g":8,"h":9,"a":10}"#
+    let d = jd_test_parse(std.bytes.of_str(line).view_of()) catch { _ => { assert false; return } }
+    let .Some(a) = d.get(0, "a") ?? .None else { assert false; return }
+    assert d.raw(a) == std.bytes.of_str("10").view_of()
+    let .Some(h) = d.get(0, "h") ?? .None else { assert false; return }
+    assert d.raw(h) == std.bytes.of_str("9").view_of()
+    assert (d.get(0, "z") ?? .Some(0)).is_none()
+    assert (d.get(0, "") ?? .Some(0)).is_none()
+}
+
+test "an escaped key in a large object is found by its decoded name" {
+    // A member spelled with an escape is compared decoded; such an object is
+    // searched member by member, and its last repeat still wins.
+    let line = r#"{"\u0061":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"a":9}"#
+    let d = jd_test_parse(std.bytes.of_str(line).view_of()) catch { _ => { assert false; return } }
+    let .Some(a) = d.get(0, "a") ?? .None else { assert false; return }
+    assert d.raw(a) == std.bytes.of_str("9").view_of()
+    let line2 = r#"{"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"i":0,"\u0061":1}"#
+    let d2 = jd_test_parse(std.bytes.of_str(line2).view_of()) catch { _ => { assert false; return } }
+    let .Some(a2) = d2.get(0, "a") ?? .None else { assert false; return }
+    assert d2.raw(a2) == std.bytes.of_str("1").view_of()
+}
+
+test "spans index the line across whitespace around keys and values" {
+    let line = "{ \"k\" :\t\"v\\n\" , \"n\"  :  -12.5e3 ,\"o\":{ \"x\" : [ 1 , \"s\" ] } }"
+    let d = jd_test_parse(std.bytes.of_str(line).view_of()) catch { _ => { assert false; return } }
+    let .Some(k) = d.get(0, "k") ?? .None else { assert false; return }
+    assert d.raw(k) == std.bytes.of_str("v\\n").view_of()
+    let .Some(n) = d.get(0, "n") ?? .None else { assert false; return }
+    assert d.raw(n) == std.bytes.of_str("-12.5e3").view_of()
+    let .Some(o) = d.get(0, "o") ?? .None else { assert false; return }
+    let .Some(x) = d.get(o, "x") ?? .None else { assert false; return }
+    assert d.kind(x) == JN_ARR
+}
+
+test "parse_into reuses a document and leaves nothing of the previous line" {
+    let d = JDoc.new()
+    JDoc.parse_into(mut d, std.bytes.of_str(r#"{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8}"#).view_of()) catch { _ => { assert false; return } }
+    JDoc.parse_into(mut d, std.bytes.of_str(r#"{"h":"x"}"#).view_of()) catch { _ => { assert false; return } }
+    assert (d.get(0, "a") ?? .Some(0)).is_none()
+    let .Some(h) = d.get(0, "h") ?? .None else { assert false; return }
+    assert d.raw(h) == std.bytes.of_str("x").view_of()
+}
+
+test "an accumulable keeps each field's last member, and a missing ID stops" {
+    let line = r#"{"Event":"SparkListenerTaskEnd","Stage ID":3,"Task Type":"ResultTask","Task End Reason":{"Reason":"Success"},"Task Info":{"Task ID":9,"Index":1,"Launch Time":10,"Executor ID":"1","Host":"h","Locality":"PROCESS_LOCAL","Speculative":false,"Getting Result Time":0,"Finish Time":20,"Failed":false,"Killed":false,"Accumulables":[{"ID":1,"Name":"x","Update":"5","ID":2,"Name":"internal.metrics.y","Update":7,"Internal":null,"Metadata":null}]}}"#
+    let .Ok(.Some(.TaskEnd { info, .. })) = dt(line) else { assert false; return }
+    assert info.accumulables.len() == 1
+    let a = info.accumulables[0].clone()
+    assert a.id == 2
+    assert a.name == .Some(JText.from_str("internal.metrics.y"))
+    assert a.update == AccValue.Long(7)
+    assert !a.internal && a.metadata.is_none()
+    let bad = r#"{"Event":"SparkListenerTaskEnd","Stage ID":3,"Task Type":"ResultTask","Task End Reason":{"Reason":"Success"},"Task Info":{"Task ID":9,"Index":1,"Launch Time":10,"Executor ID":"1","Host":"h","Locality":"PROCESS_LOCAL","Speculative":false,"Getting Result Time":0,"Finish Time":20,"Failed":false,"Killed":false,"Accumulables":[{"Name":"x"}]}}"#
+    assert dt_err(bad) == DT_STOP
 }

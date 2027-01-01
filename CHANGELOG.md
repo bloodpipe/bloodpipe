@@ -7,8 +7,7 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
-<!-- Release preparation renames this section to "## [0.1.1] - YYYY-MM-DD" on
-the release day and opens a new, empty [Unreleased] section above it. -->
+## [0.1.1] - 2027-01-01
 
 The first release. Version 0.1.0 is skipped and never released: test runs of
 the release workflow left permanent public build attestations on files named
@@ -54,6 +53,15 @@ The release workflow refuses a `v0.1.0` tag.
   provenance attestations bound to the release tag, `install.sh`, and the
   Homebrew tap `haemodynamics/tap`.
 
+### Fixed
+
+- `api` and `serve`: for a SQL execution without a plan graph, such as one
+  known only from a job's `spark.sql.execution.id`, the SQL list and the
+  execution answered 200 with invalid JSON. They now answer 404
+  `no such app`, as the History Server does. Slice 004's comparison of
+  fetched real-world logs found it: it caused all 5 differing responses of
+  33,090 (pull request #9).
+
 ### Known limitations
 
 - Each `api` call replays the whole log, so several separate queries of a
@@ -64,4 +72,5 @@ The release workflow refuses a `v0.1.0` tag.
   128.1 MiB more memory for its decoder; such logs are still read.
 - `serve` loads at most 1,000,000 files across its PATHs.
 
-[Unreleased]: https://github.com/haemodynamics/bloodpipe/commits/main
+[Unreleased]: https://github.com/haemodynamics/bloodpipe/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/haemodynamics/bloodpipe/releases/tag/v0.1.1

@@ -1,15 +1,15 @@
 # 0012: Parse and decode replay lines on worker threads
 
-> **Scheduled as S014.** Owner decision of 1 January 2027 (main `d6c3bbd`):
-> this pipeline is deferred to its own slice, S014 in `docs/plan.md`, after
-> slice 004 and before slice 008. Nothing below is implemented yet. The work
-> so far, this ADR and the listing fast-path spec change, is on branch
-> `api-perf`.
+> **Implemented in S014** (`specs/014-replay-pipeline/`, branch `api-perf`).
+> Owner decision of 1 January 2027 (main `d6c3bbd`) made the pipeline its own
+> slice, after slice 004 and before slice 008. "Implementation (slice 014)"
+> at the end records what was built, where the mechanism differs from the
+> text, the calling thread's further cuts, and the measurements so far.
 
 - **Status:** accepted as written by the owner on 1 January 2027 (decision of
   that day: build the replay pipeline; gate 2's criterion 6 is decided in the
-  final session and is not changed). Implementation waits for slice 001c's
-  PR #4 to merge.
+  final session and is not changed). Implemented in slice 014 (see
+  "Implementation (slice 014)").
 - **Date:** 2027-01-01.
 - **Constitution:** principle V (memory stays within the ceilings' budget),
   principle VI (byte-identical output for the same input, flags and build).
@@ -172,3 +172,94 @@ this decision.
   splits `offer`; `ShsLimits` gains `replay_workers`.
 - Every ceiling is measured again (item 4), and ADR 0009's figures are
   updated in that measurement's record.
+
+## Implementation (slice 014)
+
+Built as decided, in `shs/pipeline.blood`, `shs/replay.blood` and
+`shs_load` (`shs/catalogue.blood`). The mechanism differs from the text in
+these places; none changes what `load` answers:
+
+- **One function decides each line.** `rp_line` is split into `rp_outcome`
+  (parse, decode and the listing note: pure) and `rp_apply` (every rule of
+  item 2, in today's order). Workers, the single-thread path (`W` = 0) and
+  the long-line path all call `rp_outcome`; only the calling thread calls
+  `rp_apply`.
+- **SIGTERM travels as a marker too.** Item 2 names file starts and corrupt
+  boundaries. The engine's SIGTERM poll (commit `27c22b9`) is also a marker,
+  so an earlier line's fault still wins over it, as at `W` = 0. After the
+  reading layer's own refusal (SIGINT among them), which wins over every
+  line's fault at `W` = 0 too, the results in flight are discarded.
+- **Forks live in `shs_load`, not `load`'s helpers.** A closure passed to a
+  function that needs `std.tasks.Tasks` may capture only shareable services,
+  and the test signal layer is not one. So `shs_load` forks the workers and
+  `ld_load` and `replay_path` take the pipe and need no `Tasks`; tests that
+  run workers fork them in their own body.
+- **Applied results are freed on a worker.** The calling thread sends each
+  applied batch back through a third channel, and a worker frees it before
+  taking its next batch. Freeing each event was about a tenth of the calling
+  thread on n100k. `spikes/pipeline/` had found no gain from this, but there
+  the calling thread was not the bottleneck; here it is, and the n100k peak
+  fell from about 136 to 121 MiB with it.
+- **The bound is checked on every batch.** More than `2W` batches in flight,
+  or held for their turn, is `INTERNAL_ERROR` (MEM-04), so every test and
+  every golden run proves the bound.
+- **`.Scheduler` is confined.** `tests/policy/test_source_policy.py`
+  allows forks and task scopes only in `shs/catalogue.blood`, `std.sync`
+  only in the pipeline's three files, and `PoolTasks` only in `main.blood`
+  and `testhooks/main.blood`.
+
+### Tests
+
+`shs/pipeline_tests.blood` puts every line outcome at the first line, the
+last line of batch 1, the first of batch 2, a batch cut by bytes and the last
+line, with lines of exactly 1 MiB and 1 MiB + 1, rolling sets of 318 files,
+three PATHs and a corrupt stream, and injects SIGINT and SIGTERM mid-replay,
+at `W` = 0, 1, 2 and 4. Two mutants (file starts dropped, results applied in
+arrival order) fail it. `tests/determinism/test_replay_workers.py` runs every
+committed golden through `serve` and `api` at `BLOOD_THREADS` = 2, 3 and the
+default against `BLOOD_THREADS` = 1; the arrival-order mutant fails it too.
+
+### The calling thread (story 4)
+
+Profiled on n100k with `sample` at 1 kHz at the default `W`, with the
+pipeline in place, the calling thread spent about 83% applying results:
+the SQL listener about 37% (its sorts about 18%), the status listener's task
+ends and starts about 30% (copying each task end's accumulables alone about
+12%), and freeing each event about 9%. Three changes, each checked
+byte-identical on the goldens it touches:
+
+| Change | Single-thread n100k instructions (billions) |
+| --- | --- |
+| Pipeline only | 45.9 |
+| Task records written from the event, not from a copy of it (`task_record`) | 43.3 |
+| The SQL sorters' in-memory order is a stable radix sort on order-preserving keys (`FixedKey`), tested equal to each comparator | 41.4 |
+| Applied results freed on a worker; `metrics_add` sized once | 41.1 |
+
+Cycles fell from about 10.3 to 8.6 billion over the same steps. What is left
+on the calling thread at the default `W`: the SQL listener about 35% (its
+aggregation at each execution's end about 21%), the status listener's task
+ends and starts about 30%, reading about 10%, and waiting for workers about
+12% on a busy host. The SQL aggregation is Spark's algorithm on external
+sorts, bounded for the ceilings; reworking it is possible later and is not
+part of this slice.
+
+### Measurements so far (not published figures)
+
+On the macOS reference host on 1 January 2027, while slice 004's rehearsal
+ran (load average about 5), release builds without LTO, Q04
+(`/applications/APP/stages`) on n100k, each run once in one session:
+
+| Build | `W` | Wall (s) | Peak footprint (MiB) |
+| --- | --- | --- | --- |
+| Before the pipeline (`BLOOD_THREADS=1`) | 0 | 2.95 | 47.1 |
+| Pipeline only | 4 | 1.42 | 113.8 |
+| Slice 014 | 0 | 2.63 | 64.5 |
+| Slice 014 | 4 | 1.15 | 120.8 |
+
+The pipeline's own peak at `W` = 4 is about 56 MiB over `W` = 0, and the
+radix sort's key arrays add about 17 MiB at every `W` (one 262,144-record
+buffer's keys, a fixed cost). Against the History Server's 6.9 s cold first
+answer, 1.15 s is a ratio of 0.17 on this busy host; gate 2's criterion 6 is
+decided on slice 004's idle-machine measurement of the release that
+includes S014. Scaling with `W` and every ceiling at `--warm 2` are measured
+on a quiet host once slice 004's rehearsal has finished.

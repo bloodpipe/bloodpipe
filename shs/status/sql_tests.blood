@@ -46,3 +46,60 @@ test "metric values spilled at 4 records give the same SQL answers" {
         }
     }
 }
+
+// Slice 014, story 4: each SQL sorter's radix key gives its comparator's
+// order, ties in push order (store/spill.blood FixedKey).
+priv fn sqt_keyed_order(width: u64, key: FixedKey, cmp: ([u8], [u8]) -> Ordering, recs: [Vec<u8>]) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let sc = Scratch.new(1 << 30)
+    let s = FixedSorter.new(width, 1_000_000, key)
+    for r in recs { s.push(r.view_of(), mut sc)? }
+    let want: Vec<u64> = []
+    for i in 0..recs.len() { want.push(i) }
+    want.sort_by { a, b =>
+        let c = cmp(recs[a].view_of(), recs[b].view_of())
+        if c == .Equal { a.cmp(b) } else { c }
+    }
+    let m = s.merge(cmp, SQ_FAN_IN, mut sc)?
+    let got: std.bytes.Bytes = std.bytes.Bytes.new()
+    let read = try {
+        let out = std.bytes.Bytes.new()
+        while m.next(cmp, mut out)? {
+            got.push_bytes(out.view_of())
+            out.clear()
+        }
+    }
+    m.close(mut sc)
+    read?
+    sc.cleanup()
+    let expect = std.bytes.Bytes.new()
+    for i in want { expect.push_bytes(recs[i].view_of()) }
+    got.view_of() == expect.view_of()
+}
+
+test "the SQL sorters' radix keys give sq_update_cmp's and sq_value_cmp's orders" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("sqkey")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            let vals: Vec<i64> = [std.i64.MIN, -3, -1, 0, 1, 9, std.i64.MAX]
+            let ups: Vec<Vec<u8>> = []
+            let vs: Vec<Vec<u8>> = []
+            for i in 0u64..1_200 {
+                let p = (i * 97) % 343
+                let b = std.bytes.Bytes.new()
+                b.push_u64_le(p % 3)
+                tk_push_i64(mut b, vals[p % 7])
+                tk_push_i64(mut b, vals[(p / 7) % 7])
+                b.push_u64_le((p / 49) % 4)
+                tk_push_i64(mut b, i.to_i64())
+                ups.push(std.bytes.Bytes.into_vec(move b))
+                let v = std.bytes.Bytes.new()
+                tk_push_i64(mut v, vals[p % 7])
+                tk_push_i64(mut v, vals[(p / 7) % 7])
+                vs.push(std.bytes.Bytes.into_vec(move v))
+            }
+            assert sqt_keyed_order(SQ_UPDATE_BYTES, SQ_UPDATE_KEY, sq_update_cmp, ups)?
+            assert sqt_keyed_order(SQ_VALUE_BYTES, SQ_VALUE_KEY, sq_value_cmp, vs)?
+        }
+    }
+}

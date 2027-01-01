@@ -65,15 +65,49 @@ pub fn pl_workers(replay_workers: u64, width: u64) -> u64 {
     std.num.min(replay_workers, width - 1)
 }
 
-/// A worker: takes batches until the work channel closes. After the stop flag
-/// is set (a fault or a signal on the calling thread), it answers every batch
-/// at once without parsing, since no later result can change the outcome.
-pub fn pl_work(todo: std.sync.Channel<Batch>, done: std.sync.Channel<BatchOut>, stop: std.sync.Atomic<bool>) {
+/// What the calling thread and the workers share: batches out, results back,
+/// applied results back again to be freed on a worker (story 4), and the stop
+/// flag. Forked once per load in `shs_load`, which releases it.
+pub struct Pipe {
+    pub todo: std.sync.Channel<Batch>
+    pub done: std.sync.Channel<BatchOut>
+    pub trash: std.sync.Channel<BatchOut>
+    pub stop: std.sync.Atomic<bool>
+}
+
+pub fn Pipe.new(workers: u64) -> Pipe {
+    Pipe { todo: std.sync.Channel.new(std.num.max(1, 2 * workers)), done: std.sync.Channel.new(0), trash: std.sync.Channel.new(0),
+        stop: std.sync.Atomic.new(false) }
+}
+
+/// Releases the channels; whatever they still hold is freed here.
+pub fn Pipe.release(move p: Pipe) {
+    let Pipe { todo, done, trash, .. } = p
+    std.sync.Channel.release(move todo)
+    std.sync.Channel.release(move done)
+    std.sync.Channel.release(move trash)
+}
+
+/// A worker: takes batches until the work channel closes, first freeing the
+/// results the calling thread has applied. After the stop flag is set (a
+/// fault or a signal on the calling thread), it answers every batch at once
+/// without parsing, since no later result can change the outcome.
+pub fn pl_work(p: Pipe) {
     let doc = JDoc.new()
     loop {
-        let b = todo.recv() catch { std.sync.ChannelClosed { .. } => break }
-        let out = pl_batch(mut doc, move b, stop.load(.Acquire))
-        let _ = done.send(move out)
+        pl_free(p)
+        let b = p.todo.recv() catch { std.sync.ChannelClosed { .. } => break }
+        let out = pl_batch(mut doc, move b, p.stop.load(.Acquire))
+        let _ = p.done.send(move out)
+    }
+    pl_free(p)
+}
+
+/// Frees every applied result waiting in the trash channel.
+priv fn pl_free(p: Pipe) {
+    loop {
+        let got = p.trash.try_recv()
+        if got.is_err() { break }
     }
 }
 

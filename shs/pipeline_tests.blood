@@ -309,21 +309,18 @@ test "a signal mid-replay gives INTERRUPTED with its kind and leaves no scratch,
                     for sig in [std.sys.Signal.Int, std.sys.Signal.Term] {
                         let workers = pl_workers(replay_workers, width)
                         let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
-                        let todo: std.sync.Channel<Batch> = std.sync.Channel.new(std.num.max(1, 2 * workers))
-                        let done: std.sync.Channel<BatchOut> = std.sync.Channel.new(0)
-                        let stop = std.sync.Atomic.new(false)
+                        let pipe = Pipe.new(workers)
                         // After line 5,000 (about 6 MiB), before the poll at 8 MiB.
                         let r = scope {
                             let ts: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
-                            for _ in 0..workers { ts.push_linear(fork { pl_work(todo, done, stop) }) }
-                            let r = try ld_load([big.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .Some(w) }, todo, done, stop, workers,
+                            for _ in 0..workers { ts.push_linear(fork { pl_work(pipe) }) }
+                            let r = try ld_load([big.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .Some(w) }, pipe, workers,
                                 { _ => }, { line => if line == 5_000 { std.sys.Signals.Test.inject(sig) } })
-                            std.sync.Channel.close(todo)
+                            std.sync.Channel.close(pipe.todo)
                             ts.drain_with { move x => std.tasks.Task.join_ok(move x) }
                             r
                         }
-                        std.sync.Channel.release(move todo)
-                        std.sync.Channel.release(move done)
+                        pipe.release()
                         let want = if sig == std.sys.Signal.Term { ShsSignal.Sigterm } else { ShsSignal.Sigint }
                         match move r {
                             .Ok(x) => {

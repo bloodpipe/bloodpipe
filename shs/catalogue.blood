@@ -190,23 +190,20 @@ priv fn ld_one_watcher(sig: std.sys.Signal) -> Option<std.sys.SignalWatcher> nee
 /// included, continues on one thread.
 pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { LoadError } {
     let workers = if options.scope is .Listing { 0 } else { pl_workers(options.limits.replay_workers, std.tasks.Tasks.width()) }
-    let todo: std.sync.Channel<Batch> = std.sync.Channel.new(std.num.max(1, 2 * workers))
-    let done: std.sync.Channel<BatchOut> = std.sync.Channel.new(0)
-    let stop = std.sync.Atomic.new(false)
+    let pipe = Pipe.new(workers)
     let r = scope {
         let ts: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
-        for _ in 0..workers { ts.push_linear(fork { pl_work(todo, done, stop) }) }
-        let r = try ld_load(paths, move options, todo, done, stop, workers, { _ => }, { _ => })
-        std.sync.Channel.close(todo)
+        for _ in 0..workers { ts.push_linear(fork { pl_work(pipe) }) }
+        let r = try ld_load(paths, move options, pipe, workers, { _ => }, { _ => })
+        std.sync.Channel.close(pipe.todo)
         ts.drain_with { move t => std.tasks.Task.join_ok(move t) }
         r
     }
-    std.sync.Channel.release(move todo)
-    std.sync.Channel.release(move done)
+    pipe.release()
     r?
 }
 
-/// `shs_load` with the pipeline's channels and worker count given, and two
+/// `shs_load` with the pipeline and worker count given, and two
 /// test hooks: `after_path`, called once each PATH has replayed and before
 /// the watcher is polled for the next (the hook a test uses to raise a
 /// signal exactly between two PATHs, as slice 002's `diff_sides` does
@@ -216,8 +213,7 @@ pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { s
 /// function that needs it may capture only shareable services, which the
 /// test signal layer is not. A test that runs workers forks them itself, as
 /// `shs_load` does.
-priv fn ld_load(paths: [str], move options: LoadOptions, todo: std.sync.Channel<Batch>, done: std.sync.Channel<BatchOut>, stop: std.sync.Atomic<bool>,
-    workers: u64, after_path: (u64) -> (), on_line: (u64) -> ()) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
+priv fn ld_load(paths: [str], move options: LoadOptions, pipe: Pipe, workers: u64, after_path: (u64) -> (), on_line: (u64) -> ()) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
     let LoadOptions { limits, watcher, scope } = options
     // No PATH: an empty catalogue, without a scratch directory.
     if paths.is_empty() {
@@ -251,7 +247,7 @@ priv fn ld_load(paths: [str], move options: LoadOptions, todo: std.sync.Channel<
             fault = .Some(LoadError { code: .Interrupted, input_index: .Some(i), signal: .Some(sig) })
             break
         }
-        let r = try replay_path(paths[i], i, limits, scope, mut int_w, term, todo, done, stop, workers, on_line, mut w)
+        let r = try replay_path(paths[i], i, limits, scope, mut int_w, term, pipe, workers, on_line, mut w)
         match r {
             .Ok(p) => {
                 loads.push(p)

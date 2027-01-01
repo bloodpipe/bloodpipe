@@ -47,12 +47,12 @@
 
 ## Phase 6: The calling thread (US4)
 
-- [ ] T023 [US4] Profile n100k's full load (`sample`, 1 kHz) at the default `W` and record the calling thread's phases and shares in ADR 0012 (CAL-01).
-- [ ] T024 [US4] Cut the calling thread's work where the profile shows it (candidates: the status listener's small allocations, the SQL aggregation's sort), one change at a time, each measured on n100k and checked byte-identical on the goldens it touches; record each in ADR 0012 (CAL-02, CAL-03).
+- [X] T023 [US4] Profile n100k's full load (`sample`, 1 kHz) at the default `W` and record the calling thread's phases and shares in ADR 0012 (CAL-01).
+- [X] T024 [US4] Cut the calling thread's work where the profile shows it (candidates: the status listener's small allocations, the SQL aggregation's sort), one change at a time, each measured on n100k and checked byte-identical on the goldens it touches; record each in ADR 0012 (CAL-02, CAL-03).
 
 ## Phase 7: Measurement (US3)
 
-- [ ] T025 [US3] n100k on this host, one run at a time, `nice -n 10`, with the load average recorded: Q04's first answer at `BLOOD_THREADS=1` and at the default, and each run's peak physical footprint; record the direction (and the ratio to the History Server's recorded cold first answer) and the pipeline's own peak in ADR 0012 (MEM-02, RSO-04). Scaling figures only on a quiet host.
+- [X] T025 [US3] n100k on this host, one run at a time, `nice -n 10`, with the load average recorded: Q04's first answer at `BLOOD_THREADS=1` and at the default, and each run's peak physical footprint; record the direction (and the ratio to the History Server's recorded cold first answer) and the pipeline's own peak in ADR 0012 (MEM-02, RSO-04). Scaling figures only on a quiet host. (Done on 1 January 2027 on a busy host, labelled as such; the scaling figures follow with T026.)
 - [ ] T026 [US3] After the implementation is final and slice 004's rehearsal has finished (check `pgrep -f bench/final.sh` and `uptime`): `tests/api/measure_scale.py --warm 2` at every ceiling at the default `W`, alone, `nice -n 10`; update ADR 0009's figures; if a margin is below 20% of the budget, shrink the in-flight batch count first (MEM-01, MEM-03, RSO-03).
 
 ## Phase 8: Close

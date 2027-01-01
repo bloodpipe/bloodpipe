@@ -1,8 +1,10 @@
 # Release pipeline (plan task REL1; brief accepted change of 31 December 2026
 # on release channels). A pushed tag vX.Y.Z builds Bloodpipe in release mode
-# on both target platforms from brief section 9, tests it, packages
-# bloodpipe-<version>-<target>.tar.gz with SHA256SUMS, proves each binary on a
-# clean machine (Linux at the glibc floor in a stock ubuntu:22.04 container),
+# with full LTO on both target platforms from brief section 9, checks that
+# the build reproduces, packages bloodpipe-<version>-<target>.tar.gz with
+# SHA256SUMS, runs each target's full end-to-end suite once on the packaged
+# tarball on a clean machine, smoke-tests it elsewhere (Linux at the glibc
+# floor in a stock ubuntu:22.04 container),
 # tests the Homebrew formula, attests build provenance, then publishes the
 # GitHub Release and updates haemodynamics/homebrew-tap over SSH with the
 # tap's read-write deploy key (secret HOMEBREW_TAP_DEPLOY_KEY). Every run,
@@ -12,10 +14,10 @@
 #
 # The macOS binary is built on macos-26, whose Apple silicon pool has proved
 # easier to get than macos-15's. Blood sets the deployment target to macOS
-# 15.0 itself, so only the SDK changes (ADR 0001). A clean macos-15 runner
-# then runs the published tarball as a hard gate, because it is the only
-# proof of the stated macOS 15.0 minimum; a release waits for that short job,
-# not for a build. A second clean verify runs on macos-26.
+# 15.0 itself, so only the SDK changes (ADR 0001). Clean macos-15 runners
+# then run the macOS suite on the published tarball as a hard gate, because
+# that is the only proof of the stated macOS 15.0 minimum; macos-26 runs
+# smoke checks on the same tarball.
 #
 # workflow_dispatch defaults to a dry run: everything up to and including the
 # attestations, with the release files kept as a workflow artifact, and
@@ -53,6 +55,12 @@ env:
   BLOOD_INSTALLER_URL: https://raw.githubusercontent.com/anomalyco/blood/5e39bf1df33b6f948a10ad29dc8060682bf0233d/tools/install/install.sh
   BLOOD_INSTALLER_SHA256: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
   BLOOD_TOOLCHAIN_AUTO: "0"
+  # Release builds use full link-time optimisation (ADR 0001). On Linux Blood
+  # needs ld.lld for it, from the same LLVM as the image's default clang:
+  # lld 18.1.3 from ubuntu-24.04's lld-18 package, a recorded build input that
+  # the build job asserts, so an image change fails loudly.
+  LINUX_LLVM_BIN: /usr/lib/llvm-18/bin
+  LINUX_LLD_VERSION: "18.1.3"
   SIGNER_WORKFLOW: ${{ github.repository }}/.github/workflows/release.yml
   TAP_REMOTE_URL: git@github.com:haemodynamics/homebrew-tap.git
   # github.com's Ed25519 host key and fingerprint, as GitHub publishes them in
@@ -154,6 +162,26 @@ jobs:
           path: notes/notes.md
           if-no-files-found: error
 
+      # The smoke checks compare with slice 003's contract examples as this
+      # build prints them, rendered by the suites' own helper
+      # (oracle/check.py example_003, which changes only schema_version), so
+      # jobs without Python, such as the ubuntu:22.04 container, need none.
+      - name: Render the smoke expectations
+        run: |
+          mkdir -p expect
+          for f in summary-baseline-b.json diff-summary-b-vs-c.json; do
+            python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import check; sys.stdout.buffer.write(check.example_003(sys.argv[2]))' \
+              "$PWD/oracle" "specs/003-findings-and-diff/contracts/examples/$f" > "expect/$f"
+            head -c 40 "expect/$f"; echo
+          done
+
+      - name: Keep the smoke expectations
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-expectations
+          path: expect/
+          if-no-files-found: error
+
   build:
     name: Build (${{ matrix.target }})
     needs: preflight
@@ -204,6 +232,18 @@ jobs:
           uname -sm
           blood --version
           clang --version | head -n 1
+          if [ "$RUNNER_OS" = Linux ]; then
+            lld=$("$LINUX_LLVM_BIN/ld.lld" --version)
+            echo "$lld"
+            case "$lld" in
+              *"LLD $LINUX_LLD_VERSION "*) ;;
+              *) echo "::error::expected LLD $LINUX_LLD_VERSION in $LINUX_LLVM_BIN, found: $lld"; exit 1 ;;
+            esac
+            case "$(clang --version | head -n 1)" in
+              *" $LINUX_LLD_VERSION"*) ;;
+              *) echo "::error::the default clang is not LLVM $LINUX_LLD_VERSION, so its bitcode may not match lld"; exit 1 ;;
+            esac
+          fi
 
       - name: Fetch locked dependencies
         run: blood pkg fetch
@@ -217,14 +257,29 @@ jobs:
       # On Linux, Blood links with -z pack-relative-relocs by default, which
       # makes the binary need GLIBC_ABI_DT_RELR, that is glibc 2.36 or later.
       # BLOOD_NO_RELR keeps plain relocations, so the 2.34 floor holds.
+      # BLOOD_LLVM_BIN points Blood at the recorded lld for --lto full.
       - name: Build in release mode
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then export BLOOD_NO_RELR=1; fi
+          if [ "$RUNNER_OS" = Linux ]; then export BLOOD_NO_RELR=1 BLOOD_LLVM_BIN="$LINUX_LLVM_BIN"; fi
           rm -f bloodpipe
-          blood --frozen build --release
+          blood --frozen build --release --lto full
           got=$(./bloodpipe --version)
           [ "$got" = "bloodpipe $VERSION" ] || { echo "::error::--version says '$got', expected 'bloodpipe $VERSION'"; exit 1; }
           ls -l bloodpipe
+
+      # ADR 0001: the same inputs give the same bytes. A second build from a
+      # fresh store, to a separate directory under the same file name (the
+      # macOS ad-hoc signature embeds the name), must match ./bloodpipe.
+      - name: Check the build is reproducible
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then export BLOOD_NO_RELR=1 BLOOD_LLVM_BIN="$LINUX_LLVM_BIN"; fi
+          mkdir -p "$RUNNER_TEMP/rebuild"
+          blood --db "$RUNNER_TEMP/rebuild-store" --frozen build --release --lto full -o "$RUNNER_TEMP/rebuild/bloodpipe"
+          if cmp bloodpipe "$RUNNER_TEMP/rebuild/bloodpipe"; then
+            echo "Reproducible: $(shasum -a 256 bloodpipe | cut -d' ' -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::a second build from a fresh store differs from ./bloodpipe"; exit 1
+          fi
 
       # ADR 0001: only the system C library, macOS 15 or later, glibc 2.34
       # or later.
@@ -260,11 +315,8 @@ jobs:
             echo "glibc versions needed: $(echo "$needs" | tr '\n' ' ')"
           fi
 
-      - name: Install the test harness
-        run: tests/setup.sh
-
-      - name: End-to-end suites
-        run: python3 -I tests/run.py
+      # The end-to-end suites run once per target, on the packaged tarball,
+      # in the verify jobs below.
 
       # A deterministic archive: sorted entries, the commit time as every
       # mtime, owner 0, fixed modes and a gzip header without a name or time.
@@ -303,31 +355,34 @@ jobs:
           path: dist/bloodpipe-${{ env.PKG }}-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
+  # Each target's full end-to-end suite runs once, on the packaged tarball,
+  # on a clean runner without Blood, split into tests/run.py's shards as in
+  # ci.yml: three on macos-15, the hard gate for the macOS 15.0 minimum, and
+  # two on ubuntu-24.04. macos-26 runs the install test and golden smoke
+  # checks on the same tarball.
   verify:
-    name: Verify on a clean ${{ matrix.os }}
+    name: Verify on a clean ${{ matrix.os }} (${{ matrix.check }})
     needs: [preflight, build]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 120
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         include:
-          # The hard gate for the macOS 15.0 minimum: it must run on 15.
-          - os: macos-15
-            target: aarch64-apple-darwin
-            macos-major: "15"
-          - os: macos-26
-            target: aarch64-apple-darwin
-            macos-major: "26"
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 1/3", id: macos-15-1 }
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 2/3", id: macos-15-2 }
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 3/3", id: macos-15-3 }
+          - { os: macos-26, target: aarch64-apple-darwin, macos-major: "26", check: smoke, id: macos-26 }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, check: "suites 1/2", id: ubuntu-24.04-1 }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, check: "suites 2/2", id: ubuntu-24.04-2 }
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
       PKG: ${{ needs.preflight.outputs.artifact-version }}
       TARGET: ${{ matrix.target }}
       MACOS_MAJOR: ${{ matrix.macos-major }}
+      CHECK: ${{ matrix.check }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -383,25 +438,54 @@ jobs:
           cp "$RUNNER_TEMP/bloodpipe-$PKG-$TARGET/bloodpipe" ./bloodpipe
           ./bloodpipe --version
 
+      # The end-to-end suites need Python 3.14 (compression.zstd), as in
+      # ci.yml; the runners' own python3 is older.
+      - name: Set up Python
+        if: matrix.check != 'smoke'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
       - name: Install the test harness
+        if: matrix.check != 'smoke'
         run: tests/setup.sh
 
-      - name: End-to-end suites on the released binary
-        run: python3 -I tests/run.py
+      - name: End-to-end suites on the released binary (${{ matrix.check }})
+        if: matrix.check != 'smoke'
+        run: python3 -I tests/run.py --shard "${CHECK#suites }"
+
+      - name: Download the smoke expectations
+        if: matrix.check == 'smoke'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: smoke-expectations
+          path: expect
+
+      - name: Smoke checks on the released binary
+        if: matrix.check == 'smoke'
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          ./bloodpipe analyse oracle/vectors/baseline-b/events.jsonl | cmp - tests/golden/text/baseline-b.txt || fail "analyse text differs from the golden"
+          ./bloodpipe analyse --summary --json oracle/vectors/baseline-b/events.jsonl | cmp - expect/summary-baseline-b.json || fail "analyse summary differs"
+          ./bloodpipe diff --summary --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl | cmp - expect/diff-summary-b-vs-c.json || fail "diff summary differs"
+          rc=0
+          ./bloodpipe analyse fixtures/spark/3.5.10/abrupt-plain/events/local-1798568655026.inprogress > /dev/null || rc=$?
+          [ "$rc" -eq 4 ] || fail "the abrupt capture exited $rc, expected 4 (partial)"
+          echo "ok: smoke checks pass on $(sw_vers -productVersion 2> /dev/null || uname -sr)"
 
       # The attest job checks this digest against SHA256SUMS, so the tarball
       # verified here is the one attested and published.
       - name: Record the verified tarball's digest
         run: |
           mkdir -p verified
-          (cd "$RUNNER_TEMP/dist" && if command -v sha256sum > /dev/null; then sha256sum "bloodpipe-$PKG-$TARGET.tar.gz"; else shasum -a 256 "bloodpipe-$PKG-$TARGET.tar.gz"; fi) > "verified/${{ matrix.os }}.sha256"
-          cat "verified/${{ matrix.os }}.sha256"
+          (cd "$RUNNER_TEMP/dist" && if command -v sha256sum > /dev/null; then sha256sum "bloodpipe-$PKG-$TARGET.tar.gz"; else shasum -a 256 "bloodpipe-$PKG-$TARGET.tar.gz"; fi) > "verified/${{ matrix.id }}.sha256"
+          cat "verified/${{ matrix.id }}.sha256"
 
       - name: Keep the digest
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: verified-${{ matrix.os }}
-          path: verified/${{ matrix.os }}.sha256
+          name: verified-${{ matrix.id }}
+          path: verified/${{ matrix.id }}.sha256
           if-no-files-found: error
 
   verify-glibc:
@@ -430,6 +514,12 @@ jobs:
           name: bloodpipe-x86_64-unknown-linux-gnu
           path: dist
 
+      - name: Download the smoke expectations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: smoke-expectations
+          path: expect
+
       - name: Run the released binary on glibc 2.35
         run: |
           fail() { echo "::error::$*"; exit 1; }
@@ -447,9 +537,9 @@ jobs:
           "$bin" analyse oracle/vectors/baseline-b/events.jsonl > "$RUNNER_TEMP/out.txt"
           cmp "$RUNNER_TEMP/out.txt" tests/golden/text/baseline-b.txt || fail "analyse text differs from the golden"
           "$bin" analyse --summary --json oracle/vectors/baseline-b/events.jsonl > "$RUNNER_TEMP/out.json"
-          cmp "$RUNNER_TEMP/out.json" specs/003-findings-and-diff/contracts/examples/summary-baseline-b.json || fail "analyse summary differs from the contract example"
+          cmp "$RUNNER_TEMP/out.json" expect/summary-baseline-b.json || fail "analyse summary differs from the contract example"
           "$bin" diff --summary --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl > "$RUNNER_TEMP/diff.json"
-          cmp "$RUNNER_TEMP/diff.json" specs/003-findings-and-diff/contracts/examples/diff-summary-b-vs-c.json || fail "diff summary differs from the contract example"
+          cmp "$RUNNER_TEMP/diff.json" expect/diff-summary-b-vs-c.json || fail "diff summary differs from the contract example"
           rc=0
           "$bin" analyse fixtures/spark/3.5.10/abrupt-plain/events/local-1798568655026.inprogress > /dev/null || rc=$?
           [ "$rc" -eq 4 ] || fail "the abrupt capture exited $rc, expected 4 (partial)"
@@ -615,12 +705,12 @@ jobs:
           tee -a "$GITHUB_STEP_SUMMARY" < SHA256SUMS
 
       # Every tarball about to be attested and published is byte for byte the
-      # one each verify job ran: clean macOS 15, macOS 26 and Ubuntu 24.04
-      # runners, and the ubuntu:22.04 glibc floor.
+      # one each verify job ran: every macOS 15 and Ubuntu 24.04 suite shard,
+      # the macOS 26 smoke checks and the ubuntu:22.04 glibc floor.
       - name: Check SHA256SUMS against the verified digests
         run: |
           fail() { echo "::error::$*"; exit 1; }
-          for want in macos-15 macos-26 ubuntu-24.04 ubuntu-22.04-glibc-2.35; do
+          for want in macos-15-1 macos-15-2 macos-15-3 macos-26 ubuntu-24.04-1 ubuntu-24.04-2 ubuntu-22.04-glibc-2.35; do
             f="verified/$want.sha256"
             [ -s "$f" ] || fail "no verified digest from $want"
             line=$(cat "$f")

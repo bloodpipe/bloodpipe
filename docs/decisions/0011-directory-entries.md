@@ -68,7 +68,7 @@ per segment.
    (inputs, executors, store entities, held text) are unchanged and still
    bound the catalogue as a whole.
 
-## Worst case for `serve`, measured at scale (001c task T046)
+## Worst case for `serve`, measured at scale (001c tasks T046 and T048)
 
 The worst catalogue LIM-05 allows is 10,000 inputs of 10,000 segments each:
 100 million files. 001c task T046 (`tests/serve/measure_paths.py`,
@@ -84,14 +84,29 @@ input its own application, one first run and two warm runs, then answering
 
 Memory grows with the number of files the catalogue keeps (each
 `LoadedLog.files` entry, for `/logs`): about 210 to 330 bytes per file, over
-the process's fixed 2 to 3 MiB. By extrapolation, not measurement, the worst
-case of 100 million files would need about 20 to 31 GiB and, at these
-listing rates, about 1.5 to 3 hours to load. That breaks the brief's 1.5 GiB
-`api` budget, which the 001c plan applies to `serve` pending the owner's
-ruling (owner item O3), once the catalogue holds more than about 5 to 7
-million files. **Escalated to the owner:** either a catalogue-wide ceiling
-on loaded files (for example 1,000,000, about 0.3 GiB by these figures,
-checked before insertion with `RESOURCE_LIMIT`, exit 6), or a per-file record
-small enough for the worst case to fit, or an accepted change narrowing
-LIM-05. Until the owner decides, the worst case is a documented gap, not a
-supported load.
+the process's fixed 2 to 3 MiB. By extrapolation, the worst case of 100
+million files would have needed about 20 to 31 GiB, far past the 1.5 GiB
+budget.
+
+### The owner's decision (O3, 1 January 2027)
+
+The brief's accepted change of 1 January 2027 holds `serve` to the same
+1.5 GiB peak-footprint budget as `api` and adds a catalogue-wide ceiling,
+`ShsLimits.max_loaded_files`, of 1,000,000 loaded files: every input's
+`LoadedLog.files` counted over the whole catalogue, checked before each
+insertion, ending the load with `RESOURCE_LIMIT`, exit 6, beyond it (001c
+task T048; ADR 0009 records it with the other engine ceilings). LIM-05's
+per-input ceilings are unchanged, but no catalogue can now reach the
+100-million-file worst case: the largest loadable one holds 1,000,000 files,
+for example 100 inputs at the segment ceiling's order of size.
+
+Measured at its real value on 1 January 2027 (same host; `--warm 2`, one
+first run and two warm runs; `tests/serve/measure_paths.py files-max
+files-over`): 100 rolling sets of 9,999 segments and their status files,
+exactly 1,000,000 files, load and answer `/applications` (100 applications)
+with a peak physical footprint of 216.4 to 218.6 MiB (peak RSS 164.2 to
+217.2 MiB) and no scratch, about 115 to 122 seconds to listen (rehearsal
+only, not a performance figure); and one more single-file log, 1,000,001 files, ends the load with
+`RESOURCE_LIMIT`, exit 6, no answer and no scratch left. The binary was built
+from 001c's branch at `fa46d94` with its O3 and Linux changes (pushed
+together to PR #4); the source is `tests/.out/measure-files.json`.

@@ -946,6 +946,7 @@ def shs_native_once(a, cfg, exp, history, rep, kind):
         log = srv.log_text()
         t = parse_time(log)
         rec["memory"] = {"jvm_peak_rss_bytes": t.get("peak_rss_bytes"),
+                         "jvm_peak_footprint_bytes": t.get("peak_footprint_bytes"),
                          "tree_peak_rss_bytes": max(srv.samples, default=None), "tree_samples": len(srv.samples)}
         if rec.get("state") != "validated":
             rec["log_tail"] = native.scrub(native.tail(strip_time(log)), vals)

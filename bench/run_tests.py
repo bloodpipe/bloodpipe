@@ -442,6 +442,10 @@ def main():
                 mem = x.get("memory") or {}
                 check((mem.get("jvm_peak_rss_bytes") or 0) > 20 * 2**20, "jvm peak from /usr/bin/time: %r" % mem)
                 check((mem.get("tree_peak_rss_bytes") or 0) > 20 * 2**20, "process-group peak: %r" % mem)
+                # Criterion 7 compares footprints: macOS's /usr/bin/time -l reports the JVM's peak footprint.
+                check("jvm_peak_footprint_bytes" in mem and (sys.platform != "darwin" or
+                                                             (mem.get("jvm_peak_footprint_bytes") or 0) > 20 * 2**20),
+                      "the JVM's peak footprint from /usr/bin/time: %r" % mem)
                 cfg = x.get("run_config") or {}
                 props = cfg.get("properties") or {}
                 check(props.get("spark.history.fs.update.interval") == "1s" and

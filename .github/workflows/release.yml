@@ -162,6 +162,26 @@ jobs:
           path: notes/notes.md
           if-no-files-found: error
 
+      # The smoke checks compare with slice 003's contract examples as this
+      # build prints them, rendered by the suites' own helper
+      # (oracle/check.py example_003, which changes only schema_version), so
+      # jobs without Python, such as the ubuntu:22.04 container, need none.
+      - name: Render the smoke expectations
+        run: |
+          mkdir -p expect
+          for f in summary-baseline-b.json diff-summary-b-vs-c.json; do
+            python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import check; sys.stdout.buffer.write(check.example_003(sys.argv[2]))' \
+              "$PWD/oracle" "specs/003-findings-and-diff/contracts/examples/$f" > "expect/$f"
+            head -c 40 "expect/$f"; echo
+          done
+
+      - name: Keep the smoke expectations
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-expectations
+          path: expect/
+          if-no-files-found: error
+
   build:
     name: Build (${{ matrix.target }})
     needs: preflight
@@ -434,13 +454,20 @@ jobs:
         if: matrix.check != 'smoke'
         run: python3 -I tests/run.py --shard "${CHECK#suites }"
 
+      - name: Download the smoke expectations
+        if: matrix.check == 'smoke'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: smoke-expectations
+          path: expect
+
       - name: Smoke checks on the released binary
         if: matrix.check == 'smoke'
         run: |
           fail() { echo "::error::$*"; exit 1; }
           ./bloodpipe analyse oracle/vectors/baseline-b/events.jsonl | cmp - tests/golden/text/baseline-b.txt || fail "analyse text differs from the golden"
-          ./bloodpipe analyse --summary --json oracle/vectors/baseline-b/events.jsonl | cmp - specs/003-findings-and-diff/contracts/examples/summary-baseline-b.json || fail "analyse summary differs"
-          ./bloodpipe diff --summary --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl | cmp - specs/003-findings-and-diff/contracts/examples/diff-summary-b-vs-c.json || fail "diff summary differs"
+          ./bloodpipe analyse --summary --json oracle/vectors/baseline-b/events.jsonl | cmp - expect/summary-baseline-b.json || fail "analyse summary differs"
+          ./bloodpipe diff --summary --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl | cmp - expect/diff-summary-b-vs-c.json || fail "diff summary differs"
           rc=0
           ./bloodpipe analyse fixtures/spark/3.5.10/abrupt-plain/events/local-1798568655026.inprogress > /dev/null || rc=$?
           [ "$rc" -eq 4 ] || fail "the abrupt capture exited $rc, expected 4 (partial)"
@@ -487,6 +514,12 @@ jobs:
           name: bloodpipe-x86_64-unknown-linux-gnu
           path: dist
 
+      - name: Download the smoke expectations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: smoke-expectations
+          path: expect
+
       - name: Run the released binary on glibc 2.35
         run: |
           fail() { echo "::error::$*"; exit 1; }
@@ -504,9 +537,9 @@ jobs:
           "$bin" analyse oracle/vectors/baseline-b/events.jsonl > "$RUNNER_TEMP/out.txt"
           cmp "$RUNNER_TEMP/out.txt" tests/golden/text/baseline-b.txt || fail "analyse text differs from the golden"
           "$bin" analyse --summary --json oracle/vectors/baseline-b/events.jsonl > "$RUNNER_TEMP/out.json"
-          cmp "$RUNNER_TEMP/out.json" specs/003-findings-and-diff/contracts/examples/summary-baseline-b.json || fail "analyse summary differs from the contract example"
+          cmp "$RUNNER_TEMP/out.json" expect/summary-baseline-b.json || fail "analyse summary differs from the contract example"
           "$bin" diff --summary --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl > "$RUNNER_TEMP/diff.json"
-          cmp "$RUNNER_TEMP/diff.json" specs/003-findings-and-diff/contracts/examples/diff-summary-b-vs-c.json || fail "diff summary differs from the contract example"
+          cmp "$RUNNER_TEMP/diff.json" expect/diff-summary-b-vs-c.json || fail "diff summary differs from the contract example"
           rc=0
           "$bin" analyse fixtures/spark/3.5.10/abrupt-plain/events/local-1798568655026.inprogress > /dev/null || rc=$?
           [ "$rc" -eq 4 ] || fail "the abrupt capture exited $rc, expected 4 (partial)"

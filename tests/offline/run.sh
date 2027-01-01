@@ -139,8 +139,11 @@ SH
 # suites run inside the same sandbox.
 cat > "$work/check-serve.sh" <<'SH'
 #!/bin/sh
-bin="$1"; work="$2"; root="$3"; fail=0
-python3 -I - "$bin" "$work" "$root" <<'PY' || fail=1
+# $4 is the interpreter the rest of the suite runs under, by absolute path:
+# under `sudo`, PATH is sudo's secure_path, whose python3 is the system one
+# (3.12 on ubuntu-24.04, without compression.zstd), not setup-python's.
+bin="$1"; work="$2"; root="$3"; py="$4"; fail=0
+"$py" -I - "$bin" "$work" "$root" <<'PY' || fail=1
 import os, signal, subprocess, sys, time
 bin, work, root = sys.argv[1:4]
 sys.path.insert(0, os.path.join(root, "tests", "serve"))
@@ -182,7 +185,7 @@ sys.exit(1 if bad or n == 0 else 0)
 PY
 for suite in "test_parity.py --quick --no-zip fx1-4.1.4-plain" test_bind.py test_signals.py; do
   # shellcheck disable=SC2086
-  if (cd "$root" && python3 -I tests/serve/$suite) > "$work/tmp/serve-suite.out" 2>&1; then
+  if (cd "$root" && "$py" -I tests/serve/$suite) > "$work/tmp/serve-suite.out" 2>&1; then
     echo "offline: $(tail -1 "$work/tmp/serve-suite.out")"
   else
     echo "offline: tests/serve/$suite failed" >&2; tail -20 "$work/tmp/serve-suite.out" >&2; fail=1
@@ -191,12 +194,25 @@ done
 exit $fail
 SH
 
+# The interpreter this script was started with, by absolute path, for the
+# sandboxes (PR #4's second Linux run: sudo's secure_path found the system
+# python3 instead).
+py=$(command -v python3)
+case "$py" in /*) ;; *) echo "offline: python3 is not on PATH" >&2; exit 1 ;; esac
+# The serve suites run here need the test-only hook program (001c research
+# R11), which tests/run.py builds only for the shards holding serve suites.
+hooks="$root/tests/.out/bloodpipe-hooks"
+if [ ! -x "$hooks" ]; then
+  (cd "$root" && blood --frozen build bloodpipe.testhooks.main -o "$hooks") > "$work/tmp/hooks-build.out" 2>&1 \
+    || { echo "offline: cannot build the hook program" >&2; tail -20 "$work/tmp/hooks-build.out" >&2; exit 1; }
+fi
+
 status=0
 case "$(uname -s)" in
   Darwin)
     sandbox-exec -p '(version 1) (allow default) (deny network*)' sh "$work/check.sh" "$bin" "$work" || status=$?
     sandbox-exec -p '(version 1) (allow default) (deny network*) (allow network* (local ip "localhost:*")) (allow network* (remote ip "localhost:*"))' \
-      sh "$work/check-serve.sh" "$bin" "$work" "$root" || status=$?
+      sh "$work/check-serve.sh" "$bin" "$work" "$root" "$py" || status=$?
     ;;
   Linux)
     # Run as the calling user, never as root, which could write to the
@@ -211,11 +227,11 @@ case "$(uname -s)" in
     # `serve` needs the namespace's loopback up, which needs root in it; the
     # server and the suites then run as the calling user again.
     if sudo -n true 2>/dev/null; then
-      sudo -n unshare --net sh -c 'ip link set lo up && exec setpriv --reuid="$0" --regid="$1" --init-groups sh "$2" "$3" "$4" "$5"' \
-        "$(id -u)" "$(id -g)" "$work/check-serve.sh" "$bin" "$work" "$root" || status=$?
+      sudo -n unshare --net sh -c 'ip link set lo up && exec setpriv --reuid="$0" --regid="$1" --init-groups sh "$2" "$3" "$4" "$5" "$6"' \
+        "$(id -u)" "$(id -g)" "$work/check-serve.sh" "$bin" "$work" "$root" "$py" || status=$?
     else
-      unshare --net --map-root-user sh -c 'ip link set lo up && sh "$0" "$1" "$2" "$3"' \
-        "$work/check-serve.sh" "$bin" "$work" "$root" || status=$?
+      unshare --net --map-root-user sh -c 'ip link set lo up && sh "$0" "$1" "$2" "$3" "$4"' \
+        "$work/check-serve.sh" "$bin" "$work" "$root" "$py" || status=$?
     fi
     ;;
   *)

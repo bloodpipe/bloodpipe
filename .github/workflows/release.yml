@@ -1,8 +1,10 @@
 # Release pipeline (plan task REL1; brief accepted change of 31 December 2026
 # on release channels). A pushed tag vX.Y.Z builds Bloodpipe in release mode
-# on both target platforms from brief section 9, tests it, packages
-# bloodpipe-<version>-<target>.tar.gz with SHA256SUMS, proves each binary on a
-# clean machine (Linux at the glibc floor in a stock ubuntu:22.04 container),
+# with full LTO on both target platforms from brief section 9, checks that
+# the build reproduces, packages bloodpipe-<version>-<target>.tar.gz with
+# SHA256SUMS, runs each target's full end-to-end suite once on the packaged
+# tarball on a clean machine, smoke-tests it elsewhere (Linux at the glibc
+# floor in a stock ubuntu:22.04 container),
 # tests the Homebrew formula, attests build provenance, then publishes the
 # GitHub Release and updates haemodynamics/homebrew-tap over SSH with the
 # tap's read-write deploy key (secret HOMEBREW_TAP_DEPLOY_KEY). Every run,
@@ -12,10 +14,10 @@
 #
 # The macOS binary is built on macos-26, whose Apple silicon pool has proved
 # easier to get than macos-15's. Blood sets the deployment target to macOS
-# 15.0 itself, so only the SDK changes (ADR 0001). A clean macos-15 runner
-# then runs the published tarball as a hard gate, because it is the only
-# proof of the stated macOS 15.0 minimum; a release waits for that short job,
-# not for a build. A second clean verify runs on macos-26.
+# 15.0 itself, so only the SDK changes (ADR 0001). Clean macos-15 runners
+# then run the macOS suite on the published tarball as a hard gate, because
+# that is the only proof of the stated macOS 15.0 minimum; macos-26 runs
+# smoke checks on the same tarball.
 #
 # workflow_dispatch defaults to a dry run: everything up to and including the
 # attestations, with the release files kept as a workflow artifact, and
@@ -293,11 +295,8 @@ jobs:
             echo "glibc versions needed: $(echo "$needs" | tr '\n' ' ')"
           fi
 
-      - name: Install the test harness
-        run: tests/setup.sh
-
-      - name: End-to-end suites
-        run: python3 -I tests/run.py
+      # The end-to-end suites run once per target, on the packaged tarball,
+      # in the verify jobs below.
 
       # A deterministic archive: sorted entries, the commit time as every
       # mtime, owner 0, fixed modes and a gzip header without a name or time.
@@ -336,31 +335,34 @@ jobs:
           path: dist/bloodpipe-${{ env.PKG }}-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
+  # Each target's full end-to-end suite runs once, on the packaged tarball,
+  # on a clean runner without Blood, split into tests/run.py's shards as in
+  # ci.yml: three on macos-15, the hard gate for the macOS 15.0 minimum, and
+  # two on ubuntu-24.04. macos-26 runs the install test and golden smoke
+  # checks on the same tarball.
   verify:
-    name: Verify on a clean ${{ matrix.os }}
+    name: Verify on a clean ${{ matrix.os }} (${{ matrix.check }})
     needs: [preflight, build]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 120
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         include:
-          # The hard gate for the macOS 15.0 minimum: it must run on 15.
-          - os: macos-15
-            target: aarch64-apple-darwin
-            macos-major: "15"
-          - os: macos-26
-            target: aarch64-apple-darwin
-            macos-major: "26"
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 1/3", id: macos-15-1 }
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 2/3", id: macos-15-2 }
+          - { os: macos-15, target: aarch64-apple-darwin, macos-major: "15", check: "suites 3/3", id: macos-15-3 }
+          - { os: macos-26, target: aarch64-apple-darwin, macos-major: "26", check: smoke, id: macos-26 }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, check: "suites 1/2", id: ubuntu-24.04-1 }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, check: "suites 2/2", id: ubuntu-24.04-2 }
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
       PKG: ${{ needs.preflight.outputs.artifact-version }}
       TARGET: ${{ matrix.target }}
       MACOS_MAJOR: ${{ matrix.macos-major }}
+      CHECK: ${{ matrix.check }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -416,25 +418,47 @@ jobs:
           cp "$RUNNER_TEMP/bloodpipe-$PKG-$TARGET/bloodpipe" ./bloodpipe
           ./bloodpipe --version
 
+      # The end-to-end suites need Python 3.14 (compression.zstd), as in
+      # ci.yml; the runners' own python3 is older.
+      - name: Set up Python
+        if: matrix.check != 'smoke'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
       - name: Install the test harness
+        if: matrix.check != 'smoke'
         run: tests/setup.sh
 
-      - name: End-to-end suites on the released binary
-        run: python3 -I tests/run.py
+      - name: End-to-end suites on the released binary (${{ matrix.check }})
+        if: matrix.check != 'smoke'
+        run: python3 -I tests/run.py --shard "${CHECK#suites }"
+
+      - name: Smoke checks on the released binary
+        if: matrix.check == 'smoke'
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          ./bloodpipe analyse oracle/vectors/baseline-b/events.jsonl | cmp - tests/golden/text/baseline-b.txt || fail "analyse text differs from the golden"
+          ./bloodpipe analyse --summary --json oracle/vectors/baseline-b/events.jsonl | cmp - specs/003-findings-and-diff/contracts/examples/summary-baseline-b.json || fail "analyse summary differs"
+          ./bloodpipe diff --summary --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl | cmp - specs/003-findings-and-diff/contracts/examples/diff-summary-b-vs-c.json || fail "diff summary differs"
+          rc=0
+          ./bloodpipe analyse fixtures/spark/3.5.10/abrupt-plain/events/local-1798568655026.inprogress > /dev/null || rc=$?
+          [ "$rc" -eq 4 ] || fail "the abrupt capture exited $rc, expected 4 (partial)"
+          echo "ok: smoke checks pass on $(sw_vers -productVersion 2> /dev/null || uname -sr)"
 
       # The attest job checks this digest against SHA256SUMS, so the tarball
       # verified here is the one attested and published.
       - name: Record the verified tarball's digest
         run: |
           mkdir -p verified
-          (cd "$RUNNER_TEMP/dist" && if command -v sha256sum > /dev/null; then sha256sum "bloodpipe-$PKG-$TARGET.tar.gz"; else shasum -a 256 "bloodpipe-$PKG-$TARGET.tar.gz"; fi) > "verified/${{ matrix.os }}.sha256"
-          cat "verified/${{ matrix.os }}.sha256"
+          (cd "$RUNNER_TEMP/dist" && if command -v sha256sum > /dev/null; then sha256sum "bloodpipe-$PKG-$TARGET.tar.gz"; else shasum -a 256 "bloodpipe-$PKG-$TARGET.tar.gz"; fi) > "verified/${{ matrix.id }}.sha256"
+          cat "verified/${{ matrix.id }}.sha256"
 
       - name: Keep the digest
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: verified-${{ matrix.os }}
-          path: verified/${{ matrix.os }}.sha256
+          name: verified-${{ matrix.id }}
+          path: verified/${{ matrix.id }}.sha256
           if-no-files-found: error
 
   verify-glibc:
@@ -648,12 +672,12 @@ jobs:
           tee -a "$GITHUB_STEP_SUMMARY" < SHA256SUMS
 
       # Every tarball about to be attested and published is byte for byte the
-      # one each verify job ran: clean macOS 15, macOS 26 and Ubuntu 24.04
-      # runners, and the ubuntu:22.04 glibc floor.
+      # one each verify job ran: every macOS 15 and Ubuntu 24.04 suite shard,
+      # the macOS 26 smoke checks and the ubuntu:22.04 glibc floor.
       - name: Check SHA256SUMS against the verified digests
         run: |
           fail() { echo "::error::$*"; exit 1; }
-          for want in macos-15 macos-26 ubuntu-24.04 ubuntu-22.04-glibc-2.35; do
+          for want in macos-15-1 macos-15-2 macos-15-3 macos-26 ubuntu-24.04-1 ubuntu-24.04-2 ubuntu-22.04-glibc-2.35; do
             f="verified/$want.sha256"
             [ -s "$f" ] || fail "no verified digest from $want"
             line=$(cat "$f")

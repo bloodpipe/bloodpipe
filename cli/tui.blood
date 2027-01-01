@@ -16,3 +16,72 @@ pub fn tui_outcome(t: TuiArgs) -> Outcome {
         .Run { .. } => error_outcome(.InternalError, false),
     }
 }
+
+/// The one line `tui` writes before the log is read (contracts/cli.md).
+pub const TUI_READING: str = "bloodpipe: reading the input...\n"
+
+/// Whether the explorer can run: both streams are terminals and `TERM` names
+/// one that can address the screen (research R8).
+pub fn terminal_usable(stdin_tty: bool, stdout_tty: bool, term: Option<str>) -> bool {
+    if !stdin_tty || !stdout_tty { return false }
+    match term {
+        .Some(t) => !t.is_empty() && t != "dumb",
+        .None => false,
+    }
+}
+
+/// What preparing `tui` ended with: an exit status, everything written, or
+/// the report and its orderings, ready for the screen.
+pub enum TuiReady {
+    Done { code: u8 }
+    Ready { a: Analysis, d: ExploreData }
+}
+
+priv fn tui_err_line(s: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str(s))
+}
+
+/// Everything before the screen (contracts/cli.md "Order of work", steps 1
+/// to 5). Takes and closes both of main's watchers: one is handed to the
+/// reading pipeline, as `analyse` does, and both are closed before the
+/// terminal host installs its own handlers (research R4).
+pub fn tui_prepare(args: [str], limits: Limits, move w: Option<std.sys.SignalWatcher>, move spare: Option<std.sys.SignalWatcher>) -> TuiReady needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    close_watcher(move spare)
+    let parsed = parse_tui_args(args)
+    let .Run { path } = parsed else {
+        close_watcher(move w)
+        return .Done { code: write_outcome(tui_outcome(parsed)) }
+    }
+    if !terminal_usable(std.sys.Stdio.is_tty(0), std.sys.Stdio.is_tty(1), std.sys.Env.var("TERM")) {
+        close_watcher(move w)
+        tui_err_line(error_line(.NotATerminal))
+        return .Done { code: Code.NotATerminal.error_exit() }
+    }
+    tui_err_line(TUI_READING)
+    let log: Vec<ScratchEvent> = []
+    let read = try run_side(path, false, limits, mut w, mut log)
+    close_watcher(move w)
+    let a = match move read {
+        .Ok(a) => a,
+        .Err(f) => {
+            tui_err_line(error_line(f.code))
+            return .Done { code: f.code.error_exit() }
+        },
+    }
+    let built: Option<ExploreData> = try ExploreData.of(a)
+    let .Some(d) = move built else {
+        tui_err_line(error_line(.ArithmeticOverflow))
+        return .Done { code: Code.ArithmeticOverflow.error_exit() }
+    }
+    .Ready { a, d }
+}
+
+/// Runs `tui` with the arguments after `tui`; writes stdout and stderr itself
+/// and answers the exit status. Takes and closes the two watchers `main`
+/// opened first.
+pub fn tui_main_watched(args: [str], limits: Limits, move w: Option<std.sys.SignalWatcher>, move spare: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
+    match move tui_prepare(args, limits, move w, move spare) {
+        .Done { code } => code,
+        .Ready { a, d } => explore_run(move a, move d),
+    }
+}

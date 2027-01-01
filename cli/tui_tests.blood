@@ -36,3 +36,77 @@ test "the root help lists tui as available" {
     assert !h.contains("bloodpipe tui  (not available in this build)")
     assert h.contains("bloodpipe check  (not available in this build)")
 }
+
+priv const TUI_B: str = "oracle/vectors/baseline-b/events.jsonl"
+
+/// tui_prepare with captured streams: whether it is ready, the exit code when
+/// not, stdout and stderr.
+priv fn prep(args: [str], tty: bool) -> (bool, u8, str, str) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.set_tty(tty)
+        let r = tui_prepare(args, Limits.brief(), open_signals(), open_signals())
+        let (ready, code) = match r {
+            .Ready { .. } => (true, 0u8),
+            .Done { code } => (false, code),
+        }
+        (ready, code, std.sys.Stdio.Capture.stdout_text() ?? "?", std.sys.Stdio.Capture.stderr_text() ?? "?")
+    }
+}
+
+priv fn not_a_terminal() -> str { "bloodpipe: NOT_A_TERMINAL: tui needs an interactive terminal; use 'bloodpipe analyse PATH' for text or JSON.\n" }
+
+test "a terminal is usable only with both streams on a TTY and TERM set, non-empty and not dumb (TRM-01)" {
+    assert terminal_usable(true, true, .Some("xterm-256color"))
+    assert !terminal_usable(false, true, .Some("xterm-256color"))
+    assert !terminal_usable(true, false, .Some("xterm-256color"))
+    assert !terminal_usable(true, true, .None)
+    assert !terminal_usable(true, true, .Some(""))
+    assert !terminal_usable(true, true, .Some("dumb"))
+}
+
+test "usage and help end before the terminal check and any I/O" {
+    provide { std.sys.Host } {
+        let (r1, c1, o1, e1) = prep(["--json", TUI_B], false)
+        assert !r1 && c1 == 2 && o1 == "" && e1 == "bloodpipe: USAGE: The command line is not valid. Run 'bloodpipe tui --help' for usage.\n"
+        let (r2, c2, o2, e2) = prep(["--help"], false)
+        assert !r2 && c2 == 0 && o2 == tui_help() && e2 == ""
+    }
+}
+
+test "off a terminal: NOT_A_TERMINAL, exit 2, no stdout, and the input is never read" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TERM", "xterm-256color")?) } {
+            let (r, c, o, e) = prep(["oracle/vectors/does-not-exist.jsonl"], false)
+            assert !r && c == 2 && o == "" && e == not_a_terminal()
+        }
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TERM", "dumb")?) } {
+            let (r, c, o, e) = prep([TUI_B], true)
+            assert !r && c == 2 && o == "" && e == not_a_terminal()
+        }
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().unset("TERM")) } {
+            let (r, c, _, e) = prep([TUI_B], true)
+            assert !r && c == 2 && e == not_a_terminal()
+        }
+    }
+}
+
+test "on a terminal: the reading notice, then analyse's error line and exit for a refused input (TRM-03)" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TERM", "xterm-256color")?) } {
+            let (r, c, o, e) = prep(["oracle/vectors/does-not-exist.jsonl"], true)
+            assert !r && c == 3 && o == ""
+            assert e == "${TUI_READING}${error_line(.InputNotFound)}"
+            let (r2, c2, _, e2) = prep(["oracle/vectors/two-applications/events.jsonl"], true)
+            assert !r2 && c2 == 3 && e2 == "${TUI_READING}${error_line(.MultipleApplications)}"
+        }
+    }
+}
+
+test "on a terminal with a readable input: ready, with only the reading notice written" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TERM", "xterm-256color")?) } {
+            let (r, _, o, e) = prep([TUI_B], true)
+            assert r && o == "" && e == TUI_READING
+        }
+    }
+}

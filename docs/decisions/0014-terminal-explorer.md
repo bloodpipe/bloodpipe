@@ -38,10 +38,28 @@ restore and re-enter.
 
 The root `package.blood` lists the three direct dependencies with their
 capabilities on the `Dep` edges; no `grants` entry is needed once `terminal`
-is a direct dependency (Blood refuses a `Grant` for a direct dependency), and
-no root `ffi` block is needed. The package's capabilities are unchanged;
+is a direct dependency (Blood refuses a `Grant` for a direct dependency). The
+root manifest gains `ffi: Ffi {}` with no symbol list: `main` provides
+`std.os.Libc` to the terminal host (termios, `poll`, signal handlers), which
+Blood allows only in a package that declares FFI. The package declares no
+`extern service` of its own and adds no C source. The package's capabilities are unchanged;
 none of the forbidden capabilities of `tests/policy/test_source_policy.py`
 (`.Tty`, `.Db`, `.Scheduler`) is added.
+
+**Exception to `serve`'s source policy (001c research R2,
+`tests/policy/test_serve_policy.py`).** That policy kept the product free of
+FFI, so that `main`'s `InboundOnly` and `NoSpawn` guards are the only way to
+the network or to a process. The terminal host needs `std.os.Libc`, so the
+policy is narrowed, not dropped: the manifest may hold exactly `ffi: Ffi {}`
+with no symbols and `allow_ffi` only on `tui` and `terminal`; `std.os.Libc`
+may be named only on the three lines that hand it to the terminal host
+(`main.blood`'s `tui` branch, inside the guards, and the `needs` rows of
+`tui_main_watched` and `explore_run`); `tui.` and `terminal.` names appear
+only in `explore/host.blood` and on those lines; `extern service`, `@c_fn`
+and any other FFI stay forbidden in every Bloodpipe source; and `tui` must be
+dispatched inside the guards. Planted violations of each rule are caught. What
+the exception admits is the pinned first-party packages' own use of libc,
+which is reviewable at the pinned commit; no Bloodpipe code gains a libc call.
 
 Terminal configuration (research R7): alternate screen, mouse reporting off
 (the terminal's own selection keeps working), no window title (an OSC),

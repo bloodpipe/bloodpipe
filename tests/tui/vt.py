@@ -10,13 +10,16 @@ allowlist of sequences is accepted, and anything else raises `Rejected`:
   U+009F), each character one cell;
 - CR, LF, BS and HT;
 - ESC 7, ESC 8, ESC =, ESC >, ESC M, ESC ( B;
+- exactly `ESC ] 8 ; ; ESC \\`, the empty OSC 8 that closes any open
+  hyperlink, which Blood's terminal host writes when it restores the
+  terminal (fixed bytes with no text in them; counted in `link_resets`);
 - CSI cursor movement (A B C D E F G H f d), erase (J K X), insert and
   delete (@ P L M), scroll region and scroll (r S T), SGR (m), modes (h l,
   plain and private), the Kitty keyboard protocol's push, pop and query
   (> u, < u, ? u), cursor shape (SP q), device status and attribute queries
   (n, c) and DECRQM ($ p).
 
-BEL, OSC, DCS, APC, PM, SOS, C1 controls, other C0 controls and any other
+BEL, every other OSC, DCS, APC, PM, SOS, C1 controls, other C0 controls and any other
 escape sequence are rejected, so a log can never be shown to drive the
 terminal through the explorer. Modes set and reset are recorded in order, so
 a test can check that every mode the explorer set was reset.
@@ -49,6 +52,7 @@ class Screen:
         self.kitty_pushes = 0
         self.queries = 0
         self.titles = 0
+        self.link_resets = 0
         self._buf = b""
 
     def _blank(self):
@@ -169,6 +173,15 @@ class Screen:
         c = data[i + 1]
         if c == ord("["):
             return self._csi(data, i + 2)
+        if c == ord("]"):
+            reset = b"\x1b]8;;\x1b\\"
+            tail = data[i:i + len(reset)]
+            if tail == reset:
+                self.link_resets += 1
+                return i + len(reset)
+            if reset.startswith(tail):
+                return None
+            raise Rejected("OSC %r" % data[i:i + 24])
         if c in b"78=>M":
             if c == ord("7"):
                 self.saved = (self.x, self.y)

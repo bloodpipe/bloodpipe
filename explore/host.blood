@@ -1,0 +1,118 @@
+namespace bloodpipe
+
+// The explorer's adapter to Blood's `tui` (specs/006-tui research R2, R7;
+// ADR 0014; TRM-04 to TRM-09, TUI-13, TSF-02). The only module that names
+// `tui` or `terminal`: it maps terminal events to keys, draws the lines
+// explore/screen.blood computes, and runs `tui.run`, which owns raw mode, the
+// alternate screen, resizes and the terminal's restoration on every exit
+// path (std/rt/term_exit). No colour, no mouse reporting, no title, and no
+// capability query: the explorer never waits for a terminal's reply.
+
+/// The explorer has no widgets, so no message is ever sent.
+@derive(Copy, Eq)
+pub enum ExploreMsg {
+    Nothing
+}
+
+/// What `tui.run` carries between frames.
+pub struct ExploreSession {
+    pub a: Analysis
+    pub d: ExploreData
+    pub s: ViewState
+    /// A frame could not be computed: the next key quits with INTERNAL_ERROR.
+    pub fault: bool = false
+}
+
+/// The terminal's capabilities with colour always off (TUI-13).
+pub fn explore_caps(term: str) -> terminal.Caps { terminal.caps_for_env(term, "", .None, .None, true) }
+
+/// Research R7: alternate screen, no mouse reporting, no title, no probes.
+pub fn explore_config() -> tui.RunConfig { tui.RunConfig { alt_screen: true, mouse: false, kitty: true, probes: false, title: "" } }
+
+pub fn explore_runtime(cols: u16, rows: u16, caps: terminal.Caps) -> tui.Runtime<ExploreMsg> {
+    tui.Runtime.new<ExploreMsg>(cols, rows, ui.tokens.Theme.Dark, caps, explore_config())
+}
+
+/// The explorer's key for a terminal event (data-model.md Key): releases,
+/// pastes, mouse, focus and replies are `Other`; lock keys are ignored.
+pub fn key_of(ev: terminal.Event) -> Key {
+    let .Key { code, mods, kind, .. } = ev else { return .Other }
+    if kind == terminal.KEY_RELEASE { return .Other }
+    let m = mods & (terminal.MOD_SHIFT | terminal.MOD_ALT | terminal.MOD_CTRL | terminal.MOD_SUPER)
+    if (m & terminal.MOD_CTRL) != 0 {
+        if (code == 'c' || code == 'C') && (m & (terminal.MOD_ALT | terminal.MOD_SUPER)) == 0 { return .CtrlC }
+        return .Other
+    }
+    if code == 3 { return .CtrlC }
+    if (m & (terminal.MOD_ALT | terminal.MOD_SUPER)) != 0 { return .Other }
+    if code == terminal.KEY_UP { return .Up }
+    if code == terminal.KEY_DOWN { return .Down }
+    if code == terminal.KEY_PAGE_UP { return .PageUp }
+    if code == terminal.KEY_PAGE_DOWN { return .PageDown }
+    if code == terminal.KEY_HOME { return .Home }
+    if code == terminal.KEY_END { return .End }
+    if code == terminal.KEY_ENTER { return .Enter }
+    if code == terminal.KEY_ESCAPE { return .Esc }
+    if code >= 0x20 && code < 0x7F { return .Char { c: code } }
+    .Other
+}
+
+/// Draws lines top to bottom, each through the terminal sanitiser (TSF-02).
+pub fn draw_lines(mut v: tui.View<ExploreMsg>, lines: Vec<Line>) {
+    v.col(tui.Box {}) { mut v =>
+        for l in lines {
+            v.text_untrusted(l.text, tui.TextOptions { bold: l.style is .Bold, reverse: l.style is .Reverse })
+        }
+    }
+}
+
+/// One frame: follow the terminal's size, compute the lines, draw them.
+pub fn draw_explore(mut x: ExploreSession, mut v: tui.View<ExploreMsg>) {
+    let cols = v.width()
+    let rows = v.height()
+    if cols != x.s.cols || rows != x.s.rows { x.s.resize(x.d, cols, rows) }
+    let computed: Option<Vec<Line>> = try screen(x.a, x.d, mut x.s)
+    match move computed {
+        .Some(lines) => draw_lines(mut v, lines),
+        .None => {
+            x.fault = true
+            let fault: Vec<Line> = [Line { text: fit_line("bloodpipe: INTERNAL_ERROR: this screen could not be drawn; press any key to quit.", cols.to_u64()), style: .Bold }]
+            draw_lines(mut v, fault)
+        },
+    }
+}
+
+/// One terminal event: apply its key; quit when a key sets the exit status.
+pub fn on_explore_event(mut x: ExploreSession, ev: terminal.Event) -> tui.Action {
+    let k = key_of(ev)
+    if x.fault && !(k is .Other) { return .Quit }
+    if k is .Other { return .None }
+    x.s.apply(x.d, x.a.status, k)
+    if x.s.exit.is_some() { .Quit } else { .Redraw }
+}
+
+/// Runs the explorer until a key quits; answers the exit status (research
+/// R4): the key's (0, 4 or 130), or 1 with INTERNAL_ERROR on stderr when the
+/// terminal host or a frame failed. The terminal is restored before this
+/// returns; a fatal signal restores it and ends the process instead.
+pub fn explore_run(move a: Analysis, move d: ExploreData) -> u8 needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env, std.sys.Stdio } {
+    let term = std.sys.Env.var("TERM") ?? ""
+    let rt = explore_runtime(MIN_COLS, MIN_ROWS, explore_caps(term))
+    let wake = terminal.WakeChannel.open()
+    let inbox = std.sync.Channel.new<ExploreMsg>(1)
+    let s = ViewState.new(d)
+    let x = ExploreSession { a, d, s }
+    let status = tui.run(
+        mut rt, mut x, explore_config(), wake, inbox,
+        { mut x, mut v => draw_explore(mut x, mut v) },
+        { _, move _m => tui.Action.None },
+        { mut x, ev, _ => on_explore_event(mut x, ev) },
+    )
+    std.sync.Channel.release(inbox)
+    terminal.WakeChannel.close(move wake)
+    if status != 0 || x.fault || x.s.exit.is_none() {
+        let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str(error_line(.InternalError)))
+        return 1
+    }
+    x.s.exit ?? 1
+}

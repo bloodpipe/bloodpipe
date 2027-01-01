@@ -111,7 +111,9 @@ Brief section 13 sets ceilings that the History Server does not have, such as
 16 MiB per decoded line, nesting depth 128, and the job, stage-attempt and
 task-attempt counts. A log within the History Server's own limits but beyond
 one of these is answered by the History Server and refused by Bloodpipe with
-exit 6 and the ceiling's code, never with a partial or different answer.
+exit 6 and the ceiling's code, never with a partial or different answer
+(for the routes it applies to, see "Which requests a load-time refusal
+applies to").
 These refusals are not parity differences: the parity harness records them
 separately, by input and ceiling, and they count neither as matches nor as
 mismatches. Raising a ceiling needs a recorded decision, as constitution
@@ -150,6 +152,34 @@ arithmetic and refuses lossy conversion, so Bloodpipe:
 A refused log is a documented difference of the same kind as a ceiling: the
 parity harness records it apart, by input, never as a match or a mismatch
 (001b research R20).
+
+## Which requests a load-time refusal applies to
+
+The History Server answers `/version`, `/applications`,
+`/applications/[app-id]`, `/applications/[app-id]/[attempt-id]` and `/logs`
+from its listing, which parses only a log's application start, application
+end, log start and environment update lines. It lists a log whose other lines
+it could not replay, and fails only that application's other endpoints.
+
+Since 1 January 2027, `api` does the same. For these routes it reads every
+line but parses and decodes only the listing's lines (specification API-16,
+"Session 2027-01-01"). A refusal that only replaying the other lines finds
+therefore applies to every route except these:
+
+- a nesting depth above 128 on any other line;
+- `ARITHMETIC_OVERFLOW` from any other line, or from totals over the log;
+- the job, stage-attempt, task, executor, entity, resident-text and
+  record-size ceilings, and the 4 GiB scratch budget.
+
+Every refusal the listing pass can still find applies to every route: any
+reading-layer refusal, including a line above 16 MiB and the decoded-size
+ceiling; `INPUT_CHANGED`; every cause the History Server lists nothing for;
+and a depth or arithmetic refusal on a listing line itself. For example,
+`synthetic-sql-plan-deep` and the three arithmetic synthetic cases are
+refused with exit 6 for their jobs, stages and SQL routes, and their listing
+routes match the History Server's answers. `serve` replays every input in
+full before its first answer, so in `serve` every refusal applies to every
+route.
 
 ## HTTP-level differences in `serve`
 

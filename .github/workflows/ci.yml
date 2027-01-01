@@ -204,9 +204,22 @@ jobs:
         run: python3 -I tests/run_tests.py
 
       # tests/run.py includes the `api` suites of slice 001b (API_SUITES).
+      # Slice 004 (PUB-03): each shard also writes its test report, which the
+      # compat-drift job merges to regenerate docs/compatibility.md.
       - name: End-to-end suites (shard ${{ matrix.shard }}/${{ matrix.shards }})
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
-        run: python3 -I tests/run.py --shard "${{ matrix.shard }}/${{ matrix.shards }}"
+        run: >-
+          python3 -I tests/run.py --shard "${{ matrix.shard }}/${{ matrix.shards }}"
+          --report "tests/report-${{ matrix.platform }}-${{ matrix.shard }}.json"
+
+      - name: Upload the test report
+        if: ${{ !cancelled() && steps.check.outcome == 'success' && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-${{ matrix.platform }}-${{ matrix.shard }}
+          path: tests/report-${{ matrix.platform }}-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Scheduled vendor, fuzz and memory suites
         if: ${{ !cancelled() && steps.check.outcome == 'success' && matrix.shard == matrix.shards && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
@@ -221,6 +234,40 @@ jobs:
             python3 -I tests/codec/fuzz_diff.py compare
           done
           python3 -I tests/limits/test_codec_limits.py
+
+  # Slice 004 (task T051; PUB-03): regenerate the compatibility matrix from
+  # every shard's test report, both platforms, and the committed local report,
+  # and fail when it differs from docs/compatibility.md. The full history is
+  # fetched so the local report's commit is present for the lapse rule.
+  compat-drift:
+    name: Compatibility matrix drift
+    needs: blood
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Download the test reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-report-*
+          path: reports
+          merge-multiple: true
+
+      - name: Check docs/compatibility.md
+        run: python3 -I tools/compat/matrix.py --check reports/*.json
 
   # Slice 002 (task T060; spec SO-10): `api` against every FX1 and set golden,
   # plain and wrapped as History Server-style ZIPs. About 55,000 responses

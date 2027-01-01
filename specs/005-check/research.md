@@ -78,7 +78,7 @@ Each decision gives what was chosen, why, and what was rejected. Slice 003's res
 
 The median `check` peak is 4,046,848 bytes (3.9 MiB) above the larger `analyse` median, within the 8 MiB allowance (limit 94,929,400), and well within section 14's 192 MiB. The verdict was inconclusive (`INPUT_BYTES_CHANGED`: the two generated logs read different input bytes), which does not change what is held.
 
-**1,000,000 attempts (task T036).** *Waits for a machine with no other heavy process.*
+**1,000,000 attempts (task T036).** *A follow-up PR after #15: measured once when the host is free of slice 004's rehearsal and S014's ceiling re-measurement.*
 
 ## R10. CI script design
 

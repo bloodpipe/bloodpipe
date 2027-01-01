@@ -137,6 +137,20 @@ about the same as `analyse`'s largest sample to the explorer's. Both are
 recorded rather than explained: the budget holds, and the margin is the
 figure to watch if the store or the explorer changes.
 
+**Likely cause, and a re-measurement owed.** Slice 005 has since found that
+macOS libmalloc's large-block cache keeps freed blocks from the task
+store's doubling buffers resident, in amounts that depend on allocation
+history: at 100,000 task attempts, `MallocLargeCache=0` removes the excess on
+both sides and cuts `analyse`'s peak by 31 per cent. That would explain both
+oddities above: `analyse`'s spread, and the explorer's different allocation
+history giving a different peak. This is a hypothesis for this row, not yet
+tested here. A 3.1 MiB margin is too thin to ship on, so when the fix lands
+(fixed-capacity store buffers, branch `store-fixed-buffers`, after slice
+005), the 10,000,000 task-attempt check is measured again on a quiet host on
+the fixed build, with a `MallocLargeCache=0` control run beside it, and the
+results replace or amend this row. Until then TMEM-01 at this ceiling counts
+as passed but not settled.
+
 ## Consequences
 
 - The explorer's screen is computed by pure Bloodpipe code and only drawn by

@@ -314,3 +314,61 @@ answer, 1.15 s is a ratio of 0.17 on this busy host; gate 2's criterion 6 is
 decided on slice 004's idle-machine measurement of the release that
 includes S014. Scaling with `W` and every ceiling at `--warm 2` are measured
 on a quiet host once slice 004's rehearsal has finished.
+
+### The quiet window (1 January 2027, after slice 004's rehearsal)
+
+Engineering measurements on the macOS reference host, not published
+figures: no other measurement ran, but the host was not idle (load average
+4 to 7 from shared containers and desktop work). Release build of
+`d7e04f9` (256 KiB batches, two per worker), no LTO. Every answer below was
+the same at every `W`, and `bench/run.py`'s Bloodpipe arm checked every
+query's answer against the History Server's reference answers from slice
+004's rehearsal (the generated logs' 21 and 107 file hashes match).
+
+**Power source.** The host ran on battery from 20:06:55 to 20:09:55 UTC
+(`pmset -g log`: the switch to battery, then the charger's attach chime
+and the return to AC), which stopped slice 004's rehearsal; it was on AC
+before and after. Every timing in this ADR ran on AC: the first direction
+runs (about 19:08 UTC), the batch-size variants and instruction counts
+(19:18 to 19:30 UTC), and this window's runs (20:34 to 20:42 UTC); so did
+slice 004's History Server runs compared here (17:41 and 17:52 UTC). None
+was taken on battery, so none is redone. Later timing runs record
+`pmset -g batt` with each run.
+
+**Batch size (Q9's 5% check).** Q04 on n100k at the default `W`, eight
+interleaved runs each: 256 KiB batches median 0.955 s, mean 1.042 s, mean
+peak 62.4 MiB; 1 MiB batches median 0.99 s, mean 1.078 s, mean peak
+101.5 MiB. The smaller batches are not slower, so they stay.
+
+**Scaling with `W`** (Q04; n100k the median of three runs, n1m one run):
+
+| `W` | 0 | 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- | --- |
+| n100k (s) | 2.62 | 2.30 | 1.36 | 0.99 | 0.99 |
+| n100k peak (MiB) | 47.2 | 52.5 | 56.3 | 59.3 | 61.9 |
+| n1m (s) | 28.11 | 23.64 | 14.01 | 10.61 | 9.98 |
+| n1m peak (MiB) | 104.8 | 108.1 | 119.9 | 114.1 | 124.3 |
+
+One worker gains little: the calling thread then still waits on one
+thread's parsing. Three and four workers differ little at n100k, where the
+calling thread bounds the replay.
+
+**Gate 2's criteria, as a direction.** Against slice 004's latest rehearsal
+of the History Server (runs `20270101T174111Z` and `20270101T175251Z`: at
+n100k a first answer of 7.95 to 8.21 s and a JVM peak footprint of 476 to
+549 MiB; at n1m 46.0 to 85.9 s and 1,200 to 1,225 MiB):
+
+| Case | Q04 first answer | Criterion 6 ratio | Peak over the ten queries | Criterion 7 ratio |
+| --- | --- | --- | --- | --- |
+| n100k | 0.94 to 1.12 s | 0.11 to 0.14 | 62.9 to 66.6 MiB | 0.11 to 0.14 |
+| n1m | 11.0 to 13.2 s | 0.13 to 0.29 | 122.9 to 124.1 MiB | 0.10 |
+
+Before the slice the criterion 6 ratios were 0.30 and 0.47. Criterion 6
+still misses a tenth at both sizes on this host; criterion 7 passes with
+room. Both are decided on slice 004's idle-machine measurement of the
+release that includes S014.
+
+**Every ceiling** at `--warm 2` at the default `W`, on AC: all pass; the
+smallest margin is `max_resident_text_bytes`, 348.9 MiB, above the 20% line
+(307.2 MiB), so the batches in flight stay at two per worker. Figures in
+ADR 0009, "Slice 014: the replay pipeline".

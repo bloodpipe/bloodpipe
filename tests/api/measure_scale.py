@@ -222,10 +222,18 @@ def footprint_available():
 def full_route(log):
     """A route that loads in full scope (contracts/engine.md `load_scope`)
     and answers little: the log's application's environment. gen_large.py
-    logs are plain and start with the application start."""
+    logs are plain; their application start follows a log start, an
+    executor and an environment update, so the first lines are searched."""
+    app = None
     try:
         with open(log, "rb") as f:
-            app = json.loads(f.readline()).get("App ID")
+            for _ in range(64):
+                ln = f.readline()
+                if not ln:
+                    break
+                if ln.startswith(b'{"Event":"SparkListenerApplicationStart"'):
+                    app = json.loads(ln).get("App ID")
+                    break
     except (OSError, ValueError, AttributeError):
         app = None
     return "/applications/%s/environment" % (app or "_")
@@ -532,7 +540,7 @@ def render(results, host):
     order = list(CEILINGS)
     results = sorted(results, key=lambda r: order.index(r["ceiling"]) if r["ceiling"] in order else len(order))
     js = {"host": host, "budget_bytes": BUDGET, "results": results}
-    md = ["Host: %s. Request: `/applications`. Figures are the median of the warm runs, with the range "
+    md = ["Host: %s. Request: `/applications/APP/environment` (full scope). Figures are the median of the warm runs, with the range "
           "over every run (the first is cold); memory and scratch in MiB, wall time in seconds. Peak "
           "footprint is the physical footprint from `/usr/bin/time -l`, which counts compressed memory; "
           "where marked (RSS), the platform has none and peak RSS stands in.\n\n" % host,

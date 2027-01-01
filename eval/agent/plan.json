@@ -1,15 +1,19 @@
 {
  "header": {
-  "status": "placeholder",
-  "note": "Task T044 records the gate checks, decisions E2 and E3 as accepted in the brief, and the model here before any agent run. eval/agent/setup_t22.py refuses to run while this header is a placeholder.",
-  "model": null,
+  "status": "gate passed",
+  "recorded": "2027-01-01",
+  "task": "T044 (EVL-02, EVL-12)",
+  "model": "Claude Opus 5.5 (claude-opus-5-5), the model of U0 and U3, through fresh opencode `general` subagent sessions, one at a time",
+  "concurrency": "one agent session at a time, the four arms of each task and repetition in sequence, in the rotating order (contracts/evaluation.md); no other evaluation or benchmark runs meanwhile (T045)",
   "decisions": {
-   "E2": null,
-   "E3": null
+   "E2": "Accepted (docs/brief.md, accepted changes of 31 December 2026 on slice 004, 'Utility evaluation (T22)'; spec E2): the api arm's helper forwards each GET to `bloodpipe serve`, started per helper directory on a loopback port, checked against `bloodpipe api LOG PATH` by eval/agent/check_helper.py.",
+   "E3": "Accepted (docs/brief.md, same change: '10 runs per task and arm (about 570 agent sessions)'; spec E3): 572 fresh sessions, ten repetitions of T01 to T14 and three of T15, for each of the four arms."
   },
   "gate": {
-   "001c_merged": null,
-   "binary_has_serve": null
+   "001c_merged": true,
+   "001c_evidence": "origin/001c-serve and its merge 2e17ae0 (pull request #4) are ancestors of v0.1.1 (9803c5a)",
+   "binary_has_serve": true,
+   "binary_evidence": "eval/agent/binary.json: release 0.1.1's macOS build, SHA-256 34bd6e61494a42ba4eb80fd0db2f74fbd5c5f1d50f5e764e55c4d144c219db93 (task T039); `bloodpipe serve --help` prints serve's usage"
   }
  }
 }

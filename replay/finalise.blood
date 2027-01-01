@@ -315,7 +315,7 @@ priv fn settle(order: LaterOrder, mut a: StageAgg, o: OrderStats, first_task: u6
 
 /// Consumes one value order, stage attempt by stage attempt, into `aggs`
 /// (data-model.md Order statistics), then deletes its runs.
-priv fn Reducer.drain_values(mut r: Reducer, order: LaterOrder, move s: KeySorter, mut aggs: Vec<StageAgg>, w: Option<std.sys.SignalWatcher>) needs { std.sys.Fs, std.sys.Signals } fails { Fatal } {
+priv fn Reducer.drain_values(mut r: Reducer, order: LaterOrder, move s: KeySorter, mut aggs: Vec<StageAgg>, w: Option<std.sys.SignalWatcher>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let stats = OrderStats.new(0, 0) catch { _ => fail overflow() }
     let m = s.merge(open_run_bound(r.limits), mut r.scratch) catch { e => fail store_fatal(e) }
     let failure: Option<Fatal> = .None
@@ -376,7 +376,7 @@ priv fn Reducer.drain_values(mut r: Reducer, order: LaterOrder, move s: KeySorte
 
 /// The wall-time split (spec WT-01 to WT-04): the stage union from memory,
 /// and the task and job unions in one sweep over the launch order.
-priv fn Reducer.wall_time(mut r: Reducer, move launches: KeySorter, states: Vec<StageState>, untimed_tasks: u64, runtime: Option<u64>, w: Option<std.sys.SignalWatcher>) -> WallTime needs { std.sys.Fs, std.sys.Signals } fails { Fatal } {
+priv fn Reducer.wall_time(mut r: Reducer, move launches: KeySorter, states: Vec<StageState>, untimed_tasks: u64, runtime: Option<u64>, w: Option<std.sys.SignalWatcher>) -> WallTime needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let wt = WallTime { untimed_task_attempts: untimed_tasks }
     let window: Option<(u64, u64)> = match (r.app_start, runtime) {
         (.Some(s), .Some(d)) => .Some((s, s + d)),

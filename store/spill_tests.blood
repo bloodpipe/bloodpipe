@@ -32,7 +32,7 @@ priv fn leftover(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError }
 
 /// Every identity event, as (tag, arrival): K kept end, S kept start,
 /// D duplicate, C conflict, U unmatched start, Q quarantined.
-priv fn identity_events(move st: TaskStore, quarantine: bool, mut sc: Scratch) -> Vec<(str, u64)> needs { std.sys.Fs } fails { StoreError } {
+priv fn identity_events(move st: TaskStore, quarantine: bool, mut sc: Scratch) -> Vec<(str, u64)> needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
     let ip = st.identity(quarantine, mut sc)?
     defer ip.close(mut sc)
     let out: Vec<(str, u64)> = []
@@ -110,7 +110,7 @@ test "a task start with no end is unmatched, and repeated starts are classified"
     }
 }
 
-priv fn merged(move s: Sorter, mut sc: Scratch) -> Vec<u64> needs { std.sys.Fs } fails { StoreError } {
+priv fn merged(move s: Sorter, mut sc: Scratch) -> Vec<u64> needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
     let m = s.merge(64, mut sc)?
     defer m.close(mut sc)
     let out: Vec<u64> = []
@@ -472,7 +472,7 @@ test "a tail encodes as a mask and LEB128 values and decodes exactly" {
 }
 
 /// Every identity event with the tail of its task end.
-priv fn identity_tails(move st: TaskStore, mut sc: Scratch) -> Vec<(str, u64, Tail)> needs { std.sys.Fs } fails { StoreError } {
+priv fn identity_tails(move st: TaskStore, mut sc: Scratch) -> Vec<(str, u64, Tail)> needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
     let ip = st.identity(false, mut sc)?
     defer ip.close(mut sc)
     let out: Vec<(str, u64, Tail)> = []
@@ -583,7 +583,7 @@ test "the winner record carries the three read counters and their presence in 88
 }
 
 /// Every record of one later order after a merge.
-priv fn later_all(move s: KeySorter, mut sc: Scratch) -> Vec<OrderRec> needs { std.sys.Fs } fails { StoreError } {
+priv fn later_all(move s: KeySorter, mut sc: Scratch) -> Vec<OrderRec> needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
     let m = s.merge(100, mut sc)?
     defer m.close(mut sc)
     let out: Vec<OrderRec> = []
@@ -803,6 +803,92 @@ test "a merge refuses more runs than it may open, and discard removes the runs" 
             s.discard(mut sc)
             assert s.runs() == 0
             sc.cleanup()
+            assert leftover(t.path())? == 0
+        }
+    }
+}
+
+// Merge fan-in (ADR 0004 amendment, 1 January 2027; slice 002 SO-12): a merge
+// holds at most MERGE_FAN_IN runs per sorter open, whatever the run count, so
+// its memory (one block buffer per open run) does not grow with input length;
+// and records that compare equal come out in their original order, so every
+// answer is byte-identical to one merge over all runs.
+
+/// The identity events (with each record's tail) of `runs` x 4 task ends,
+/// spilled every `cap` records, each identity twice with the repeat in a
+/// distant run; and the most files a merge held open at once.
+priv fn fan_in_case(runs: u64, cap: u64) -> (Vec<(str, u64, Tail)>, u64) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let limits = Limits { spill_buffer_records: cap, ..Limits.brief() }
+    let sc = Scratch.new(1 << 30)
+    let st = TaskStore.new(limits)
+    let n = runs * 4
+    for a in 0..n {
+        // The first half holds each identity once; the second half repeats
+        // them in reverse, so a repeat sits up to `runs` runs from its first.
+        let id = if a < n / 2 { a } else { n - 1 - a }
+        let t = if a % 3 == 0 { full_tail(id) } else { small_tail() }
+        st.add(end_rec(1, id, 1000 + a), t, mut sc)?
+    }
+    let ip = st.identity(false, mut sc)?
+    let out: Vec<(str, u64, Tail)> = []
+    let r = try {
+        while ip.next(mut sc)? is .Some(ev) {
+            match ev {
+                .KeptEnd(rec) => out.push(("K", rec.arrival, ip.tail())),
+                .Repeat { rec, same } => out.push((if same { "D" } else { "C" }, rec.arrival, ip.tail())),
+                .KeptStart(rec) => out.push(("S", rec.arrival, Tail {})),
+                .Unmatched(rec) => out.push(("U", rec.arrival, Tail {})),
+                .Quarantined(rec) => out.push(("Q", rec.arrival, Tail {})),
+            }
+        }
+    }
+    ip.close(mut sc)
+    r?
+    let open = sc.open_max
+    sc.cleanup()
+    (out, open)
+}
+
+test "the identity merge holds at most MERGE_FAN_IN runs open, and its answers do not depend on the run count" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("fanin")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            for runs in [4u64, 16, 64] {
+                let (spilled, open) = fan_in_case(runs, 4)?
+                let (whole, _) = fan_in_case(runs, 1 << 20)?
+                assert spilled == whole
+                assert spilled.len() == runs * 4
+                // Each end run has its tail file beside it.
+                assert open <= 2 * MERGE_FAN_IN
+                if runs > MERGE_FAN_IN { assert open == 2 * MERGE_FAN_IN }
+            }
+            assert leftover(t.path())? == 0
+        }
+    }
+}
+
+test "a later-order merge holds at most MERGE_FAN_IN runs open, and its order does not depend on the run count" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("fanin")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            for runs in [4u64, 16, 64] {
+                let outs: Vec<Vec<OrderRec>> = []
+                let opens: Vec<u64> = []
+                for cap in [4u64, 1 << 20] {
+                    let sc = Scratch.new(1 << 30)
+                    let s = KeySorter.new(.DiskSpill, cap)
+                    // Few distinct keys, so equal records span many runs.
+                    for a in 0..runs * 4 { s.push(OrderRec { stage_id: 1, attempt_id: 0, key: Sum.of(a % 5), task_id: a % 7 }, mut sc)? }
+                    outs.push(later_all(s, mut sc)?)
+                    opens.push(sc.open_max)
+                    sc.cleanup()
+                }
+                assert outs[0] == outs[1]
+                assert opens[0] <= MERGE_FAN_IN
+                if runs > MERGE_FAN_IN { assert opens[0] == MERGE_FAN_IN }
+            }
             assert leftover(t.path())? == 0
         }
     }

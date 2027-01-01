@@ -25,7 +25,7 @@ size, and memory churn raises the footprint permanently.
 | --- | --- | --- |
 | Large structures live in chunks that are never reallocated. | `shs/store/chunked.blood`. | ADR 0009, "What changed to meet the budget". |
 | Hash tables are 64 shards that double independently, so a freed shard array is reused by its neighbours. | `shs/store/`. | ADR 0009. |
-| The external merge opens at most 8 runs at once, and recycles its read blocks through a pool. | The 001a store's merge. | ADR 0004 amendment (PR #7, not yet merged on 1 January 2027). |
+| The external merge opens at most 8 runs at once, and every block it reads or writes is one size (128 KiB), recycled through a pool in `Scratch`. | The 001a store: `store/spill.blood`, `store/later.blood` and `store/scratch.blood`. | ADR 0004 amendment (PR #7, merged on 1 January 2027 as `2649283`). |
 
 **Test for a fix.** In a release build on macOS and Linux, free a large
 buffer, call `std.mem.trim_heap()`, and check that it returns `true` and that

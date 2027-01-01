@@ -95,7 +95,7 @@ T001 checked on 31 December 2026: none of 001b, 002 and 001c is on `main` yet, s
 
 **Goal**: V07 holds for every command and input form before anything is measured or published.
 
-- [ ] T026 Write `tests/privacy/v07-coverage.md`: for `analyse`, `diff`, `api` and `serve` against plain, Zstandard, LZ4, Snappy, LZF, gzip, rolling, Databricks, EMR and ZIP inputs, name the test covering fake secrets and ANSI controls in each untrusted text field, disk full, symlink change and interrupt, or mark the cell a gap (SEC-01).
+- [X] T026 Write `tests/privacy/v07-coverage.md`: for `analyse`, `diff`, `api` and `serve` against plain, Zstandard, LZ4, Snappy, LZF, gzip, rolling, Databricks, EMR and ZIP inputs, name the test covering fake secrets and ANSI controls in each untrusted text field, disk full, symlink change and interrupt, or mark the cell a gap (SEC-01).
 - [ ] T027 For each gap in T026, write the test in `tests/privacy/`, `tests/limits/` or `tests/inputs/`, register it in `tests/run.py`, and confirm it fails where behaviour is missing (SEC-02).
 - [ ] T028 Fix each failure from T027 in its owning module and rerun `python3 -I tests/run.py`; update the coverage table to name every test (SEC-02, SO-37).
 

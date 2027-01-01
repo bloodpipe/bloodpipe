@@ -7,7 +7,7 @@ bloodpipe tui [--] PATH
 bloodpipe tui --help
 ```
 
-PATH is any input `analyse` accepts (slices 001a and 002). No other option exists. `--help` is recognised only before `--`; `-h` is its synonym, as for `analyse`.
+PATH is any input `analyse` accepts (slices 001a and 002). No other option exists. The root help lists the synopsis after `serve`'s, replacing 001a's "not available in this build" mark for `tui`. `--help` is recognised only before `--`; `-h` is its synonym, as for `analyse`.
 
 ## Order of work
 

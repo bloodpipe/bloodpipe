@@ -16,6 +16,7 @@ pub fn root_help() -> str {
     s.push("  $DIFF_SYNOPSIS\n")
     s.push("  $API_SYNOPSIS\n")
     s.push("  $SERVE_SYNOPSIS\n")
+    s.push("  $TUI_SYNOPSIS\n")
     for name in UNAVAILABLE_COMMANDS {
         s.push("  bloodpipe $name  (not available in this build)\n")
     }
@@ -149,5 +150,27 @@ pub fn serve_help() -> str {
     s.push("Stop with Ctrl-C (exit 130) or SIGTERM (exit 143); open answers get 5 seconds.\n")
     s.push("Exit codes: 2 invalid command line or non-loopback address, 3 an input or port\n")
     s.push("that cannot be used, 6 a resource limit, 1 an internal error.\n")
+    s
+}
+
+/// The `tui` synopsis (specs/006-tui/contracts/cli.md).
+pub const TUI_SYNOPSIS: str = "bloodpipe tui [--] PATH"
+
+/// The `tui --help` text (specs/006-tui/contracts/cli.md "Usage text").
+pub fn tui_help() -> str {
+    let s = "Usage: $TUI_SYNOPSIS\n"
+    s.push("\n")
+    s.push("Explore one Spark event log in the terminal: the run's coverage, wall time,\n")
+    s.push("jobs and warnings, then every stage attempt, sortable by duration, shuffle\n")
+    s.push("read or disk spill, with its evidence and its slowest tasks.\n")
+    s.push("\n")
+    s.push("PATH is anything 'bloodpipe analyse' reads. Standard input and output must be\n")
+    s.push("a terminal of at least 80 x 24; otherwise use 'bloodpipe analyse PATH'.\n")
+    s.push("\n")
+    s.push("Keys: Up/Down or k/j move, Enter opens, Esc returns, s sorts, f shows only\n")
+    s.push("stage attempts with failures, w lists warnings, ? shows help, q quits.\n")
+    s.push("\n")
+    s.push("Exit status: 0 complete, 4 partial, 2 not a terminal or invalid command line,\n")
+    s.push("3 input refused, 6 resource ceiling, 130 interrupted.\n")
     s
 }

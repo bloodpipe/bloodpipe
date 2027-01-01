@@ -4,5 +4,5 @@ Package {
     entry: "bloodpipe.main"
     toolchain: "0.0.26"
     caps: [.Env, .Fs, .Stdio, .Random, .Process, .Net, .Clock]
-    deps: [Dep { name: "uint", source: .Blood }, Dep { name: "lz4", source: .Blood }, Dep { name: "snappy", source: .Blood }]
+    deps: [Dep { name: "uint", source: .Blood }, Dep { name: "lz4", source: .Blood }, Dep { name: "snappy", source: .Blood }, Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }, Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }, Dep { name: "ui.tokens", source: .Blood }]
 }

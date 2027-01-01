@@ -59,6 +59,7 @@ The evidence added to `LONG_TASK_TAIL`, `DISK_SPILL` and `FAILED_ATTEMPTS` is li
 | `diff` | `The command line is not valid. Run 'bloodpipe diff --help' for usage.` |
 | `api` | `The command line is not valid. Run 'bloodpipe api --help' for usage.` (slice 001b) |
 | `serve` | `The command line is not valid. Run 'bloodpipe serve --help' for usage.` (slice 001c) |
+| `tui` | `The command line is not valid. Run 'bloodpipe tui --help' for usage.` (slice 006) |
 
 This table is the one home of each command's `USAGE` message; a later command adds its row here, not to its own feature's "Additional kinds and messages" table. A message for a different cause stays with its feature, such as `api`'s refusal of an undecodable request target in `specs/001b-api/contracts/registry.md`.
 

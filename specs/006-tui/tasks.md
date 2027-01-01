@@ -48,7 +48,7 @@ description: "Task list for slice 006: terminal explorer"
 
 ### PTY harness
 
-- [ ] T009 [P] `tests/tui/leader.py` (session leader, from research R1's probe), `tests/tui/pty.py` (session driver: size, keys, signals, resizes, byte capture, termios compare with `PENDIN` masked, optional `/usr/bin/time` wrapper) and `tests/tui/vt.py` (VT interpreter with the sequence allowlist, research R5), with `tests/tui/vt_selftest.py` checking the interpreter on hand-written byte strings: cursor moves, erase, SGR reverse and bold, scroll region, alternate screen, an OSC, BEL and a C1 rejected.
+- [ ] T009 [P] `tests/tui/leader.py` (session leader, from research R1's probe), `tests/tui/ptysession.py` (session driver: size, keys, signals, resizes, byte capture, termios compare with `PENDIN` masked, optional `/usr/bin/time` wrapper) and `tests/tui/vt.py` (VT interpreter with the sequence allowlist, research R5), with `tests/tui/vt_selftest.py` checking the interpreter on hand-written byte strings: cursor moves, erase, SGR reverse and bold, scroll region, alternate screen, an OSC, BEL and a C1 rejected.
 
 **Checkpoint**: `blood test cli/` and `python3 -I tests/contract/test_registry.py` and `python3 -I tests/tui/vt_selftest.py` pass.
 

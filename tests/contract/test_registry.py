@@ -3,7 +3,7 @@
 
 Parses 001a's registry (errors, stderr-only, warnings, findings), slice
 003's (comparison reasons, delta reasons, findings and the USAGE table; spec
-CMP-04, CMP-06, FND-04, CMP-11), 001b's and, when present, 001c's: their
+CMP-04, CMP-06, FND-04, CMP-11), 001b's 001c's and, when present, slice 006's: their
 "Errors" or "Codes added" tables add codes; their "Additional kinds and
 messages for existing codes" tables add rows keyed by (Code, Command, Phase),
 which may only repeat a code defined elsewhere, only for the feature's own
@@ -36,6 +36,7 @@ SPECS = os.path.join(harness.ROOT, "specs")
 FEATURES = [
     ("001b", "api", os.path.join(SPECS, "001b-api", "contracts", "registry.md")),
     ("001c", "serve", os.path.join(SPECS, "001c-serve", "contracts", "registry.md")),
+    ("006", "tui", os.path.join(SPECS, "006-tui", "contracts", "registry.md")),
 ]
 REGISTRY_003_MD = os.path.join(harness.CONTRACTS_003, "registry.md")
 REGISTRY_BLOOD = os.path.join(harness.ROOT, "report", "registry.blood")
@@ -125,7 +126,7 @@ def usage_contract():
             if section == "`USAGE` message" and line.startswith("|"):
                 cells = _cells(line)
                 command = _tick(cells[0])
-                if command in ("analyse", "diff", "api", "serve") and len(cells) == 2:
+                if command in ("analyse", "diff", "api", "serve", "tui") and len(cells) == 2:
                     rows[command] = _tick(cells[1])
     return rows
 
@@ -334,8 +335,9 @@ def main():
         suite.check("message of %s is printable ASCII" % code,
                     all(0x20 <= ord(c) < 0x7F for c in message) and len(message) <= 200, message)
     usage_want = usage_contract()
-    # 001c (task T009) adds `serve`'s row to slice 003's table, the one home of USAGE messages.
-    suite.check("slice 003 USAGE table parsed", set(usage_want) == {"analyse", "diff", "api", "serve"}, usage_want)
+    # 001c (task T009) adds `serve`'s row to slice 003's table, the one home of USAGE messages;
+    # slice 006 (task T004) adds `tui`'s.
+    suite.check("slice 003 USAGE table parsed", set(usage_want) == {"analyse", "diff", "api", "serve", "tui"}, usage_want)
     suite.equal("USAGE messages by command", usage_blood(), usage_want)
     suite.equal("analyse USAGE is the registry row's message", usage_want.get("analyse"),
                 want.get("USAGE", (None, None, None, None))[3])

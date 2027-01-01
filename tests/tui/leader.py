@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Session leader for the `tui` PTY tests (specs/006-tui research R1, R5).
+
+Started by tests/tui/ptysession.py with the PTY slave as stdin, stdout and stderr,
+a control pipe descriptor as argv[1] and a command pipe descriptor as
+argv[2]. It makes the PTY its controlling
+terminal, starts argv[2:] as the foreground process group, and writes JSON
+lines to the control pipe: {"pid": N} once started; {"stopped": true,
+"restored": B} when the child stops (with the termios state compared while
+it is stopped), after which it waits for a "cont" line on the command pipe
+before giving the terminal back and sending SIGCONT; {"exit": N} or {"signal": N}, with "restored" and "diff",
+when it ends. On macOS the slave is revoked when the session leader exits,
+so the test process itself cannot be the leader and still read termios.
+
+Termios is compared with PENDIN masked: the BSD tty driver sets it itself
+whenever ICANON is switched back on (research R1).
+
+Usage (by ptysession.py only):
+    python3 -I tests/tui/leader.py CONTROL_FD COMMAND_FD PROGRAM [ARG...]
+"""
+
+import fcntl
+import json
+import os
+import signal
+import sys
+import termios
+
+PENDIN = getattr(termios, "PENDIN", 0)
+
+
+def state(fd):
+    attr = termios.tcgetattr(fd)
+    attr[3] &= ~PENDIN
+    return attr
+
+
+def differences(a, b):
+    out = []
+    for i, name in enumerate(("iflag", "oflag", "cflag", "lflag", "ispeed", "ospeed")):
+        if a[i] != b[i]:
+            out.append("%s %#x -> %#x" % (name, a[i], b[i]))
+    for j, (x, y) in enumerate(zip(a[6], b[6])):
+        if x != y:
+            out.append("cc[%d] %r -> %r" % (j, x, y))
+    return out
+
+
+def main():
+    ctl = int(sys.argv[1])
+    cmd = os.fdopen(int(sys.argv[2]))
+    argv = sys.argv[3:]
+
+    def say(obj):
+        os.write(ctl, (json.dumps(obj) + "\n").encode())
+
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    before = state(0)
+    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    pid = os.fork()
+    if pid == 0:
+        os.setpgid(0, 0)
+        os.tcsetpgrp(0, os.getpgrp())
+        signal.signal(signal.SIGTTOU, signal.SIG_DFL)
+        os.close(ctl)
+        cmd.close()
+        try:
+            os.execv(argv[0], argv)
+        finally:
+            os._exit(127)
+    try:
+        os.setpgid(pid, pid)
+    except OSError:
+        pass
+    os.tcsetpgrp(0, pid)
+    say({"pid": pid})
+    while True:
+        _, st = os.waitpid(pid, os.WUNTRACED)
+        if os.WIFSTOPPED(st):
+            os.tcsetpgrp(0, os.getpgrp())
+            now = state(0)
+            say({"stopped": True, "restored": now == before, "diff": differences(before, now)})
+            cmd.readline()
+            os.tcsetpgrp(0, pid)
+            os.killpg(pid, signal.SIGCONT)
+            continue
+        break
+    os.tcsetpgrp(0, os.getpgrp())
+    after = state(0)
+    end = {"exit": os.WEXITSTATUS(st)} if os.WIFEXITED(st) else {"signal": os.WTERMSIG(st)}
+    end.update({"restored": after == before, "diff": differences(before, after)})
+    say(end)
+
+
+if __name__ == "__main__":
+    main()

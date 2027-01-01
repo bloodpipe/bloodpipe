@@ -49,9 +49,38 @@ pub enum Parsed {
     Unavailable { name: str }
     /// `bloodpipe api ...` (specs/001b-api/contracts/cli.md).
     Api(ApiArgs)
+    /// `bloodpipe tui ...` (specs/006-tui/contracts/cli.md).
+    Tui(TuiArgs)
 }
 
-pub const UNAVAILABLE_COMMANDS: [str; 2] = ["check", "tui"]
+pub const UNAVAILABLE_COMMANDS: [str; 1] = ["check"]
+
+/// `tui`'s command line, decided before the terminal check and any I/O
+/// (specs/006-tui/contracts/cli.md).
+@derive(Eq, std.Show)
+pub enum TuiArgs {
+    Help
+    Usage
+    Run { path: str }
+}
+
+/// Parses the arguments after `tui`: `--help` or `-h` alone, else one PATH,
+/// with `--` once before it.
+pub fn parse_tui_args(args: [str]) -> TuiArgs {
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") { return .Help }
+    let paths: Vec<str> = []
+    let options = true
+    for a in args {
+        if options && a == "--" {
+            options = false
+            continue
+        }
+        if options && a.starts_with("-") && a.len() > 1 { return .Usage }
+        paths.push(a.clone())
+    }
+    if paths.len() != 1 { return .Usage }
+    .Run { path: paths[0].clone() }
+}
 
 /// The `serve` synopsis (specs/001c-serve/contracts/cli.md).
 pub const SERVE_SYNOPSIS: str = "bloodpipe serve [--port N] [--bind ADDR]... [--] PATH..."
@@ -261,6 +290,11 @@ pub fn parse_args(args: Vec<str>) -> Parsed {
         return .Api(parse_api_args(rest.view_of()))
     }
     if first == "diff" { return parse_diff(args) }
+    if first == "tui" {
+        let rest: Vec<str> = []
+        for i in 1..args.len() { rest.push(args[i].clone()) }
+        return .Tui(parse_tui_args(rest.view_of()))
+    }
     if first != "analyse" {
         if first.starts_with("-") { return usage("unknown option", false) }
         return usage("unknown command", false)

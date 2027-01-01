@@ -5,7 +5,7 @@ namespace bloodpipe
 
 test "every code has an effect, an exit and a message" {
     let rows = REGISTRY
-    assert rows.len() == 73
+    assert rows.len() == 74
     for row in rows {
         assert !row.name.is_empty()
         assert row.code.name() == row.name
@@ -142,6 +142,7 @@ test "the USAGE message names the command whose line was invalid" {
     assert usage_message("analyse") == "The command line is not valid. Run 'bloodpipe analyse --help' for usage."
     assert usage_message("diff") == "The command line is not valid. Run 'bloodpipe diff --help' for usage."
     assert usage_message("api") == "The command line is not valid. Run 'bloodpipe api --help' for usage."
+    assert usage_message("tui") == "The command line is not valid. Run 'bloodpipe tui --help' for usage."
     assert usage_message("analyse") == Code.Usage.message()
     // One home: no command row repeats a USAGE message.
     assert command_row(.Usage, "api", "load").is_none()
@@ -168,4 +169,12 @@ test "the diff outcome-to-exit mapping matches data-model.md" {
     assert Code.ResourceLimit.error_exit() == 6
     assert Code.InternalError.error_exit() == 1
     assert Code.Usage.error_exit() == 2
+}
+
+test "NOT_A_TERMINAL is a fatal code with exit 2 that suggests analyse (slice 006 TRM-01)" {
+    let info = REGISTRY[Code.NotATerminal.order()]
+    assert info.name == "NOT_A_TERMINAL"
+    assert info.effect is .Fatal
+    assert Code.NotATerminal.error_exit() == 2
+    assert info.message.contains("bloodpipe analyse")
 }

@@ -1,0 +1,38 @@
+namespace bloodpipe
+
+// `bloodpipe tui` (specs/006-tui tasks.md T007, T018; TUI-01, TUI-02,
+// TRM-01, TRM-03; contracts/cli.md). Expected texts are the contract's.
+
+/// contracts/cli.md "Usage text", line by line.
+priv fn tui_help_contract() -> str {
+    let lines: [str; 14] = [
+        "Usage: bloodpipe tui [--] PATH\n",
+        "\n",
+        "Explore one Spark event log in the terminal: the run's coverage, wall time,\n",
+        "jobs and warnings, then every stage attempt, sortable by duration, shuffle\n",
+        "read or disk spill, with its evidence and its slowest tasks.\n",
+        "\n",
+        "PATH is anything 'bloodpipe analyse' reads. Standard input and output must be\n",
+        "a terminal of at least 80 x 24; otherwise use 'bloodpipe analyse PATH'.\n",
+        "\n",
+        "Keys: Up/Down or k/j move, Enter opens, Esc returns, s sorts, f shows only\n",
+        "stage attempts with failures, w lists warnings, ? shows help, q quits.\n",
+        "\n",
+        "Exit status: 0 complete, 4 partial, 2 not a terminal or invalid command line,\n",
+        "3 input refused, 6 resource ceiling, 130 interrupted.\n",
+    ]
+    let s = ""
+    for l in lines { s.push(l) }
+    s
+}
+
+test "tui --help prints the contract's usage text" {
+    assert tui_help() == tui_help_contract()
+}
+
+test "the root help lists tui as available" {
+    let h = root_help()
+    assert h.contains("  $TUI_SYNOPSIS\n")
+    assert !h.contains("bloodpipe tui  (not available in this build)")
+    assert h.contains("bloodpipe check  (not available in this build)")
+}

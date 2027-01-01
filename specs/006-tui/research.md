@@ -71,7 +71,7 @@ A fixed notice, `bloodpipe: reading the input...`, goes to stderr at the start o
 
 ## R5: Testing under a PTY
 
-**Decision.** Python standard library only. `tests/tui/leader.py` is the session leader: it makes the PTY its controlling terminal, starts Bloodpipe as the foreground process group, and reports the child's PID, any stop, and the exit or signal with the termios state after it (on macOS the PTY slave is revoked when the session leader exits, so the test process cannot be the leader). `tests/tui/pty.py` drives a session: size, keys, signals, resizes, and collects every byte the program wrote.
+**Decision.** Python standard library only. `tests/tui/leader.py` is the session leader: it makes the PTY its controlling terminal, starts Bloodpipe as the foreground process group, and reports the child's PID, any stop, and the exit or signal with the termios state after it (on macOS the PTY slave is revoked when the session leader exits, so the test process cannot be the leader). `tests/tui/ptysession.py` drives a session: size, keys, signals, resizes, and collects every byte the program wrote.
 
 `tests/tui/vt.py` is a small VT interpreter, written for these tests and independent of Bloodpipe and Blood. It applies the bytes to a grid of cells and answers the screen's text and each cell's reverse attribute, so a test can read "row 6 is selected and shows stage 7". It is also the safety check: it accepts only an allowlist of sequences (printable ASCII, CR, LF, BS, CSI cursor and erase sequences, SGR, the private modes the host sets and resets, scroll region and scroll, and the host's own queries) and fails the test on any other byte or sequence, so an unexpected OSC, DCS, BEL or C1 control from any source is a failure.
 

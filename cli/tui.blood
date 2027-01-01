@@ -1,0 +1,18 @@
+namespace bloodpipe
+
+// `bloodpipe tui [--] PATH` (specs/006-tui/contracts/cli.md; research R3,
+// R4, R8; TUI-01, TRM-01 to TRM-03): parse; check the terminal before any
+// I/O; read the log with `analyse`'s own pipeline under main's signal
+// watcher; close the watchers; build the orderings; then hand the terminal to
+// the explorer (explore/host.blood). Stderr carries only fixed lines.
+
+/// The outcome of a `tui` command line that ends before any I/O: its help,
+/// or a USAGE refusal (written once by main's write_outcome).
+pub fn tui_outcome(t: TuiArgs) -> Outcome {
+    match t {
+        .Help => Outcome { code: 0, out: tui_help(), err: "" },
+        .Usage => Outcome { code: 2, out: "", err: "bloodpipe: ${Code.Usage.name()}: ${usage_message("tui")}\n" },
+        // A runnable command line is tui_main_watched's: nothing ends before I/O.
+        .Run { .. } => error_outcome(.InternalError, false),
+    }
+}

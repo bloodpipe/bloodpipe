@@ -57,10 +57,11 @@ The release workflow refuses a `v0.1.0` tag.
 
 - `api` and `serve`: for a SQL execution without a plan graph, such as one
   known only from a job's `spark.sql.execution.id`, the SQL list and the
-  execution answered 200 with invalid JSON. They now answer 404
-  `no such app`, as the History Server does. Slice 004's comparison of
-  fetched real-world logs found it: it caused all 5 differing responses of
-  33,090 (pull request #9).
+  execution answered 200 where the History Server answers 404 `no such app`.
+  They now answer as the History Server does. The fix shipped with slice
+  001c (pull request #4, task T047; `eval/results/001c-parity.md`). Slice
+  004's comparison of fetched real-world logs independently found the same
+  defect: it caused all 5 differing responses of 33,090.
 
 ### Known limitations
 

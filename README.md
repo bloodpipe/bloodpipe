@@ -159,7 +159,10 @@ These results do not depend on the machine or its load:
   when each input is wrapped in a ZIP, stored or deflated
   ([slice 002's parity record](eval/results/002-parity.md)). Over the
   committed slice 001 goldens, 9,196 responses: 8,937 identical, 0 differ
-  ([slice 001b's parity record](eval/results/001b-parity.md)).
+  ([slice 001b's parity record](eval/results/001b-parity.md)). Through
+  `serve`, over five fetched real-world logs, two of them from Amazon EMR,
+  26,189 responses: 26,126 identical and 63 normalised, 0 differ, in each of
+  two locales ([slice 001c's parity record](eval/results/001c-parity.md)).
 - **Expected outputs never come from Bloodpipe.** `analyse` and `diff` are
   checked against hand-written vectors and a reference reducer written in
   Python ([`oracle/`](oracle/)).

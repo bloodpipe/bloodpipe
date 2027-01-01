@@ -18,6 +18,8 @@ namespace bloodpipe
 @derive(Copy, Eq, std.Show)
 pub struct PathFault {
     pub code: Code
+    /// INTERRUPTED by the engine's SIGTERM watcher, polled during replay.
+    pub term: bool = false
 }
 
 /// The outcome of one PATH's pass.
@@ -53,8 +55,23 @@ priv struct ReplayState {
     file: u64 = 1
 }
 
+/// Lines between two polls of the engine's SIGTERM watcher.
+pub const RP_TERM_POLL_LINES: u64 = 4096
+
+/// Whether SIGTERM has arrived on the engine's SIGTERM-only watcher.
+pub fn rp_term(term: Option<std.sys.SignalWatcher>) -> bool needs { std.sys.Signals } {
+    let .Some(x) = term else { return false }
+    let got = try std.sys.Signals.try_recv(x)
+    got is .Ok(.Some(_))
+}
+
 /// Replays one PATH into `w`, with its own attempt store.
-pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option<std.sys.SignalWatcher>, mut w: ShsWriter) -> PathLoad needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { PathFault } {
+/// `watcher` goes to the reading layer, which polls it between chunks;
+/// `term`, the engine's SIGTERM watcher, is polled here every
+/// RP_TERM_POLL_LINES lines, so each signal has exactly one reader and its
+/// kind survives on Linux, where a signal is dequeued by the first `signalfd`
+/// read (001c, PR #4's first Linux run).
+pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option<std.sys.SignalWatcher>, term: Option<std.sys.SignalWatcher>, mut w: ShsWriter) -> PathLoad needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { PathFault } {
     let input = reading_open(path, limits.base, std.mem.replace(mut watcher, .None)) catch { e =>
         fail pf(e.code)
     }
@@ -77,13 +94,14 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
     let files: Vec<LoadedFile> = []
     let single_crc = input_member_crc32(input)
     for f in input_stored_files(input) {
-        if files.len() >= limits.base.max_directory_entries {
+        if files.len() >= limits.base.max_directory_entries || w.files >= limits.max_loaded_files {
             let old = std.mem.replace(mut watcher, input.take_watcher())
             close_watcher(move old)
             input.close()
             fail pf(.ResourceLimit)
         }
         let crc: Option<u32> = if f.member is .Some(m) { .Some(m.crc32) } else if set { .None } else { single_crc }
+        w.files += 1
         files.push(LoadedFile { name: f.name.clone(), size: f.size, snapshot: f.snapshot, member_crc32: crc,
             member: if set { f.member.clone() } else { .None } })
     }
@@ -99,6 +117,7 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
         status: StatusListener.new(mtime), sql: SqlListener.new(limits.retained_sql_executions, limits.max_resident_text_bytes, limits.base.spill_buffer_records),
         listing: ListingCollector.new(), stopped: false, pending_bad: .None, cannot_build: .None, fault: .None,
     }
+    let lines: u64 = 0
     let read = try input.read({ ev, bytes =>
         match ev {
             .SegmentStart { ordinal } => {
@@ -107,6 +126,11 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
                 SegmentAnswer.Continue
             },
             .Line(item) => {
+                lines += 1
+                if lines % RP_TERM_POLL_LINES == 0 && rp_term(term) {
+                    if st.fault.is_none() { st.fault = .Some(PathFault { code: .Interrupted, term: true }) }
+                    return SegmentAnswer.DropAndStop
+                }
                 rp_line(mut st, mut w, item, bytes)
                 SegmentAnswer.Continue
             },

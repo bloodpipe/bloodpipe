@@ -6,6 +6,10 @@ Cases:
 - `paths-10000`: `ShsLimits.max_paths` (10,000) one-application logs, each its
   own PATH, at the ceiling; and 10,001, past it, which must end with
   RESOURCE_LIMIT, exit 6, before any PATH is read, no scratch left.
+- `files-max`: `ShsLimits.max_loaded_files` (1,000,000, the owner's decision
+  O3) at its real value: 100 rolling sets of 9,999 segments and their status
+  files; and `files-over`, the same and one single-file log (1,000,001 files),
+  which must end with RESOURCE_LIMIT, exit 6, and no scratch left.
 - `sets-AxB`: A inputs, each a Spark rolling set of B one-line segments with
   its own application ID (ADR 0011's worst case is 10,000 x 10,000, which is
   100 million files; it is measured at scales this host allows and the
@@ -23,7 +27,7 @@ ruling for `serve` (001c plan, owner item O3).
 
 Usage:
     nice python3 -I tests/serve/measure_paths.py [--warm N] [--binary PATH] [--out FILE] CASE...
-    CASE is paths-10000, paths-over, or sets-AxB (for example sets-100x1000).
+    CASE is paths-10000, paths-over, files-max, files-over, or sets-AxB (for example sets-100x1000).
 """
 
 import argparse
@@ -137,7 +141,13 @@ def measure(case, warm, binary):
     if os.path.exists(d):
         shutil.rmtree(d)
     os.makedirs(d)
-    if case.startswith("paths-"):
+    if case in ("files-max", "files-over"):
+        names = make_sets(d, 100, 9999)
+        if case == "files-over":
+            gen_large.generate_paths(1, os.path.join(d, "extra"))
+            names.append(os.path.join("extra", "local-path-00000"))
+        want = len(names)
+    elif case.startswith("paths-"):
         n = 10_001 if case == "paths-over" else int(case.split("-")[1])
         gen_large.generate_paths(n, d)
         names = sorted(os.listdir(d))
@@ -147,7 +157,8 @@ def measure(case, warm, binary):
         names = make_sets(d, a, b)
         want = a
     runs = []
-    for k in range(1 if case == "paths-over" else 1 + warm):
+    over = case in ("paths-over", "files-over")
+    for k in range(1 if over else 1 + warm):
         tmp = tempfile.mkdtemp(dir=BASE, prefix="tmp-")
         r = run_once(d, names, tmp, want, binary)
         r["first"] = k == 0
@@ -158,7 +169,7 @@ def measure(case, warm, binary):
               flush=True)
     shutil.rmtree(d)
     rec = {"case": case, "inputs": len(names), "runs": runs}
-    if case == "paths-over":
+    if over:
         r = runs[0]
         rec["refused"] = r["exit"] == 6 and "RESOURCE_LIMIT" in r["stderr_tail"] and not r["left"] and r["apps"] is None
         return rec

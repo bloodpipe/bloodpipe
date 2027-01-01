@@ -65,10 +65,16 @@ def main():
     rawclient.exchange("127.0.0.1", srv.port, [{"raw": H.rawclient_request("GET", path, port=srv.port)}],
                        observe=0, sink=reference.append, keep_prefix=0)
     want = hashlib.sha256(b"".join(reference)).hexdigest()
+    # The answer is in flight because the client reads nothing more until
+    # after the signal (28 MB cannot fit in the socket buffers), not because
+    # of a shrunken receive window: Linux honours a window set after
+    # connect, which caps loopback at a few hundred KB/s, so a throttled
+    # client cannot finish within the drain and is cut, as designed (PR #4's
+    # first Linux run).
     s = socket.create_connection(("127.0.0.1", srv.port))
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
     s.sendall(H.rawclient_request("GET", path, port=srv.port))
     head, rest = rawclient.read_head(s, b"")
+    time.sleep(0.5)
     t0 = time.monotonic()
     srv.send(signal.SIGTERM)
     time.sleep(0.2)

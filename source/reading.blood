@@ -424,8 +424,10 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
             let opened = open_segment(i.path_s, seg, i.limits)?
             // A segment that no longer matches its inventory record is not
             // read, as during replay (INV-09): the segments before it are,
-            // and `finish` reports the change (IN-03). No refusal.
+            // and `finish` reports the change (IN-03). If it is the first,
+            // nothing is left to read, and the change is the refusal.
             let .Some(f) = opened else {
+                if k == 0 { fail OpenError { code: .InputChanged } }
                 i.moved = true
                 break
             }

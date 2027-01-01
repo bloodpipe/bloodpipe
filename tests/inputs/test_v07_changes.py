@@ -14,7 +14,9 @@ Two kinds of change, each made while the run reads the input:
 `analyse` and `diff` (changing the baseline; the candidate is the small
 `baseline-b` vector, so the baseline takes most of the run) must finish with exit 4,
 `status` `partial` and the `INPUT_CHANGED` warning (registry: Partial, at
-most once); `api` and `serve` must refuse at load with exit 3 and their
+most once), or, when the change leaves nothing to read (a set's first
+segment changed before it was read), refuse with the `INPUT_CHANGED` error
+and exit 3; `api` and `serve` must refuse at load with exit 3 and their
 load-phase INPUT_CHANGED line, answering nothing. No run may leave scratch.
 
 Each case first runs unchanged and must succeed. Then the change is made
@@ -129,7 +131,10 @@ def case(label, argv, prepare, change, target, tmp, fails):
             doc = json.loads(out)
         except ValueError:
             pass
-        ok = code == 4 and "INPUT_CHANGED" in json.dumps(doc)
+        # Partial with the INPUT_CHANGED warning; or, when the change left nothing to read (a set's first
+        # segment changed before it was read), the INPUT_CHANGED refusal itself.
+        error = ((doc or {}).get("error") or {}).get("code")
+        ok = (code == 4 and "INPUT_CHANGED" in json.dumps(doc)) or (code == 3 and error == "INPUT_CHANGED")
         if not ok:
             fails.append("%s: exit %s, INPUT_CHANGED %s, stdout %r, stderr %r"
                          % (label, code, "INPUT_CHANGED" in json.dumps(doc), out[:300], err[-300:]))

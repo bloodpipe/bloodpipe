@@ -8,6 +8,7 @@ binary and captures what it did.
 
 import fnmatch
 import json
+import math
 import os
 import pty
 import termios
@@ -177,7 +178,8 @@ class Outcome:
         return None
 
 
-def compare_goldens(cmd, ids, golden_root=COMMITTED, stage_hook=None, jobs=None, exit_map="spec001"):
+def compare_goldens(cmd, ids, golden_root=COMMITTED, stage_hook=None, jobs=None, exit_map="spec001",
+                    picked=None):
     """Runs `cmd` (goldens/check.py's template syntax) for every golden request of
     `ids` and returns (outcomes, skipped). The comparison is goldens/check.py's:
     its staging, its exit map and eval/parity/diff.py's compare(); only the
@@ -185,6 +187,8 @@ def compare_goldens(cmd, ids, golden_root=COMMITTED, stage_hook=None, jobs=None,
 
     `stage_hook(manifest, logdir, log)` may replace the {logdir} and {log}
     values (the ZIP wrapper of task T004 uses it); it returns (logdir, log).
+    `picked`, a shard_plan() result, limits an input it names to the
+    responses whose index its predicate accepts.
     """
     import concurrent.futures
 
@@ -214,6 +218,9 @@ def compare_goldens(cmd, ids, golden_root=COMMITTED, stage_hook=None, jobs=None,
             exact, ok, note = diff.compare((ent["status"], g_body), (st, body), man["incomplete"])
             return Outcome(input_id, ent["path"], exact, ok, note, ent.get("normalisations", []))
 
+        if picked is not None and input_id in picked:
+            resp = [e for i, e in enumerate(resp) if picked[input_id](i)]
+
         with concurrent.futures.ThreadPoolExecutor(jobs or max(1, (os.cpu_count() or 2) // 2)) as ex:
             outcomes.extend(ex.map(one, resp))
     return outcomes, skipped
@@ -236,6 +243,53 @@ def shard(ids, spec):
         parts[j].append(i)
         loads[j] += weight.get(i, 1)
     return sorted(parts[k - 1])
+
+
+def golden_index():
+    """goldens/shs-4.1.4/index.json's record of each input, by input ID."""
+    with open(os.path.join(COMMITTED, "index.json"), encoding="utf-8") as f:
+        return {r["input_id"]: r for r in json.load(f)["inputs"]}
+
+
+def parse_shard(spec):
+    """(K, N) from "K/N" with 1 <= K <= N; anything else ends the run."""
+    parts = spec.split("/") if isinstance(spec, str) else []
+    if len(parts) != 2 or not all(p.isdigit() for p in parts) or not 1 <= int(parts[0]) <= int(parts[1]):
+        raise SystemExit("--shard takes K/N with 1 <= K <= N, not %r" % (spec,))
+    return int(parts[0]), int(parts[1])
+
+
+def shard_units(costs, spec, whole=()):
+    """The units of shard `spec` ("K/N"), as sorted (input_id, j, m) tuples:
+    response i of input_id belongs to the unit with j == i mod m.
+
+    `costs` maps each input to (estimated cost, response count). An input
+    costing more than a sixth of an even shard is cut into m parts of its
+    responses (at most one per response), unless it is in `whole`; then the
+    units go, costliest first, each to the shard with the least cost so far.
+    Every response of every input is in exactly one unit of one shard."""
+    k, n = parse_shard(spec)
+    total = sum(c for c, _ in costs.values()) or 1.0
+    cap = total / n / 6
+    units = []
+    for input_id, (cost, responses) in costs.items():
+        m = 1 if input_id in whole or responses <= 1 else max(1, min(responses, math.ceil(cost / cap)))
+        units += [(cost / m, input_id, j, m) for j in range(m)]
+    loads = [0.0] * n
+    parts = [[] for _ in range(n)]
+    for cost, input_id, j, m in sorted(units, key=lambda u: (-u[0], u[1], u[2])):
+        s = loads.index(min(loads))
+        parts[s].append((input_id, j, m))
+        loads[s] += cost
+    return sorted(parts[k - 1])
+
+
+def shard_plan(units):
+    """{input_id: predicate on a response index} for shard_units()' units."""
+    by = {}
+    for input_id, j, m in units:
+        by.setdefault(input_id, (m, set()))[1].add(j)
+    return {i: (lambda idx, m=m, js=frozenset(js): idx % m in js) for i, (m, js) in by.items()}
 
 
 def unlisted_verdicts(cmd, ids, golden_root=COMMITTED, stage_hook=None):

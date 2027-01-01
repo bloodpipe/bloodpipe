@@ -162,6 +162,7 @@ Every ceiling is checked before the structure grows, and reaching one ends the r
 | Task attempts | 10 million task ends and 10 million task starts. | [Brief](brief.md) section 13; [ADR 0004](decisions/0004-task-store.md). |
 | Scratch storage per process | 4 GiB, charged before each write; disk exhaustion gives the same code. | [Brief](brief.md) section 13; [ADR 0004](decisions/0004-task-store.md). |
 | `api` and `serve` engine | 100,000 executors; 10 million other store entities; 1 GiB of resident text; 10,000 PATHs per catalogue; 64 MiB per stored record. | [ADR 0009](decisions/0009-api-ceilings.md). |
+| Files loaded by `serve` | 1,000,000 across all its PATHs (about 0.3 GiB); beyond it, loading ends with `RESOURCE_LIMIT`, exit 6. `serve` is held to the same 1.5 GiB peak-footprint budget as `api`. | [Brief](brief.md), accepted changes of 1 January 2027 (owner decisions on memory). |
 | Report rows | 50 findings and 50 warning groups, with omitted counts. | [Brief](brief.md) section 13. |
 
 For `api` and `serve`, ADR 0009's count ceilings apply over the whole catalogue, while segments, directory entries, the codec window and decoded bytes apply per input ([ADR 0011](decisions/0011-directory-entries.md)). These limits do not guarantee that every combination of inputs fits ([brief](brief.md) section 13). `max_paths` has not yet been measured at its real value ([ADR 0009](decisions/0009-api-ceilings.md)).
@@ -180,7 +181,11 @@ These are test results, not performance figures ([ADR 0013](decisions/0013-high-
 
 ## High-window Zstandard
 
-A log whose Zstandard frames declare a window above 8 MiB (Spark's levels 20 and 21) needs more memory, because the decoder holds up to 2 × window + 128 KiB. That is at most 128.1 MiB at the 64 MiB ceiling. Section 14's memory budgets carry an allowance of exactly that amount for such logs. The allowance is read from the frame headers, and such logs are read, not refused ([brief](brief.md), accepted changes of 1 January 2027; [ADR 0013](decisions/0013-high-window-zstandard-allowance.md)). On the 100,000-task generated log, level 21 raised `analyse`'s peak from about 80 MiB to 225.8 MiB, and `api`'s from about 52 MiB to 189 to 191 MiB. Windows above 64 MiB (level 22) are refused with `WindowTooLarge` ([ADR 0003](decisions/0003-zstandard.md)).
+A log whose Zstandard frames declare a window above 8 MiB (Spark's levels 20 and 21) needs more memory, because the decoder holds up to 2 × window + 128 KiB. That is at most 128.1 MiB at the 64 MiB ceiling. Section 14's memory budgets carry an allowance of exactly that amount for such logs. The allowance is read from the frame headers, and such logs are read, not refused ([brief](brief.md), accepted changes of 1 January 2027; [ADR 0013](decisions/0013-high-window-zstandard-allowance.md)). On the 100,000-task generated log, level 21 raised `analyse`'s peak from about 80 MiB to 225.8 MiB, and `api`'s from about 52 MiB to 189 to 191 MiB. A window above 64 MiB, such as level 22's, is refused with `RESOURCE_LIMIT`, exit 6, before allocation ([ADR 0003](decisions/0003-zstandard.md)).
+
+## `api`'s first answer on large logs
+
+On large logs, `api`'s first answer currently takes longer than the History Server's start from cold, because each `api` process reads the whole log before it answers. Gate 2's criterion 6 is reported on this single-threaded build as measured, passed or not; the multi-threaded replay pipeline (slice S014, ADR 0012) addresses it and is measured again when it merges ([brief](brief.md), accepted change of 1 January 2027 on the replay pipeline).
 
 ## Utility evaluation losses
 
@@ -190,5 +195,6 @@ A log whose Zstandard frames declare a window above 8 MiB (Spark's levels 20 and
 
 These limits hold by design, before any result:
 
+- **Host names, user names, job groups, application names, paths and SQL text.** `analyse` and `diff` leave them out, so they cannot answer questions that need them; `api` and `serve` return those fields as the History Server does ([brief](brief.md) section 13).
 - **T12 and T14.** The scripted Bloodpipe arm answers `unanswerable` to T12 (which job group submitted the longest stage attempt) and T14 (which host ran the killed attempt), because job groups and host names are excluded from Bloodpipe's output ([brief](brief.md) section 13 and the accepted settings change; [`eval/tasks.md`](../eval/tasks.md); [`eval/baselines/bloodpipe/T12.sh`](../eval/baselines/bloodpipe/T12.sh) and [`T14.sh`](../eval/baselines/bloodpipe/T14.sh)). An `unanswerable` answer scores as incorrect, and T12 to T15 are never counted towards the verdict ([`eval/AGENT.md`](../eval/AGENT.md), "Verdict rule").
 - **SparkDoctor test logs.** The hand-written SparkDoctor logs have task ends without `Task End Reason`, a required key, so each task end is set aside as `INVALID_RECORD` and stage metrics are unknown for them ([001a data model](../specs/001-analyse-plain-log/data-model.md), approved keys). For example, `skewed-eventlog.json` gives status `partial` with 10 `INVALID_RECORD`, `LEGACY_ATTEMPT_ID`, `UNRESOLVED_JOB` and `UNRESOLVED_STAGE`. The History Server cannot load these logs either (see above).

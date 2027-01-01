@@ -51,7 +51,7 @@ Every scratch high-water mark is under the 4 GiB budget (4,096 MiB). The largest
    - The README block states the allowance.
 4. **Unchanged:**
    - Logs are read, not refused.
-   - ADR 0003's 64 MiB window ceiling stands, and level 22 (128 MiB) is still refused with `WindowTooLarge`.
+   - ADR 0003's 64 MiB window ceiling stands, and level 22 (128 MiB) is still refused before allocation, with `RESOURCE_LIMIT`, exit 6 (the decoder's `WindowTooLarge`).
    - Logs at level 19 or below (windows of 8 MiB or less) get no allowance.
 
 ## Consequences

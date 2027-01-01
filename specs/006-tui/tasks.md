@@ -86,7 +86,7 @@ description: "Task list for slice 006: terminal explorer"
 - [X] T025 [US6] `tests/tui/test_session.py` signals and sizes: restoration (termios with `PENDIN` masked, alternate screen left, cursor shown, every mode set also reset) after `q`, the Ctrl-C key (exit 130), SIGINT, SIGTERM, SIGHUP and SIGQUIT (death by that signal); SIGINT while reading a large log (exit 130, `INTERRUPTED`, no scratch, no alternate-screen sequence); resize to 60 × 20 (the too-small text, `q` works) and back with the state kept; SIGTSTP then SIGCONT (restored while stopped, redrawn after); Ctrl-Z ignored; no session ever sets a mouse-reporting mode (1000, 1002, 1003, 1006) or writes a title, and none waits on a query reply, since the PTY never answers one (TSO-01, TSO-06; TRM-04 to TRM-09).
 - [X] T026 [P] [US6] `tests/tui/test_determinism.py`: B and the 300-stage log give identical `vt.py` screens for each view under `LC_ALL=C`/`TZ=UTC` and `LC_ALL=de_DE.UTF-8`/`TZ=Asia/Kolkata` (TUI-15).
 - [X] T027 [US6] `tests/offline/run.sh`: a `tui` session under the PTY driver on a read-only input with the network disabled (constitution I).
-- [ ] T028 [US6] `tests/tui/test_memory.py`: TMEM-01 at the 100,000 stage-attempt and 100,000 job ceilings and 100,000 task attempts (three runs each of `analyse --json` and `tui`, medians, allowance 32 MiB, cap 1.5 GiB) and TMEM-02 (10 against 10,000 keys at the stage ceiling, allowance 4 MiB); `--heavy` adds the 10,000,000 task-attempt and 10,000-segment ceilings. Run the default set locally once, niced, and `--heavy` once when the machine is quiet (TSO-05). Default set run and recorded in ADR 0014 on 1 January 2027; `--heavy` is pending a quiet machine.
+- [X] T028 [US6] `tests/tui/test_memory.py`: TMEM-01 at the 100,000 stage-attempt and 100,000 job ceilings and 100,000 task attempts (three runs each of `analyse --json` and `tui`, medians, allowance 32 MiB, cap 1.5 GiB) and TMEM-02 (10 against 10,000 keys at the stage ceiling, allowance 4 MiB); `--heavy` adds the 10,000,000 task-attempt and 10,000-segment ceilings. Run the default set locally once, niced, and `--heavy` once when the machine is quiet (TSO-05). Default set and `--heavy` run and recorded in ADR 0014 on 1 January 2027.
 
 **Checkpoint**: every suite under `tests/tui/` passes locally on macOS, run one at a time.
 
@@ -94,7 +94,7 @@ description: "Task list for slice 006: terminal explorer"
 
 ## Phase 4: Polish and cross-cutting
 
-- [ ] T029 Complete ADR 0014 with the memory figures of T028 (raw output, host, load) and the binary size; `docs/blood-upstream.md` gains nothing unless T002 to T028 found a Blood issue (then record it with its test for a fix).
+- [X] T029 Complete ADR 0014 with the memory figures of T028 (raw output, host, load) and the binary size; `docs/blood-upstream.md` gains nothing unless T002 to T028 found a Blood issue (then record it with its test for a fix).
 - [X] T030 [P] README: "Explore a run in the terminal" (keys, exit statuses, the terminal requirement); record `tui`'s V07 column cells (research R10) in `specs/006-tui/research.md` for slice 004's coverage table.
 - [X] T031 Add the `tests/tui/` suites to `SUITES` in `tests/run.py` and to one shard of every split in `SHARDS` (estimated times from the local runs); `tests/run_tests.py` passes; check `ci.yml` needs no change (PTY available on both runners) or make it.
 - [X] T032 Re-run `/speckit.analyze` over spec, plan and tasks against the code; fix drift.

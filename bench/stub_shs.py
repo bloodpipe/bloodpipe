@@ -22,6 +22,7 @@ import http.server
 import json
 import os
 import socket
+import socketserver
 import sys
 import time
 import urllib.parse
@@ -67,6 +68,15 @@ def bodies(exp, mode):
                                                                             for i in range(n5)],
         base + "/sql": [{"id": i} for i in range(exp["sql_executions"])],
     }
+
+
+class LoopbackServer(http.server.ThreadingHTTPServer):
+    """HTTPServer.server_bind also looks up the host's fully qualified name, a reverse DNS query that
+    can stall for longer than the harness's 30 s listing timeout on a CI runner; the stub needs no name."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def main(argv):
@@ -123,9 +133,9 @@ def main(argv):
             self.end_headers()
             self.wfile.write(body)
 
+    srv = LoopbackServer((host, port), H)
     sys.stderr.write("INFO HistoryServer: bound to %s:%d as %s\n" % (host, port, getpass.getuser()))
     sys.stderr.flush()
-    srv = http.server.ThreadingHTTPServer((host, port), H)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

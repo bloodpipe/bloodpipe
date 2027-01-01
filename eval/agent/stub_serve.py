@@ -7,10 +7,19 @@ A log is a text file whose first line is its application ID.
 """
 
 import http.server
+import socketserver
 import json
 import sys
 import urllib.parse
 
+
+
+class LoopbackServer(http.server.ThreadingHTTPServer):
+    """Skips HTTPServer.server_bind's reverse DNS lookup of the host's name, which can stall on a CI runner."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 def app_of(log):
     return open(log).readline().strip()
@@ -62,7 +71,7 @@ def main(argv):
             self.end_headers()
             self.wfile.write(b)
 
-    http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+    LoopbackServer(("127.0.0.1", port), H).serve_forever()
     return 0
 
 

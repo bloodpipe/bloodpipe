@@ -32,10 +32,38 @@ python3 -I goldens/check.py --cmd './bloodpipe api {log} {endpoint}' --local 'fx
 | The ten Spark 4.1.4 REF-01 recaptures (`rx-4.1.4-*`, the V09 request subset) | 40 | 28 | 12 | 0 |
 | **Total** | **5,771** | **5,747** | **24** | **0** |
 
+### The fetched public corpus
+
+With the public corpus fetched (`fixtures/fetch.py`), its 56 inputs have History Server 4.1.4 goldens in `goldens/.local/shs-4.1.4`, captured on this host on 1 January 2027. They were compared on the same day with a release build of main at `b4f7d3f` (`--lto full`), by:
+
+```sh
+python3 -I goldens/check.py --cmd 'bench/.out/bin-main/bloodpipe api {log} {endpoint}' --local --jobs 2 \
+  'apache-*' 'delight-*' 'sparkdoctor-*' 'sparklens-*' 'sync-*'
+```
+
+| Source | Inputs | Responses | Exact | Normalised | Differ | Not listed by the History Server | Several attempt logs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Apache Spark test logs (`apache-*`) | 21 | 2,284 | 2,056 | 228 | 0 | 0 | 3 |
+| Delight example (`delight-*`) | 1 | 104 | 92 | 12 | 0 | 0 | 0 |
+| SparkDoctor samples (`sparkdoctor-*`) | 17 | 247 | 235 | 12 | 0 | 16 | 0 |
+| Sparklens example (`sparklens-*`) | 1 | 105 | 93 | 12 | 0 | 0 | 0 |
+| Sync Computing samples (`sync-*`) | 16 | 30,350 | 30,289 | 56 | 5 | 12 | 0 |
+| **Total** | **56** | **33,090** | **32,765** | **320** | **5** | **28** | **3** |
+
+- **Not listed by the History Server (28):** `api` refuses every one, as the contract requires: 27 with `HISTORY_SERVER_CANNOT_LOAD` naming the missing field or the missing application start, and one nested archive with `NESTED_ARCHIVE`.
+- **Several attempt logs (3):** `apache-broken-last-attempt-incomplete`, `apache-broken-previous-attempt-incomplete` and `apache-local-1430917381535-attempts` each hold two attempt logs of one application in one directory. `api` takes one log and refuses the directory with `UNSUPPORTED_LAYOUT`; merging attempts across PATHs is `serve`'s (slice 001b research R10), so these three are compared through `serve` in slice 001c, not here.
+- **Differ (5):** one defect, below.
+
 ## Vendor samples
 
 The Databricks and EMR samples of the fetched Sync Computing corpus run through `analyse` against their approved order manifests and the reference reducer (slice 002 VEN-07) in `tests/inputs/test_vendor.py` (99 of 99 checks) and `tests/inputs/test_zip.py` (516 of 516 checks, the fetched ZIPs included), run on this host with the corpus fetched and `BLOODPIPE_LOCAL_SUITES=1`, under which a missing sample fails rather than skips.
 
 ## Differences
 
-None. No response differs beyond the documented normalisations, so no defect is recorded under REF-07.
+One defect, recorded under REF-07:
+
+| Input | Responses | Difference | Cause | Fix |
+| --- | --- | --- | --- | --- |
+| `sync-emr_missing_sql_events` | 5: `/applications/application_1647382731662_0001/1/sql` with its four parameter variants | The History Server answers 404 `no such app: application_1647382731662_0001/1`; `api` answered 200 with invalid JSON (`"planDescription" : ,`). | SQL execution 1 has no start event, so it has no plan graph. `SqlResource` reads the plan graph of every execution it returns, and `withUI` turns the missing graph into `no such app`. | [Pull request #9](https://github.com/haemodynamics/bloodpipe/pull/9), branch `fix-sql-missing-plan-graph` (slice 001b's files): a regression test in `shs/engine_tests.blood` that fails on main, and the fix. |
+
+With the fix, a release build of that branch matches every response of the 70 local inputs (the fetched corpus, `fx1-4.1.4-zstd-l21` and the `rx-*` recaptures: 94,161 responses, 93,115 exact, 629 normalised) apart from the three directories of several attempt logs above. Task T025 reruns this comparison once the pull request merges.

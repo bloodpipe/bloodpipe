@@ -377,6 +377,21 @@ def main():
         return 1
     tmp = tempfile.mkdtemp(prefix="run-tests-")
     try:
+        # ---- The stub binds without a reverse DNS lookup of its host (HTTPServer.server_bind's getfqdn), which
+        # stalled past the 30 s listing timeout on the macOS runner.
+        import socket
+        import stub_shs
+        real = socket.getfqdn
+        socket.getfqdn = lambda *a: (_ for _ in ()).throw(AssertionError("getfqdn called"))
+        try:
+            srv = stub_shs.LoopbackServer(("127.0.0.1", 0), None)
+            srv.server_close()
+            check(True, "")
+        except AssertionError as e:
+            check(False, "the stub History Server looks up its host name when it binds: %s" % e)
+        finally:
+            socket.getfqdn = real
+
         # ---- scrub(): every private value in a log tail and a JVM command line.
         vals = native.private_values(user="jdoe", hosts={"kittens-mbp", "kittens-mbp.example.lan"},
                                      home="/Users/jdoe", repo="/Users/jdoe/src/bloodpipe",

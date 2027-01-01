@@ -96,6 +96,13 @@ SERVE_SUITES = [
 ]
 SUITES = SUITES + SERVE_SUITES
 SERVE_PATHS = [p for p, _ in SERVE_SUITES]
+
+# Slice 014 (task T022): byte-identical answers at every replay worker
+# count. Cut into three parts, one per BLOOD_THREADS value (its own --shard).
+S014_SUITES = [
+    ("determinism/test_replay_workers.py", "python"),
+]
+SUITES = SUITES + S014_SUITES
 HOOKS = os.path.join(TESTS, ".out", "bloodpipe-hooks")
 
 
@@ -129,7 +136,7 @@ def build_hooks():
 # suite is in exactly one shard of every split, or every run fails
 # (tests/run_tests.py and tests/api/shard_tests.py check this). Rebalance from
 # the `(N s)` times each CI shard prints.
-SPLITTABLE = {"api/test_cases.py"}
+SPLITTABLE = {"api/test_cases.py", "determinism/test_replay_workers.py"}
 
 SHARDS = {
     5: [
@@ -156,6 +163,7 @@ SHARDS = {
             "api/test_cases.py 2/8",
             "api/test_cases.py 3/8",
             "privacy/test_api_canaries.py",
+            "determinism/test_replay_workers.py 3/3",
         ],
         # About 1,580 s, with blood test (ci.yml runs it in this shard).
         [
@@ -189,12 +197,15 @@ SHARDS = {
             "api/test_cases.py 7/8",
             "api/test_cases.py 8/8",
         ],
-        # About 1,440 s.
+        # About 1,440 s, and slice 014's first two worker counts (about
+        # 150 s each, estimated from a local subset).
         [
             "determinism/run_api.sh",
             "policy/test_api_policy.py",
             "policy/test_exception_boundary.py",
             "api/test_oracle_sensitivity.py",
+            "determinism/test_replay_workers.py 1/3",
+            "determinism/test_replay_workers.py 2/3",
         ],
     ],
     2: [
@@ -213,6 +224,8 @@ SHARDS = {
             "determinism/run_api.sh",
             "policy/test_api_policy.py",
             "policy/test_exception_boundary.py",
+            "determinism/test_replay_workers.py 1/3",
+            "determinism/test_replay_workers.py 2/3",
             # The serve suites (slice 001c): about 360 s in PR #4's CI runs.
         ] + SERVE_PATHS,
         # About 1,530 s, with blood test (ci.yml runs it in this shard).
@@ -244,6 +257,7 @@ SHARDS = {
             "api/test_ceilings.py",
             "privacy/test_api_canaries.py",
             "api/test_oracle_sensitivity.py",
+            "determinism/test_replay_workers.py 3/3",
         ],
     ],
 }

@@ -42,8 +42,8 @@
 
 ## Phase 5: Binary-level determinism (US1)
 
-- [ ] T021 [US1] Write `tests/determinism/test_replay_workers.py` (research R9): for `--shard K/3`, `BLOOD_THREADS` = K; every committed golden input `serve` loads, through `tests/serve/harness.py`'s `parity`; every other committed golden input through `api` (first 50 requests, same status, stdout, stderr and exit as at `BLOOD_THREADS=1`); one full-scope request per input through `api` compared with its golden; prints each part's time.
-- [ ] T022 [US1] Add the suite to `tests/run.py` `SUITES` and `SPLITTABLE`, and its three parts to every split in `SHARDS`, balanced by estimate; run `tests/run_tests.py` and `tests/api/shard_tests.py`; run one part locally on a subset (RSO-01).
+- [X] T021 [US1] Write `tests/determinism/test_replay_workers.py` (research R9): for `--shard K/3`, `BLOOD_THREADS` = K; every committed golden input `serve` loads, through `tests/serve/harness.py`'s `parity`; every other committed golden input through `api` (first 50 requests, same status, stdout, stderr and exit as at `BLOOD_THREADS=1`); one full-scope request per input through `api` compared with its golden; prints each part's time.
+- [X] T022 [US1] Add the suite to `tests/run.py` `SUITES` and `SPLITTABLE`, and its three parts to every split in `SHARDS`, balanced by estimate; run `tests/run_tests.py` and `tests/api/shard_tests.py`; run one part locally on a subset (RSO-01).
 
 ## Phase 6: The calling thread (US4)
 

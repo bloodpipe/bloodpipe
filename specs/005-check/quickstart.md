@@ -39,7 +39,7 @@ BLOODPIPE_GATE_MODE=enforce recipes/check-gate.sh out/check.json -- ./bloodpipe 
   --comparable --max-runtime-increase-pct 10 "$B" "$C"
 ```
 
-The first run (advisory) prints `bloodpipe check: breach (advisory)` and exits 0; the second (enforce) exits 1. See `recipes/github-actions-check.yml` and `recipes/opencode-check.md`.
+The first run (advisory) prints `bloodpipe check: breach (advisory): a limit was exceeded; the job continues` and exits 0; the second (enforce) prints `bloodpipe check: breach (exit 5): a limit was exceeded` and exits 5, Bloodpipe's own code. See `recipes/github-actions-check.yml` and `recipes/opencode-check.md`.
 
 ## Run the slice's tests
 

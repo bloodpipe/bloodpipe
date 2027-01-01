@@ -84,9 +84,9 @@ description: "Task list for slice 005: check, the regression policy"
 
 ### Cross-cutting checks
 
-- [ ] T026 [P] [US5] `tests/determinism/run.sh`: the `b-vs-c-10`, `b-vs-c-not-asserted` and `b-vs-truncated` checks under two locales, two time zones, two widths and a terminal (SC-03).
-- [ ] T027 [P] [US5] `tests/privacy/test_canaries.py`: `check` runs with canaries in both inputs and in the paths, in text and JSON, for pass, breach, inconclusive and error; no canary and no argument text other than the validated limits appears (PRV-05).
-- [ ] T028 [P] [US5] `tests/offline/run.sh`: a `check` on two read-only inputs under the network sandbox.
+- [X] T026 [P] [US5] `tests/determinism/run.sh`: the `b-vs-c-10`, `b-vs-c-not-asserted` and `b-vs-truncated` checks under two locales, two time zones, two widths and a terminal (SC-03).
+- [X] T027 [P] [US5] `tests/privacy/test_canaries.py`: `check` runs with canaries in both inputs and in the paths, in text and JSON, for pass, breach, inconclusive and error; no canary and no argument text other than the validated limits appears (PRV-05).
+- [X] T028 [P] [US5] `tests/offline/run.sh`: a `check` on two read-only inputs under the network sandbox.
 - [ ] T029 [US5] `tests/limits/test_check_memory.py`: slice 003's method with `check --comparable --max-runtime-increase-pct 10` and every metric limit on the two 100,000-attempt logs; the median peak footprint (macOS) or resident set (Linux) is at most the larger `analyse` median plus 8 MiB and at most 192 MiB (SO-55). Run it once locally under `nice -n 10`.
 
 **Checkpoint**: the suites above, one at a time, under `nice -n 10`.
@@ -95,11 +95,11 @@ description: "Task list for slice 005: check, the regression policy"
 
 ## Phase 4: Recipes (T25)
 
-- [ ] T030 [P] [US5] `tests/recipes/test_recipes.py` first: a stub program exiting 0, 1, 2, 3, 4, 5, 6, 130 and 143, and exiting 0 with an empty or a cut document, under `recipes/check-gate.sh` in advisory and enforce modes (REC-01, REC-02; SO-54); the real binary on B against C (breach) and B against B (pass); the script's job-summary line under a fake `GITHUB_STEP_SUMMARY`; `recipes/github-actions-check.yml` parses as YAML with the standard library's absence handled (a minimal structural check: `jobs`, the script step, no `upload` of a log outside `actions/upload-artifact`); `recipes/opencode-check.md`'s fenced command sequence runs on B and C with the breach and no stage attribution (SO-20 property), and its text states each REC-04 rule.
-- [ ] T031 [US5] `recipes/check-gate.sh` (research R10): POSIX `sh`, `set -u`, no `bash`-isms, checked with `sh -n` and, where installed, `dash -n`.
-- [ ] T032 [P] [US5] `recipes/github-actions-check.yml` (REC-03).
-- [ ] T033 [P] [US5] `recipes/opencode-check.md` (REC-04).
-- [ ] T034 [US5] README section "Gate a regression in CI or an agent" pointing to the recipes, with the exit table for `check`; `CHANGELOG.md` Unreleased entry. **Checkpoint**: `python3 -I tests/recipes/test_recipes.py`.
+- [X] T030 [P] [US5] `tests/recipes/test_recipes.py` first: a stub program exiting 0, 1, 2, 3, 4, 5, 6, 130 and 143, and exiting 0 with an empty or a cut document, under `recipes/check-gate.sh` in advisory and enforce modes (REC-01, REC-02; SO-54); the real binary on B against C (breach) and B against B (pass); the script's job-summary line under a fake `GITHUB_STEP_SUMMARY`; `recipes/github-actions-check.yml` parses as YAML with the standard library's absence handled (a minimal structural check: `jobs`, the script step, no `upload` of a log outside `actions/upload-artifact`); `recipes/opencode-check.md`'s fenced command sequence runs on B and C with the breach and no stage attribution (SO-20 property), and its text states each REC-04 rule.
+- [X] T031 [US5] `recipes/check-gate.sh` (research R10): POSIX `sh`, `set -u`, no `bash`-isms, checked with `sh -n` and, where installed, `dash -n`.
+- [X] T032 [P] [US5] `recipes/github-actions-check.yml` (REC-03).
+- [X] T033 [P] [US5] `recipes/opencode-check.md` (REC-04).
+- [X] T034 [US5] README section "Gate a regression in CI or an agent" pointing to the recipes, with the exit table for `check`; `CHANGELOG.md` Unreleased entry. **Checkpoint**: `python3 -I tests/recipes/test_recipes.py`.
 
 ---
 
@@ -107,7 +107,7 @@ description: "Task list for slice 005: check, the regression policy"
 
 - [ ] T035 Record the 100,000-attempt figures from T029 in [research.md](./research.md) R9 with host and commit.
 - [ ] T036 Measure the 1,000,000-attempt pair once on the macOS reference host with `--warm 2` and the memory test's method under `nice -n 10`, when no other heavy process runs; record raw output in R9 (SO-55). If the budget is missed, stop and report before the PR.
-- [ ] T037 Walk through [quickstart.md](./quickstart.md) on macOS arm64.
+- [X] T037 Walk through [quickstart.md](./quickstart.md) on macOS arm64.
 - [ ] T038 Finish gate: `blood check`, `blood --frozen lint` in every package CI lints, `nice -n 10 blood test`, `blood build`; `python3 -I tests/run.py --check-shards`.
 - [ ] T039 Update `docs/plan.md` S005 with progress; review `git diff --cached` for public-repository hygiene before each commit.
 - [ ] T040 Open the pull request when the slice is ready for full CI; CI runs the full suite on macOS and Linux (SO-04). Re-run only failed jobs if a runner is dropped. Do not merge.

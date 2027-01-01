@@ -139,6 +139,12 @@ def check_names():
     return oracle_check.check_names()
 
 
+def load_check_spec(name):
+    """The hand-written oracle/checks/<name>.json, as loaded."""
+    with open(os.path.join(ORACLE, "checks", name + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
 def check_runs(name):
     """Every run of one oracle check pair, through oracle/check.py's loader:
     dicts with `label`, `args` (after `check`), `expect` (the whole envelope,

@@ -104,8 +104,10 @@ Release 0.1.1 has these commands:
 | `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same bytes as the pinned Spark History Server 4.1.4, with no server and no Java. |
 | `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. It loads each PATH once, listens on `127.0.0.1` and `::1` by default (port 18080) and refuses any non-loopback address. Stop it with Ctrl-C (exit 130) or SIGTERM (exit 143); open answers get 5 seconds. |
 
-`check` (a CI verdict against limits you set) and `tui` (a read-only terminal
-browser) are planned, and exit 2 with `'NAME' is not available in this build.`
+`check`, a CI verdict against limits you set, is on `main` and not yet in a
+release (see [Gate a regression](#gate-a-regression-in-ci-or-an-agent)).
+`tui`, a read-only terminal browser, is planned, and exits 2 with
+`'tui' is not available in this build.`
 
 Usage looks like this:
 
@@ -142,6 +144,38 @@ or is damaged after usable events.
 input it cannot load, such as gzip content or Databricks rollover parts, `api`
 refuses with `HISTORY_SERVER_CANNOT_LOAD` and the cause, and `serve` leaves the
 input out of its listing with a note. `analyse` and `diff` read those inputs.
+
+### Gate a regression in CI or an agent
+
+`check` compares two runs as `diff` does, then applies limits you choose
+before you see the candidate. It gives a verdict only when you assert, with
+`--comparable`, that the two runs did the same work on the same data in the
+same environment; Bloodpipe never infers that, and a detected change (input
+bytes, Spark version, source or settings) still withholds the verdict.
+
+```sh
+bloodpipe check ./before ./after --comparable --max-runtime-increase-pct 10 \
+  --max-disk-spill-increase-bytes 0 --max-failed-attempts-increase 0 --json
+```
+
+The runtime limit is required; limits on stage-covered time, disk spill and
+failed task attempts are optional and have no default. A value strictly
+greater than a limit breaches, and equality passes. The exit codes are:
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Every limit passed. |
+| 5 | A limit was breached. |
+| 4 | Inconclusive: a report is partial, `--comparable` is missing, the runs differ in a way Bloodpipe detects, a run has a failed job or none that succeeded, or a limited figure is missing. `result.policy.reasons` says which. |
+| 2, 3, 6, 1, 130 | A usage error, a refused input, a resource ceiling, an internal or output failure, or an interrupt, as for `diff`. |
+
+One pair of runs measures one observed difference, so treat the verdict as
+advisory until you know your pipeline's run-to-run variance. Two recipes show
+how to wire it in without a false pass:
+[`recipes/check-gate.sh`](recipes/check-gate.sh) with the GitHub Actions
+example [`recipes/github-actions-check.yml`](recipes/github-actions-check.yml)
+(advisory by default, one line to enforce), and
+[`recipes/opencode-check.md`](recipes/opencode-check.md) for a coding agent.
 
 The exact contracts (flags, JSON, exit codes) are in brief sections 5 to 7,
 and the API endpoint list and every documented difference from the History

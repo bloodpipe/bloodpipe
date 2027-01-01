@@ -7,6 +7,25 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
+### Added
+
+- `bloodpipe check BASELINE CANDIDATE` applies an explicit regression policy
+  to `diff`'s comparison: the required `--max-runtime-increase-pct` and the
+  optional `--max-stage-covered-increase-pct`, `--max-disk-spill-increase-pct`,
+  `--max-disk-spill-increase-bytes` and `--max-failed-attempts-increase`,
+  compared exactly (strictly greater breaches). It gives a verdict only with
+  the user's `--comparable` assertion and when both reports are complete,
+  nothing detected differs, and each run has a successful job and no failed
+  one; otherwise it is inconclusive and lists every reason. Exit 0 pass,
+  5 breach, 4 inconclusive. `--strict`, `--summary` and `--fields` work as for
+  `diff`.
+- Recipes for CI and coding agents: `recipes/check-gate.sh` (advisory or
+  enforcing, no false pass on any exit code or a cut document), a GitHub
+  Actions example and an OpenCode recipe.
+- JSON schema 1.3: command `check`, status `breach`, the `policy` object, and
+  the registry codes `COMPARABLE_NOT_ASSERTED`, `NO_SUCCESSFUL_JOB` and
+  `FAILED_JOB`.
+
 ## [0.1.1] - 2027-01-01
 
 The first release. Version 0.1.0 is skipped and never released: test runs of

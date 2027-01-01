@@ -53,7 +53,7 @@ The resource a request names after Jersey's matching and parameter conversion (m
 | Entity.field | Type | Constraint |
 | --- | --- | --- |
 | `LoadOptions.limits` | `ShsLimits` | Defaults in the binary. |
-| `LoadOptions.watcher` | `Option<SignalWatcher>` | Passed to every reading-layer call during `load`, which the layer polls once per read chunk; the engine also polls it between PATHs and between replay batches. Producers never poll it. |
+| `LoadOptions.watcher` | `Option<SignalWatcher>` | Taken and closed by `load`, which polls it between PATHs. During replay the engine instead gives the reading layer a SIGINT-only watcher of its own and polls a SIGTERM-only one itself, both every 8 MiB of decoded line bytes, so each signal has one reader and its kind survives on Linux (001c). Producers never poll a watcher. |
 | `PathOutcome` | enum | `Loaded { log: LoadedLog }` or `Unlisted { input_index: u64, field: MissingField }`. A refused PATH ends the load (`LoadError`), so there is no refused outcome. |
 | `LoadResult` | struct | `{ catalogue: Catalogue, outcomes: Vec<PathOutcome> }`, one outcome per PATH in argument order. |
 | `LoadError.code`, `.input_index`, `.signal` | `Code`, `Option<u64>`, `Option<Signal>` | `signal` is `Some(Sigint)` or `Some(Sigterm)` exactly when `code` is `INTERRUPTED`; `input_index` names the PATH by position, never by path. |

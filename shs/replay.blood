@@ -59,9 +59,6 @@ priv struct ReplayState {
     doc_long: bool = false
 }
 
-/// Lines between two polls of the engine's SIGTERM watcher.
-pub const RP_TERM_POLL_LINES: u64 = 4096
-
 /// Whether SIGTERM has arrived on the engine's SIGTERM-only watcher.
 pub fn rp_term(term: Option<std.sys.SignalWatcher>) -> bool needs { std.sys.Signals } {
     let .Some(x) = term else { return false }
@@ -70,11 +67,11 @@ pub fn rp_term(term: Option<std.sys.SignalWatcher>) -> bool needs { std.sys.Sign
 }
 
 /// Replays one PATH into `w`, with its own attempt store.
-/// `watcher` goes to the reading layer, which polls it between chunks;
-/// `term`, the engine's SIGTERM watcher, is polled here every
-/// RP_TERM_POLL_LINES lines, so each signal has exactly one reader and its
-/// kind survives on Linux, where a signal is dequeued by the first `signalfd`
-/// read (001c, PR #4's first Linux run).
+/// `watcher` (SIGINT only) goes to the reading layer, which polls it every
+/// READ_POLL_LINE_BYTES of decoded lines; `term`, the engine's SIGTERM-only
+/// watcher, is polled here on the same budget, so each signal has exactly
+/// one reader and its kind survives on Linux, where a signal is dequeued by
+/// the first `signalfd` read (001c, PR #4's first Linux run).
 pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option<std.sys.SignalWatcher>, term: Option<std.sys.SignalWatcher>, mut w: ShsWriter) -> PathLoad needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { PathFault } {
     let input = reading_open(path, limits.base, std.mem.replace(mut watcher, .None)) catch { e =>
         fail pf(e.code)
@@ -121,7 +118,7 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
         status: StatusListener.new(mtime), sql: SqlListener.new(limits.retained_sql_executions, limits.max_resident_text_bytes, limits.base.spill_buffer_records),
         listing: ListingCollector.new(), stopped: false, pending_bad: .None, cannot_build: .None, fault: .None,
     }
-    let lines: u64 = 0
+    let line_bytes: u64 = 0
     let read = try input.read({ ev, bytes =>
         match ev {
             .SegmentStart { ordinal } => {
@@ -130,10 +127,13 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
                 SegmentAnswer.Continue
             },
             .Line(item) => {
-                lines += 1
-                if lines % RP_TERM_POLL_LINES == 0 && rp_term(term) {
-                    if st.fault.is_none() { st.fault = .Some(PathFault { code: .Interrupted, term: true }) }
-                    return SegmentAnswer.DropAndStop
+                line_bytes += bytes.len() + 1
+                if line_bytes >= READ_POLL_LINE_BYTES {
+                    line_bytes = 0
+                    if rp_term(term) {
+                        if st.fault.is_none() { st.fault = .Some(PathFault { code: .Interrupted, term: true }) }
+                        return SegmentAnswer.DropAndStop
+                    }
                 }
                 rp_line(mut st, mut w, item, bytes)
                 SegmentAnswer.Continue

@@ -49,10 +49,10 @@ priv fn sq_i64(b: [u8], at: u64) -> i64 { tk_read_i64(b, at) }
 pub fn sq_update_cmp(a: [u8], b: [u8]) -> Ordering {
     let g = tk_read_i64(a, 0).to_u64().cmp(tk_read_i64(b, 0).to_u64())
     if g != .Equal { return g }
-    for at in [8u64, 16] {
-        let c = sq_i64(a, at).cmp(sq_i64(b, at))
-        if c != .Equal { return c }
-    }
+    let c = sq_i64(a, 8).cmp(sq_i64(b, 8))
+    if c != .Equal { return c }
+    let d = sq_i64(a, 16).cmp(sq_i64(b, 16))
+    if d != .Equal { return d }
     tk_read_i64(a, 24).to_u64().cmp(tk_read_i64(b, 24).to_u64())
 }
 

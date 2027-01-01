@@ -30,16 +30,27 @@ pub struct JNode {
     pub next: u32
     pub count: u32
     pub truth: bool
+    /// For a member, whether its raw key holds a backslash escape: found
+    /// once at parse, so a lookup never scans a key for one.
+    pub kesc: bool
+    /// For an object of JD_TABLE_MIN or more members, none with an escaped
+    /// key: where its key table starts in the document's `tab`; else NO_NODE.
+    pub tab: u32
 }
 
 pub const NO_NODE: u32 = 0xffff_ffff
 
-/// The tree of one line. Node 0 is the root. `buf` holds the raw text of
-/// every key, string and number, which the nodes' spans index.
+/// The tree of one line. Node 0 is the root. `buf` holds the line, which
+/// the nodes' spans index. `tab` holds the objects' key tables: open
+/// addressing by a hash of the raw key, each slot a member or NO_NODE.
 pub struct JDoc {
     pub nodes: Vec<JNode>
     pub buf: std.bytes.Bytes
+    pub tab: Vec<u32> = []
 }
+
+/// Objects with fewer members are searched member by member.
+priv const JD_TABLE_MIN: u32 = 8
 
 /// The line is not JSON (Jackson's JsonParseException).
 @derive(Copy, Eq, std.Show)
@@ -61,14 +72,23 @@ pub struct ShsOverflow {
 }
 
 priv fn jd_node(kind: u8, a: u64, b: u64) -> JNode {
-    JNode { kind, a: a.to_u32(), b: b.to_u32(), ka: 0, kb: 0, first: NO_NODE, next: NO_NODE, count: 0, truth: false }
+    JNode { kind, a: a.to_u32(), b: b.to_u32(), ka: 0, kb: 0, first: NO_NODE, next: NO_NODE, count: 0, truth: false, kesc: false, tab: NO_NODE }
 }
 
-/// Parses one line into a tree. Depth beyond 128 is `Depth`; anything else
-/// that is not one JSON value is NotJson.
-pub fn JDoc.parse(line: [u8]) -> JDoc fails { NotJson, JDepth } {
+/// An empty document, to be filled by `parse_into`.
+pub fn JDoc.new() -> JDoc { JDoc { nodes: [], buf: std.bytes.Bytes.new() } }
+
+/// Parses one line into `doc`'s tree, reusing its buffers: replay parses
+/// every line into one document, so a line costs no allocation once the
+/// buffers have grown. Depth beyond 128 is `JDepth`; anything else that is
+/// not one JSON value is NotJson. On failure the document's content is
+/// unspecified.
+pub fn JDoc.parse_into(mut doc: JDoc, line: [u8]) fails { NotJson, JDepth } {
+    doc.nodes.clear()
+    doc.buf.clear()
+    doc.tab.clear()
+    doc.buf.push_bytes(line)
     let p = shs_pull(line)
-    let doc = JDoc { nodes: Vec.with_capacity(64), buf: std.bytes.Bytes.with_capacity(line.len()) }
     let r = try {
         let first = p.next_doc() catch { _ => fail JdErr.Bad }
         if first.is_none() { fail JdErr.Bad }
@@ -76,12 +96,9 @@ pub fn JDoc.parse(line: [u8]) -> JDoc fails { NotJson, JDepth } {
         let again = p.next_doc() catch { _ => fail JdErr.Bad }
         if again.is_some() { fail JdErr.Bad }
     }
-    match r {
-        .Ok(_) => doc,
-        .Err(e) => {
-            if e is .Depth { fail JDepth {} }
-            fail NotJson { at: 0 }
-        },
+    if r is .Err(e) {
+        if e is .Depth { fail JDepth {} }
+        fail NotJson { at: 0 }
     }
 }
 
@@ -98,11 +115,65 @@ priv enum JdErr {
 /// Spark's Jackson reader allows them (needed change N1).
 priv fn shs_pull(line: [u8]) -> std.json.Pull from { line } { json_pull_with(line, .Replace) }
 
-/// Copies raw text into the document's buffer; returns its span.
-priv fn jd_keep(mut doc: JDoc, raw: [u8]) -> (u64, u64) {
-    let a = doc.buf.len()
-    doc.buf.push_bytes(raw)
-    (a, doc.buf.len())
+/// JSON's insignificant whitespace.
+priv fn jd_ws(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+
+/// The span of the key `next_field_key` has just returned, `len` raw bytes
+/// long: the parser stands after the key's closing quote, optional
+/// whitespace, the colon and optional whitespace.
+priv fn jd_key_span(line: [u8], off: u64, len: u64) -> (u64, u64) {
+    let at = off
+    while at > 0 && jd_ws(line[at - 1]) { at -= 1 }
+    at -= 1
+    while at > 0 && jd_ws(line[at - 1]) { at -= 1 }
+    let kb = at - 1
+    (kb - len, kb)
+}
+
+/// FNV-1a over a key's raw bytes.
+priv fn jd_hash(b: [u8]) -> u32 {
+    let h: u32 = 2166136261
+    for x in b { h = (h ^ x.to_u32()).wrapping_mul(16777619) }
+    h
+}
+
+priv fn jd_hash_str(s: str) -> u32 {
+    let h: u32 = 2166136261
+    for i in 0..s.len() { h = (h ^ s.byte(i).to_u32()).wrapping_mul(16777619) }
+    h
+}
+
+/// Table slots for an object of `count` members: a power of two of at
+/// least twice the count, so a probe always reaches an empty slot.
+priv fn jd_tab_size(count: u32) -> u64 {
+    let s: u64 = 16
+    while s < 2 * count.to_u64() { s *= 2 }
+    s
+}
+
+/// Builds object `o`'s key table, members in order, so a repeated key's
+/// slot holds its last member, as Jackson's `get` answers.
+priv fn jd_build_table(mut doc: JDoc, o: u32) {
+    let size = jd_tab_size(doc.nodes[o.to_u64()].count)
+    let mask = size - 1
+    let base = doc.tab.len()
+    for _ in 0..size { doc.tab.push(NO_NODE) }
+    let c = doc.nodes[o.to_u64()].first
+    while c != NO_NODE {
+        let x = doc.nodes[c.to_u64()]
+        let raw = doc.buf.view_of()[x.ka.to_u64()..x.kb.to_u64()]
+        let i = jd_hash(raw).to_u64() & mask
+        loop {
+            let s = doc.tab[base + i]
+            if s == NO_NODE { break }
+            let y = doc.nodes[s.to_u64()]
+            if doc.buf.view_of()[y.ka.to_u64()..y.kb.to_u64()] == raw { break }
+            i = (i + 1) & mask
+        }
+        doc.tab[base + i] = c
+        c = x.next
+    }
+    doc.nodes[o.to_u64()].tab = base.to_u32()
 }
 
 /// Parses the value at the parser's position; returns its node index.
@@ -124,13 +195,15 @@ priv fn jd_value(mut p: std.json.Pull, mut doc: JDoc, depth: u64) -> u32 fails {
         },
         .Number => {
             let raw = p.read_raw() catch { _ => fail JdErr.Bad }
-            let sp = jd_keep(mut doc, raw)
-            doc.nodes.push(jd_node(JN_NUM, sp.0, sp.1))
+            let n = raw.len()
+            let off = p.offset()
+            doc.nodes.push(jd_node(JN_NUM, off - n, off))
         },
         .Str => {
             let raw = p.read_str_raw() catch { _ => fail JdErr.Bad }
-            let sp = jd_keep(mut doc, raw)
-            doc.nodes.push(jd_node(JN_STR, sp.0, sp.1))
+            let n = raw.len()
+            let off = p.offset() - 1
+            doc.nodes.push(jd_node(JN_STR, off - n, off))
         },
         .Array => {
             doc.nodes.push(jd_node(JN_ARR, start, start))
@@ -152,20 +225,28 @@ priv fn jd_value(mut p: std.json.Pull, mut doc: JDoc, depth: u64) -> u32 fails {
             p.enter_object() catch { _ => fail JdErr.Bad }
             let last = NO_NODE
             let count: u32 = 0
+            let any_esc = false
             loop {
                 let key = p.next_field_key() catch { _ => fail JdErr.Bad }
                 let .Some(k) = key else { break }
-                let ks = jd_keep(mut doc, k)
+                let ks = jd_key_span(doc.buf.view_of(), p.offset(), k.len())
                 let ka = ks.0
                 let kb = ks.1
+                let esc = false
+                for b in doc.buf.view_of()[ka..kb] {
+                    if b == '\\' { esc = true }
+                }
+                if esc { any_esc = true }
                 let c = jd_value(mut p, mut doc, depth + 1)?
                 doc.nodes[c.to_u64()].ka = ka.to_u32()
                 doc.nodes[c.to_u64()].kb = kb.to_u32()
+                doc.nodes[c.to_u64()].kesc = esc
                 if last == NO_NODE { doc.nodes[idx.to_u64()].first = c } else { doc.nodes[last.to_u64()].next = c }
                 last = c
                 count += 1
             }
             doc.nodes[idx.to_u64()].count = count
+            if count >= JD_TABLE_MIN && !any_esc { jd_build_table(mut doc, idx) }
         },
     }
     idx
@@ -184,26 +265,48 @@ pub fn JDoc.kind(d: JDoc, n: u32) -> u8 { d.nodes[n.to_u64()].kind }
 priv fn jd_key_is(d: JDoc, c: u32, key: str) -> bool {
     let x = d.nodes[c.to_u64()]
     let raw = d.buf.view_of()[x.ka.to_u64()..x.kb.to_u64()]
-    let k = std.bytes.of_str(key)
-    if raw == k.view_of() { return true }
-    for b in raw {
-        if b == '\\' {
-            let t = JText.from_raw(raw) ?? JText.empty()
-            return t.view() == k.view_of()
-        }
-    }
-    false
+    if !x.kesc { return jt_bytes_eq_str(raw, key) }
+    let t = JText.from_raw(raw) ?? JText.empty()
+    jt_bytes_eq_str(t.view(), key)
+}
+
+/// Whether member `c`'s key is `key`: for callers that walk an object's
+/// members once instead of calling `get` per key.
+pub fn JDoc.key_is(d: JDoc, c: u32, key: str) -> bool {
+    let x = d.nodes[c.to_u64()]
+    if !x.kesc && (x.kb - x.ka).to_u64() != key.len() { return false }
+    jd_key_is(d, c, key)
 }
 
 /// Jackson's `get`: the member `key` of object `n` (the last one when the key
 /// repeats), or None when `n` holds no such member. On a non-object, a stop.
 pub fn JDoc.get(d: JDoc, n: u32, key: str) -> Option<u32> fails { ShsStop } {
     if d.nodes[n.to_u64()].kind != JN_OBJ { fail ShsStop { why: 1 } }
+    let raw = d.buf.view_of()
+    let kl = key.len()
+    let o = d.nodes[n.to_u64()]
+    if o.tab != NO_NODE {
+        let mask = jd_tab_size(o.count) - 1
+        let base = o.tab.to_u64()
+        let i = jd_hash_str(key).to_u64() & mask
+        loop {
+            let s = d.tab[base + i]
+            if s == NO_NODE { return .None }
+            let y = d.nodes[s.to_u64()]
+            if (y.kb - y.ka).to_u64() == kl && jt_bytes_eq_str(raw[y.ka.to_u64()..y.kb.to_u64()], key) { return .Some(s) }
+            i = (i + 1) & mask
+        }
+    }
     let found: Option<u32> = .None
-    let c = d.nodes[n.to_u64()].first
+    let c = o.first
     while c != NO_NODE {
-        if jd_key_is(d, c, key) { found = .Some(c) }
-        c = d.nodes[c.to_u64()].next
+        let x = d.nodes[c.to_u64()]
+        if x.kesc {
+            if jd_key_is(d, c, key) { found = .Some(c) }
+        } else if (x.kb - x.ka).to_u64() == kl && jt_bytes_eq_str(raw[x.ka.to_u64()..x.kb.to_u64()], key) {
+            found = .Some(c)
+        }
+        c = x.next
     }
     found
 }

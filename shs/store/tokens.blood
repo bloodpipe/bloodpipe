@@ -55,6 +55,13 @@ pub fn TokBuf.begin_array(mut t: TokBuf) { t.b.push_byte(TK_ARR) }
 
 pub fn TokBuf.end_array(mut t: TokBuf) { t.b.push_byte(TK_END_ARR) }
 
+/// `bytes_field` for a `str`, pushed without an intermediate copy.
+priv fn TokBuf.str_field(mut t: TokBuf, tag: u8, v: str) {
+    t.b.push_byte(tag)
+    t.b.push_u32_le(v.len().to_u32())
+    t.b.push_str(v)
+}
+
 priv fn TokBuf.bytes_field(mut t: TokBuf, tag: u8, v: [u8]) {
     t.b.push_byte(tag)
     t.b.push_u32_le(v.len().to_u32())
@@ -62,14 +69,14 @@ priv fn TokBuf.bytes_field(mut t: TokBuf, tag: u8, v: [u8]) {
 }
 
 /// A member with a fixed ASCII key.
-pub fn TokBuf.key(mut t: TokBuf, k: str) { t.bytes_field(TK_KEY, std.bytes.of_str(k)) }
+pub fn TokBuf.key(mut t: TokBuf, k: str) { t.str_field(TK_KEY, k) }
 
 /// A member whose key is text from the input.
 pub fn TokBuf.key_text(mut t: TokBuf, k: [u8]) { t.bytes_field(TK_KEY, k) }
 
 pub fn TokBuf.text(mut t: TokBuf, v: [u8]) { t.bytes_field(TK_TEXT, v) }
 
-pub fn TokBuf.str(mut t: TokBuf, v: str) { t.bytes_field(TK_TEXT, std.bytes.of_str(v)) }
+pub fn TokBuf.str(mut t: TokBuf, v: str) { t.str_field(TK_TEXT, v) }
 
 pub fn TokBuf.long(mut t: TokBuf, v: i64) {
     t.b.push_byte(TK_LONG)
@@ -142,14 +149,6 @@ pub fn TokBuf.field_opt_text(mut t: TokBuf, k: str, v: Option<JText>) {
 /// Little-endian helpers for slot parameters.
 pub fn tk_push_i64(mut b: std.bytes.Bytes, v: i64) { b.push_u64_le(v.to_u64()) }
 
-pub fn tk_read_i64(b: [u8], at: u64) -> i64 {
-    let v: u64 = 0
-    for k in 0u64..8 { v = v | (b[at + k].to_u64() << (8 * k)) }
-    v.to_i64()
-}
+pub fn tk_read_i64(b: [u8], at: u64) -> i64 { std.bytes.load_u64_le(b, at).to_i64() }
 
-pub fn tk_read_u32(b: [u8], at: u64) -> u32 {
-    let v: u32 = 0
-    for k in 0u64..4 { v = v | (b[at + k].to_u32() << (8 * k).to_u32()) }
-    v
-}
+pub fn tk_read_u32(b: [u8], at: u64) -> u32 { std.bytes.load_u32_le(b, at) }

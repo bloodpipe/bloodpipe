@@ -109,7 +109,7 @@ description: "Task list for slice 005: check, the regression policy"
 - [ ] T036 Measure the 1,000,000-attempt pair once on the macOS reference host with `--warm 2` and the memory test's method under `nice -n 10`, when no other heavy process runs; record raw output in R9 (SO-55). If the budget is missed, stop and report before the PR.
 - [X] T037 Walk through [quickstart.md](./quickstart.md) on macOS arm64.
 - [ ] T038 Finish gate: `blood check`, `blood --frozen lint` in every package CI lints, `nice -n 10 blood test`, `blood build`; `python3 -I tests/run.py --check-shards`.
-- [ ] T039 Update `docs/plan.md` S005 with progress; review `git diff --cached` for public-repository hygiene before each commit.
+- [X] T039 Update `docs/plan.md` S005 with progress; review `git diff --cached` for public-repository hygiene before each commit.
 - [ ] T040 Open the pull request when the slice is ready for full CI; CI runs the full suite on macOS and Linux (SO-04). Re-run only failed jobs if a runner is dropped. Do not merge.
 
 ---

@@ -54,7 +54,18 @@ from memory:
 - Never run the full `tests/run.py` locally; it takes over an hour on a shared
   machine. Locally, run `blood check`, `blood lint` in every package CI lints,
   `blood test`, `blood build`, and only the suites a change touches. CI runs
-  the full suite (about 70 minutes) on every pull request push.
+  the full suite on every pull request push, split into shards
+  (`tests/run.py --shard K/N`: three on macOS, two on Linux).
+- A new suite goes into `SUITES` and into one shard of every split in
+  `tests/run.py` `SHARDS`; otherwise every run fails. Rebalance the shards
+  from the `(N s)` time CI prints for each suite. `tests/run_tests.py` checks
+  the shard lists.
+- CI skips a push or pull request that changes only `docs/`,
+  `eval/results/` or Markdown outside `specs/`. A file a check reads must be
+  listed in `ci.yml`'s `paths`, as `eval/results/002-v09.md` is.
+- Pushes and pull requests run the macOS jobs on `macos-26`; scheduled and
+  dispatched runs use `macos-15`, and `release.yml` proves the macOS 15.0
+  minimum.
 - A pull request push cancels that branch's running CI. If you hold a commit
   that replaces the code under test, push it now rather than waiting for the
   older run to finish. Otherwise batch commits so CI runs once on the commit

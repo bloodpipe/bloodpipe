@@ -13,14 +13,13 @@ not assumed from timing, and each phase has one correct outcome:
   report with the `INPUT_CHANGED` warning and exit 4.
 - **Before reading** (a rolling set only): the process holds the set's
   directory, and no file of the set is or has been seen held, with no two
-  polls more than 20 ms apart. For the PATH, a link retargeted to another
-  directory, the one outcome is the same as while reading: the reading
-  layer reads the directory it resolved when it began, whole, and the
-  PATH's change makes the report partial with `INPUT_CHANGED`, exit 4.
+  polls more than 20 ms apart, so no byte has been replayed. A partial report
+  may hold only bytes of the input that was opened, so a PATH retargeted to
+  another directory now is the `INPUT_CHANGED` refusal: `analyse` and `diff`
+  exit 3 with the `INPUT_CHANGED` error.
 
-The other outcome, the `INPUT_CHANGED` error when a change leaves nothing to
-read, needs a segment to change after the inventory recorded it and before
-any of it is replayed. From outside the process that moment cannot be told
+The same refusal for a segment, rather than the PATH, needs the segment to
+change after the inventory recorded it and before any of it is replayed. From outside the process that moment cannot be told
 apart from the inventory itself (a change before the inventory is simply
 read), so the reading layer's own tests pin it, with a file-system layer
 that changes the segment at the exact call: source/reading_tests.blood,
@@ -72,7 +71,7 @@ import openfiles  # noqa: E402
 # api: "bloodpipe: INPUT_CHANGED: ..."; serve names the input by position: "bloodpipe: input 1: INPUT_CHANGED: ...".
 LOAD_CHANGED = b"INPUT_CHANGED: The input changed or disappeared while it was being read; no answer was given.\n"
 ATTEMPTS = 20
-PARTIAL = "partial report with INPUT_CHANGED, exit 4"
+PARTIAL, REFUSED = "partial report with INPUT_CHANGED, exit 4", "INPUT_CHANGED error, exit 3"
 
 
 def free_port():
@@ -145,7 +144,7 @@ def records(doc):
     return ((doc or {}).get("result") or {}).get("coverage", {}).get("records")
 
 
-def case(label, argv, prepare, change, container, segment, phase, tmp, fails, check_doc=None):
+def case(label, argv, prepare, change, container, segment, phase, tmp, fails, check_doc=None, expect=PARTIAL):
     serve = argv[0] == "serve"
     prepare()
     out, err, code = finish(start(argv, tmp), serve)
@@ -174,10 +173,13 @@ def case(label, argv, prepare, change, container, segment, phase, tmp, fails, ch
             doc = json.loads(out)
         except ValueError:
             doc = None
-        want = PARTIAL
+        want = expect
         status = (doc or {}).get("status")
         error = ((doc or {}).get("error") or {}).get("code")
-        ok = code == 4 and status not in ("error", None) and error is None and "INPUT_CHANGED" in json.dumps(doc)
+        if want == REFUSED:
+            ok = code == 3 and status == "error" and error == "INPUT_CHANGED"
+        else:
+            ok = code == 4 and status not in ("error", None) and error is None and "INPUT_CHANGED" in json.dumps(doc)
         if ok and check_doc:
             problem = check_doc(doc)
             if problem:
@@ -231,7 +233,9 @@ def main():
         for cmd in ("analyse", "diff") if form in v07_inputs.NOT_READ_BY_SHS else ("analyse", "diff", "api", "serve"):
             for phase in (B, R) if rolling else (R,):
                 case("%s, %s, symlink retargeted" % (cmd, form), command(cmd, link), lambda: link_to(link, a),
-                     lambda: link_to(link, b), a, held, phase, tmp, fails, check_doc=whole if cmd == "analyse" else None)
+                     lambda: link_to(link, b), a, held, phase, tmp, fails,
+                     check_doc=whole if cmd == "analyse" and phase == R else None,
+                     expect=REFUSED if phase == B else PARTIAL)
 
     def appender(path):
         def go():

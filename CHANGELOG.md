@@ -39,8 +39,10 @@ release's notes on GitHub are its section here.
   They now end with the `INPUT_CHANGED` error.
 - A rolling directory given through a symbolic link that was retargeted
   while Bloodpipe read it could be listed from one directory and read from
-  another. Bloodpipe now resolves the directory once and reads only it; the
-  retarget makes the report partial with `INPUT_CHANGED`.
+  another. Bloodpipe now resolves the directory once and reads only the
+  directory it opened. A retarget before any event is read ends the run with
+  the `INPUT_CHANGED` error; one during reading lets the read finish on the
+  opened directory, and the report is partial with `INPUT_CHANGED`.
 
 ## [0.1.1] - 2027-01-01
 

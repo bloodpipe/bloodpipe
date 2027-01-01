@@ -85,10 +85,11 @@ pub linear struct Input {
     /// N11: what `/logs` writes, and the set's folder name.
     priv stored_files: Vec<StoredFile> = []
     priv folder: Option<str> = .None
-    /// A directory's real path, resolved once by `select`: its listing, its
-    /// segments and the end-of-input re-list all use it, so a PATH that is a
-    /// symbolic link retargeted during the run cannot mix two directories.
-    /// The PATH itself is checked at `finish`, as a file's is (IN-03).
+    /// A directory's real path, resolved once by `select` and checked to be
+    /// the opened directory: its listing, its segments and the end-of-input
+    /// re-list all use it, so a PATH that is a symbolic link retargeted during
+    /// the run cannot mix two directories. A retarget before replay refuses;
+    /// during replay, the PATH is checked at `finish`, as a file's is (IN-03).
     priv dir_s: str = ""
 }
 
@@ -419,20 +420,15 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
     if i.inp.is_dir() {
         i.container = .Directory
         // Without an `openat` in std (docs/blood-upstream.md), the open
-        // directory is reached again by its real path. If the PATH already
-        // names another directory, that one is read whole, and the change is
-        // reported at `finish`.
+        // directory is reached again by its real path, resolved once here. A
+        // partial report may hold only bytes of the input that was opened, so
+        // if the PATH no longer resolves to the opened directory, nothing has
+        // been read and the change is the refusal (as when the first segment
+        // changed). From here on `dir_s` is the opened directory.
         let resolved = try std.sys.Fs.resolve(i.path_s)
-        i.dir_s = match resolved {
-            .Ok(r) => r,
-            .Err(_) => i.path_s.clone(),
-        }
-        let looked = try std.sys.Fs.stat(i.dir_s)
-        let same = match looked {
-            .Ok(st) => st.dev == i.inp.snapshot.device && st.inode == i.inp.snapshot.inode,
-            .Err(_) => false,
-        }
-        if !same { i.moved = true }
+        let .Ok(real) = resolved else { fail OpenError { code: .InputChanged } }
+        if !same_directory(real, i.inp.snapshot) { fail OpenError { code: .InputChanged } }
+        i.dir_s = real
         let inv = list_directory(i.dir_s, i.limits)?
         let n = inv.read.len()
         for k in 0..n {
@@ -630,6 +626,11 @@ priv fn Input.stored(mut i: Input, k: u64, on: ([u8]) -> () fails E) -> Option<(
 pub fn Input.read(mut i: Input, on: (ReadEvent, [u8]) -> SegmentAnswer fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
     i.sent = 0
     i.crc = 0
+    // A directory whose PATH was retargeted after `select` and before any
+    // byte was replayed: nothing has been read, so the change is the refusal.
+    // Once replay has begun, it continues on `dir_s`, the opened directory,
+    // and `finish` reports the change.
+    if i.container is .Directory && !same_directory(i.path_s, i.inp.snapshot) { fail OpenError { code: .InputChanged } }
     let budget = i.limits.max_decoded_bytes
     let n = i.segs.len()
     for k in 0..n {
@@ -642,6 +643,16 @@ pub fn Input.read(mut i: Input, on: (ReadEvent, [u8]) -> SegmentAnswer fails E) 
             return
         }
         budget = left
+    }
+}
+
+/// Whether `path`, followed, is still the directory whose identity `snap`
+/// recorded at open.
+priv fn same_directory(path: str, snap: InputSnapshot) -> bool needs { std.sys.Fs } {
+    let looked = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    match looked {
+        .Ok(st) => st.dev == snap.device && st.inode == snap.inode,
+        .Err(_) => false,
     }
 }
 

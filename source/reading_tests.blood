@@ -693,11 +693,13 @@ priv fn retarget(link: str, to: str) needs { std.sys.Fs } fails { std.sys.IoErro
 // Found by slice 004's V07 review (tests/inputs/test_v07_changes.py on an
 // ubuntu-24.04 runner): the layer listed a directory and opened its segments
 // through the PATH, so a PATH that is a symbolic link retargeted during the
-// run mixed two directories: the listing of one, the segments of another.
-// `select` now resolves the directory's real path once and uses it
-// throughout; the PATH's change is reported at `finish` (research R2's
+// run mixed two directories. `select` now resolves the PATH once and checks
+// it is the opened directory; a partial report may hold only bytes of the
+// input that was opened, so a retarget before the first replayed byte is the
+// INPUT_CHANGED refusal, and one during replay lets replay finish on the
+// opened directory, with the change reported at `finish` (research R2's
 // identity check, in place of descriptor-relative calls).
-test "a directory link retargeted before select: the directory it now names is read whole, never mixed, and the change is reported" {
+test "a directory link retargeted between open and select: nothing is read, and select refuses with INPUT_CHANGED" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("reading")?
         defer std.r#test.TempDir.close_quiet(move t)
@@ -705,16 +707,16 @@ test "a directory link retargeted before select: the directory it now names is r
         let i = reading_open(link, Limits.brief(), .None)?
         let moved = try retarget(link, b)
         let s = try i.select()
-        if s.is_err() || moved.is_err() {
-            i.close()
-            assert false
+        i.close()
+        assert moved.is_ok()
+        match s {
+            .Ok(_) => assert false,
+            .Err(e) => assert e == OpenError { code: .InputChanged },
         }
-        let (starts, lines, last, changed) = stop_trace(move i)?
-        assert starts == 3 && lines == 22 && last == 3 && changed
     }
 }
 
-test "a directory link retargeted after select: replay still reads the directory opened, whole, and the change is reported" {
+test "a directory link retargeted after select, before replay: nothing is read, and read refuses with INPUT_CHANGED" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("reading")?
         defer std.r#test.TempDir.close_quiet(move t)
@@ -722,11 +724,53 @@ test "a directory link retargeted after select: replay still reads the directory
         let i = reading_open(link, Limits.brief(), .None)?
         let s = try i.select()
         let moved = try retarget(link, b)
-        if s.is_err() || moved.is_err() {
+        let lines: u64 = 0
+        let r = try i.read({ ev, _ =>
+            if ev is .Line(_) { lines += 1 }
+            SegmentAnswer.Continue
+        })
+        i.close()
+        assert s.is_ok() && moved.is_ok() && lines == 0
+        match r {
+            .Ok(_) => assert false,
+            .Err(e) => assert e == OpenError { code: .InputChanged },
+        }
+    }
+}
+
+test "a directory link retargeted during replay: replay reads the opened directory to its end, and the change is reported" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let (_, b, link) = two_sets(t.path())?
+        let i = reading_open(link, Limits.brief(), .None)?
+        let s = try i.select()
+        if s.is_err() {
             i.close()
             assert false
         }
-        let (starts, lines, last, changed) = stop_trace(move i)?
-        assert starts == 5 && lines == 22 && last == 5 && changed
+        let starts: u64 = 0
+        let lines: u64 = 0
+        let last: u64 = 0
+        let moved = false
+        let r = try i.read({ ev, _ =>
+            match ev {
+                .SegmentStart { .. } => starts += 1,
+                .Line(item) => {
+                    lines += 1
+                    if item.segment > last { last = item.segment }
+                    if !moved {
+                        // Retarget the PATH once the first line of the opened directory is replayed.
+                        let done = try retarget(link, b)
+                        moved = done.is_ok()
+                    }
+                },
+                _ => {},
+            }
+            SegmentAnswer.Continue
+        })
+        let end = i.finish()
+        assert r.is_ok() && moved
+        assert starts == 5 && lines == 22 && last == 5 && end.changed
     }
 }

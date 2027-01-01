@@ -51,7 +51,7 @@ The specifying session answered these questions itself from the brief, its accep
 
 #### The terminal dependency (T26)
 
-- Q: Can Blood 0.0.26 support the explorer, or does a limitation block a requirement? → A: It can. Blood ships first-party `tui` (retained-frame layout, input decoding, a headless test driver) over `terminal` (raw mode, alternate screen, SIGWINCH, and restoration of the terminal on SIGINT, SIGTERM, SIGHUP, SIGQUIT and on crash, with no C code), plus `pty` and `vt` for tests. A probe built with the pinned toolchain passed `check`, `lint`, `test` and `build`, and under a real PTY restored termios, left the alternate screen and showed the cursor after `q`, the Ctrl-C key, SIGINT, SIGTERM, SIGHUP, SIGQUIT and two resizes. The only termios difference after a normal exit was `PENDIN`, a flag the BSD tty driver sets itself when a descriptor returns to canonical mode; it is not a restoration fault. Nothing is escalated. Research R1 records the evidence; the dependency decision becomes ADR 0013 (TRM-10).
+- Q: Can Blood 0.0.26 support the explorer, or does a limitation block a requirement? → A: It can. Blood ships first-party `tui` (retained-frame layout, input decoding, a headless test driver) over `terminal` (raw mode, alternate screen, SIGWINCH, and restoration of the terminal on SIGINT, SIGTERM, SIGHUP, SIGQUIT and on crash, with no C code), plus `pty` and `vt` for tests. A probe built with the pinned toolchain passed `check`, `lint`, `test` and `build`, and under a real PTY restored termios, left the alternate screen and showed the cursor after `q`, the Ctrl-C key, SIGINT, SIGTERM, SIGHUP, SIGQUIT and two resizes. The only termios difference after a normal exit was `PENDIN`, a flag the BSD tty driver sets itself when a descriptor returns to canonical mode; it is not a restoration fault. Nothing is escalated. Research R1 records the evidence; the dependency decision becomes ADR 0014 (TRM-10).
 
 #### What the explorer shows
 
@@ -134,7 +134,7 @@ A data engineer has one Spark event log and a terminal. They run `bloodpipe tui 
 - **TUI-07**: Up and Down arrows and `k` and `j` MUST move the selection by one row; Page Up and Page Down by one screen; Home, End, `g` and `G` to the first and last row. The list MUST draw only the rows on screen.
 - **TUI-08**: Enter MUST open the selected stage attempt's detail view: its outcome and duration; task counts (success, failed, killed, other, speculative); each metric with its unit, value and sample count; duration samples, median, p95 and maximum; each finding for this stage attempt with its evidence, worded as `analyse` words it; and its retained slowest tasks (task ID, index, attempt, duration, speculative) in section 6's order. The view MUST scroll when it does not fit.
 - **TUI-09**: Esc MUST return from the detail, warning or help view to the main pane with selection, scroll position, sort and filter unchanged (AC-08). Esc on the main pane MUST do nothing.
-- **TUI-10**: `w` MUST open the warning list (code, occurrence count, first location where recorded, in `analyse`'s order, with the omitted-group count when groups were capped); `?` MUST open help listing every key. Both return with Esc.
+- **TUI-10**: `w` MUST open the warning list (code, occurrence count, first location where recorded, in `analyse`'s order; the report keeps one group per code, so none is omitted); `?` MUST open help listing every key. Both return with Esc.
 - **TUI-11**: `q` MUST quit from every view and exit with the status `analyse` gives the same report (0 complete, 4 partial).
 - **TUI-12**: Values MUST use `analyse`'s text forms, produced by the same functions: IEC units with two decimals for scaled bytes and raw bytes below 1 KiB, `analyse`'s duration form, and `n/a` for missing.
 - **TUI-13**: The explorer MUST use no colour; emphasis is bold, reverse video and glyphs. Nothing MUST depend on colour to be read.
@@ -152,7 +152,7 @@ A data engineer has one Spark event log and a terminal. They run `bloodpipe tui 
 - **TRM-07**: A SIGTSTP sent while the explorer is on screen MUST restore the terminal while the process is stopped, and SIGCONT MUST re-enter and redraw it. Ctrl-Z is an ordinary key and MUST be ignored.
 - **TRM-08**: The explorer MUST follow terminal resizes; below 80 columns or 24 rows it MUST show only a message naming the minimum and current size and accept only `q` and Ctrl-C, keeping the view state for when the terminal grows.
 - **TRM-09**: The explorer MUST NOT depend on a terminal's reply to any query to draw or accept keys.
-- **TRM-10**: The Blood packages the explorer uses MUST be first-party packages pinned by the lock file at the toolchain tag, recorded in an architecture decision (ADR 0013) with their capabilities and linkage, and MUST add no C source to the product binary.
+- **TRM-10**: The Blood packages the explorer uses MUST be first-party packages pinned by the lock file at the toolchain tag, recorded in an architecture decision (ADR 0014) with their capabilities and linkage, and MUST add no C source to the product binary.
 
 #### Terminal safety (brief section 13; constitution II; V07)
 
@@ -182,7 +182,7 @@ A data engineer has one Spark event log and a terminal. They run `bloodpipe tui 
 - **TSO-02**: Every value the explorer shows for the section 12 vectors B, C, R, D and M equals the reference reducer's value for the same field (oracle: `oracle/reduce.py` and the hand-checked vectors), in `analyse`'s text form.
 - **TSO-03**: The V07 run for `tui` over every untrusted text field passes on both platforms, and the V07 coverage table of slice 004 gains a `tui` column with a named test in every cell that applies.
 - **TSO-04**: The non-TTY refusal holds for redirected stdout, piped stdin, `TERM` unset and `TERM=dumb`, with no stdout byte and exit 2.
-- **TSO-05**: TMEM-01 and TMEM-02 pass on the macOS reference host, with the figures recorded in ADR 0013.
+- **TSO-05**: TMEM-01 and TMEM-02 pass on the macOS reference host, with the figures recorded in ADR 0014.
 - **TSO-06**: The resize walk (TRM-08) and the stop and continue walk (TRM-07) pass under a PTY on both platforms.
 
 ## Assumptions

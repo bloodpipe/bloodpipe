@@ -804,55 +804,46 @@ pub fn FixedSorter.runs(s: FixedSorter) -> u64 { s.run_files.len() }
 /// least-significant-byte radix sort over order-preserving keys, so records
 /// whose keys are equal keep their positions, as a comparison sort that
 /// breaks ties by position does. One scan finds the bytes that differ
-/// between records; only those get a pass, and each pass moves every
-/// record's key with its position, so memory is read and written in order.
+/// between records, and only those get a pass. Keys are read from the
+/// buffer in each pass rather than copied out, so the sort holds two
+/// position arrays and no more (slice 014: a copy of the keys was about
+/// 16 MiB at 262,144 records, kept for good by the allocator).
 priv fn fx_order(buf: [u8], width: u64, key: FixedKey) -> Vec<u64> {
     let n = buf.len() / width
     let k = key.words
-    let keys: Vec<u64> = Vec.with_capacity(n * k)
-    for i in 0..n {
-        for j in 0..k {
-            let v = std.bytes.load_u64_le(buf, i * width + j * 8)
-            // Flipping the sign bit orders two's complement as unsigned.
-            keys.push(if (key.signed >> j) % 2 == 1 { v ^ 0x8000_0000_0000_0000 } else { v })
-        }
-    }
     let order: Vec<u64> = Vec.with_capacity(n)
     for i in 0..n { order.push(i) }
     if n < 2 { return order }
     // The bits that differ from the first record, per field.
     let differ: Vec<u64> = Vec.filled(k, 0)
     for i in 1..n {
-        for j in 0..k { differ[j] = differ[j] | (keys[i * k + j] ^ keys[j]) }
+        for j in 0..k { differ[j] = differ[j] | (std.bytes.load_u64_le(buf, i * width + j * 8) ^ std.bytes.load_u64_le(buf, j * 8)) }
     }
-    let keys2: Vec<u64> = Vec.filled(n * k, 0)
     let order2: Vec<u64> = Vec.filled(n, 0)
     let counts: Vec<u64> = Vec.filled(256, 0)
     let j = k
     while j > 0 {
         j -= 1
+        // Flipping the sign bit orders two's complement as unsigned.
+        let flip: u64 = if (key.signed >> j) % 2 == 1 { 0x8000_0000_0000_0000 } else { 0 }
         for byte in 0u64..8 {
             let shift = byte * 8
             if (differ[j] >> shift) % 256 == 0 { continue }
             for c in 0u64..256 { counts[c] = 0 }
-            for i in 0..n { counts[(keys[i * k + j] >> shift) % 256] += 1 }
+            for idx in order { counts[((std.bytes.load_u64_le(buf, idx * width + j * 8) ^ flip) >> shift) % 256] += 1 }
             let sum: u64 = 0
             for c in 0u64..256 {
                 let t = counts[c]
                 counts[c] = sum
                 sum += t
             }
-            for i in 0..n {
-                let b = (keys[i * k + j] >> shift) % 256
-                let at = counts[b]
-                counts[b] = at + 1
-                order2[at] = order[i]
-                for w in 0..k { keys2[at * k + w] = keys[i * k + w] }
+            for idx in order {
+                let b = ((std.bytes.load_u64_le(buf, idx * width + j * 8) ^ flip) >> shift) % 256
+                order2[counts[b]] = idx
+                counts[b] += 1
             }
             let o = std.mem.replace(mut order, std.mem.take(mut order2))
             order2 = o
-            let kv = std.mem.replace(mut keys, std.mem.take(mut keys2))
-            keys2 = kv
         }
     }
     order

@@ -53,7 +53,9 @@
 ## Phase 7: Measurement (US3)
 
 - [X] T025 [US3] n100k on this host, one run at a time, `nice -n 10`, with the load average recorded: Q04's first answer at `BLOOD_THREADS=1` and at the default, and each run's peak physical footprint; record the direction (and the ratio to the History Server's recorded cold first answer) and the pipeline's own peak in ADR 0012 (MEM-02, RSO-04). Scaling figures only on a quiet host. (Done on 1 January 2027 on a busy host, labelled as such; the scaling figures follow with T026.)
-- [ ] T026 [US3] After the implementation is final and slice 004's rehearsal has finished (check `pgrep -f bench/final.sh` and `uptime`): `tests/api/measure_scale.py --warm 2` at every ceiling at the default `W`, alone, `nice -n 10`; update ADR 0009's figures; if a margin is below 20% of the budget, shrink the in-flight batch count first (MEM-01, MEM-03, RSO-03).
+- [ ] T026 [US3] After the implementation is final and slice 004's rehearsal has finished (check `pgrep -f bench/final.sh` and `uptime`): `tests/api/measure_scale.py --warm 2` at every ceiling at the default `W`, alone, `nice -n 10`; update ADR 0009's figures; if a margin is below 20% of the budget, shrink the in-flight batch count first (MEM-01, MEM-03, RSO-03). In the same window: Q04 at 256 KiB against 1 MiB batches (Q9's 5% check), scaling with `W`, and gate 2's criterion 7 ratio at n100k and n1m against the History Server's recorded footprints.
+
+- [X] T029 [US3] Memory at small sizes (clarification Q9): measure the footprint by `W` on n100k; read the radix sort's keys in place; batches of 256 KiB or 256 lines with the 1 MiB long-line threshold kept; tests follow the constants; record in ADR 0012 (MEM-02, MEM-04).
 
 ## Phase 8: Close
 

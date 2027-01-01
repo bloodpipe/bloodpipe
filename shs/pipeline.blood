@@ -7,13 +7,26 @@ namespace bloodpipe
 // `Batch` and `BatchOut` cross threads, through two channels; workers also
 // read one stop flag. Every worker is forked and joined inside `shs_load`.
 
-/// A batch holds at most this many line bytes (RPL-04). A longer line is
-/// never sent: it is the threshold at which replay drops a document's
-/// buffers (RP_KEEP_DOC_BYTES).
-pub const PL_BATCH_BYTES: u64 = 1_048_576
+/// A line longer than this is never sent to a worker (RPL-05): it is the
+/// threshold at which replay drops a document's buffers (RP_KEEP_DOC_BYTES).
+pub const PL_LONG_LINE_BYTES: u64 = 1_048_576
+
+/// A batch holds at most this many line bytes (RPL-04), or one line up to
+/// PL_LONG_LINE_BYTES. ADR 0012 item 3 set 1 MiB; 256 KiB holds the
+/// pipeline's addition to the footprint at W = 4 near 16 MiB rather than
+/// near 60 on n100k (the batches in flight and their decoded events, kept
+/// by the allocator once freed), for gate 2's criterion 7 (slice 014,
+/// clarification Q9).
+pub const PL_BATCH_BYTES: u64 = 262_144
 
 /// A batch holds at most this many lines (RPL-04).
-pub const PL_BATCH_LINES: u64 = 1_024
+pub const PL_BATCH_LINES: u64 = 256
+
+/// Batches in flight per worker (RPL-04).
+pub const PL_FLIGHT_PER_WORKER: u64 = 2
+
+/// The most batches in flight for `workers` workers.
+pub fn pl_flight(workers: u64) -> u64 { PL_FLIGHT_PER_WORKER * workers }
 
 /// One entry of a batch, in read order. A line's bytes end at `end` in the
 /// batch's buffer and start where the previous line's ended.
@@ -54,7 +67,7 @@ pub fn Batch.new(seq: u64) -> Batch { Batch { seq, bytes: std.bytes.Bytes.new(),
 
 /// Whether a line of `len` bytes still fits in the batch.
 pub fn Batch.fits(b: Batch, len: u64) -> bool {
-    b.entries.len() < PL_BATCH_LINES && b.bytes.len() + len <= PL_BATCH_BYTES
+    b.entries.is_empty() || (b.entries.len() < PL_BATCH_LINES && b.bytes.len() + len <= PL_BATCH_BYTES)
 }
 
 /// `W` (RPL-09): at most `replay_workers`, and one fewer than the pool's
@@ -76,7 +89,7 @@ pub struct Pipe {
 }
 
 pub fn Pipe.new(workers: u64) -> Pipe {
-    Pipe { todo: std.sync.Channel.new(std.num.max(1, 2 * workers)), done: std.sync.Channel.new(0), trash: std.sync.Channel.new(0),
+    Pipe { todo: std.sync.Channel.new(std.num.max(1, pl_flight(workers))), done: std.sync.Channel.new(0), trash: std.sync.Channel.new(0),
         stop: std.sync.Atomic.new(false) }
 }
 

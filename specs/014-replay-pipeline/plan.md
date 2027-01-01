@@ -7,7 +7,7 @@
 ## Summary
 
 `load`'s full-scope replay becomes a pipeline: the calling thread reads and
-cuts lines into batches of at most 1,024 lines or 1 MiB, `W` workers (default
+cuts lines into batches of at most 256 lines or 256 KiB, `W` workers (default
 up to 4) parse and decode them, and the calling thread applies the results in
 line order with today's rules, which are factored so that one function
 computes a line's outcome (used by workers and by the single-thread path)

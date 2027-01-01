@@ -22,7 +22,8 @@ This contract adds to `specs/001b-api/contracts/engine.md`, whose `load` and
    `listing_note` on lines of at most 1 MiB. Reading, signal polling, every
    listener, the listing collector, the store and every ceiling check run on
    the calling thread, in line order.
-3. **Bounds.** A batch holds at most 1,024 lines or 1 MiB of line bytes. At
+3. **Bounds.** A batch holds at most 256 lines or 256 KiB of line bytes, or
+   one line of at most 1 MiB. At
    most `2W` batches are in flight. A longer line is parsed and applied on the
    calling thread after every earlier batch has been applied.
 4. **Equivalence.** For every input, options and `W`, `load` answers the same

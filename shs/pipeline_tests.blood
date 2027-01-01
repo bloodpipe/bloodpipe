@@ -155,7 +155,7 @@ test "each line outcome at the first line, at a batch boundary and at the last l
             let t = std.r#test.TempDir.with_prefix("pipeline")?
             defer std.r#test.TempDir.close_quiet(move t)
             let base = pt_base()?
-            // 22 + 2 × 1,100 = 2,222 lines: three batches of at most 1,024.
+            // 22 + 2 × 1,100 = 2,222 lines: several batches of PL_BATCH_LINES.
             let lines = pt_lines(base.view_of(), 1_100, "app-synthetic-0001")
             let last = lines.len()
             let faults: Vec<str> = [PT_NOT_JSON, pt_too_deep(), PT_OVERFLOW, PT_STOP, PT_BLANK, pt_pad(2_097_153)]
@@ -163,7 +163,7 @@ test "each line outcome at the first line, at a batch boundary and at the last l
             for f in faults {
                 // Line numbers, 1-based: the first line, the last of batch 1,
                 // the first of batch 2, and the last line.
-                for at in [1u64, 1_024, 1_025, last] {
+                for at in [1u64, PL_BATCH_LINES, PL_BATCH_LINES + 1, last] {
                     let l = lines.clone()
                     l[at - 1] = f.clone()
                     let p = pt_write(t.path(), "log-${n}", l.view_of())?
@@ -206,9 +206,10 @@ test "batches cut by bytes, lines of exactly 1 MiB and 1 MiB + 1, one line and n
             defer std.r#test.TempDir.close_quiet(move t)
             let base = pt_base()?
             let lines = pt_lines(base.view_of(), 200, "app-synthetic-0001")
-            // Lines of 100 KiB from line 4: a batch is full after about ten.
+            // Lines of a tenth of a batch from line 4: a batch is full after
+            // about ten, so lines 12 to 14 straddle the first cut by bytes.
             let cut = lines.clone()
-            for i in 3..40 { cut[i] = pt_pad(102_400) }
+            for i in 3..40 { cut[i] = pt_pad(PL_BATCH_BYTES / 10) }
             for f in [PT_OVERFLOW, PT_NOT_JSON] {
                 for at in [12u64, 13, 14] {
                     let l = cut.clone()
@@ -218,9 +219,9 @@ test "batches cut by bytes, lines of exactly 1 MiB and 1 MiB + 1, one line and n
                 }
             }
             let long = lines.clone()
-            long[10] = pt_pad(PL_BATCH_BYTES)
-            long[20] = pt_pad(PL_BATCH_BYTES + 1)
-            long[21] = pt_pad(PL_BATCH_BYTES + 1)
+            long[10] = pt_pad(PL_LONG_LINE_BYTES)
+            long[20] = pt_pad(PL_LONG_LINE_BYTES + 1)
+            long[21] = pt_pad(PL_LONG_LINE_BYTES + 1)
             long[30] = PT_NOT_JSON
             let pl = pt_write(t.path(), "long", long.view_of())?
             assert pt_same([pl], pt_limits())

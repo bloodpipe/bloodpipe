@@ -24,8 +24,8 @@ path.
 | Field | Meaning |
 | --- | --- |
 | `seq` | Sequence number, from 0 within a load. |
-| `bytes` | The batch's lines, copied end to end into one owned buffer: at most 1,048,576 bytes. |
-| `entries` | In read order, at most 1,024 lines: `Line { item: LineItem, end: u64, listing: bool }` (the line's bytes end at `end`; they start where the previous line ended), `FileStart { ordinal }` or `Corrupt`. |
+| `bytes` | The batch's lines, copied end to end into one owned buffer: at most 262,144 bytes, or one line of at most 1,048,576. |
+| `entries` | In read order, at most 256 lines: `Line { item: LineItem, end: u64, listing: bool }` (the line's bytes end at `end`; they start where the previous line ended), `FileStart { ordinal }` or `Corrupt`. |
 
 ## LineOut (`shs/replay.blood`), one line's outcome
 
@@ -63,5 +63,5 @@ calling thread pushes the event and keeps the first missing field.
 ## Growth
 
 Nothing in the pipeline grows with the input (MEM-04): at most `2W` batches of
-1 MiB and their results are in flight, plus one batch being filled; each
+256 KiB and their results are in flight, plus one batch being filled; each
 worker holds one reused `JDoc` for lines up to 1 MiB.

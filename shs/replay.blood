@@ -408,12 +408,12 @@ priv fn rp_mark(mut st: ReplayState, in_progress: bool, m: BatchEntry) {
 }
 
 /// A line read with workers: into the batch being filled, or, above
-/// PL_BATCH_BYTES, on this thread once every earlier batch is applied, so a
+/// PL_LONG_LINE_BYTES, on this thread once every earlier batch is applied, so a
 /// long line is never held twice (RPL-05). After a fault nothing is sent:
 /// no later result can change the outcome (RPL-06).
 priv fn rp_queue_line(mut st: ReplayState, mut w: ShsWriter, mut pr: PipeRun, pipe: Pipe, in_progress: bool, item: LineItem, bytes: [u8]) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
     if st.fault.is_some() { return }
-    if bytes.len() > PL_BATCH_BYTES {
+    if bytes.len() > PL_LONG_LINE_BYTES {
         pl_drain(mut st, mut w, mut pr, pipe, in_progress)
         rp_line(mut st, mut w, item, bytes)
         return
@@ -428,7 +428,7 @@ priv fn rp_queue_line(mut st: ReplayState, mut w: ShsWriter, mut pr: PipeRun, pi
 /// batches are in flight (RPL-04).
 priv fn pl_send(mut st: ReplayState, mut w: ShsWriter, mut pr: PipeRun, pipe: Pipe, in_progress: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
     if pr.filling.entries.is_empty() { return }
-    while pr.in_flight >= 2 * pr.workers { pl_take(mut st, mut w, mut pr, pipe, in_progress) }
+    while pr.in_flight >= pl_flight(pr.workers) { pl_take(mut st, mut w, mut pr, pipe, in_progress) }
     let b = std.mem.replace(mut pr.filling, Batch.new(pr.next_seq))
     pr.next_seq += 1
     let _ = pipe.todo.send(move b)
@@ -449,7 +449,7 @@ priv fn pl_take(mut st: ReplayState, mut w: ShsWriter, mut pr: PipeRun, pipe: Pi
     }
     // MEM-04: what the pipeline holds never grows with the input. Checked
     // on every batch, so every test and every golden proves the bound.
-    if pr.in_flight > 2 * pr.workers || pr.early.len() > 2 * pr.workers {
+    if pr.in_flight > pl_flight(pr.workers) || pr.early.len() > pl_flight(pr.workers) {
         if st.fault.is_none() { st.fault = .Some(pf(.InternalError)) }
     }
     loop {

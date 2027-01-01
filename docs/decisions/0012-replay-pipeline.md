@@ -243,9 +243,45 @@ ends and starts about 30%, reading about 10%, and waiting for workers about
 sorts, bounded for the ceilings; reworking it is possible later and is not
 part of this slice.
 
+### Memory at small sizes (criterion 7)
+
+Gate 2's criterion 7 holds `api`'s peak footprint to a quarter of the
+History Server JVM's, which measured 480 to 583 MiB at n100k. The pipeline
+as first built raised n100k's peak from 47 to about 121 MiB. Measured by
+`W` (`BLOOD_THREADS` = 1 to 5, n100k, Q04), the footprint was 61 to 67, 77
+to 86, 97, 108 to 113 and 123 to 125 MiB: about 15 to 19 MiB per worker,
+linear, for the batches in flight, their decoded events, and the free blocks
+each thread's allocator keeps after them; and 14 to 20 MiB at `W` = 0 from
+the radix sort's copy of the keys (story 4), kept for good once freed.
+
+Two changes, each checked byte-identical as before:
+
+- The radix sort reads each key from the record buffer in every pass
+  instead of copying the keys out: it holds two position arrays (4 MiB at
+  262,144 records). `W` = 0 is back to 47.0 MiB.
+- A batch holds at most 256 KiB or 256 lines (item 3 said 1 MiB or 1,024),
+  or one line of at most 1 MiB; two per worker are in flight, as before.
+  The long-line threshold stays 1 MiB.
+
+n100k at `W` = 4, four repetitions each, interleaved, load average 7 to 9:
+
+| Batch | In flight per worker | Mean peak (MiB) | Mean Q04 (s) |
+| --- | --- | --- | --- |
+| 1 MiB, 1,024 lines | 2 | 105.0 | 2.21 |
+| 256 KiB, 256 lines | 2 | 62.5 | 2.23 |
+| 256 KiB, 256 lines | 3 | 69.2 | 2.14 |
+| 128 KiB, 128 lines | 2 | 57.7 | 2.28 |
+
+The first row already has the radix change; before both changes the build
+measured 123 to 128 MiB. On this busy host the wall times differ by less
+than their spread (about 20%), so the 5% question is settled on a quiet host
+(slice 014 T026), with three batches per worker as the fallback. The
+pipeline's addition at `W` = 4 is now about 16 MiB: 62 MiB is about 0.11 to
+0.13 of the History Server's n100k figure.
+
 ### Measurements so far (not published figures)
 
-On the macOS reference host on 1 January 2027, while slice 004's rehearsal
+Before the memory changes above. On the macOS reference host on 1 January 2027, while slice 004's rehearsal
 ran (load average about 5), release builds without LTO, Q04
 (`/applications/APP/stages`) on n100k, each run once in one session:
 

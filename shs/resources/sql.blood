@@ -8,11 +8,18 @@ priv fn sq_flags(rt: Route) -> RenderFlags {
         task_status: [], quantiles: [] }
 }
 
-pub fn sqls_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+/// SqlResource reads each listed execution's plan graph, whatever `details`
+/// says. An execution without one (its start event missing) throws
+/// NoSuchElementException, which BaseAppResource.withUI answers as
+/// `no such app: KEY`, for the whole list or for that execution.
+pub fn sqls_answer(cat: Catalogue, at: AttemptRef, rt: Route, app_key: str) -> Answer needs { std.sys.Fs } {
     let s = cat.store(at) catch { e => return Answer.store_failed(e) }
     let n = s.sqls.len()
     let from: u64 = if rt.offset < 0 { 0 } else { std.num.min(rt.offset.to_u64(), n) }
     let to: u64 = if rt.length <= 0 { from } else { std.num.min(n, from + rt.length.to_u64()) }
+    for i in from..to {
+        if s.sqls[i].flag == 1 { return Answer.spark_text(404, "no such app: ${app_key}") }
+    }
     let frames: Vec<Frame> = []
     frames.push(Frame.mem(tk_open_array()))
     frames.push(Frame.gen(Gen.of_list(LIST_SQLS, from, to, false)))
@@ -20,8 +27,11 @@ pub fn sqls_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { 
     Answer.resource(Producer.frames(frames, sq_flags(rt), at), .Small)
 }
 
-pub fn sql_answer(cat: Catalogue, at: AttemptRef, rt: Route) -> Answer needs { std.sys.Fs } {
+pub fn sql_answer(cat: Catalogue, at: AttemptRef, rt: Route, app_key: str) -> Answer needs { std.sys.Fs } {
     let s = cat.store(at) catch { e => return Answer.store_failed(e) }
     let .Some(rec) = s.lookup(StoreKey.ints(SK_SQL, rt.a, 0)) else { return Answer.spark_text(404, "unknown query execution id: ${rt.a}") }
+    for e in s.sqls.view_of() {
+        if e.key.a == rt.a && e.flag == 1 { return Answer.spark_text(404, "no such app: ${app_key}") }
+    }
     Answer.resource(Producer.frames([Frame.rec(rec)], sq_flags(rt), at), .Small)
 }

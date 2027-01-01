@@ -336,9 +336,13 @@ priv fn finish_store(mut l: StatusListener, mut q: SqlListener, mut w: ShsWriter
     }
     // Every record is in the log before any key's record is read.
     w.flush_cache(mut s)?
+    // flag 1: no plan graph (an execution known only from a job's
+    // `spark.sql.execution.id`, its start event missing), which SqlResource
+    // cannot answer (shs/resources/sql.blood).
     for id in ids {
         let r = s.lookup(StoreKey.ints(SK_SQL, id, 0)) ?? RecordRef { offset: 0, length: 0 }
-        s.sqls.push(Ordered { key: StoreKey.ints(SK_SQL, id, 0), rec: r, m1: 0, m2: 0, flag: 0 })
+        let flag: u8 = if q.graphs.get_view(id).is_some() { 0 } else { 1 }
+        s.sqls.push(Ordered { key: StoreKey.ints(SK_SQL, id, 0), rec: r, m1: 0, m2: 0, flag: flag })
     }
     // No answer may meet a record that was never written.
     for r in s.processes {

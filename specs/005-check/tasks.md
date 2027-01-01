@@ -15,7 +15,7 @@ description: "Task list for slice 005: check, the regression policy"
 
 **Local load**: Never run the full `tests/run.py` or all goldens locally. Run only the suites a task touches, under `nice -n 10`, one heavy process at a time (slice 004's rehearsal shares the machine). CI runs the full suite once, on the pull request.
 
-**Gate**: `/speckit.implement` may start once the analyse pass reports no critical, high or medium finding. Escalations E1 and E2 stand at their defaults; if the owner decides otherwise, T018 (parser) and the affected expectations change, and nothing else.
+**Gate**: `/speckit.implement` may start once the analyse pass reports no critical, high or medium finding. The owner decided escalations E1 and E2 on 1 January 2027, both as proposed.
 
 **Organisation**: One user story (US5, P2), plus the recipes (T25), which depend on the working command. Requirement IDs are the spec's.
 

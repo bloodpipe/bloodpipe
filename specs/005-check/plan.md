@@ -55,7 +55,7 @@ Each row answers the principle's **Check** line from `.specify/memory/constituti
 
 ## Brief inconsistencies recorded before implementation
 
-Brief section 17 asks the plan to record these. Items 1 and 2 are escalations; the rest need no brief change beyond what the accepted changes already say, though the owner may wish to fold items 3 to 5 into the brief body when the escalations are decided.
+Brief section 17 asks the plan to record these. Items 1 and 2 were escalations, decided by the owner on 1 January 2027 as proposed; the rest need no brief change beyond what the accepted changes already say, though the owner may wish to fold items 3 to 5 into the brief body when the escalations are decided.
 
 1. **Section 5's `check` synopsis and the metric limits (escalation E1).** The synopsis shows `--max-runtime-increase-pct N` as required; the accepted change adds metric limits "alongside the runtime limit". The default keeps it required. Slice 013's normalised policies would then never reach `pass` across a changed input while the runtime limit stays inconclusive; 013 can lift the requirement by its own accepted change.
 2. **Section 5's `check` synopsis and the views (escalation E2).** The synopsis has no `--strict`, `--summary` or `--fields`; `diff` gained them by accepted change. Default: `check` accepts them with `diff`'s meanings.

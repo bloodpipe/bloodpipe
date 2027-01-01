@@ -28,4 +28,4 @@
 
 ## Notes
 
-- E1 (runtime limit required) and E2 (`--strict`, `--summary`, `--fields` on `check`) await the owner; the defaults stand meanwhile.
+- The owner decided E1 (runtime limit required) and E2 (`--strict`, `--summary`, `--fields` on `check`) on 1 January 2027, both as proposed.

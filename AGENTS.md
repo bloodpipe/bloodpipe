@@ -55,10 +55,12 @@ from memory:
   machine. Locally, run `blood check`, `blood lint` in every package CI lints,
   `blood test`, `blood build`, and only the suites a change touches. CI runs
   the full suite on every pull request push, split into shards
-  (`tests/run.py --shard K/N`: three on macOS, two on Linux).
+  (`tests/run.py --shard K/N`: five on macOS, two on Linux).
 - A new suite goes into `SUITES` and into one shard of every split in
-  `tests/run.py` `SHARDS`; otherwise every run fails. Rebalance the shards
-  from the `(N s)` time CI prints for each suite. `tests/run_tests.py` checks
+  `tests/run.py` `SHARDS`; otherwise every run fails. `api/test_cases.py` is
+  cut into parts (`api/test_cases.py K/M`, its own `--shard`, which splits by
+  case and response). Rebalance the shards from the `(N s)` time CI prints
+  for each suite. `tests/run_tests.py` and `tests/api/shard_tests.py` check
   the shard lists.
 - CI skips a push or pull request that changes only `docs/`,
   `eval/results/` or Markdown outside `specs/`. A file a check reads must be

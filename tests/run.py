@@ -4,8 +4,10 @@
 Prints one line per suite, with its wall time, and exits non-zero if any
 suite fails. With `--list`, prints the suites without running them. With
 `--shard K/N`, runs (or lists) only shard K of the N-way split in SHARDS,
-in SUITES order; CI runs each shard in its own job. `--check-shards` checks
-that every split holds every suite exactly once; every run checks this too.
+in SUITES order; CI runs each shard in its own job. A suite in SPLITTABLE
+can be cut into parts, each run with the suite's own `--shard K/M`.
+`--check-shards` checks that every split holds every suite, or every part of
+it, exactly once; every run checks this too.
 Expects a built ./bloodpipe; suites marked `venv` run under the .venv that
 tests/setup.sh creates. The run itself uses no network.
 
@@ -74,7 +76,7 @@ SUITES = SUITES + API_SUITES
 
 # The `serve` suites of slice 001c, in their fixed order (task T039). The
 # hook program (tests/.out/bloodpipe-hooks, research R11) is built first,
-# by any run that includes one of them.
+# by any run that includes one of them; offline/run.sh builds it itself.
 SERVE_SUITES = [
     ("policy/test_serve_policy.py", "python"),
     ("serve/test_cli.py", "python"),
@@ -105,51 +107,51 @@ def build_hooks():
         sys.stdout.write(proc.stdout.decode("utf-8", "replace")[-4000:])
     return proc.returncode == 0
 
-# The serve suites (slice 001c) joined the last macOS shard and the first
-# Linux one, at about 360 s each in PR #4's first CI run.
-# CI's splits of SUITES (ci.yml: three shards on macOS, two on Linux),
-# balanced by the suite times of CI run 53057471075 (seconds, macos-26 and
-# ubuntu-24.04). api/test_cases.py alone takes 4,392 s on macOS and 1,253 s
-# on Linux, so it has a shard to itself with only the quick suites, and no
-# split of whole suites makes macOS shorter than it. A suite added to SUITES
-# must be added to one shard of every split, or every run fails
-# (tests/run_tests.py checks this too). Rebalance from the `(N s)` times each
-# CI shard prints.
-_QUICK = [
-    "contract/test_registry.py",
-    "golden/test_vectors.py",
-    "golden/test_diffs.py",
-    "contract/test_fields.py",
-    "privacy/test_canaries.py",
-    "cli/test_exit_codes.py",
-    "policy/test_source_policy.py",
-    "api/test_cases.py",
-    "policy/test_api_policy.py",
-    "policy/test_exception_boundary.py",
-]
+# CI's splits of SUITES (ci.yml: five shards on macOS, two on Linux),
+# balanced by the suite times of CI runs 53057471075 and 53073539422
+# (seconds on macos-26 and ubuntu-24.04). api/test_cases.py alone took about
+# 4,400 s on macOS, so it runs in parts: "api/test_cases.py K/M" runs part K
+# of M (its own --shard, which cuts its requests by case and response), and a
+# split that cuts a suite must hold every one of its M parts once. Every other
+# suite is in exactly one shard of every split, or every run fails
+# (tests/run_tests.py and tests/api/shard_tests.py check this). Rebalance from
+# the `(N s)` times each CI shard prints.
+SPLITTABLE = {"api/test_cases.py"}
+
 SHARDS = {
-    3: [
-        # About 4,410 s on macOS.
-        _QUICK,
-        # About 1,940 s on macOS.
+    5: [
+        # Estimated macOS seconds per shard in the comments.
+        # About 1,770 s.
         [
+            "api/test_cases.py 1/8",
+            "api/test_goldens.py",
+            "api/test_zip_input.py",
+        ],
+        # About 1,530 s.
+        [
+            "contract/test_registry.py",
+            "golden/test_vectors.py",
             "golden/test_captures.py",
             "golden/test_views.py",
+            "golden/test_diffs.py",
+            "contract/test_fields.py",
+            "privacy/test_canaries.py",
+            "cli/test_exit_codes.py",
             "contract/test_schema.py",
             "determinism/run.sh",
             "offline/run.sh",
-            "api/test_goldens.py",
+            "api/test_cases.py 2/8",
+            "api/test_cases.py 3/8",
             "privacy/test_api_canaries.py",
-            "determinism/run_api.sh",
         ],
-        # About 1,030 s on macOS, plus blood test (ci.yml runs it in the last
-        # shard).
+        # About 1,580 s, with blood test (ci.yml runs it in this shard).
         [
             "inputs/test_damaged.py",
             "inputs/test_zip.py",
             "limits/test_zip_memory.py",
             "limits/test_diff_memory.py",
             "limits/test_ceilings.py",
+            "policy/test_source_policy.py",
             "inputs/test_rolling.py",
             "limits/test_inventory_limits.py",
             "limits/test_codec_limits.py",
@@ -160,24 +162,53 @@ SHARDS = {
             "jackson/test_pow10.py",
             "api/test_cli.py",
             "api/test_terminal.py",
-            "api/test_zip_input.py",
             "api/test_logs_zip.py",
+            "api/test_cases.py 4/8",
+            "api/test_cases.py 5/8",
             "api/test_streams.py",
             "api/test_ceilings.py",
-            "api/test_oracle_sensitivity.py",
+            # The serve suites (slice 001c): about 360 s in PR #4's CI runs,
+            # in the lightest macOS shard (about 20 minutes measured).
         ] + SERVE_PATHS,
+        # About 1,660 s.
+        [
+            "api/test_cases.py 6/8",
+            "api/test_cases.py 7/8",
+            "api/test_cases.py 8/8",
+        ],
+        # About 1,440 s.
+        [
+            "determinism/run_api.sh",
+            "policy/test_api_policy.py",
+            "policy/test_exception_boundary.py",
+            "api/test_oracle_sensitivity.py",
+        ],
     ],
     2: [
-        # About 1,260 s on Linux, and the serve suites (about 360 s in PR
-        # #4's first run).
-        _QUICK + SERVE_PATHS,
-        # About 1,160 s on Linux, plus blood test.
+        # Estimated Linux seconds per shard in the comments.
+        # About 1,480 s.
         [
-            "golden/test_captures.py",
+            "contract/test_registry.py",
+            "golden/test_vectors.py",
+            "golden/test_diffs.py",
+            "contract/test_fields.py",
+            "privacy/test_canaries.py",
+            "cli/test_exit_codes.py",
+            "policy/test_source_policy.py",
+            "api/test_goldens.py",
+            "api/test_cases.py 1/2",
+            "determinism/run_api.sh",
+            "policy/test_api_policy.py",
+            "policy/test_exception_boundary.py",
+            # The serve suites (slice 001c): about 360 s in PR #4's CI runs.
+        ] + SERVE_PATHS,
+        # About 1,530 s, with blood test (ci.yml runs it in this shard).
+        [
             "inputs/test_damaged.py",
             "inputs/test_zip.py",
             "limits/test_zip_memory.py",
             "limits/test_diff_memory.py",
+            "golden/test_captures.py",
             "golden/test_views.py",
             "limits/test_ceilings.py",
             "contract/test_schema.py",
@@ -193,53 +224,79 @@ SHARDS = {
             "jackson/test_pow10.py",
             "api/test_cli.py",
             "api/test_terminal.py",
-            "api/test_goldens.py",
             "api/test_zip_input.py",
             "api/test_logs_zip.py",
+            "api/test_cases.py 2/2",
             "api/test_streams.py",
             "api/test_ceilings.py",
             "privacy/test_api_canaries.py",
-            "determinism/run_api.sh",
             "api/test_oracle_sensitivity.py",
         ],
     ],
 }
 
 USAGE = "usage: tests/run.py [--shard K/N] [--list] | --check-shards"
+PART = re.compile(r"([1-9][0-9]*)/([1-9][0-9]*)")
 
 
-def shard_errors(suites, shards):
-    """Every way the splits in `shards` differ from one shard per suite."""
+def shard_errors(suites, shards, splittable=SPLITTABLE):
+    """Every way the splits in `shards` differ from one shard per suite, or
+    one shard per part of a suite cut into parts."""
     paths = [p for p, _ in suites]
     errors = []
     for n, split in sorted(shards.items()):
         if len(split) != n:
             errors.append("split %d has %d shards" % (n, len(split)))
-        seen = {}
+        whole, parts = {}, {}
         for k, shard in enumerate(split, 1):
             if not shard:
                 errors.append("split %d: shard %d is empty" % (n, k))
-            for p in shard:
-                seen[p] = seen.get(p, 0) + 1
+            for entry in shard:
+                path, _, part = entry.partition(" ")
+                if not part:
+                    whole[path] = whole.get(path, 0) + 1
+                    continue
+                m = PART.fullmatch(part)
+                if path not in splittable:
+                    errors.append("split %d: %s cannot be cut into parts" % (n, path))
+                elif not m or int(m.group(1)) > int(m.group(2)):
+                    errors.append("split %d: %r is not a part K/M" % (n, entry))
+                else:
+                    parts.setdefault(path, []).append((int(m.group(1)), int(m.group(2))))
+        for path, got in parts.items():
+            ms = {m for _, m in got}
+            m = max(ms)
+            if len(ms) != 1 or sorted(got) != [(j, m) for j in range(1, m + 1)]:
+                errors.append("split %d: %s needs each of its parts 1/M to M/M once, has %s"
+                              % (n, path, ", ".join("%d/%d" % x for x in sorted(got))))
         for p in paths:
-            if p not in seen:
+            count = whole.get(p, 0) + (1 if p in parts else 0)
+            if count == 0:
                 errors.append("split %d: %s is in no shard" % (n, p))
-            elif seen[p] > 1:
+            elif count > 1:
                 errors.append("split %d: %s is in more than one shard" % (n, p))
-        for p in seen:
+        for p in set(whole) | set(parts):
             if p not in paths:
                 errors.append("split %d: %s is not in SUITES" % (n, p))
     return errors
 
 
 def select(k, n):
-    """Shard k (from 1) of the n-way split, in SUITES order."""
-    chosen = set(SHARDS[n][k - 1])
-    return [(p, how) for p, how in SUITES if p in chosen]
+    """Shard k (from 1) of the n-way split, as (path, how, part) in SUITES
+    order; part is "K/M" for a part of a cut suite, otherwise None."""
+    chosen = {}
+    for entry in SHARDS[n][k - 1]:
+        path, _, part = entry.partition(" ")
+        chosen.setdefault(path, []).append(part or None)
+    out = []
+    for p, how in SUITES:
+        for part in sorted(chosen.get(p, []), key=lambda x: int(x.split("/")[0]) if x else 0):
+            out.append((p, how, part))
+    return out
 
 
 def parse_shard(value):
-    m = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
+    m = PART.fullmatch(value)
     if not m:
         return None
     k, n = int(m.group(1)), int(m.group(2))
@@ -248,13 +305,14 @@ def parse_shard(value):
     return k, n
 
 
-def command(path, how):
+def command(path, how, part=None):
     full = os.path.join(TESTS, path)
+    extra = ["--shard", part] if part else []
     if how == "sh":
-        return ["/bin/sh", full]
+        return ["/bin/sh", full] + extra
     if how == "venv":
-        return [os.path.join(ROOT, ".venv", "bin", "python"), "-I", full]
-    return [sys.executable, "-I", full]
+        return [os.path.join(ROOT, ".venv", "bin", "python"), "-I", full] + extra
+    return [sys.executable, "-I", full] + extra
 
 
 def main(argv):
@@ -269,7 +327,7 @@ def main(argv):
             print("tests/run.py: SHARDS: %s" % e, file=sys.stderr)
         return 1
     if argv == ["--check-shards"]:
-        print("every split holds each of %d suites once" % len(SUITES))
+        print("every split holds each of %d suites once, or each of its parts once" % len(SUITES))
         return 0
     listing, shard, args = False, None, list(argv)
     while args:
@@ -285,25 +343,26 @@ def main(argv):
         else:
             print(USAGE, file=sys.stderr)
             return 2
-    suites = select(*shard) if shard else SUITES
+    suites = select(*shard) if shard else [(p, how, None) for p, how in SUITES]
     if listing:
-        for path, _ in suites:
-            print(path)
+        for path, _, part in suites:
+            print(path + (" " + part if part else ""))
         return 0
     # The generated inputs too large to commit (oracle/.gitignore), such as
     # oversized-line, are written first when missing, as oracle/check.py does.
     subprocess.run([sys.executable, "-I", os.path.join(ROOT, "oracle", "vectors", "generate.py"), "--missing"],
                    cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     failed = 0
-    if any(p in SERVE_PATHS for p, _ in suites) and not build_hooks():
+    if any(p in SERVE_PATHS for p, _, _ in suites) and not build_hooks():
         print("FAIL building the hook program (tests/.out/bloodpipe-hooks)")
         return 1
-    for path, how in suites:
+    for path, how, part in suites:
         start = time.monotonic()
-        proc = subprocess.run(command(path, how), cwd=ROOT, stdout=subprocess.PIPE,
+        proc = subprocess.run(command(path, how, part), cwd=ROOT, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT)
         ok = proc.returncode == 0
-        print("%s %s (%d s)" % ("ok  " if ok else "FAIL", path, round(time.monotonic() - start)))
+        print("%s %s%s (%d s)" % ("ok  " if ok else "FAIL", path, " " + part if part else "",
+                                   round(time.monotonic() - start)))
         if not ok:
             failed += 1
             sys.stdout.write(proc.stdout.decode("utf-8", "replace")[-4000:])

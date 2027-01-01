@@ -75,10 +75,12 @@ figure in this record is a performance claim (principle X).
     totalling just under 1 GiB of key text;
   - `max_record_bytes`: one cached RDD whose partition list makes its record
     just under 64 MiB, the partition count found by bisection.
-- **Not measured at its real value:** `max_paths`. `api` takes one PATH, so
-  10,000 PATHs can only be loaded through `serve` (001c), whose scheduled suite
-  measures it; until then `shs/catalogue_tests.blood` checks the ceiling at a
-  lowered value.
+- **`max_paths` through `serve`:** `api` takes one PATH, so 10,000 PATHs are
+  loaded through `serve` (001c task T046, `tests/serve/measure_paths.py`): one
+  one-application log per PATH from `tests/api/gen_large.py paths`; `serve`
+  loads them, answers `/applications` (10,000 applications, checked) and is
+  stopped with SIGTERM; 10,001 PATHs must end with `RESOURCE_LIMIT`, exit 6,
+  before any is read.
 - **Measures:** for each input at the ceiling, peak physical footprint (the
   "peak memory footprint" of `/usr/bin/time -l`, which counts compressed
   memory), peak resident memory (the child's `getrusage`) and the scratch
@@ -127,11 +129,17 @@ are rehearsal-only: the host's load average was 10 to 25.
 | `max_entities` | 9,999,990 processes | 1,045.6 (1,045.3 to 1,046.3) | 1,032.3 (1,027.8 to 1,036.9) | 1,229.1 | jobs=3 | pass (1,046.3; 489.7) |
 | `max_resident_text_bytes` | 1,073,000 processes with 1,000-byte IDs | 1,166.1 (1,166.0 to 1,166.1) | 1,183.1 (1,183.0 to 1,183.1) | 1,147.1 | alone | pass (1,166.1; 369.9) |
 | `max_record_bytes` | one RDD of 417,187 partitions (the largest that loads, to within 781) | 212.2 | 214.0 | 0.0 | alone | pass (212.5; 1,323.5) |
+| `max_paths` (through `serve`) | 10,000 one-application logs, one per PATH | 228.9 (228.9 to 228.9) | 231.1 (231.1 to 231.1) | 7.9 | alone | pass (228.9; 1,307.1) |
 
 Past each ceiling (one step beyond each input above), every run ended with
 `RESOURCE_LIMIT`, exit 6, no stdout byte and no scratch left behind.
-`max_paths` is not measured at its real value (see "How T087 measures
-them"). Every scratch figure is within section 13's 4 GiB, the largest
+`max_paths` was measured on 1 January 2027 by 001c task T046 on the same
+host (macOS 27.2.1, load average 2.7 before and 10.4 after the whole
+measurement), with the binary of 001c's branch at `ab5b7db` plus its pump
+change; 10,001 PATHs ended with `RESOURCE_LIMIT`, exit 6, no scratch left,
+before any PATH was read. The budget verdict applies the `api` budget
+pending the owner's ruling for `serve` (001c plan, owner item O3); the source
+is `tests/.out/measure-paths.json`. Every scratch figure is within section 13's 4 GiB, the largest
 1,273.9 MiB. The source is `tests/.out/scale.md` and `scale.json`; the
 concurrent run's first text figure is in `scale-run1.json`.
 

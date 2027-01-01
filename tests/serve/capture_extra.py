@@ -50,6 +50,28 @@ import endpoints  # noqa: E402  (eval/parity/endpoints.py, put on sys.path by ca
 import run  # noqa: E402  (eval/run.py: the pinned image)
 
 C.NAME = "bloodpipe-001c-shs"
+
+
+def _start(logdir):
+    """goldens/capture.py's start, on the host's own platform (the pinned
+    image is a multi-platform index): linux/arm64 on Apple Silicon, linux/amd64
+    on the scheduled Linux runner."""
+    import platform
+    plat = "linux/arm64" if platform.machine() in ("arm64", "aarch64") else "linux/amd64"
+    C.docker("rm", "-f", C.NAME)
+    run.wait_for_quiet()
+    cmd = ["run", "-d", "--name", C.NAME, "--platform", plat, "--network", "none",
+           "--hostname", "spark-fixture", "--add-host", "spark-fixture:127.0.0.1",
+           "-e", "SPARK_LOCAL_IP=127.0.0.1", "-e", "SPARK_LOCAL_HOSTNAME=spark-fixture",
+           "--memory", C.MEMORY, "--memory-swap", C.MEMORY, "--cpus", "2",
+           "-e", "SPARK_HISTORY_OPTS=" + C.SHS_OPTS, "-e", "SPARK_DAEMON_MEMORY=" + C.DAEMON_MEMORY,
+           "-e", "SPARK_NO_DAEMONIZE=1", "-e", "TZ=UTC",
+           "-v", "%s:/logs:ro" % logdir, "--entrypoint", "/opt/spark/bin/spark-class",
+           run.SHS_IMAGE, "org.apache.spark.deploy.history.HistoryServer"]
+    subprocess.run(["nice", "-n", "10", run.DOCKER, *cmd], check=True, capture_output=True)
+
+
+C.start = _start
 FX1 = os.path.join(ROOT, "fixtures", "spark", "4.1.4")
 APP = "local-1798569272368"
 BAD = "local-1798569500442"

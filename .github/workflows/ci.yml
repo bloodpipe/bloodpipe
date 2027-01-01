@@ -186,6 +186,10 @@ jobs:
             python3 -I tests/codec/fuzz_diff.py compare
           done
           python3 -I tests/limits/test_codec_limits.py
+          # Slice 001c (task T041): /logs above 4 GiB through serve (ZIP64 and
+          # memory), and the head parser's long fuzz budget.
+          python3 -I tests/serve/scheduled.py
+          rm -f tests/.out/large/local-large-over-4gib
 
   # Slice 002 (task T060; spec SO-10): `api` against every FX1 and set golden,
   # plain and wrapped as History Server-style ZIPs. About 55,000 responses
@@ -313,3 +317,12 @@ jobs:
         run: |
           tests/setup.sh
           python3 -I tests/run.py
+
+      # Slice 001c (task T041): the task list above 200 MB compared byte for
+      # byte with the pinned History Server's answer for the same generated
+      # log, captured here in a container with no network.
+      - name: serve against a local History Server golden
+        run: |
+          python3 -I tests/api/gen_large.py tasks-100k-wide
+          python3 -I tests/serve/capture_extra.py --input tests/.out/large/local-large-tasks-100k-wide --out tests/.out/serve-golden/local-large-tasks-100k-wide
+          python3 -I tests/serve/scheduled.py --skip-zip64 --fuzz-seconds 0 --golden tests/.out/serve-golden/local-large-tasks-100k-wide

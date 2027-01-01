@@ -366,7 +366,7 @@ priv fn sv_pump(mut s: Server, cat: Catalogue, fd: i32, mut c: Connection, now: 
         if c.abort { return .Close }
         if c.state == .WaitingForSlot { return .Park }
         if c.state == .Answering {
-            if steps >= SV_STEPS_PER_EVENT { return .Write }
+            if steps >= SV_STEPS_PER_EVENT || !c.may_fill(s.ceilings) { return .Write }
             steps += 1
             let .Some(a) = sv_take(mut s, fd) else {
                 c.state = .ReadingHead
@@ -460,7 +460,7 @@ priv fn sv_on_conn(mut s: Server, cat: Catalogue, mut poll: std.sys.Poller, fd: 
 }
 
 /// Puts connection `fd` back with the interest `next` asks for, or closes it.
-priv fn sv_keep(mut s: Server, mut poll: std.sys.Poller, fd: i32, move c: Connection, next: SvNext) needs { std.sys.Poll, std.sys.Net, std.sys.Fs, std.sys.Clock } {
+priv fn sv_keep(mut s: Server, mut poll: std.sys.Poller, fd: i32, move c: Connection, next: SvNext) needs { std.sys.Poll, std.sys.Net, std.sys.Fs } {
     let token = fd.to_u64() + 1
     match next {
         .Read => {

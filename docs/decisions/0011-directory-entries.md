@@ -68,14 +68,30 @@ per segment.
    (inputs, executors, store entities, held text) are unchanged and still
    bound the catalogue as a whole.
 
-## Worst case for `serve`, to be measured in phase 5
+## Worst case for `serve`, measured at scale (001c task T046)
 
-The worst catalogue LIM-05 allows is 10,000 inputs of 10,000 segments each.
-That cannot be measured until `serve` exists on this branch (phase 5 waits
-for slice 001b). By extrapolation only, not measurement: listing is linear,
-so loading such a catalogue would take about 10,000 times the per-input warm
-median (on the order of 6 hours on this host under this load). How much of
-each input's listing `serve` keeps (001b's `LoadedLog` holds every file's
-record for `/logs`) is what phase 5 must measure; ADR 0009's catalogue
-ceilings bound the rest.
-Task T073's record of that case is completed when phase 5 runs it.
+The worst catalogue LIM-05 allows is 10,000 inputs of 10,000 segments each:
+100 million files. 001c task T046 (`tests/serve/measure_paths.py`,
+1 January 2027, Apple M2, macOS 27.2.1, not a quiet host: load 2.7 before and
+10.4 after) measured `serve` loading rolling sets of one-line segments, each
+input its own application, one first run and two warm runs, then answering
+`/applications` (every application listed, checked):
+
+| Catalogue | Files | Peak footprint, MiB | Peak RSS, MiB | Scratch | Time to listen (rehearsal only) |
+| --- | --- | --- | --- | --- | --- |
+| 100 inputs of 1,000 segments | 100,100 | 22.8 (22.8 to 22.8) | 25.0 | 0 | 5.2 to 5.4 s |
+| 10 inputs of 10,000 segments | 100,010 | 33.8 (32.9 to 36.3) | 36.1 (35.1 to 38.0) | 0 | 7.5 to 11.5 s |
+
+Memory grows with the number of files the catalogue keeps (each
+`LoadedLog.files` entry, for `/logs`): about 210 to 330 bytes per file, over
+the process's fixed 2 to 3 MiB. By extrapolation, not measurement, the worst
+case of 100 million files would need about 20 to 31 GiB and, at these
+listing rates, about 1.5 to 3 hours to load. That breaks the brief's 1.5 GiB
+`api` budget, which the 001c plan applies to `serve` pending the owner's
+ruling (owner item O3), once the catalogue holds more than about 5 to 7
+million files. **Escalated to the owner:** either a catalogue-wide ceiling
+on loaded files (for example 1,000,000, about 0.3 GiB by these figures,
+checked before insertion with `RESOURCE_LIMIT`, exit 6), or a per-file record
+small enough for the worst case to fit, or an accepted change narrowing
+LIM-05. Until the owner decides, the worst case is a documented gap, not a
+supported load.

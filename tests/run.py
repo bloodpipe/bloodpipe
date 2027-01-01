@@ -67,6 +67,37 @@ API_SUITES = [
 ]
 SUITES = SUITES + API_SUITES
 
+# The `serve` suites of slice 001c, in their fixed order (task T039). The
+# hook program (tests/.out/bloodpipe-hooks, research R11) is built first.
+SERVE_SUITES = [
+    ("policy/test_serve_policy.py", "python"),
+    ("serve/test_cli.py", "python"),
+    ("serve/test_bind.py", "python"),
+    ("serve/test_startup.py", "python"),
+    ("serve/test_wire.py", "python"),
+    ("serve/test_parity.py", "python"),
+    ("serve/test_sets.py", "python"),
+    ("serve/test_ceilings.py", "python"),
+    ("serve/test_signals.py", "python"),
+    ("serve/test_stream.py", "python"),
+    ("serve/test_memory.py", "python"),
+    ("serve/test_sockets.py", "python"),
+    ("serve/test_privacy.py", "python"),
+    ("serve/fuzz_wire.py", "python"),
+]
+SUITES = SUITES + SERVE_SUITES
+HOOKS = os.path.join(TESTS, ".out", "bloodpipe-hooks")
+
+
+def build_hooks():
+    """Builds the test-only hook program; never part of a release."""
+    blood = os.environ.get("BLOOD") or "blood"
+    proc = subprocess.run([blood, "--frozen", "build", "bloodpipe.testhooks.main", "-o", HOOKS], cwd=ROOT,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if proc.returncode != 0:
+        sys.stdout.write(proc.stdout.decode("utf-8", "replace")[-4000:])
+    return proc.returncode == 0
+
 
 def command(path, how):
     full = os.path.join(TESTS, path)
@@ -95,6 +126,9 @@ def main(argv):
     subprocess.run([sys.executable, "-I", os.path.join(ROOT, "oracle", "vectors", "generate.py"), "--missing"],
                    cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     failed = 0
+    if not build_hooks():
+        print("FAIL building the hook program (tests/.out/bloodpipe-hooks)")
+        return 1
     for path, how in SUITES:
         proc = subprocess.run(command(path, how), cwd=ROOT, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT)

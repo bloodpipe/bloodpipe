@@ -236,6 +236,35 @@ def main():
     for c in conns[1:]:
         c.close()
 
+    # Out of descriptors: under a soft limit of 24, accepting pauses on
+    # EMFILE, nothing is refused with an error answer, and the server recovers.
+    port = H.free_port()
+    p = __import__("subprocess").Popen(["/bin/sh", "-c", 'ulimit -n 24; exec "$0" "$@"', H.binary(), "serve", "--port", str(port),
+                                        "--bind", "127.0.0.1", H.FX1_PLAIN],
+                                       stdin=-3, stdout=-1, stderr=-1, env=H.base_env(), cwd=H.ROOT)
+    t0 = time.monotonic()
+    while H.refused(port) and time.monotonic() - t0 < 30:
+        time.sleep(0.1)
+    many = []
+    for _ in range(40):
+        try:
+            c = connect(port)
+            c.sendall(req("/api/v1/version", port))
+            many.append(c)
+        except OSError:
+            break
+    time.sleep(1.5)
+    for c in many:
+        c.close()
+    time.sleep(1.5)
+    s = connect(port)
+    s.sendall(req("/api/v1/version", port))
+    suite.equal("after EMFILE the server answers again", first_line_within(s, 5), b"HTTP/1.1 200 OK")
+    s.close()
+    suite.equal("and was still running", p.poll(), None)
+    p.send_signal(__import__("signal").SIGTERM)
+    suite.equal("and stops with 143", p.wait(30), 143)
+
     for t in idle_threads:
         t.join()
     for label in ("between requests", "slow head"):

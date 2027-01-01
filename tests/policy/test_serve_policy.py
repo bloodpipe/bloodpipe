@@ -59,7 +59,9 @@ FORBIDDEN = [
     (r"\bhttp\.|\btls\.|ClientRequest|ClientFetch", "an HTTP or TLS client"),
     (r"unspecified(_v6)?\s*\(|ANY_ADDR|0\.0\.0\.0|Ipv4Addr\.UNSPECIFIED|Ipv6Addr\.UNSPECIFIED", "a wildcard address"),
 ]
-WALL = re.compile(r"\bstd\.time\.(wall\w*|now\w*)|\bstd\.sys\.Clock\b")
+# A read of the wall clock: std.time's current-time functions or a call on
+# the std.sys.Clock service. Naming the service in a `needs` row is not a read.
+WALL = re.compile(r"\bstd\.time\.(wall\w*|now\w*)|\bstd\.sys\.Clock\.\w+")
 MONO = re.compile(r"\bstd\.perf\.now_ns\b")
 WALL_FILES = {"serve/wire.blood"}
 MONO_FILES = {"serve/conn.blood", "serve/server.blood"}
@@ -144,7 +146,7 @@ def check_sources(sources):
                 problems.append("%s: only main.blood and testhooks/main.blood may provide: %s" % (where, line.strip()))
             if re.search(r"\btesthooks\b", line) and not rel.startswith("testhooks/"):
                 problems.append("%s: names testhooks: %s" % (where, line.strip()))
-            if re.search(r"\bFaults\s*\{", line) and not rel.startswith("testhooks/") and not in_faults_none(text, n):
+            if re.search(r"(?<!struct )\bFaults\s*\{", line) and not rel.startswith("testhooks/") and not in_faults_none(text, n):
                 problems.append("%s: constructs Faults outside Faults.none(): %s" % (where, line.strip()))
     problems += check_main(sources.get("main.blood", ""))
     if "testhooks/main.blood" in sources:
@@ -256,6 +258,8 @@ def main():
            "namespace bloodpipe\nfn x() -> u64 { std.perf.now_ns() }\n"), "std.perf.now_ns outside")
     caught("wall clock in serve/conn.blood", planted("serve/planted.blood",
            "namespace bloodpipe\nfn x() -> i64 { std.time.wall_ns() }\n"), "wall-clock read")
+    caught("a Clock service call in report/", planted("report/planted.blood",
+           "namespace bloodpipe\nfn x() -> i64 { std.sys.Clock.now_ns() }\n"), "wall-clock read")
     caught("spawn in cli/", planted("cli/planted.blood",
            "namespace bloodpipe\nfn x() { std.sys.spawn_io(std.sys.command(\"/bin/sh\"), o)? }\n"), "running a program")
     caught("wildcard listen", planted("serve/planted.blood",

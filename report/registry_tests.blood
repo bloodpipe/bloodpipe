@@ -5,11 +5,11 @@ namespace bloodpipe
 
 test "every code has an effect, an exit and a message" {
     let rows = REGISTRY
-    assert rows.len() == 73
+    assert rows.len() == 77
     for row in rows {
         assert !row.name.is_empty()
         assert row.code.name() == row.name
-        if row.effect is .Fatal | .StderrOnly | .Partial | .Info | .Reason | .ChangingReason | .DeltaReason {
+        if row.effect is .Fatal | .StderrOnly | .Partial | .Info | .Reason | .ChangingReason | .DeltaReason | .EfficiencyReason {
             assert !row.message.is_empty()
         }
         if row.effect is .Fatal | .StderrOnly {
@@ -168,4 +168,20 @@ test "the diff outcome-to-exit mapping matches data-model.md" {
     assert Code.ResourceLimit.error_exit() == 6
     assert Code.InternalError.error_exit() == 1
     assert Code.Usage.error_exit() == 2
+}
+
+test "the efficiency reasons are registered in precedence order and change nothing" {
+    // Slice 011 data-model.md EfficiencyEntry: denominator reasons, then the numerator's.
+    let codes = [Code.MissingInput, Code.IncompleteInput, Code.ZeroInput, Code.IncompleteMetric]
+    for c in codes {
+        assert REGISTRY[c.order()].effect is .EfficiencyReason
+        assert REGISTRY[c.order()].exit == 0
+        assert !c.is_partial()
+        assert !c.is_located()
+    }
+    assert Code.MissingInput.order() < Code.IncompleteInput.order()
+    assert Code.IncompleteInput.order() < Code.ZeroInput.order()
+    assert Code.ZeroInput.order() < Code.IncompleteMetric.order()
+    assert REGISTRY[Code.MissingMetric.order()].effect is .DeltaReason
+    assert Code.ZeroInput.message() == "The measured input is zero bytes, so no value per unit of input is defined."
 }

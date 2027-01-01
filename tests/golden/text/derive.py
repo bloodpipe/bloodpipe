@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Derives an `analyse` text golden from an oracle expectation (tasks.md T027).
 
-An independent rendering of specs/001-analyse-plain-log/contracts/text-output.md
-and specs/003-findings-and-diff/contracts/text-output.md ("analyse additions")
+An independent rendering of specs/001-analyse-plain-log/contracts/text-output.md,
+specs/003-findings-and-diff/contracts/text-output.md ("analyse additions")
+and specs/011-efficiency/contracts/text-output.md (the `analyse` block)
 from the hand-written JSON expectation in oracle/vectors/<name>/expected.json.
 It shares no code with Bloodpipe and never reads its output. It is checked
 against the hand-written goldens of 001a, updated by hand for slice 003,
@@ -30,6 +31,14 @@ METRICS = [("executor_run_ms", "executor run time", "ms"), ("jvm_gc_ms", "JVM GC
            ("shuffle_write_bytes", "shuffle write", "b"), ("disk_spill_bytes", "disk spill", "b"),
            ("memory_spill_bytes", "memory spill", "b"),
            ("max_task_peak_execution_bytes", "max task peak execution memory", "b")]
+
+
+EFFICIENCY = [("wall_ms_per_input_gb", "wall time", "ms per input GB"),
+              ("executor_run_ms_per_input_gb", "executor run time", "ms per input GB"),
+              ("executor_cpu_ms_per_input_gb", "executor CPU time", "ms per input GB"),
+              ("shuffle_read_bytes_per_input_byte", "shuffle read", "bytes per input byte"),
+              ("shuffle_write_bytes_per_input_byte", "shuffle write", "bytes per input byte"),
+              ("disk_spill_bytes_per_input_byte", "disk spill", "bytes per input byte")]
 
 
 def num(text):
@@ -145,6 +154,11 @@ def render(doc):
         v = r["metrics"][key]
         out.append("  %s: %s (%s)" % (label, dur(v) if kind == "ms" else size(v), plural(r["samples"][key], "sample")))
     out += ["", "Task time (each over executor run time, overlapping): " + task_time(r["task_time"])]
+    # Slice 011 contracts/text-output.md: the efficiency block before Settings.
+    out += ["", "Work per unit of input (input is bytes read, retries included, not dataset size; GB is 10^9 bytes):"]
+    for key, label, unit in EFFICIENCY:
+        e = r["efficiency"][key]
+        out.append("  %s: %s" % (label, "n/a (%s)" % e["reason"] if e["value"] is None else "%s %s" % (e["value"], unit)))
     out += ["", "Settings:"]
     for key, value in r["settings"].items():
         out.append("  %s: %s" % (key, na(value)))

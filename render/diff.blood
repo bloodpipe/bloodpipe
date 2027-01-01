@@ -7,9 +7,9 @@ namespace bloodpipe
 // allowlisted settings are printed: never a path or member name (PRV-04).
 
 /// The `diff` result keys in full-view order (data-model.md DiffResult).
-pub const DIFF_KEYS: [str; 6] = ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas"]
+pub const DIFF_KEYS: [str; 7] = ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas", "efficiency_deltas"]
 
-pub const ALL_DIFF_KEYS: u64 = 0x3F
+pub const ALL_DIFF_KEYS: u64 = 0x7F
 
 /// The metric deltas `--summary` may list: delta keys 1 to 8.
 pub const SUMMARY_METRIC_DELTAS: [u64; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
@@ -77,7 +77,7 @@ priv fn JsonOut.diff_value(mut o: JsonOut, d: DiffResult, k: u64, limits: Limits
             }
             o.close_array()
         },
-        _ => {
+        5 => {
             o.open()
             for i in 0..DELTA_KEYS.len() {
                 o.key(DELTA_KEYS[i])
@@ -85,7 +85,31 @@ priv fn JsonOut.diff_value(mut o: JsonOut, d: DiffResult, k: u64, limits: Limits
             }
             o.close()
         },
+        _ => {
+            o.open()
+            for i in 0..N_EFFICIENCY {
+                o.key(EFFICIENCY_KEYS[i])
+                o.efficiency_delta(d.efficiency_deltas[i])
+            }
+            o.close()
+        },
     }
+}
+
+/// Slice 011: one ratio delta, with slice 003's delta keys.
+priv fn JsonOut.efficiency_delta(mut o: JsonOut, d: EfficiencyDelta) {
+    o.open()
+    o.key("before")
+    o.opt_text(d.before.clone())
+    o.key("after")
+    o.opt_text(d.after.clone())
+    o.key("absolute")
+    o.opt_text(d.absolute.clone())
+    o.key("percent")
+    o.opt_text(d.percent.clone())
+    o.key("reason")
+    o.opt_text(if d.reason is .Some(c) { .Some(c.name()) } else { .None })
+    o.close()
 }
 
 /// The full or fields-view `diff` envelope with LF; `mask` bit i selects DIFF_KEYS[i].
@@ -338,6 +362,19 @@ priv fn warning_section(mut s: str, label: str, side: Side, d: DiffResult, limit
     if shown < total { s.push("  and ${total - shown} more warning groups\n") }
 }
 
+/// Slice 011 contracts/text-output.md: `<before> -> <after> <unit>,
+/// <absolute> (<percent>[, <reason>])`, with `+` on a positive, non-zero value.
+pub fn efficiency_delta_text(unit: str, d: EfficiencyDelta) -> str {
+    let abs = match d.absolute.clone() {
+        .Some(t) => if t.starts_with("-") || t == "0.00" { t } else { "+$t" },
+        .None => "n/a",
+    }
+    let s = "${d.before.clone() ?? "n/a"} -> ${d.after.clone() ?? "n/a"} $unit, $abs (${percent_text(d.percent.clone())}"
+    if d.reason is .Some(c) { s.push(", ${c.name()}") }
+    s.push(")")
+    s
+}
+
 /// The full `diff` text layout (contracts/text-output.md "diff layout").
 pub fn diff_text(d: DiffResult, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
     let s = "Comparison: ${d.status.name()}, comparability ${d.comparability.name()}\n"
@@ -347,6 +384,11 @@ pub fn diff_text(d: DiffResult, limits: Limits) -> str fails { ArithOverflow, st
     s.push(side_line("Candidate", d.candidate))
     s.push("\nChanges (candidate minus baseline):\n")
     for k in 0..DELTA_KEYS.len() { s.push("  ${DELTA_LABELS[k]}: ${delta_text(k, d.deltas[k])?}\n") }
+    s.push("\nWork per unit of input (candidate minus baseline; input is bytes read, not dataset size):\n")
+    for i in 0..N_EFFICIENCY {
+        let (label, unit) = EFFICIENCY_LABELS[i]
+        s.push("  $label: ${efficiency_delta_text(unit, d.efficiency_deltas[i])}\n")
+    }
     s.push("\n")
     stage_section(mut s, "Baseline", d.baseline)?
     stage_section(mut s, "Candidate", d.candidate)?

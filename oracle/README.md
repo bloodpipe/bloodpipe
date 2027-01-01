@@ -35,8 +35,9 @@ standard library and needs no network:
 python3 -I oracle/check.py
 ```
 
-To also validate every expectation against `schema/report-1.1.schema.json`
-(published by slice 003's task T061; this needs `jsonschema`, fetched once by
+To also validate every expectation against `schema/report-1.3.schema.json`
+(1.1 was published by slice 003's task T061, renumbered 1.2 by slice 002 and
+extended to 1.3 by slice 011; this needs `jsonschema`, fetched once by
 `uv`):
 
 ```sh
@@ -108,7 +109,7 @@ The directory holds these files:
 
 `reduce.py` implements slice 001a's `analyse` contract and slice 003's
 additions and `diff`, for plain JSON Lines files or ZIP archives holding one.
-Every document carries `schema_version` `"1.1"`:
+Every document carries `schema_version` `"1.3"`:
 
 - **Input.** It refuses `-`, URLs, missing paths, non-regular files and inputs
   above 64 GiB. It applies research R4's sniffing (codec signatures and
@@ -142,6 +143,11 @@ Every document carries `schema_version` `"1.1"`:
   `counter_samples`, the richer evidence of the three findings (nearest-rank
   p95, medians of two middle values, spill tails over every measured attempt,
   failed and killed costs) and `SHUFFLE_READ_TAIL`.
+- **Slice 011 additions.** `efficiency`: six ratios of the result's own
+  totals over its measured input bytes, held as exact `Fraction`s and rounded
+  once, or null with `MISSING_INPUT`, `INCOMPLETE_INPUT`, `ZERO_INPUT`,
+  `MISSING_METRIC` or `INCOMPLETE_METRIC`; and in `diff`,
+  `efficiency_deltas` from the two sides' exact fractions.
 - **Output.** Warning groups and first locations, `--strict` in registry
   detection order, the `--summary` and `--fields` views, command-line usage
   errors, and the registry's fixed messages.

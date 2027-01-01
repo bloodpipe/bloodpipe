@@ -20,23 +20,26 @@ pub struct DiffResult {
     pub comparability: Comparability
     /// The 15 deltas in DELTA_KEYS order.
     pub deltas: Vec<Delta>
+    /// Slice 011: the six ratio deltas in EFFICIENCY_KEYS order.
+    pub efficiency_deltas: Vec<EfficiencyDelta>
     /// Both sides' groups: baseline first, each in code order (data-model.md
     /// Orderings, additions); the renderer shows the first 50.
     pub warnings: Vec<SideWarning>
 }
 
-pub fn compare_sides(move b: FrozenSide, move c: FrozenSide) -> DiffResult fails { ArithOverflow } {
+pub fn compare_sides(move b: FrozenSide, move c: FrozenSide) -> DiffResult fails { ArithOverflow, std.DivByZero } {
     let partial = b.status is .Partial || c.status is .Partial
     let deltas: Vec<Delta> = []
     for k in 0..DELTA_KEYS.len() {
         deltas.push(delta_of(b.delta_value(k), c.delta_value(k), partial, untimed_applies(k, b.untimed, c.untimed))?)
     }
+    let efficiency = efficiency_deltas(b.result.efficiency()?, c.result.efficiency()?, partial)?
     let comp = comparability(b.compare_inputs(), c.compare_inputs())
     let warnings: Vec<SideWarning> = []
     for g in b.result.warnings { warnings.push(SideWarning { side: .Baseline, group: g }) }
     for g in c.result.warnings { warnings.push(SideWarning { side: .Candidate, group: g }) }
     DiffResult {
         status: if partial { Status.Inconclusive } else { Status.Complete },
-        baseline: b, candidate: c, comparability: comp, deltas, warnings,
+        baseline: b, candidate: c, comparability: comp, deltas, efficiency_deltas: efficiency, warnings,
     }
 }

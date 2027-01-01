@@ -81,6 +81,10 @@ pub enum Code {
     NonLoopbackBind
     PortUnavailable
     Terminated
+    MissingInput
+    IncompleteInput
+    ZeroInput
+    IncompleteMetric
 }
 
 /// What a code does to a run.
@@ -102,6 +106,8 @@ pub enum Effect {
     ChangingReason
     /// A `diff` delta reason.
     DeltaReason
+    /// Why an `efficiency` value is null (slice 011); never a warning.
+    EfficiencyReason
 }
 
 pub struct CodeInfo {
@@ -117,7 +123,7 @@ pub struct CodeInfo {
     pub message: str
 }
 
-pub const REGISTRY: [CodeInfo; 73] = [
+pub const REGISTRY: [CodeInfo; 77] = [
     CodeInfo { code: .Usage, name: "USAGE", effect: .Fatal, exit: 2, located: false, message: "The command line is not valid. Run 'bloodpipe analyse --help' for usage." },
     CodeInfo { code: .InputNotFound, name: "INPUT_NOT_FOUND", effect: .Fatal, exit: 3, located: false, message: "The input path does not exist." },
     CodeInfo { code: .InputUnreadable, name: "INPUT_UNREADABLE", effect: .Fatal, exit: 3, located: false, message: "The input cannot be read." },
@@ -191,6 +197,10 @@ pub const REGISTRY: [CodeInfo; 73] = [
     CodeInfo { code: .NonLoopbackBind, name: "NON_LOOPBACK_BIND", effect: .Fatal, exit: 2, located: false, message: "serve listens on loopback addresses only (127.0.0.0 to 127.255.255.255, and ::1)." },
     CodeInfo { code: .PortUnavailable, name: "PORT_UNAVAILABLE", effect: .Fatal, exit: 3, located: false, message: "The port cannot be used on a loopback address." },
     CodeInfo { code: .Terminated, name: "TERMINATED", effect: .Fatal, exit: 143, located: false, message: "Terminated; the server stopped." },
+    CodeInfo { code: .MissingInput, name: "MISSING_INPUT", effect: .EfficiencyReason, exit: 0, located: false, message: "No measured task attempt reported input bytes, so no value per unit of input is defined." },
+    CodeInfo { code: .IncompleteInput, name: "INCOMPLETE_INPUT", effect: .EfficiencyReason, exit: 0, located: false, message: "Some measured task attempts did not report input bytes, so the input total is incomplete." },
+    CodeInfo { code: .ZeroInput, name: "ZERO_INPUT", effect: .EfficiencyReason, exit: 0, located: false, message: "The measured input is zero bytes, so no value per unit of input is defined." },
+    CodeInfo { code: .IncompleteMetric, name: "INCOMPLETE_METRIC", effect: .EfficiencyReason, exit: 0, located: false, message: "Some measured task attempts did not report this counter, so its total is incomplete." },
 ]
 
 /// HISTORY_SERVER_CANNOT_LOAD's message when there is no application start at

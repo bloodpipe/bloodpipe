@@ -10,48 +10,48 @@
 
 ## Phase 2: oracle and contracts (blocks every story)
 
-- [ ] T002 [P] Extend `oracle/reduce.py` with the `efficiency` section: six entries from the result's own totals with `fractions.Fraction`, the five reasons in data-model.md order, rounding half away from zero; `schema_version` 1.3 (EFF-01 to EFF-06).
-- [ ] T003 Extend `oracle/reduce.py`'s `diff` with `efficiency_deltas` from exact fractions (EFF-07 to EFF-10), and `oracle/check.py` with `SCHEMA_VERSION` 1.3 and two deliberate-failure self-tests: a wrong efficiency value, and a reducer that rounds before taking a delta.
-- [ ] T004 [P] Add the eight vectors of research R9 to `oracle/vectors/generate.py`, generate them, and describe each in `oracle/vectors/README.md`.
-- [ ] T005 Hand-write `expected.json` for the eight new vectors, each with `brief_states` and `hand_derived` arithmetic (spec US1 scenarios 1 to 6).
-- [ ] T006 Add `efficiency` by hand to the 17 full expectations, and `set` entries to every `same_as` vector whose section differs from its base (at least `input-bytes-b`, `input-bytes-missing` and vectors with no measured attempt).
-- [ ] T007 Add the six new pairs of research R9 to `oracle/diffs/`, and `efficiency_deltas` by hand to the 26 existing pairs, hand-checking `fx1-3.5-vs-4.1` from its two sides' counters.
-- [ ] T008 Run `python3 -I oracle/check.py` until it passes; resolve each disagreement from the spec by hand, never from the reducer. Record any reading the spec left open in `oracle/OPEN-QUESTIONS.md`; update `oracle/README.md`.
-- [ ] T009 [P] Write `schema/report-1.3.schema.json` per [contracts/schema-1.3.md](./contracts/schema-1.3.md), `schema/fixtures/1.3/` by hand from the oracle expectations, and `schema/README.md`; extend `tests/contract/test_schema.py` to check 1.3 is 1.2 plus exactly these changes, validate every document against 1.3, keep 1.0 to 1.2 fixtures on their own schemas, and reject broken efficiency entries (value and reason both set or both null, `-0.00`). Verify: `uv run --no-project --with jsonschema python3 -I oracle/check.py --schema`.
-- [ ] T010 [P] Teach `tests/contract/test_registry.py` to parse `specs/011-efficiency/contracts/registry.md` (the efficiency reasons table).
-- [ ] T011 [P] Teach `tests/contract/test_fields.py` slice 011's rows, their placement and the `<efficiency>` placeholder.
-- [ ] T012 [P] Extend `tests/golden/text/derive.py` with both text blocks from [contracts/text-output.md](./contracts/text-output.md); add the block by hand to every existing `analyse` and `diff` text golden; add `efficiency-e.txt`, `diff-efficiency-input-doubled.txt` and `diff-efficiency-partial.txt`. Verify: `python3 -I tests/golden/text/derive.py --check`.
+- [x] T002 [P] Extend `oracle/reduce.py` with the `efficiency` section: six entries from the result's own totals with `fractions.Fraction`, the five reasons in data-model.md order, rounding half away from zero; `schema_version` 1.3 (EFF-01 to EFF-06).
+- [x] T003 Extend `oracle/reduce.py`'s `diff` with `efficiency_deltas` from exact fractions (EFF-07 to EFF-10), and `oracle/check.py` with `SCHEMA_VERSION` 1.3 and two deliberate-failure self-tests: a wrong efficiency value, and a reducer that rounds before taking a delta.
+- [x] T004 [P] Add the eight vectors of research R9 to `oracle/vectors/generate.py`, generate them, and describe each in `oracle/vectors/README.md`.
+- [x] T005 Hand-write `expected.json` for the eight new vectors, each with `brief_states` and `hand_derived` arithmetic (spec US1 scenarios 1 to 6).
+- [x] T006 Add `efficiency` by hand to the 17 full expectations, and `set` entries to every `same_as` vector whose section differs from its base (at least `input-bytes-b`, `input-bytes-missing` and vectors with no measured attempt).
+- [x] T007 Add the six new pairs of research R9 to `oracle/diffs/`, and `efficiency_deltas` by hand to the 26 existing pairs, hand-checking `fx1-3.5-vs-4.1` from its two sides' counters.
+- [x] T008 Run `python3 -I oracle/check.py` until it passes; resolve each disagreement from the spec by hand, never from the reducer. Record any reading the spec left open in `oracle/OPEN-QUESTIONS.md`; update `oracle/README.md`.
+- [x] T009 [P] Write `schema/report-1.3.schema.json` per [contracts/schema-1.3.md](./contracts/schema-1.3.md), `schema/fixtures/1.3/` by hand from the oracle expectations, and `schema/README.md`; extend `tests/contract/test_schema.py` to check 1.3 is 1.2 plus exactly these changes, validate every document against 1.3, keep 1.0 to 1.2 fixtures on their own schemas, and reject broken efficiency entries (value and reason both set or both null, `-0.00`). Verify: `uv run --no-project --with jsonschema python3 -I oracle/check.py --schema`.
+- [x] T010 [P] Teach `tests/contract/test_registry.py` to parse `specs/011-efficiency/contracts/registry.md` (the efficiency reasons table).
+- [x] T011 [P] Teach `tests/contract/test_fields.py` slice 011's rows, their placement and the `<efficiency>` placeholder.
+- [x] T012 [P] Extend `tests/golden/text/derive.py` with both text blocks from [contracts/text-output.md](./contracts/text-output.md); add the block by hand to every existing `analyse` and `diff` text golden; add `efficiency-e.txt`, `diff-efficiency-input-doubled.txt` and `diff-efficiency-partial.txt`. Verify: `python3 -I tests/golden/text/derive.py --check`.
 
 **Checkpoint**: `oracle/check.py --schema` and `derive.py --check` pass; the Blood build still emits 1.2, so the golden suites fail as expected.
 
 ## Phase 3: user story 1, one run (P1)
 
-- [ ] T013 [P] [US1] Unit tests in `metrics/exact_tests.blood` for `Fraction`: rounding half away from zero, `0.00` for a positive tiny value, the largest bounded operands, signed differences and percentages, and overflow mapping to `ArithOverflow`.
-- [ ] T014 [US1] Implement `Fraction` and its operations in `metrics/exact.blood` on `uint.U256` (research R2). Verify: `nice -n 10 blood test`.
-- [ ] T015 [P] [US1] Unit tests in `metrics/efficiency_tests.blood` for `efficiency_of`: each reason, precedence, a defined zero, partial reports.
-- [ ] T016 [US1] Implement `metrics/efficiency.blood`: `EFFICIENCY_KEYS`, `EfficiencyEntry`, `efficiency_of(a: Analysis)`.
-- [ ] T017 [US1] Add `MISSING_INPUT`, `INCOMPLETE_INPUT`, `ZERO_INPUT`, `INCOMPLETE_METRIC` and `Effect.EfficiencyReason` to `report/registry.blood` and its tests.
-- [ ] T018 [US1] Emit `efficiency` in `render/json.blood` (`RESULT_KEYS`, `ALL_RESULT_KEYS`, `SCHEMA_VERSION` 1.3) and update `cli/args_tests.blood` and `render/json_tests.blood`.
-- [ ] T019 [US1] Print the `analyse` block in `render/text.blood`, with `render/text_tests.blood`.
-- [ ] T020 [US1] Add slice 011's `analyse` rows and the 1.3 `schema_version` row to `cli/fields.blood`.
-- [ ] T021 [US1] Verify: `blood --frozen build`, then `tests/golden/test_vectors.py`, `test_views.py`, `test_captures.py`, `contract/test_registry.py`, `contract/test_fields.py`, `contract/test_schema.py` and the text goldens for `analyse`.
+- [x] T013 [P] [US1] Unit tests in `metrics/exact_tests.blood` for `Fraction`: rounding half away from zero, `0.00` for a positive tiny value, the largest bounded operands, signed differences and percentages, and overflow mapping to `ArithOverflow`.
+- [x] T014 [US1] Implement `Fraction` and its operations in `metrics/exact.blood` on `uint.U256` (research R2). Verify: `nice -n 10 blood test`.
+- [x] T015 [P] [US1] Unit tests in `metrics/efficiency_tests.blood` for `efficiency_of`: each reason, precedence, a defined zero, partial reports.
+- [x] T016 [US1] Implement `metrics/efficiency.blood`: `EFFICIENCY_KEYS`, `EfficiencyEntry`, `efficiency_of(a: Analysis)`.
+- [x] T017 [US1] Add `MISSING_INPUT`, `INCOMPLETE_INPUT`, `ZERO_INPUT`, `INCOMPLETE_METRIC` and `Effect.EfficiencyReason` to `report/registry.blood` and its tests.
+- [x] T018 [US1] Emit `efficiency` in `render/json.blood` (`RESULT_KEYS`, `ALL_RESULT_KEYS`, `SCHEMA_VERSION` 1.3) and update `cli/args_tests.blood` and `render/json_tests.blood`.
+- [x] T019 [US1] Print the `analyse` block in `render/text.blood`, with `render/text_tests.blood`.
+- [x] T020 [US1] Add slice 011's `analyse` rows and the 1.3 `schema_version` row to `cli/fields.blood`.
+- [x] T021 [US1] Verify: `blood --frozen build`, then `tests/golden/test_vectors.py`, `test_views.py`, `test_captures.py`, `contract/test_registry.py`, `contract/test_fields.py`, `contract/test_schema.py` and the text goldens for `analyse`.
 
 **Checkpoint**: every `analyse` expectation matches byte for byte.
 
 ## Phase 4: user story 2, two runs (P1)
 
-- [ ] T022 [P] [US2] Unit tests in `compare/efficiency_tests.blood`: each delta reason and its precedence, exact percentages from rounded-zero operands, sign rules.
-- [ ] T023 [US2] Implement `compare/efficiency.blood` and add `efficiency_deltas` to `DiffResult` in `compare/diff.blood`; extend `compare/diff_tests.blood` to assert comparability, reasons and status are unchanged.
-- [ ] T024 [US2] Emit `efficiency_deltas` in `render/diff.blood` (`DIFF_KEYS`, `ALL_DIFF_KEYS`) and print the `diff` text block.
-- [ ] T025 [US2] Add slice 011's `diff` rows to `cli/fields.blood`.
-- [ ] T026 [US2] Verify: `tests/golden/test_diffs.py`, the `diff` text goldens, `contract/test_fields.py` and `contract/test_schema.py`.
+- [x] T022 [P] [US2] Unit tests in `compare/efficiency_tests.blood`: each delta reason and its precedence, exact percentages from rounded-zero operands, sign rules.
+- [x] T023 [US2] Implement `compare/efficiency.blood` and add `efficiency_deltas` to `DiffResult` in `compare/diff.blood`; extend `compare/diff_tests.blood` to assert comparability, reasons and status are unchanged.
+- [x] T024 [US2] Emit `efficiency_deltas` in `render/diff.blood` (`DIFF_KEYS`, `ALL_DIFF_KEYS`) and print the `diff` text block.
+- [x] T025 [US2] Add slice 011's `diff` rows to `cli/fields.blood`.
+- [x] T026 [US2] Verify: `tests/golden/test_diffs.py`, the `diff` text goldens, `contract/test_fields.py` and `contract/test_schema.py`.
 
 **Checkpoint**: every pair matches byte for byte; `diff --summary` unchanged (SC-E5).
 
 ## Phase 5: user story 3, agents and CI (P2)
 
 - [ ] T027 [US3] Add `efficiency-input-doubled` to `tests/determinism/run.sh` (two locales, two time zones); verify with that script alone.
-- [ ] T028 [US3] Add `--fields efficiency` and `--fields efficiency_deltas` views to the oracle expectations (T005, T007) and confirm `cli/args.blood` accepts them through `RESULT_KEYS` and `DIFF_KEYS`.
+- [x] T028 [US3] Add `--fields efficiency` and `--fields efficiency_deltas` views to the oracle expectations (T005, T007) and confirm `cli/args.blood` accepts them through `RESULT_KEYS` and `DIFF_KEYS`.
 - [ ] T029 [US3] Confirm `tests/privacy/test_canaries.py` and `tests/offline/run.sh` pass unchanged with the new output (run each alone).
 
 ## Phase 6: memory and known answers

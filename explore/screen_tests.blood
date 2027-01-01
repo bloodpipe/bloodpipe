@@ -230,12 +230,14 @@ test "below 80 x 24 only the size message is drawn, at the terminal's size" {
     s.resize(d, 79, 24)
     let lines = screen(a, d, mut s)?
     assert well_formed(lines, 79, 24)
-    assert lines[0].text == pad_to("Terminal too small: 79 x 24; bloodpipe tui needs at least 80 x 24.", 79) && lines[0].style == .Bold
-    assert lines[1].text == pad_to("Enlarge the window, or press q to quit.", 79)
+    assert lines[0].text == pad_to("Terminal too small: 79 x 24.", 79) && lines[0].style == .Bold
+    assert lines[1].text == pad_to("bloodpipe tui needs at least 80 x 24.", 79)
+    assert lines[2].text == pad_to("Enlarge the window, or press q to quit.", 79)
     s.resize(d, 30, 5)
     let small = screen(a, d, mut s)?
     assert well_formed(small, 30, 5)
-    assert small[0].text == "Terminal too small: 30 x 5; bl"
+    assert small[0].text == pad_to("Terminal too small: 30 x 5.", 30)
+    assert small[2].text == "Enlarge the window, or press q"
 }
 
 test "a wider terminal pads every line to its width and shows more rows" {

@@ -81,7 +81,7 @@ test "drawing follows the terminal's size into the view state" {
     t.resize(60, 20)
     let _ = t.draw { mut v => draw_explore(mut x, mut v) }
     assert x.s.cols == 60 && x.s.rows == 20 && x.s.too_small()
-    assert t.row(0).starts_with("Terminal too small: 60 x 20;")
+    assert t.row(0).starts_with("Terminal too small: 60 x 20.")
 }
 
 test "a key event updates the state and asks to quit on q" {

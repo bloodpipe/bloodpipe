@@ -251,7 +251,8 @@ pub fn screen(a: Analysis, d: ExploreData, mut s: ViewState) -> Vec<Line> fails 
     let h = s.rows.to_u64()
     let out: Vec<Line> = []
     if s.too_small() {
-        out.push(line("Terminal too small: ${s.cols} x ${s.rows}; bloodpipe tui needs at least $MIN_COLS x $MIN_ROWS.", w, .Bold))
+        out.push(line("Terminal too small: ${s.cols} x ${s.rows}.", w, .Bold))
+        out.push(line("bloodpipe tui needs at least $MIN_COLS x $MIN_ROWS.", w, .Plain))
         out.push(line("Enlarge the window, or press q to quit.", w, .Plain))
         while out.len() < h { out.push(line("", w, .Plain)) }
         out.truncate(h)

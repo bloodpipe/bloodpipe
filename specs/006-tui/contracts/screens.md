@@ -8,9 +8,12 @@ If W < 80 or H < 24, the screen is the too-small screen, whatever the view:
 
 | Line | Style | Text |
 | --- | --- | --- |
-| 0 | bold | `Terminal too small: {W} x {H}; bloodpipe tui needs at least 80 x 24.` |
-| 1 | plain | `Enlarge the window, or press q to quit.` |
-| 2 to H-1 | plain | empty |
+| 0 | bold | `Terminal too small: {W} x {H}.` |
+| 1 | plain | `bloodpipe tui needs at least 80 x 24.` |
+| 2 | plain | `Enlarge the window, or press q to quit.` |
+| 3 to H-1 | plain | empty |
+
+The lines are short (at most 39 characters) so that a small window shows them whole.
 
 ## The header (every view other than too-small)
 

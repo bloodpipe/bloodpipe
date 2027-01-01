@@ -366,6 +366,21 @@
 > * Release milestones are unchanged; none of these slices is specified before
 >   slice 004 finishes.
 
+> **Accepted change, 1 January 2027 (owner decision on the first release):**
+>
+> * The first release, 0.1.1, ships before slice 004's benchmark, once slice
+>   001c (`serve`) and `api`'s single-threaded speed-up have merged. It
+>   publishes no performance figures: the README says they follow from the
+>   idle-machine session, and states only what does not depend on load
+>   (answers identical to the History Server's recorded answers, refusals,
+>   ceilings and budgets). Known limitations are stated, including `api`'s
+>   first-answer time on large logs and the memory cost of high-level
+>   Zstandard.
+> * The multi-threaded replay pipeline, slice 004's remaining tasks, the
+>   utility evaluation and the History Server comparison follow in the next
+>   release, where the published figures first appear. This replaces "first
+>   release after slice 004's benchmark".
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

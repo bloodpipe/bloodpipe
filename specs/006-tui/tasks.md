@@ -98,7 +98,7 @@ description: "Task list for slice 006: terminal explorer"
 - [X] T030 [P] README: "Explore a run in the terminal" (keys, exit statuses, the terminal requirement); record `tui`'s V07 column cells (research R10) in `specs/006-tui/research.md` for slice 004's coverage table.
 - [X] T031 Add the `tests/tui/` suites to `SUITES` in `tests/run.py` and to one shard of every split in `SHARDS` (estimated times from the local runs); `tests/run_tests.py` passes; check `ci.yml` needs no change (PTY available on both runners) or make it.
 - [X] T032 Re-run `/speckit.analyze` over spec, plan and tasks against the code; fix drift.
-- [ ] T033 Finish gate: `blood check`, `blood --frozen lint` in every package CI lints, `blood test`, `blood build`; the touched suites locally; `git diff --cached` privacy review.
+- [X] T033 Finish gate: `blood check`, `blood --frozen lint` in every package CI lints, `blood test`, `blood build`; the touched suites locally; `git diff --cached` privacy review.
 - [ ] T034 Open the pull request when the slice is ready for full CI; CI green on macOS arm64 and Linux x86-64 (re-run only failed jobs if a runner is dropped); report to the coordinator. Do not merge.
 
 ---

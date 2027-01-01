@@ -224,7 +224,8 @@ jobs:
           python3 -I tests/inputs/test_vendor.py
           for seed in 1 2 3; do
             python3 -I tests/codec/fuzz_diff.py write --seed "$seed"
-            blood --frozen test codec/fuzz_tests.blood
+            # One test decodes all 15,000 cases of a seed: past the 30 s default.
+            blood --frozen test codec/fuzz_tests.blood --timeout 3000
             python3 -I tests/codec/fuzz_diff.py compare
           done
           python3 -I tests/limits/test_codec_limits.py

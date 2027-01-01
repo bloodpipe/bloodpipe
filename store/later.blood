@@ -119,11 +119,12 @@ priv fn KeySorter.spill(mut s: KeySorter, mut sc: Scratch) needs { std.sys.Env, 
     sc.charge(bytes)?
     sc.release(bytes)
     let w = sc.new_run()?
-    let blk = std.bytes.Bytes.with_capacity(BLOCK_RECORDS * rb)
+    let full = block_fill(rb)
+    let blk = sc.take_block()
     let failed: Option<StoreError> = .None
     for r in s.buf {
         encode_later(order, r, mut blk)
-        if blk.len() >= BLOCK_RECORDS * rb {
+        if blk.len() >= full {
             let wrote = try w.write(blk.view_of(), mut sc)
             if wrote is .Err(e) {
                 failed = .Some(e)
@@ -136,6 +137,7 @@ priv fn KeySorter.spill(mut s: KeySorter, mut sc: Scratch) needs { std.sys.Env, 
         let wrote = try w.write(blk.view_of(), mut sc)
         if wrote is .Err(e) { failed = .Some(e) }
     }
+    sc.give_block(move blk)
     if failed is .Some(e) {
         sc.abandon_run(move w)
         fail e
@@ -175,9 +177,84 @@ pub linear struct KeyMerger {
     priv blocks: u64
 }
 
-/// Opens the merge over every run and the in-memory tail. Refuses with Limit
-/// before opening more runs than `max_open`.
-pub fn KeySorter.merge(move s: KeySorter, max_open: u64, mut sc: Scratch) -> KeyMerger needs { std.sys.Fs } fails { StoreError } {
+/// Opens the merge over every run and the in-memory tail, after merging runs
+/// beyond MERGE_FAN_IN in passes, as `merge_sorters` does (ADR 0004
+/// amendment). Refuses with Limit before opening more runs than `max_open`.
+pub fn KeySorter.merge(move s: KeySorter, max_open: u64, mut sc: Scratch) -> KeyMerger needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let c = s
+    c.compact(mut sc)?
+    c.open_merge(max_open, mut sc)?
+}
+
+/// Merges runs MERGE_FAN_IN at a time, contiguous groups in written order,
+/// each merged run taking its group's place, until at most MERGE_FAN_IN remain.
+priv fn KeySorter.compact(mut s: KeySorter, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    while s.run_files.len() > MERGE_FAN_IN {
+        let runs = s.run_files.clone()
+        let next: Vec<RunFile> = []
+        let n = runs.len()
+        let i: u64 = 0
+        while i < n {
+            let end = std.num.min(i + MERGE_FAN_IN, n)
+            if end - i == 1 {
+                next.push(runs[i].clone())
+            } else {
+                let group: Vec<RunFile> = []
+                for k in i..end { group.push(runs[k].clone()) }
+                let merged = try key_merge_group(s.order, s.cap, move group, mut sc)
+                match merged {
+                    .Ok(f) => next.push(f),
+                    .Err(e) => {
+                        for k in end..n { next.push(runs[k].clone()) }
+                        s.run_files = next
+                        fail e
+                    },
+                }
+            }
+            i = end
+        }
+        s.run_files = next
+    }
+}
+
+priv fn key_merge_group(order: LaterOrder, cap: u64, move group: Vec<RunFile>, mut sc: Scratch) -> RunFile needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let bytes: u64 = 0
+    for f in group.view_of() { bytes += f.bytes }
+    sc.charge(bytes)?
+    sc.release(bytes)
+    let part = KeySorter { order, cap, buf: [], run_files: group, total: 0 }
+    let m = part.open_merge(std.u64.MAX, mut sc)?
+    let opened = try sc.new_run()
+    let w = match move opened {
+        .Ok(x) => x,
+        .Err(e) => {
+            m.close(mut sc)
+            fail e
+        },
+    }
+    let full = block_fill(later_bytes(order))
+    let blk = sc.take_block()
+    let r = try {
+        while m.next()? is .Some(rec) {
+            encode_later(order, rec, mut blk)
+            if blk.len() >= full {
+                w.write(blk.view_of(), mut sc)?
+                blk.clear()
+            }
+        }
+        if blk.len() > 0 { w.write(blk.view_of(), mut sc)? }
+    }
+    sc.give_block(move blk)
+    m.close(mut sc)
+    if r is .Err(e) {
+        sc.abandon_run(move w)
+        fail e
+    }
+    sc.finish_run(move w)?
+}
+
+/// Opens the merge over the runs as they are and the in-memory tail.
+priv fn KeySorter.open_merge(move s: KeySorter, max_open: u64, mut sc: Scratch) -> KeyMerger needs { std.sys.Fs } fails { StoreError } {
     let KeySorter { order, buf, run_files, .. } = s
     if run_files.len() > max_open { fail StoreError.Limit }
     let fds = Vec.new_linear<std.os.Fd>()
@@ -188,7 +265,7 @@ pub fn KeySorter.merge(move s: KeySorter, max_open: u64, mut sc: Scratch) -> Key
             let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(f.path), .Read)
             match move opened {
                 .Ok(fd) => {
-                    srcs.push(KeySource { is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len() })
+                    srcs.push(KeySource { is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len(), blk: sc.take_block() })
                     fds.push_linear(move fd)
                 },
                 .Err(_) => failed = true,
@@ -232,7 +309,7 @@ priv fn KeyMerger.load(mut m: KeyMerger, i: u64) needs { std.sys.Fs } fails { St
             m.srcs[i].live = false
             return
         }
-        let want = std.num.min(BLOCK_RECORDS * rb, len - off)
+        let want = std.num.min(block_fill(rb), len - off)
         let blk = std.mem.replace(mut m.srcs[i].blk, std.bytes.Bytes.new())
         blk.clear()
         let fi = m.srcs[i].fd_index
@@ -323,7 +400,11 @@ pub fn KeyMerger.close(move m: KeyMerger, mut sc: Scratch) needs { std.sys.Fs } 
     let n = fds.len()
     close_fds(move fds)
     sc.note_open(0, n)
-    for s in srcs {
-        if !s.is_mem { sc.remove_run(s.path, s.len) }
+    for s in move srcs {
+        let KeySource { is_mem, path, len, blk, .. } = s
+        if !is_mem {
+            sc.remove_run(path, len)
+            sc.give_block(move blk)
+        }
     }
 }

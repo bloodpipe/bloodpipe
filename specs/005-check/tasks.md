@@ -87,7 +87,7 @@ description: "Task list for slice 005: check, the regression policy"
 - [X] T026 [P] [US5] `tests/determinism/run.sh`: the `b-vs-c-10`, `b-vs-c-not-asserted` and `b-vs-truncated` checks under two locales, two time zones, two widths and a terminal (SC-03).
 - [X] T027 [P] [US5] `tests/privacy/test_canaries.py`: `check` runs with canaries in both inputs and in the paths, in text and JSON, for pass, breach, inconclusive and error; no canary and no argument text other than the validated limits appears (PRV-05).
 - [X] T028 [P] [US5] `tests/offline/run.sh`: a `check` on two read-only inputs under the network sandbox.
-- [ ] T029 [US5] `tests/limits/test_check_memory.py`: slice 003's method with `check --comparable --max-runtime-increase-pct 10` and every metric limit on the two 100,000-attempt logs; the median peak footprint (macOS) or resident set (Linux) is at most the larger `analyse` median plus 8 MiB and at most 192 MiB (SO-55). Run it once locally under `nice -n 10`.
+- [X] T029 [US5] `tests/limits/test_check_memory.py`: slice 003's method with `check --comparable --max-runtime-increase-pct 10` and every metric limit on the two 100,000-attempt logs; the median peak footprint (macOS) or resident set (Linux) is at most the larger `analyse` median plus 8 MiB and at most 192 MiB (SO-55). Run it once locally under `nice -n 10`.
 
 **Checkpoint**: the suites above, one at a time, under `nice -n 10`.
 
@@ -105,7 +105,7 @@ description: "Task list for slice 005: check, the regression policy"
 
 ## Phase 5: Polish and finish gate
 
-- [ ] T035 Record the 100,000-attempt figures from T029 in [research.md](./research.md) R9 with host and commit.
+- [X] T035 Record the 100,000-attempt figures from T029 in [research.md](./research.md) R9 with host and commit.
 - [ ] T036 Measure the 1,000,000-attempt pair once on the macOS reference host with `--warm 2` and the memory test's method under `nice -n 10`, when no other heavy process runs; record raw output in R9 (SO-55). If the budget is missed, stop and report before the PR.
 - [X] T037 Walk through [quickstart.md](./quickstart.md) on macOS arm64.
 - [ ] T038 Finish gate: `blood check`, `blood --frozen lint` in every package CI lints, `nice -n 10 blood test`, `blood build`; `python3 -I tests/run.py --check-shards`.

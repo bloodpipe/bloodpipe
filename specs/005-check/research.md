@@ -68,7 +68,17 @@ Each decision gives what was chosen, why, and what was rejected. Slice 003's res
 
 **Decision**: Recorded here after implementation (tasks T050, T051), with host, build commit, raw `/usr/bin/time` output and the generator seed.
 
-*To be filled in by T050 (100,000 attempts, CI method) and T051 (1,000,000 attempts, `--warm 2`, once, macOS reference host).*
+**100,000 attempts (task T035).** `tests/limits/test_check_memory.py` at commit `f0fba60`, 1 January 2027, on the macOS reference host (Darwin 27.2.0, arm64), under `nice -n 10`, while slice 004's native History Server run was also using the machine (load average about 8); footprint does not depend on load. Two generated logs of 100,000 terminal task attempts (seeds 1 and 2, 111,331,918 and 111,332,571 bytes), three runs each, peak physical footprint in bytes from `/usr/bin/time -l`:
+
+| Command | Samples | Median |
+| --- | --- | --- |
+| `analyse --json` A | 86,295,032; 86,295,032; 87,409,144 | 86,295,032 (82.3 MiB) |
+| `analyse --json` B | 86,540,792; 85,590,520; 86,573,560 | 86,540,792 (82.5 MiB) |
+| `check --json --comparable` with all five limits, A against B | 89,276,944; 92,258,832; 90,587,640 | 90,587,640 (86.4 MiB) |
+
+The median `check` peak is 4,046,848 bytes (3.9 MiB) above the larger `analyse` median, within the 8 MiB allowance (limit 94,929,400), and well within section 14's 192 MiB. The verdict was inconclusive (`INPUT_BYTES_CHANGED`: the two generated logs read different input bytes), which does not change what is held.
+
+**1,000,000 attempts (task T036).** *Waits for a machine with no other heavy process.*
 
 ## R10. CI script design
 

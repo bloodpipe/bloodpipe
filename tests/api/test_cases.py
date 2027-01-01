@@ -15,8 +15,14 @@ A case without a captured golden is reported as skipped with the reason
 task T089 does not accept the slice while one is skipped (API-06, API-09,
 API-11; SO-07). The oracle is the History Server goldens.
 
+With `--shard K/N`, runs only part K of N of the wanted cases' requests,
+split by lib.shard_units: parts of about equal estimated cost, the heaviest
+case cut into parts of its responses, every response in exactly one part.
+CI runs the parts in separate jobs (tests/run.py SHARDS); without `--shard`
+everything runs.
+
 Usage:
-    python3 -I tests/api/test_cases.py [ID-or-glob ...]
+    python3 -I tests/api/test_cases.py [--shard K/N] [ID-or-glob ...]
 """
 
 import os
@@ -60,10 +66,39 @@ def staged_log(input_id):
     return os.path.join(logdir, man["staged_log_directory"][0]["name"]), resp, None
 
 
+def case_costs(cases):
+    """{case: (estimated cost, response count)} from the golden index: the
+    requests run, each weighted by one plus the log's size in MiB, since every
+    request reads the whole log. A refusal case runs at most 50 requests, an
+    unlisted one only /applications."""
+    index = lib.golden_index()
+    out = {}
+    for c in cases:
+        rec = index.get(c, {})
+        responses = max(1, rec.get("responses", 1))
+        runs = 1 if c in UNLISTED else min(50, responses) if c in REFUSED else responses
+        out[c] = (runs * (1 + rec.get("input_bytes", 0) / 2 ** 20), responses)
+    return out
+
+
+def shard_plan(spec, cases):
+    """{case: predicate on a response index} for shard `spec` of `cases`; the
+    refusal cases are never cut."""
+    return lib.shard_plan(lib.shard_units(case_costs(cases), spec, whole=set(UNLISTED) | set(REFUSED)))
+
+
 def main(argv):
+    spec = plan = None
+    if argv[:1] == ["--shard"]:
+        spec, argv = (argv[1:2] or [""])[0], argv[2:]
+        lib.parse_shard(spec)
     lib.binary()
     present = set(lib.golden_ids(["synthetic-*"]))
     wanted = [c for c in EXPECTED_CASES if not argv or any(__import__("fnmatch").fnmatch(c, g) for g in argv)]
+    if spec:
+        plan = shard_plan(spec, wanted)
+        wanted = [c for c in wanted if c in plan]
+        print("shard %s: %d cases" % (spec, len(wanted)))
     failed = 0
     strict = []
     for case in wanted:
@@ -93,7 +128,7 @@ def main(argv):
             continue
         strict.append(case)
     if strict:
-        outcomes, skipped = lib.compare_goldens(CMD, strict)
+        outcomes, skipped = lib.compare_goldens(CMD, strict, picked=plan)
         s = lib.summarise(outcomes)
         print("%d responses over %d cases: exact %d (%.2f%%), normalised %s"
               % (s["responses"], len(strict), s["exact"], 100 * s["exact_share"], s["normalised"] or "none"))

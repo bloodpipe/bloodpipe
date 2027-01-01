@@ -1,5 +1,11 @@
 # 0012: Parse and decode replay lines on worker threads
 
+> **Scheduled as S014.** Owner decision of 1 January 2027 (main `d6c3bbd`):
+> this pipeline is deferred to its own slice, S014 in `docs/plan.md`, after
+> slice 004 and before slice 008. Nothing below is implemented yet. The work
+> so far, this ADR and the listing fast-path spec change, is on branch
+> `api-perf`.
+
 - **Status:** accepted as written by the owner on 1 January 2027 (decision of
   that day: build the replay pipeline; gate 2's criterion 6 is decided in the
   final session and is not changed). Implementation waits for slice 001c's

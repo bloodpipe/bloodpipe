@@ -1,0 +1,181 @@
+namespace bloodpipe
+
+// Expected values are the History Server's, copied from the captures in
+// tests/serve/shs/ (heads.shs.txt, extra.shs.txt, limits.shs.txt): never
+// from Bloodpipe or the spike.
+
+priv fn wt_head(method: str, path: str, version: str, n: u64, eol: str) -> Vec<u8> {
+    let base = "$method $path $version${eol}Host: 127.0.0.1:18080${eol}X-Pad: "
+    let out = std.bytes.Bytes.new()
+    out.push_str(base)
+    let pad = n - base.len() - 2 * eol.len()
+    for _ in 0..pad { out.push_byte('a') }
+    out.push_str(eol)
+    out.push_str(eol)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn wt_line(n: u64, method: str) -> Vec<u8> {
+    let base = "$method /api/v1/version?pad="
+    let out = std.bytes.Bytes.new()
+    out.push_str(base)
+    for _ in 0..n - base.len() - 9 { out.push_byte('a') }
+    out.push_str(" HTTP/1.1\r\nHost: 127.0.0.1:18080\r\n\r\n")
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn wt_status(rx: [u8]) -> u16 {
+    match parse_head(rx, 8192) {
+        .Done { .. } => 200,
+        .Bad { status, .. } => status,
+        .Incomplete => 0,
+    }
+}
+
+priv fn wt_reason(rx: str) -> str {
+    match parse_head(std.bytes.of_str(rx).view_of(), 8192) {
+        .Bad { reason, .. } => reason,
+        _ => "",
+    }
+}
+
+test "the head limit is counted as Jetty counts it (limits.shs.txt)" {
+    assert wt_status(wt_head("GET", "/api/v1/version", "HTTP/1.1", 8202, "\r\n").view_of()) == 200
+    assert wt_status(wt_head("GET", "/api/v1/version", "HTTP/1.1", 8203, "\r\n").view_of()) == 431
+    assert wt_status(wt_head("GET", "/api/v1/version", "HTTP/1.1", 8201, "\n").view_of()) == 200
+    assert wt_status(wt_head("GET", "/api/v1/version", "HTTP/1.1", 8202, "\n").view_of()) == 431
+    assert wt_status(wt_head("HEAD", "/api/v1/version", "HTTP/1.1", 8203, "\r\n").view_of()) == 200
+    assert wt_status(wt_head("HEAD", "/api/v1/version", "HTTP/1.1", 8204, "\r\n").view_of()) == 431
+    assert wt_status(wt_head("FROB", "/api/v1/version", "HTTP/1.1", 8199, "\r\n").view_of()) == 200
+    assert wt_status(wt_head("FROB", "/api/v1/version", "HTTP/1.1", 8200, "\r\n").view_of()) == 431
+    assert wt_status(wt_head("get", "/api/v1/version", "HTTP/1.1", 8199, "\r\n").view_of()) == 200
+    assert wt_status(wt_head("get", "/api/v1/version", "HTTP/1.1", 8200, "\r\n").view_of()) == 431
+    assert wt_status(wt_head("GET", "/api/v1/version", "HTTP/1.0", 8202, "\r\n").view_of()) == 200
+    assert wt_status(wt_head("GET", "/api/v1/version", "HTTP/1.0", 8203, "\r\n").view_of()) == 431
+}
+
+test "an overflow within the target is 414, elsewhere 431 (limits.shs.txt, extra.shs.txt)" {
+    assert wt_status(wt_line(8204, "GET").view_of()) == 431
+    assert wt_status(wt_line(8205, "GET").view_of()) == 414
+    assert wt_status(wt_line(8201, "FROB").view_of()) == 431
+    assert wt_status(wt_line(8202, "FROB").view_of()) == 414
+    let partial = std.bytes.Bytes.new()
+    partial.push_str("GET /api/v1/version?p=")
+    for _ in 0..16384 { partial.push_byte('a') }
+    assert wt_status(partial.view_of()) == 414
+}
+
+test "a head within the limit but not yet ended is incomplete" {
+    assert parse_head(b"GET /api/v1/version HTTP/1.1\r\nHost: x\r\n", 8192) == .Incomplete
+    assert parse_head(b"", 8192) == .Incomplete
+}
+
+test "request lines and versions are answered as captured" {
+    assert wt_status(b"GET /api/v1/version HTTP/1.2\r\nHost: x\r\n\r\n") == 505
+    assert wt_reason("GET /api/v1/version HTTP/1.2\r\nHost: x\r\n\r\n") == "Unknown Version"
+    assert wt_status(b"GET /api/v1/version HTTP/2.0\r\nHost: x\r\n\r\n") == 426
+    assert wt_reason("GET /api/v1/version HTTP/2.0\r\nHost: x\r\n\r\n") == "Upgrade Required"
+    assert wt_reason("GET /api/v1/version FOO/1.1\r\nHost: x\r\n\r\n") == "Unknown Version"
+    assert wt_status(b"GET /api/v1/version\r\n\r\n") == 505
+    assert wt_reason("GET /api/v1/version\r\n\r\n") == "HTTP/0.9 not supported"
+    assert wt_reason("GET /api/v1/ver\u{1}sion HTTP/1.1\r\nHost: x\r\n\r\n") == "Illegal character CNTL=0x1"
+    assert wt_reason("GET /api/v1/ver\u{7f}sion HTTP/1.1\r\nHost: x\r\n\r\n") == "Illegal character CNTL=0x7f"
+    assert wt_reason("GET /api/v1/ver sion HTTP/1.1\r\nHost: x\r\n\r\n") == "Illegal character SPACE=' '"
+}
+
+test "header lines are answered as captured" {
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\nX-No-Colon\r\n\r\n") == "Illegal character LF=\\n"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\n: v\r\n\r\n") == "Line Folding not supported"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\nX-Sp : v\r\n\r\n") == "Illegal character SPACE=' '"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\nX-Tab\t: v\r\n\r\n") == "Illegal character HTAB=0x9"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\nX-Fold: a\r\n b\r\n\r\n") == "Line Folding not supported"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\nX-Ctl: a\u{1}b\r\n\r\n") == "Illegal character CNTL=0x1"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\n\r\n") == "No Host"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\nHost: other\r\n\r\n") == "Duplicate Host Header"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\nContent-Length: abc\r\n\r\n") == "Invalid Content-Length Value"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\nContent-Length: +0\r\n\r\n") == "Invalid Content-Length Value"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nContent-Length: 1\r\n\r\n") == "Multiple Content-Lengths"
+    assert wt_reason("GET /api/v1/version HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip\r\n\r\n") == "Bad Transfer-Encoding, chunked not last"
+}
+
+test "accepted forms: bare LF, leading empty lines, absolute form, no Host on HTTP/1.0" {
+    let .Done { head, len } = parse_head(b"GET /api/v1/version HTTP/1.1\nHost: x\n\nNEXT", 8192) else { assert false }
+    assert head.target == "/api/v1/version"
+    assert len == 38
+    let .Done { head: h2, .. } = parse_head(b"\r\nGET /api/v1/version HTTP/1.1\r\nHost: x\r\n\r\n", 8192) else { assert false }
+    assert h2.method == .Get
+    let .Done { head: h3, .. } = parse_head(b"GET http://127.0.0.1:18080/api/v1/version?x=1 HTTP/1.1\r\nHost: x\r\n\r\n", 8192) else { assert false }
+    assert h3.target == "/api/v1/version?x=1"
+    let .Done { head: h4, .. } = parse_head(b"GET /api/v1/version HTTP/1.0\r\n\r\n", 8192) else { assert false }
+    assert h4.http10
+    assert h4.client_close
+    let .Done { head: h5, .. } = parse_head(b"OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n", 8192) else { assert false }
+    assert h5.target == "*"
+    assert h5.method == .Options
+    let .Done { head: h6, .. } = parse_head(b"get /api/v1/version HTTP/1.1\r\nHost: x\r\n\r\n", 8192) else { assert false }
+    assert h6.method == .Other
+}
+
+test "Connection tokens as Jetty reads them (extra.shs.txt)" {
+    let .Done { head: a, .. } = parse_head(b"GET / HTTP/1.0\r\nConnection: keep-alive, close\r\n\r\n", 8192) else { assert false }
+    assert a.keep_alive_echo
+    assert !a.client_close
+    let .Done { head: b, .. } = parse_head(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: CLOSE\r\n\r\n", 8192) else { assert false }
+    assert b.close_token
+    assert b.client_close
+    let .Done { head: c, .. } = parse_head(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: upgrade, close\r\n\r\n", 8192) else { assert false }
+    assert c.client_close
+    let .Done { head: d, .. } = parse_head(b"GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n", 8192) else { assert false }
+    assert !d.has_body
+    assert d.body_length == 10
+    let .Done { head: e, .. } = parse_head(b"GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n", 8192) else { assert false }
+    assert e.has_body
+    let .Done { head: f, .. } = parse_head(b"GET / HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n", 8192) else { assert false }
+    assert f.has_body
+}
+
+test "the JSON head matches the SP1 capture of /version" {
+    let tx = std.bytes.Bytes.new()
+    write_head(mut tx, HeadSpec { status: 200, style: .Api, content_type: CT_JSON, framing: .Length { n: 23 }, echo: .None, close_last: false, head_only: false, extra: "" }, "Date: Wed, 30 Dec 2026 20:58:15 GMT\r\n")
+    assert tx.to_str()? == "HTTP/1.1 200 OK\r\nDate: Wed, 30 Dec 2026 20:58:15 GMT\r\nCache-Control: no-cache, no-store, must-revalidate\r\nX-Frame-Options: SAMEORIGIN\r\nX-XSS-Protection: 1; mode=block\r\nX-Content-Type-Options: nosniff\r\nContent-Type: application/json\r\nVary: Accept-Encoding\r\nContent-Length: 23\r\n\r\n"
+}
+
+test "the empty 405 and the bad-message heads match extra.shs.txt" {
+    let tx = std.bytes.Bytes.new()
+    write_head(mut tx, HeadSpec { status: 405, style: .Empty, content_type: "", framing: .Length { n: 0 }, echo: .None, close_last: false, head_only: false, extra: ALLOW_405 }, "Date: D\r\n")
+    assert tx.to_str()? == "HTTP/1.1 405 Method Not Allowed\r\nDate: D\r\nX-Frame-Options: SAMEORIGIN\r\nX-XSS-Protection: 1; mode=block\r\nX-Content-Type-Options: nosniff\r\nAllow: GET,OPTIONS\r\nContent-Length: 0\r\n\r\n"
+    tx.clear()
+    write_head(mut tx, HeadSpec { status: 431, style: .BadMessage, content_type: CT_HTML, framing: .Length { n: 74 }, echo: .None, close_last: false, head_only: false, extra: "" }, "Date: D\r\n")
+    assert tx.to_str()? == "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: text/html;charset=iso-8859-1\r\nContent-Length: 74\r\nConnection: close\r\n\r\n"
+    assert bad_message_page(431, "Request Header Fields Too Large") == "<h1>Bad Message 431</h1><pre>reason: Request Header Fields Too Large</pre>"
+    assert bad_message_page(400, "Illegal character SPACE=' '").len() == 70
+}
+
+test "a 500 on HTTP/1.0 keep-alive has an empty Connection header (extra.shs.txt)" {
+    let tx = std.bytes.Bytes.new()
+    write_head(mut tx, HeadSpec { status: 500, style: .JettyError, content_type: CT_HTML, framing: .Length { n: 472 }, echo: .Empty, close_last: false, head_only: false, extra: "" }, "Date: D\r\n")
+    assert tx.to_str()? == "HTTP/1.1 500 Server Error\r\nDate: D\r\nConnection: \r\nX-Frame-Options: SAMEORIGIN\r\nX-XSS-Protection: 1; mode=block\r\nX-Content-Type-Options: nosniff\r\nCache-Control: must-revalidate,no-cache,no-store\r\nContent-Type: text/html;charset=iso-8859-1\r\nContent-Length: 472\r\n\r\n"
+}
+
+test "Jetty's error pages are byte for byte the captured ones, apart from the servlet hash" {
+    let p = jetty_error_page("/api/v1/a\"b&c<d>'e", 404, "Not Found")
+    assert p.len() == 447
+    let s = std.text.from_utf8_lossy(p.view_of())
+    assert s.contains("<tr><th>URI:</th><td>/api/v1/a&quot;b&amp;c&lt;d&gt;&apos;e</td></tr>")
+    assert jetty_error_page("/api/v1/no-such-resource", 404, "Not Found").len() == 433
+    assert jetty_error_page("/api/v1/version", 405, "Method Not Allowed").len() == 451
+    assert jetty_error_page("/api/v1/applications/local-1798569500442/jobs", 500, "Request failed.").len() == 472
+    let latin = jetty_error_page("/api/v1/ver\u{e9}sion", 404, "Not Found")
+    assert latin.len() == 425
+    assert latin.contains(0xE9)
+}
+
+test "chunks and the Date line" {
+    let tx = std.bytes.Bytes.new()
+    push_chunk(mut tx, b"hello")
+    push_chunk(mut tx, b"")
+    push_last_chunk(mut tx)
+    assert tx.to_str()? == "5\r\nhello\r\n0\r\n\r\n"
+    assert date_line(1798664295) == "Date: Wed, 30 Dec 2026 20:58:15 GMT\r\n"
+    assert date_line(0) == "Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n"
+}

@@ -1,0 +1,95 @@
+namespace bloodpipe
+
+// From an answer to its head and framing (spec SRV-04, SRV-05, SRV-09;
+// research R4; contracts/http.md): which header set an answer kind gets, how
+// its body is delimited, which `Connection` header is echoed, and whether the
+// connection closes after it. Pure: no sockets, no clock.
+
+/// What `serve` does with one answer on the wire.
+@derive(Copy, Eq, std.Show)
+pub struct FramePlan {
+    pub framing: Framing
+    pub echo: Echo
+    /// `Connection: close` as the last header (a 500 the client did not ask
+    /// to close).
+    pub close_last: bool
+    /// Close the connection (lingering) when the answer ends.
+    pub close_after: bool
+    pub head_only: bool
+}
+
+/// The framing of an answer whose body is `known` bytes long when the
+/// producer ended within SERVE_BUFFERED_MAX bytes, `.None` when it passed
+/// that (research R4's probe).
+pub fn plan_frame(head: RequestHead, status: u16, style: Style, known: Option<u64>) -> FramePlan {
+    // What the client asked for: HTTP/1.0 keeps only with keep-alive (even
+    // beside close), HTTP/1.1 unless it sent close.
+    let wanted = if head.http10 { head.keep_alive_echo } else { !head.close_token }
+    let framing: Framing = match known {
+        // Jetty's bodiless errors carry no length when the connection closes.
+        .Some(n) => if style is .Empty && !wanted { Framing.CloseDelimited } else { Framing.Length { n } },
+        .None => if !head.http10 && !head.close_token { .Chunked } else { .CloseDelimited },
+    }
+    let server_close = status == 500 || style is .BadMessage || head.has_body
+    let keep = wanted && !(framing is .CloseDelimited) && !server_close
+    let echo: Echo = if head.http10 && head.keep_alive_echo {
+        if status == 500 { Echo.Empty } else { Echo.KeepAlive }
+    } else if head.close_token {
+        .Close
+    } else {
+        .None
+    }
+    FramePlan {
+        framing,
+        echo,
+        close_last: !head.close_token && ((status == 500 && !head.http10) || head.has_body),
+        close_after: !keep,
+        head_only: head.method is .Head,
+    }
+}
+
+/// The JSON content type of a resource.
+pub const CT_JSON: str = "application/json"
+pub const CT_ZIP: str = "application/octet-stream"
+pub const CT_TEXT: str = "text/plain"
+pub const CT_HTML: str = "text/html;charset=iso-8859-1"
+
+/// The header set, content type and extra header lines of an engine answer
+/// kind. JerseyNotFound and ServerError are pages `serve` writes.
+pub fn kind_style(kind: AnswerKind) -> (Style, str, str) {
+    match kind {
+        .Resource => (Style.Api, CT_JSON, ""),
+        .Logs { file_name } => (Style.Api, CT_ZIP, "Content-Disposition: attachment; filename=${header_text(file_name.view())}\r\n"),
+        .SparkText => (Style.SparkError, CT_TEXT, ""),
+        .JerseyNotFound => (Style.JettyError, CT_HTML, ""),
+        .ServerError { .. } => (Style.JettyError, CT_HTML, ""),
+    }
+}
+
+/// The `Allow` line of a 405 page.
+pub const ALLOW_405: str = "Allow: GET,OPTIONS\r\n"
+
+/// Header text for WTF-8 bytes: printable ASCII as is, a space for every
+/// control (so no input can end a header line), and `?` for every byte of a
+/// non-ASCII character. Jetty writes ISO-8859-1 bytes for U+0080 to U+00FF;
+/// `serve` writes `?` there too (a documented difference, never captured: no
+/// golden application ID holds one).
+pub fn header_text(b: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c < 0x20 || c == 0x7F {
+            out.push_byte(' ')
+            i += 1
+        } else if c < 0x80 {
+            out.push_byte(c)
+            i += 1
+        } else {
+            out.push_byte('?')
+            i += 1
+            while i < b.len() && b[i] >= 0x80 && b[i] < 0xC0 { i += 1 }
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}

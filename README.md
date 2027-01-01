@@ -102,7 +102,7 @@ Release 0.1.1 has these commands:
 | `analyse` | Reports where one run spent its time: wall time split into stage-covered, busy, idle and outside-stage time, job and task outcomes, resource totals, the longest stage attempts, and findings with the counters behind them. |
 | `diff` | Compares two runs: directional deltas with both values, and the reasons the runs might not be comparable. Stage IDs are never matched across runs. |
 | `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same bytes as the pinned Spark History Server 4.1.4, with no server and no Java. |
-| `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. It listens on `127.0.0.1` and `::1` only and refuses any other address. |
+| `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. It loads each PATH once, listens on `127.0.0.1` and `::1` by default (port 18080) and refuses any non-loopback address. Stop it with Ctrl-C (exit 130) or SIGTERM (exit 143); open answers get 5 seconds. |
 
 `check` (a CI verdict against limits you set) and `tui` (a read-only terminal
 browser) are planned, and exit 2 with `'NAME' is not available in this build.`
@@ -138,10 +138,10 @@ starts from a compacted file (whose finished jobs Spark has already dropped),
 when the input is one segment of a set, or when a compressed stream ends early
 or is damaged after usable events.
 
-`api` and `serve` answer as the History Server answers the same files, so
-they refuse what it cannot load, such as gzip content and Databricks rollover
-parts, with `HISTORY_SERVER_CANNOT_LOAD` and the cause. `analyse` and `diff`
-read those inputs.
+`api` and `serve` answer as the History Server answers the same files. For an
+input it cannot load, such as gzip content or Databricks rollover parts, `api`
+refuses with `HISTORY_SERVER_CANNOT_LOAD` and the cause, and `serve` leaves the
+input out of its listing with a note. `analyse` and `diff` read those inputs.
 
 The exact contracts (flags, JSON, exit codes) are in brief sections 5 to 7,
 and the API endpoint list and every documented difference from the History

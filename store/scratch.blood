@@ -47,10 +47,35 @@ pub struct Scratch {
     priv live: Vec<str>
     priv open_now: u64
     priv open_max: u64
+    /// Blocks of IO_BLOCK_BYTES no spill or merge holds now, kept for the next.
+    priv pool: Vec<std.bytes.Bytes>
 }
 
 pub fn Scratch.new(budget: u64) -> Scratch {
-    Scratch { events: [], budget, used_bytes: 0, high: 0, dir: .None, files: 0, live: [], open_now: 0, open_max: 0 }
+    Scratch { events: [], budget, used_bytes: 0, high: 0, dir: .None, files: 0, live: [], open_now: 0, open_max: 0, pool: [] }
+}
+
+/// Bytes of every block the task store reads from or writes to a run (ADR
+/// 0004, amendment of 1 January 2027). One size for every block, recycled
+/// through the Scratch, means a freed block is always reused: the store's
+/// blocks never exceed the most held at once, and the allocator sees no
+/// churn of differently sized buffers, which on macOS stayed resident.
+pub const IO_BLOCK_BYTES: u64 = 131_072
+
+/// An empty block of IO_BLOCK_BYTES capacity, reused when one is free.
+pub fn Scratch.take_block(mut sc: Scratch) -> std.bytes.Bytes {
+    let got = try sc.pool.pop()
+    match move got {
+        .Ok(b) => b,
+        .Err(_) => std.bytes.Bytes.with_capacity(IO_BLOCK_BYTES),
+    }
+}
+
+/// Returns a block from `take_block` for reuse.
+pub fn Scratch.give_block(mut sc: Scratch, move b: std.bytes.Bytes) {
+    let k = b
+    k.clear()
+    sc.pool.push(k)
 }
 
 /// The parent directory: TMPDIR when it names an absolute, existing directory.

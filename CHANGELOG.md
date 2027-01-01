@@ -29,9 +29,14 @@ The release workflow refuses a `v0.1.0` tag.
 - `bloodpipe api PATH ENDPOINT` prints the Spark History Server's `/api/v1`
   answer for one endpoint, byte for byte as the pinned History Server 4.1.4
   answers the same log, with no server and no Java.
-- `bloodpipe serve PATH...` answers the same endpoints over HTTP in the
-  foreground, on loopback addresses only, so existing History Server clients
-  work unchanged.
+- `bloodpipe serve [--port N] [--bind ADDR]... PATH...` answers the Spark
+  History Server REST API (`/api/v1`) over HTTP, on loopback only (127.0.0.1
+  and ::1 by default), with the pinned History Server's status codes, headers
+  and bodies, so existing History Server clients work unchanged. An input the
+  History Server cannot load is left out of the listing, with a note. It
+  loads each PATH once, never re-reads it, runs in the foreground and stops on
+  Ctrl-C (exit 130) or SIGTERM (exit 143) after letting open answers finish
+  for up to 5 seconds.
 - Rolling and compressed inputs: a single event file plain or compressed with
   Zstandard, gzip, LZ4, Snappy or LZF, recognised from its content; a Spark
   rolling directory, including a compacted one; a Databricks classic rollover

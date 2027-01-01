@@ -1,0 +1,77 @@
+namespace bloodpipe
+
+// Opening `serve`'s listeners (data-model.md Listener; spec SRV-02, SRV-06,
+// SRV-07; contracts/cli.md): every listener non-blocking, IPv6 with
+// IPV6_V6ONLY; the default pair tolerates only an absent IPv6 loopback.
+
+/// What opening the listeners gave.
+pub enum ListenOutcome {
+    /// Raw descriptors in address order, their stderr `serving` lines, and
+    /// whether the default `::1` was left out (the note of contracts/cli.md).
+    Open { fds: Vec<i32>, lines: Vec<str>, no_ipv6: bool }
+    /// PORT_UNAVAILABLE: every descriptor opened so far is closed.
+    PortUnavailable
+}
+
+/// Whether a failure to listen on the default `::1` means the host has no
+/// IPv6 loopback (tolerated), rather than that the port is taken (not).
+pub fn ipv6_absent(e: std.sys.IoError) -> bool {
+    match e.kind {
+        .Other(code) => code == std.os.EADDRNOTAVAIL || code == std.os.EAFNOSUPPORT || code == std.os.EPROTONOSUPPORT,
+        _ => false,
+    }
+}
+
+/// The `/api/v1` URL of a listener.
+pub fn serving_line(a: LoopbackAddr, port: u16) -> str {
+    let host = if a.is_v6() { "[::1]" } else { a.socket_addr().ip().text() }
+    "bloodpipe: serving http://$host:$port/api/v1\n"
+}
+
+priv fn ls_close_all(fds: Vec<i32>) needs { std.sys.Net } {
+    for raw in fds {
+        let f = std.os.from_raw(raw)
+        std.sys.Net.close_quiet(move f)
+    }
+}
+
+/// Opens one listener per address (default pair or `--bind`).
+pub fn open_listeners(addrs: Vec<LoopbackAddr>) -> ListenOutcome needs { std.sys.Net } {
+    let fds: Vec<i32> = []
+    let lines: Vec<str> = []
+    let no_ipv6 = false
+    for a in addrs {
+        let opts = if a.is_v6() { std.sys.ListenOptions { v6_only: .Some(true) } } else { std.sys.ListenOptions {} }
+        let absent = false
+        let opened: Option<std.os.Fd> = try {
+            let fd = std.sys.Net.listen(a.socket_addr(), opts)?
+            .Some(fd)
+        } catch {
+            e => {
+                absent = ipv6_absent(e)
+                .None
+            },
+        }
+        match move opened {
+            .Some(fd) => {
+                let nb = try std.sys.Net.set_nonblocking(fd, true)
+                let port = std.sys.Net.local_port(fd) ?? a.socket_addr().port()
+                fds.push(std.os.into_raw(move fd))
+                if nb.is_err() {
+                    ls_close_all(fds)
+                    return .PortUnavailable
+                }
+                lines.push(serving_line(a, port))
+            },
+            .None => {
+                if a.is_v6() && !a.explicit && absent {
+                    no_ipv6 = true
+                    continue
+                }
+                ls_close_all(fds)
+                return .PortUnavailable
+            },
+        }
+    }
+    .Open { fds, lines, no_ipv6 }
+}

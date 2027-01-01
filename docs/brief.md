@@ -408,6 +408,15 @@
 >   general speed claim and no gate verdict. The idle-session figures in the
 >   next release replace it.
 
+> **Accepted change, 1 January 2027 (owner decision on the replay pipeline):**
+>
+> * The multi-threaded replay pipeline (ADR 0012, accepted) becomes its own
+>   slice, S014, built after slice 004 and before slice 008, so the SQL and
+>   plan-change work is written into its structure. Slice 004 freezes and
+>   measures the current single-threaded build, and gate 2's criterion 6 is
+>   reported on that build as measured, passed or not; it is re-measured after
+>   S014 merges.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

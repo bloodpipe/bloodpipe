@@ -396,6 +396,18 @@
 >   (about 0.3 GiB) is added; beyond it, loading ends with `RESOURCE_LIMIT`
 >   and exit 6. ADR 0011's unbounded worst case no longer applies.
 
+> **Accepted change, 1 January 2027 (owner decision on early figures):**
+>
+> * Release 0.1.1's README may publish one early side-by-side comparison,
+>   measured on 1 January 2027 on the macOS reference host while other work
+>   ran, overriding for this release only the rule that published figures
+>   come from an idle session. It is labelled "preliminary, measured on a busy
+>   machine", states the load recorded for each repetition, the build and its
+>   commit, the cases, the repetitions and the host, and is phrased "on this
+>   machine, the History Server took X and Bloodpipe took Y". It makes no
+>   general speed claim and no gate verdict. The idle-session figures in the
+>   next release replace it.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

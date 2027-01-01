@@ -183,9 +183,9 @@ These are test results, not performance figures ([ADR 0013](decisions/0013-high-
 
 A log whose Zstandard frames declare a window above 8 MiB (Spark's levels 20 and 21) needs more memory, because the decoder holds up to 2 × window + 128 KiB. That is at most 128.1 MiB at the 64 MiB ceiling. Section 14's memory budgets carry an allowance of exactly that amount for such logs. The allowance is read from the frame headers, and such logs are read, not refused ([brief](brief.md), accepted changes of 1 January 2027; [ADR 0013](decisions/0013-high-window-zstandard-allowance.md)). On the 100,000-task generated log, level 21 raised `analyse`'s peak from about 80 MiB to 225.8 MiB, and `api`'s from about 52 MiB to 189 to 191 MiB. A window above 64 MiB, such as level 22's, is refused with `RESOURCE_LIMIT`, exit 6, before allocation ([ADR 0003](decisions/0003-zstandard.md)).
 
-## `api`'s first answer on large logs
+## Several questions with `api`
 
-On large logs, `api`'s first answer currently takes longer than the History Server's start from cold, because each `api` process reads the whole log before it answers. Gate 2's criterion 6 is reported on this single-threaded build as measured, passed or not; the multi-threaded replay pipeline (slice S014, ADR 0012) addresses it and is measured again when it merges ([brief](brief.md), accepted change of 1 January 2027 on the replay pipeline).
+Each `api` call replays the whole log, so several separate queries of a large log take longer in total than the History Server's single load. To ask several questions, use `serve`, which loads the log once. A planned multi-threaded replay shortens each replay; it is not in this release (slice S014, ADR 0012; [brief](brief.md), accepted change of 1 January 2027 on the replay pipeline). Gate 2's criterion 6 is reported on this single-threaded build as measured, passed or not.
 
 ## Utility evaluation losses
 

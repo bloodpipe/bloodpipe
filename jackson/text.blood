@@ -301,4 +301,15 @@ pub fn JText.to_str_lossy(t: JText) -> str {
 }
 
 /// Whether the text equals the ASCII or UTF-8 `s`.
-pub fn JText.eq_str(t: JText, s: str) -> bool { t.b.view_of() == std.bytes.of_str(s).view_of() }
+pub fn JText.eq_str(t: JText, s: str) -> bool { jt_bytes_eq_str(t.b.view_of(), s) }
+
+/// Whether `b` holds exactly the UTF-8 bytes of `s`, without copying `s`:
+/// `std.bytes.of_str` allocates, and the decoder compares keys and event
+/// names this way several times per member of every line.
+pub fn jt_bytes_eq_str(b: [u8], s: str) -> bool {
+    if b.len() != s.len() { return false }
+    for i in 0..b.len() {
+        if b[i] != s.byte(i) { return false }
+    }
+    true
+}

@@ -24,7 +24,7 @@ priv fn lt_collect(lines: [(u64, str)]) -> ListingCollector {
     for l in lines {
         let b = std.bytes.of_str(l.1)
         if !listing_line(b.view_of()) { continue }
-        let d = JDoc.parse(b.view_of()) catch {
+        let d = jd_test_parse(b.view_of()) catch {
             NotJson { .. } => {
                 c.offer(1, l.0, .None, .None, false)
                 continue
@@ -107,7 +107,7 @@ test "a line starting exactly at size - 1 MiB is dropped; one starting a byte af
 
 priv fn lt_offer(mut c: ListingCollector, file: u64, offset: u64, text: str) {
     let b = std.bytes.of_str(text)
-    let d = JDoc.parse(b.view_of()) catch {
+    let d = jd_test_parse(b.view_of()) catch {
         NotJson { .. } => {
             c.offer(file, offset, .None, .None, false)
             return

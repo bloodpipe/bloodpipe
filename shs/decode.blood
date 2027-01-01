@@ -283,8 +283,9 @@ pub fn dc_exec_metrics(d: JDoc, n: Option<u32>) -> Vec<i64> fails { ShsStop, Shs
     out
 }
 
-priv fn dc_accum_value(d: JDoc, name: Option<JText>, n: u32) -> AccValue fails { ShsStop, ShsOverflow } {
-    let internal = if name is .Some(t) { jt_starts_with(t.view(), "internal.metrics.") } else { false }
+/// JsonProtocol.accumValueFromJson; `internal` is whether the name starts
+/// with `internal.metrics.`, found once per accumulable by the caller.
+priv fn dc_accum_value(d: JDoc, internal: bool, n: u32) -> AccValue fails { ShsStop, ShsOverflow } {
     if internal {
         if d.is_integral(n) { return .Long(d.x_long(n)?) }
         if d.kind(n) == JN_ARR {
@@ -296,24 +297,48 @@ priv fn dc_accum_value(d: JDoc, name: Option<JText>, n: u32) -> AccValue fails {
     .Text(d.as_text(n)?)
 }
 
-pub fn jt_starts_with(b: [u8], s: str) -> bool {
-    let k = std.bytes.of_str(s)
-    b.len() >= k.len() && b[0..k.len()] == k.view_of()
-}
+pub fn jt_starts_with(b: [u8], s: str) -> bool { b.len() >= s.len() && jt_bytes_eq_str(b[0..s.len()], s) }
 
+/// One accumulable. Its members are found in one walk, each key's last
+/// member kept (as `get` answers), then decoded in JsonProtocol's order:
+/// a task's end carries dozens of these, and a `get` per key walked them
+/// all seven times.
 pub fn dc_acc(d: JDoc, n: u32) -> Acc fails { ShsStop, ShsOverflow } {
-    let id = d.x_long(d.req(n, "ID")?)?
-    let name: Option<JText> = if d.opt(n, "Name")? is .Some(c) { .Some(d.as_text(c)?) } else { .None }
-    let update = if d.opt(n, "Update")? is .Some(c) { dc_accum_value(d, name.clone(), c)? } else { AccValue.Absent }
-    let value = if d.opt(n, "Value")? is .Some(c) { dc_accum_value(d, name.clone(), c)? } else { AccValue.Absent }
-    let internal = dc_opt_bool(d, n, "Internal", false)?
-    let metadata: Option<JText> = if d.opt(n, "Metadata")? is .Some(c) { .Some(d.as_text(c)?) } else { .None }
+    if d.kind(n) != JN_OBJ { fail ShsStop { why: 1 } }
+    let c_id = NO_NODE
+    let c_name = NO_NODE
+    let c_update = NO_NODE
+    let c_value = NO_NODE
+    let c_internal = NO_NODE
+    let c_metadata = NO_NODE
+    let c = d.nodes[n.to_u64()].first
+    while c != NO_NODE {
+        if d.key_is(c, "ID") { c_id = c }
+        else if d.key_is(c, "Name") { c_name = c }
+        else if d.key_is(c, "Update") { c_update = c }
+        else if d.key_is(c, "Value") { c_value = c }
+        else if d.key_is(c, "Internal") { c_internal = c }
+        else if d.key_is(c, "Metadata") { c_metadata = c }
+        c = d.nodes[c.to_u64()].next
+    }
+    if c_id == NO_NODE { fail ShsStop { why: 2 } }
+    let id = d.x_long(c_id)?
+    let name: Option<JText> = if dc_present(d, c_name) { .Some(d.as_text(c_name)?) } else { .None }
+    let by_name = if name is .Some(t) { jt_starts_with(t.view(), "internal.metrics.") } else { false }
+    let update = if dc_present(d, c_update) { dc_accum_value(d, by_name, c_update)? } else { AccValue.Absent }
+    let value = if dc_present(d, c_value) { dc_accum_value(d, by_name, c_value)? } else { AccValue.Absent }
+    let internal = if dc_present(d, c_internal) { d.x_bool(c_internal)? } else { false }
+    let metadata: Option<JText> = if dc_present(d, c_metadata) { .Some(d.as_text(c_metadata)?) } else { .None }
     Acc { id, name, update, value, internal, metadata }
 }
 
+/// `opt`'s answer for a member found by a walk: present and not JSON null.
+priv fn dc_present(d: JDoc, c: u32) -> bool { c != NO_NODE && d.kind(c) != JN_NULL }
+
 priv fn dc_accs(d: JDoc, n: u32) -> Vec<Acc> fails { ShsStop, ShsOverflow } {
-    let out: Vec<Acc> = []
-    for c in d.elements(n)? { out.push(dc_acc(d, c)?) }
+    let cs = d.elements(n)?
+    let out: Vec<Acc> = Vec.with_capacity(cs.len())
+    for c in cs { out.push(dc_acc(d, c)?) }
     out
 }
 

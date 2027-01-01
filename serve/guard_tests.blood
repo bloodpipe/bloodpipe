@@ -1,0 +1,174 @@
+namespace bloodpipe
+
+priv fn gt_not_permitted(e: std.sys.IoError) -> bool {
+    e.kind == std.sys.IoKind.NotPermitted
+}
+
+test "connect is refused before any system call, loopback and public alike" {
+    provide { std.sys.Net.Live, InboundOnly } {
+        // 127.0.0.1:9 (discard): even a loopback target is refused, so nothing is dialled.
+        let refused = try {
+            let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(9), .None)?
+            std.sys.Net.close_quiet(move fd)
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        assert refused
+        let refused_far = try {
+            let far = std.sys.SocketAddr.parse("93.184.215.14:80")?
+            let fd = std.sys.Net.connect(far, .None)?
+            std.sys.Net.close_quiet(move fd)
+            false
+        } catch {
+            std.Malformed { .. } => false,
+            e => gt_not_permitted(e),
+        }
+        assert refused_far
+    }
+}
+
+test "non-blocking connect, raw sockets, bind and datagrams are refused" {
+    provide { std.sys.Net.Live, InboundOnly } {
+        let a = try {
+            let started = std.sys.Net.connect_start(std.sys.SocketAddr.localhost(9))?
+            match move started {
+                .Connected { fd } => std.sys.Net.close_quiet(move fd),
+                .InProgress { fd } => std.sys.Net.close_quiet(move fd),
+            }
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        assert a
+        let b = try {
+            let fd = std.sys.Net.socket(.V4, .Datagram)?
+            std.sys.Net.close_quiet(move fd)
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        assert b
+        // A listening socket is the only descriptor the guard hands out; every
+        // outbound operation on it is refused too.
+        let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        let c = try {
+            std.sys.Net.connect_finish(fd)?
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        let d = try {
+            std.sys.Net.connect_fd(fd, std.sys.SocketAddr.localhost(9))?
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        let e1 = try {
+            std.sys.Net.bind(fd, std.sys.SocketAddr.localhost(0))?
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        let f = try {
+            let _ = std.sys.Net.send_to(fd, std.sys.SocketAddr.localhost(9), b"x")?
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        let g = try {
+            std.sys.Net.join_multicast_v4(fd, std.sys.Ipv4Addr.from_bits(0xE0000001), std.sys.Ipv4Addr.LOCALHOST)?
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        let h = try {
+            std.sys.Net.set_broadcast(fd, true)?
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        std.sys.Net.close_quiet(move fd)
+        assert c
+        assert d
+        assert e1
+        assert f
+        assert g
+        assert h
+    }
+}
+
+test "listen refuses a wildcard address and accepts loopback" {
+    provide { std.sys.Net.Live, InboundOnly } {
+        let wide = try {
+            let fd = std.sys.Net.listen(std.sys.SocketAddr.unspecified(0), std.sys.ListenOptions {})?
+            std.sys.Net.close_quiet(move fd)
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        assert wide
+        let wide6 = try {
+            let fd = std.sys.Net.listen(std.sys.SocketAddr.unspecified_v6(0), std.sys.ListenOptions {})?
+            std.sys.Net.close_quiet(move fd)
+            false
+        } catch {
+            e => gt_not_permitted(e),
+        }
+        assert wide6
+        let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        let port = std.sys.Net.local_port(fd) ?? 0
+        std.sys.Net.close_quiet(move fd)
+        assert port > 0
+    }
+}
+
+test "no program can be run, spawned or signalled under NoSpawn" {
+    provide { std.sys.Host, NoSpawn } {
+        let ran = try {
+            let _ = std.sys.Process.run_status(std.sys.command("/usr/bin/true"))?
+            "ran"
+        } catch {
+            std.sys.IoError { kind, .. } => if kind == std.sys.IoKind.NotPermitted { "refused" } else { "other" },
+        }
+        assert ran == "refused"
+        let spawned = try {
+            let child = std.sys.spawn_io(std.sys.command("/usr/bin/true"), std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false })?
+            let _ = std.sys.IoChild.wait(move child) ?? std.sys.Exit.Code(0)
+            "spawned"
+        } catch {
+            std.sys.IoError { kind, .. } => if kind == std.sys.IoKind.Denied { "denied" } else { "other" },
+        }
+        assert spawned == "denied"
+        let killed = try {
+            std.sys.Process.kill(std.sys.Process.pid().to_u64(), 0)?
+            "signalled"
+        } catch {
+            std.os.Errno { .. } => "refused",
+        }
+        assert killed == "refused"
+    }
+}
+
+test "signals still open under NoSpawn" {
+    provide { std.sys.Host, NoSpawn } {
+        let w = std.sys.Signals.open([.Int, .Term])?
+        let fd = std.sys.Signals.poll_fd(w)
+        let has_fd = fd.is_some()
+        std.sys.Signals.close(move w)?
+        assert has_fd
+    }
+}
+
+test "control: the same spawn succeeds without NoSpawn" {
+    provide { std.sys.Host } {
+        let spawned = try {
+            let child = std.sys.spawn_io(std.sys.command("/usr/bin/true"), std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false })?
+            let _ = std.sys.IoChild.wait(move child) ?? std.sys.Exit.Code(1)
+            "spawned"
+        } catch {
+            std.sys.IoError { .. } => "failed",
+        }
+        assert spawned == "spawned"
+    }
+}

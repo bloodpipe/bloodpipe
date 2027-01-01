@@ -1,0 +1,35 @@
+namespace bloodpipe
+
+test "only an absent address family or address is a missing IPv6 loopback" {
+    assert ipv6_absent(std.sys.io(std.sys.IoKind.Other(std.os.EADDRNOTAVAIL), "listen"))
+    assert ipv6_absent(std.sys.io(std.sys.IoKind.Other(std.os.EAFNOSUPPORT), "listen"))
+    assert ipv6_absent(std.sys.io(std.sys.IoKind.Other(std.os.EPROTONOSUPPORT), "listen"))
+    assert !ipv6_absent(std.sys.io(std.sys.IoKind.Other(std.os.EADDRINUSE), "listen"))
+    assert !ipv6_absent(std.sys.io(std.sys.IoKind.Denied, "listen"))
+}
+
+test "the serving lines of contracts/cli.md" {
+    let d = default_addrs(18080)
+    assert serving_line(d[0], 18080) == "bloodpipe: serving http://127.0.0.1:18080/api/v1\n"
+    assert serving_line(d[1], 18080) == "bloodpipe: serving http://[::1]:18080/api/v1\n"
+}
+
+test "the default pair opens and closes on a free port" {
+    provide { std.sys.Host } {
+        provide { InboundOnly, NoSpawn } {
+            let got = open_listeners([LoopbackAddr { addr: std.sys.SocketAddr.localhost(0), explicit: true }])
+            match move got {
+                .Open { fds, lines, no_ipv6 } => {
+                    assert fds.len() == 1
+                    assert lines.len() == 1
+                    assert !no_ipv6
+                    for raw in fds {
+                        let f = std.os.from_raw(raw)
+                        std.sys.Net.close_quiet(move f)
+                    }
+                },
+                .PortUnavailable => assert false,
+            }
+        }
+    }
+}

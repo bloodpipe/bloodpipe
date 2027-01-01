@@ -366,6 +366,69 @@
 > * Release milestones are unchanged; none of these slices is specified before
 >   slice 004 finishes.
 
+> **Accepted change, 1 January 2027 (owner decision on the first release):**
+>
+> * The first release, 0.1.1, ships before slice 004's benchmark, once slice
+>   001c (`serve`) and `api`'s single-threaded speed-up have merged. It
+>   publishes no performance figures: the README says they follow from the
+>   idle-machine session, and states only what does not depend on load
+>   (answers identical to the History Server's recorded answers, refusals,
+>   ceilings and budgets). Known limitations are stated, including `api`'s
+>   first-answer time on large logs and the memory cost of high-level
+>   Zstandard.
+> * The multi-threaded replay pipeline, slice 004's remaining tasks, the
+>   utility evaluation and the History Server comparison follow in the next
+>   release, where the published figures first appear. This replaces "first
+>   release after slice 004's benchmark".
+
+> **Accepted changes, 1 January 2027 (owner decisions on memory):**
+>
+> * **High-window Zstandard:** section 14's memory budgets gain an allowance,
+>   for a log whose Zstandard frames declare a window above 8 MiB, equal to
+>   the decoder's bound for that window (2 × window + 128 KiB, at most
+>   128.1 MiB at the 64 MiB ceiling). The allowance is read from the frame
+>   header before allocation, applies only to such logs, and is stated in the
+>   README. Logs are still read, not refused. ADR 0003's 64 MiB window ceiling
+>   is unchanged.
+> * **`serve` memory:** `serve` is held to the same 1.5 GiB peak-footprint
+>   budget as `api`, at any one ceiling at its real value on the macOS
+>   reference host. A new catalogue-wide ceiling of 1,000,000 loaded files
+>   (about 0.3 GiB) is added; beyond it, loading ends with `RESOURCE_LIMIT`
+>   and exit 6. ADR 0011's unbounded worst case no longer applies.
+
+> **Accepted change, 1 January 2027 (owner decision on early figures):**
+>
+> * Release 0.1.1's README may publish one early side-by-side comparison,
+>   measured on 1 January 2027 on the macOS reference host while other work
+>   ran, overriding for this release only the rule that published figures
+>   come from an idle session. It is labelled "preliminary, measured on a busy
+>   machine", states the load recorded for each repetition, the build and its
+>   commit, the cases, the repetitions and the host, and is phrased "on this
+>   machine, the History Server took X and Bloodpipe took Y". It makes no
+>   general speed claim and no gate verdict. The idle-session figures in the
+>   next release replace it.
+
+> **Accepted change, 1 January 2027 (owner decision on the replay pipeline):**
+>
+> * The multi-threaded replay pipeline (ADR 0012, accepted) becomes its own
+>   slice, S014, built after slice 004 and before slice 008, so the SQL and
+>   plan-change work is written into its structure. Slice 004 freezes and
+>   measures the current single-threaded build, and gate 2's criterion 6 is
+>   reported on that build as measured, passed or not; it is re-measured after
+>   S014 merges.
+
+> **Accepted change, 1 January 2027 (owner decision on features before measurement):**
+>
+> * Feature work starts now rather than after slice 004. Slices 005, 011,
+>   S014, 006 and 007 are active; 008 still waits for S014.
+> * Slice 004's agent evaluation (T045, T046) and final idle session (T058 to
+>   T061), with slice 002's T073, move to after S014 merges. They freeze and
+>   measure the release that includes S014, not 0.1.1, so gate 2's criterion 6
+>   is reported once, on the pipeline build. Until then the README keeps its
+>   preliminary comparison.
+> * Slice 004 finishes its other open tasks (the rehearsal, T050, T051, T056,
+>   T057 and PR #13) now, then waits for S014.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.
@@ -502,7 +565,7 @@ The following is a complete minimal synthetic report for an idle application wit
 ```json
 {
   "schema_version": "1.0",
-  "tool_version": "0.1.0",
+  "tool_version": "0.1.1",
   "command": "analyse",
   "status": "complete",
   "result": {

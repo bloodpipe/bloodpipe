@@ -1,0 +1,32 @@
+namespace bloodpipe
+
+priv fn st_err(code: i32) -> std.sys.IoError { std.sys.io(std.sys.IoKind.Other(code), "accept") }
+
+test "accept failures: EMFILE and ENFILE pause accepting, ECONNABORTED is skipped" {
+    assert accept_step_of(st_err(std.os.EMFILE)) == .Exhausted
+    assert accept_step_of(st_err(std.os.ENFILE)) == .Exhausted
+    assert accept_step_of(st_err(std.os.ECONNABORTED)) == .Skip
+    assert accept_step_of(std.sys.io(std.sys.IoKind.WouldBlock, "accept")) == .Empty
+    assert accept_step_of(st_err(std.os.EACCES)) == .Empty
+}
+
+test "exit 130 for SIGINT and 143 for SIGTERM" {
+    assert serve_exit_for(.Some(.Int)) == 130
+    assert serve_exit_for(.Some(.Term)) == 143
+    assert serve_exit_for(.None) == 1
+}
+
+test "tokens keep listeners, the signal watcher and connections apart" {
+    assert SV_SIGNAL_TOKEN < SV_LISTENER_BASE
+    // A descriptor plus one stays below the signal token.
+    let fd: i32 = std.i32.MAX
+    assert fd.to_u64() + 1 < SV_SIGNAL_TOKEN
+}
+
+test "Faults.none injects nothing" {
+    let f = Faults.none()
+    assert f.fail_after_bytes.is_none()
+    assert !f.report_max_queue
+    assert f.pause_after_load_ns == 0
+    assert !f.poll_fails
+}

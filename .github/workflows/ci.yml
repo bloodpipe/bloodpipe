@@ -65,10 +65,12 @@ env:
 jobs:
   # The end-to-end suites took about 106 minutes in one macOS job, so each
   # platform splits them into shards (tests/run.py SHARDS, balanced by
-  # measured suite times): three on macOS, two on Linux. Every shard builds
-  # once and runs its suites against that build; blood test runs in shard 1
-  # only. Scheduled and dispatched runs add the vendor, fuzz and memory step
-  # to each platform's last shard.
+  # measured suite times): five on macOS, two on Linux, with
+  # api/test_cases.py cut into parts across them. Every shard builds once and
+  # runs its suites against that build. blood test, and on scheduled and
+  # dispatched runs the vendor, fuzz and memory step, run only in the shard
+  # marked `extras`, whose suites leave room for them. Five is the most macOS
+  # jobs a free account runs at once.
   blood:
     name: Blood (${{ matrix.platform == 'macos' && ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'macos-15' || 'macos-26') || 'ubuntu-24.04' }} ${{ matrix.shard }}/${{ matrix.shards }})
     # Pushes and pull requests use macos-26, because the macos-15 pool is often
@@ -83,11 +85,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: macos, shard: 1, shards: 3 }
-          - { platform: macos, shard: 2, shards: 3 }
-          - { platform: macos, shard: 3, shards: 3 }
-          - { platform: linux, shard: 1, shards: 2 }
-          - { platform: linux, shard: 2, shards: 2 }
+          - { platform: macos, shard: 1, shards: 5, extras: false }
+          - { platform: macos, shard: 2, shards: 5, extras: false }
+          - { platform: macos, shard: 3, shards: 5, extras: true }
+          - { platform: macos, shard: 4, shards: 5, extras: false }
+          - { platform: macos, shard: 5, shards: 5, extras: false }
+          - { platform: linux, shard: 1, shards: 2, extras: false }
+          - { platform: linux, shard: 2, shards: 2, extras: true }
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -162,7 +166,7 @@ jobs:
           done
 
       - name: blood test
-        if: ${{ !cancelled() && steps.check.outcome == 'success' && matrix.shard == 1 }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' && matrix.extras }}
         run: |
           for p in $PACKAGES; do
             echo "::group::blood test $p"
@@ -198,10 +202,13 @@ jobs:
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: tests/setup.sh
 
-      # Fails if a suite in tests/run.py's SUITES is in no shard, or in two.
+      # Fails if a suite in tests/run.py's SUITES is in no shard, or in two,
+      # or if a response of api/test_cases.py is in no part, or in two.
       - name: Shard lists
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
-        run: python3 -I tests/run_tests.py
+        run: |
+          python3 -I tests/run_tests.py
+          python3 -I tests/api/shard_tests.py
 
       # tests/run.py includes the `api` suites of slice 001b (API_SUITES).
       - name: End-to-end suites (shard ${{ matrix.shard }}/${{ matrix.shards }})
@@ -209,7 +216,7 @@ jobs:
         run: python3 -I tests/run.py --shard "${{ matrix.shard }}/${{ matrix.shards }}"
 
       - name: Scheduled vendor, fuzz and memory suites
-        if: ${{ !cancelled() && steps.check.outcome == 'success' && matrix.shard == matrix.shards && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' && matrix.extras && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         env:
           BLOODPIPE_SCHEDULED: "1"
         run: |
@@ -217,10 +224,15 @@ jobs:
           python3 -I tests/inputs/test_vendor.py
           for seed in 1 2 3; do
             python3 -I tests/codec/fuzz_diff.py write --seed "$seed"
-            blood --frozen test codec/fuzz_tests.blood
+            # One test decodes all 15,000 cases of a seed: past the 30 s default.
+            blood --frozen test codec/fuzz_tests.blood --timeout 3000
             python3 -I tests/codec/fuzz_diff.py compare
           done
           python3 -I tests/limits/test_codec_limits.py
+          # Slice 001c (task T041): /logs above 4 GiB through serve (ZIP64 and
+          # memory), and the head parser's long fuzz budget.
+          python3 -I tests/serve/scheduled.py
+          rm -f tests/.out/large/local-large-over-4gib
 
   # Slice 002 (task T060; spec SO-10): `api` against every FX1 and set golden,
   # plain and wrapped as History Server-style ZIPs. About 55,000 responses
@@ -348,3 +360,12 @@ jobs:
         run: |
           tests/setup.sh
           python3 -I tests/run.py
+
+      # Slice 001c (task T041): the task list above 200 MB compared byte for
+      # byte with the pinned History Server's answer for the same generated
+      # log, captured here in a container with no network.
+      - name: serve against a local History Server golden
+        run: |
+          python3 -I tests/api/gen_large.py tasks-100k-wide
+          python3 -I tests/serve/capture_extra.py --input tests/.out/large/local-large-tasks-100k-wide --out tests/.out/serve-golden/local-large-tasks-100k-wide
+          python3 -I tests/serve/scheduled.py --skip-zip64 --fuzz-seconds 0 --golden tests/.out/serve-golden/local-large-tasks-100k-wide

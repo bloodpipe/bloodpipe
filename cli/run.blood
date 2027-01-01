@@ -28,13 +28,20 @@ pub fn error_outcome(code: Code, json: bool) -> Outcome {
     if json && !(REGISTRY[code.order()].effect is .StderrOnly) { Outcome { code: exit, out: error_envelope(code), err: "" } } else { Outcome { code: exit, out: "", err: error_line(code) } }
 }
 
-/// The library entry point: arguments after the program name, and the limits
-/// to enforce (the binary passes `Limits.brief()`; tests pass smaller ones).
-pub fn run(args: Vec<str>, limits: Limits) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
-    match parse_args(args) {
+/// The library entry point: arguments after the program name, the limits
+/// to enforce (the binary passes `Limits.brief()`; tests pass smaller ones),
+/// and the signal watcher `main` opened first, which it takes and closes.
+pub fn run_watched(args: Vec<str>, limits: Limits, move w: Option<std.sys.SignalWatcher>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let parsed = parse_args(args)
+    if parsed is .Run(cl) && (cl.command is .Analyse || cl.command is .Diff) {
+        if cl.command is .Analyse { return analyse_watched(cl, limits, w) }
+        return run_diff_watched(cl, limits, w).0
+    }
+    close_watcher(move w)
+    match parsed {
         .NoArguments => Outcome { code: 2, out: "", err: root_help() },
         .Unavailable { name } => Outcome { code: 2, out: "", err: "bloodpipe: '$name' is not available in this build.\n" },
-        // `api` streams its answer: main.blood runs it with api_main; here
+        // `api` streams its answer: main.blood runs it with api_main_watched; here
         // only the outcomes that end before any I/O are given.
         .Api(a) => api_outcome(a),
         .Usage { reason, json, diff } => {
@@ -50,18 +57,10 @@ pub fn run(args: Vec<str>, limits: Limits) -> Outcome needs { std.sys.Env, std.s
             .Version => Outcome { code: 0, out: "bloodpipe $VERSION\n", err: "" },
             .Help => Outcome { code: 0, out: root_help(), err: "" },
             .AnalyseHelp => Outcome { code: 0, out: analyse_help(), err: "" },
-            .Analyse => analyse(cl, limits),
+            .Analyse => analyse_watched(cl, limits, open_signals()),
             .DiffHelp => Outcome { code: 0, out: diff_help(), err: "" },
-            .Diff => run_diff(cl, limits).0,
+            .Diff => run_diff_watched(cl, limits, open_signals()).0,
         },
-    }
-}
-
-priv fn open_watcher() -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
-    let opened = try std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])
-    match move opened {
-        .Ok(x) => .Some(x),
-        .Err(_) => .None,
     }
 }
 
@@ -79,9 +78,9 @@ priv fn run_side(path: str, strict: bool, limits: Limits, mut w: Option<std.sys.
     }
 }
 
-/// Runs `analyse` and always removes the scratch directory.
-pub fn analyse(cl: CommandLine, limits: Limits) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
-    let w = open_watcher()
+/// Runs `analyse` and always removes the scratch directory; takes and
+/// closes the caller's signal watcher.
+pub fn analyse_watched(cl: CommandLine, limits: Limits, move w: Option<std.sys.SignalWatcher>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     let log: Vec<ScratchEvent> = []
     let result = try run_side(cl.path, cl.strict, limits, mut w, mut log)
     close_watcher(move w)
@@ -107,9 +106,9 @@ pub fn diff_error_outcome(code: Code, side: Option<Side>, json: bool) -> Outcome
 }
 
 /// Runs `diff`: the outcome, and every scratch-directory event of both sides
-/// in order (tests read the log; the binary ignores it).
-pub fn run_diff(cl: CommandLine, limits: Limits) -> (Outcome, Vec<ScratchEvent>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
-    let w = open_watcher()
+/// in order (tests read the log; the binary ignores it). Takes and closes
+/// the caller's signal watcher.
+pub fn run_diff_watched(cl: CommandLine, limits: Limits, move w: Option<std.sys.SignalWatcher>) -> (Outcome, Vec<ScratchEvent>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     let out = diff_sides(cl, limits, mut w, { => })
     close_watcher(move w)
     out

@@ -1,0 +1,1220 @@
+# History Server 4.1.4 wire cases for serve (001c T004), captured 2026-12-31T23:58:27Z
+# image apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7
+# app local-1798569272368 (fixtures/spark/4.1.4/plain), broken local-1798569500442 (abrupt-plain, renamed), environment bodies of 8192 and 8193 bytes: local-1798569900001, local-1798569900002 (tests/serve/inputs/)
+
+### head-size boundary
+=== bisect head
+--- largest answered 200: 8202 bytes (whole head, blank line included)
+--- at 8203 bytes: status 431
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+
+### request-line boundary
+=== bisect request-line
+--- largest answered 200: 8175 bytes (request line without CRLF)
+--- at 8176 bytes: status 431
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+
+### head of 8191 bytes
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:23 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### head of 8192 bytes
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:24 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### head of 8193 bytes
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:25 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### head of 8194 bytes
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:26 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### oversized header block (16 KiB)
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 74\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 74 bytes, sha256 c2c6ff3b2afe3b9f990b0781c5690cc3cdc3e00e229ebabc64978d0a8b42ef96
+--- body: b'<h1>Bad Message 431</h1><pre>reason: Request Header Fields Too Large</pre>'
+--- after last response: closed by server
+
+### oversized request line (16 KiB)
+=== GET /api/v1/version?p=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...(16415 bytes)
+HTTP/1.1 414 URI Too Long\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 55\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 55 bytes, sha256 1d1a3220fab68f0a552755a737866373b032298d156c5eec4aa5406fe2563fdc
+--- body: b'<h1>Bad Message 414</h1><pre>reason: URI Too Long</pre>'
+--- after last response: closed by server
+
+### unknown version HTTP/1.2
+=== GET /api/v1/version HTTP/1.2
+HTTP/1.1 505 HTTP Version Not Supported\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 58\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 58 bytes, sha256 5d8d2929bc09699d016f8fb17b1432a769837901f089e9ee474b9198718a5688
+--- body: b'<h1>Bad Message 505</h1><pre>reason: Unknown Version</pre>'
+--- after last response: closed by server
+
+### unknown version HTTP/2.0
+=== GET /api/v1/version HTTP/2.0
+HTTP/1.1 426 Upgrade Required\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 59\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 59 bytes, sha256 82698df18def061c9dc2a9ce0882d381fbd3f2a4f6a4854815f07333de74c13c
+--- body: b'<h1>Bad Message 426</h1><pre>reason: Upgrade Required</pre>'
+--- after last response: closed by server
+
+### unknown version FOO/1.1
+=== GET /api/v1/version FOO/1.1
+HTTP/1.1 505 HTTP Version Not Supported\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 58\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 58 bytes, sha256 5d8d2929bc09699d016f8fb17b1432a769837901f089e9ee474b9198718a5688
+--- body: b'<h1>Bad Message 505</h1><pre>reason: Unknown Version</pre>'
+--- after last response: closed by server
+
+### HTTP/0.9 request line
+=== GET /api/v1/version
+HTTP/1.1 505 HTTP Version Not Supported\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 65\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 65 bytes, sha256 22e18e5907d6705f35bc7886ee0729adc657e6567b567a7677cf0309e652f5d1
+--- body: b'<h1>Bad Message 505</h1><pre>reason: HTTP/0.9 not supported</pre>'
+--- after last response: closed by server
+
+### header line without a colon
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 66\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 66 bytes, sha256 43cc1109e64d5164c9c57ccc3e576bf064573818191338f7faf7552e71b9f6ee
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Illegal character LF=\\n</pre>'
+--- after last response: closed by server
+
+### header line with an empty name
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 69\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 69 bytes, sha256 40c35f0d3331b3c7e5002aec660b9edaab095b917ff13f25235590cb69abd57c
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Line Folding not supported</pre>'
+--- after last response: closed by server
+
+### space before the colon
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 70\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 70 bytes, sha256 e4feb18d1033a0ad21729f52ad3143947af4ead2e3aa524ac1f356f6483d5868
+--- body: b"<h1>Bad Message 400</h1><pre>reason: Illegal character SPACE=' '</pre>"
+--- after last response: closed by server
+
+### obsolete line folding
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 69\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 69 bytes, sha256 40c35f0d3331b3c7e5002aec660b9edaab095b917ff13f25235590cb69abd57c
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Line Folding not supported</pre>'
+--- after last response: closed by server
+
+### no Host on HTTP/1.1
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 50\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 50 bytes, sha256 48730cd439305f2e30c1783b58c3bf03682ef0b8e9adcda79508bcb7a1d92b21
+--- body: b'<h1>Bad Message 400</h1><pre>reason: No Host</pre>'
+--- after last response: closed by server
+
+### no Host on HTTP/1.0
+=== GET /api/v1/version HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:27 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: closed by server
+
+### two Host headers
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 64\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 64 bytes, sha256 b68751b19d3436ea042b36d8142a369cff140142bc1a24188ee8e0edf197fd19
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Duplicate Host Header</pre>'
+--- after last response: closed by server
+
+### bare LF line endings
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:27 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### lower-case method
+=== get /api/v1/version HTTP/1.1
+HTTP/1.1 405 Method Not Allowed\r\n
+Date: Thu, 31 Dec 2026 23:57:28 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Allow: GET,OPTIONS\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: content-length, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### absolute-form target
+=== GET http://127.0.0.1:18080/api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:29 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### asterisk target
+=== OPTIONS * HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:30 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Allow: GET, HEAD, TRACE, OPTIONS\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: content-length, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### raw control byte 0x01 in the target
+=== GET /api/v1/ver\x01sion HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 69\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 69 bytes, sha256 1261707b5d87d8c48cf4caa3df6aa4bb05b9ed9ea3d12795f4c0eab329338586
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Illegal character CNTL=0x1</pre>'
+--- after last response: closed by server
+
+### raw DEL in the target
+=== GET /api/v1/ver\x7fsion HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 70\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 70 bytes, sha256 0a4997b7b0b46340937dfb8a3cbc86a9d9b3f548bb2e2447795a9d09921098e4
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Illegal character CNTL=0x7f</pre>'
+--- after last response: closed by server
+
+### raw UTF-8 bytes in the target
+=== GET /api/v1/ver\xc3\xa9sion HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:31 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 425\r\n
+\r\n
+--- body: content-length, 425 bytes, sha256 e86f70b5279fca654fc1083c1225e63dab6cac82e8071ef095ebefff29f313af
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/ver\xe9sion</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+### raw space-separated extra word
+=== GET /api/v1/ver sion HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 70\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 70 bytes, sha256 e4feb18d1033a0ad21729f52ad3143947af4ead2e3aa524ac1f356f6483d5868
+--- body: b"<h1>Bad Message 400</h1><pre>reason: Illegal character SPACE=' '</pre>"
+--- after last response: closed by server
+
+### invalid Content-Length
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 71\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 71 bytes, sha256 5eadf0eb0df1868f236147d9acce2876fd013d358d82f2af108e4232376ebbe2
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Invalid Content-Length Value</pre>'
+--- after last response: closed by server
+
+### two Content-Length values
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 67\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 67 bytes, sha256 ba7890dceafd66b4ee57c825ae379e64d983ce4944bf9f62f27438f3a67bb789
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Multiple Content-Lengths</pre>'
+--- after last response: closed by server
+
+### Content-Length 0
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:32 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### POST to an unmatched path
+=== POST /api/v1/no-such-resource HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:33 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 433\r\n
+\r\n
+--- body: content-length, 433 bytes, sha256 491facabc936893b025d6cabadcce2213f1f3634585f6b6d561d1692ca11f166
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/no-such-resource</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+### DELETE on a matched resource
+=== DELETE /api/v1/version HTTP/1.1
+HTTP/1.1 405 Method Not Allowed\r\n
+Date: Thu, 31 Dec 2026 23:57:34 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Allow: GET,OPTIONS\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: content-length, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### DELETE on an unmatched path
+=== DELETE /api/v1/no-such-resource HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:35 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: content-length, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### OPTIONS on an unmatched path
+=== OPTIONS /api/v1/no-such-resource HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:36 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: content-length, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### PUT on a matched resource
+=== PUT /api/v1/version HTTP/1.1
+HTTP/1.1 405 Method Not Allowed\r\n
+Date: Thu, 31 Dec 2026 23:57:37 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Allow: GET,OPTIONS\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: content-length, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### unknown method on a matched resource
+=== FROB /api/v1/version HTTP/1.1
+HTTP/1.1 405 Method Not Allowed\r\n
+Date: Thu, 31 Dec 2026 23:57:38 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Allow: GET,OPTIONS\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: content-length, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### GET / outside /api/v1
+=== GET / HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:39 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/html;charset=utf-8\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 3278\r\n
+\r\n
+--- body: content-length, 3278 bytes, sha256 6ba8d92fe509ef792be5fda0125d8a0fdb31e196176907cca6aa882701841fda
+--- body: b'<!DOCTYPE html><html>\n      <head>\n        <meta http-equiv="Content-type" content="text/html; charset=utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="/static/bootstrap.min.css" type="text/css"/><link rel="stylesheet" href="/static/vis-timeline-graph2d.min.css" type="text/css"/><link rel="stylesheet" href="/static/webui.css" type="text/css"/><link rel="stylesheet" href="/static/timeline-view.css" type="text/css"/><script src="/static/sorttable.js"></script><script src="/static/jquery-3.5.1.min.js"></script><script src="/static/vis-timeline-graph2d.min.js"></script><script src="/static/bootstrap.bundle.min.js"></script><script src="/static/initialize-tooltips.js"></script><script src="/static/table.js"></script><script src="/static/timeline-view.js"></script><script src="/static/log-view.js"></script><script src="/static/webui.js"></script><script src="/static/scroll-button.js" type="module"></script><script>setUIRoot(\'\')</script>\n        <link rel="stylesheet" href="/static/dataTables.bootstrap4.min.css" type="text/css"/><link rel="stylesheet" href="/static/jquery.dataTables.min.css" type="text/css"/><link rel="stylesheet" href="/static/webui-dataTables.css" type="text/css"/><script src="/static/jquery.dataTables.min.js"></script><script src="/static/jquery.cookies.2.2.0.min.js"></script><script src="/static/jquery.blockUI.min.js"></script><script src="/static/dataTables.bootstrap4.min.js"></script><script src="/static/jquery.mustache.js"></script>\n        <link rel="shortcut icon" href="/static/spark-logo-77x50px-hd.png"></link>\n        <title>History Server</title>\n      </head>\n      <body>\n        <div class="container-fluid">\n          <div class="row">\n            <div class="col-12">\n              <h3 style="vertical-align: middle; display: inline-block;">\n                <a style="text-decoration: none" href="/">\n                  <img src="/static/spark-logo-77x50px-hd.png"/>\n                  <span class="version" style="margin-right: 15px;">4.1.4</span>\n                </a>\n                History Server\n              </h3>\n            </div>\n          </div>\n          <div class="row">\n            <div class="col-12">\n              <script type="module" src="/static/historypage-common.js"></script><script type="module" src="/static/utils.js"></script><div class="container-fluid">\n        <ul class="list-unstyled">\n          <li><strong>Event log directory:</strong> file:/logs</li>\n        </ul>\n        \n        <p>Last updated: <span id="last-updated">1798761458585</span></p>\n        <p>Client local time zone: <span id="time-zone"></span></p>\n      </div><div class="container-fluid">\n        <script src="/static/dataTables.rowsGroup.js"></script><script type="module" src="/static/historypage.js"></script><script type="module">\nimport {setAppLimit} from "/static/historypage.js";\n\nsetAppLimit(2147483647);\n</script><div id="history-summary"></div>\n      </div><div class="container-fluid">\n        <a href="/?showIncomplete=true">\n          Show incomplete applications\n        </a>\n        <p><a href="/logPage/?self&amp;logType=out">\n          Show server log</a></p>\n      </div>\n            </div>\n          </div>\n        </div>\n      </body>\n    </html>'
+--- after last response: still open after 1 s
+
+### GET /jobs/ outside /api/v1
+=== GET /jobs/ HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:40 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/html;charset=utf-8\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 3278\r\n
+\r\n
+--- body: content-length, 3278 bytes, sha256 2699b62f3dcc7e98e2506fea0e9e5143d64ead967aeba161c1d8e9d9e8a0c48a
+--- body: b'<!DOCTYPE html><html>\n      <head>\n        <meta http-equiv="Content-type" content="text/html; charset=utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="/static/bootstrap.min.css" type="text/css"/><link rel="stylesheet" href="/static/vis-timeline-graph2d.min.css" type="text/css"/><link rel="stylesheet" href="/static/webui.css" type="text/css"/><link rel="stylesheet" href="/static/timeline-view.css" type="text/css"/><script src="/static/sorttable.js"></script><script src="/static/jquery-3.5.1.min.js"></script><script src="/static/vis-timeline-graph2d.min.js"></script><script src="/static/bootstrap.bundle.min.js"></script><script src="/static/initialize-tooltips.js"></script><script src="/static/table.js"></script><script src="/static/timeline-view.js"></script><script src="/static/log-view.js"></script><script src="/static/webui.js"></script><script src="/static/scroll-button.js" type="module"></script><script>setUIRoot(\'\')</script>\n        <link rel="stylesheet" href="/static/dataTables.bootstrap4.min.css" type="text/css"/><link rel="stylesheet" href="/static/jquery.dataTables.min.css" type="text/css"/><link rel="stylesheet" href="/static/webui-dataTables.css" type="text/css"/><script src="/static/jquery.dataTables.min.js"></script><script src="/static/jquery.cookies.2.2.0.min.js"></script><script src="/static/jquery.blockUI.min.js"></script><script src="/static/dataTables.bootstrap4.min.js"></script><script src="/static/jquery.mustache.js"></script>\n        <link rel="shortcut icon" href="/static/spark-logo-77x50px-hd.png"></link>\n        <title>History Server</title>\n      </head>\n      <body>\n        <div class="container-fluid">\n          <div class="row">\n            <div class="col-12">\n              <h3 style="vertical-align: middle; display: inline-block;">\n                <a style="text-decoration: none" href="/">\n                  <img src="/static/spark-logo-77x50px-hd.png"/>\n                  <span class="version" style="margin-right: 15px;">4.1.4</span>\n                </a>\n                History Server\n              </h3>\n            </div>\n          </div>\n          <div class="row">\n            <div class="col-12">\n              <script type="module" src="/static/historypage-common.js"></script><script type="module" src="/static/utils.js"></script><div class="container-fluid">\n        <ul class="list-unstyled">\n          <li><strong>Event log directory:</strong> file:/logs</li>\n        </ul>\n        \n        <p>Last updated: <span id="last-updated">1798761459597</span></p>\n        <p>Client local time zone: <span id="time-zone"></span></p>\n      </div><div class="container-fluid">\n        <script src="/static/dataTables.rowsGroup.js"></script><script type="module" src="/static/historypage.js"></script><script type="module">\nimport {setAppLimit} from "/static/historypage.js";\n\nsetAppLimit(2147483647);\n</script><div id="history-summary"></div>\n      </div><div class="container-fluid">\n        <a href="/?showIncomplete=true">\n          Show incomplete applications\n        </a>\n        <p><a href="/logPage/?self&amp;logType=out">\n          Show server log</a></p>\n      </div>\n            </div>\n          </div>\n        </div>\n      </body>\n    </html>'
+--- after last response: still open after 1 s
+
+### GET /api outside /api/v1
+=== GET /api HTTP/1.1
+HTTP/1.1 302 Found\r\n
+Date: Thu, 31 Dec 2026 23:57:41 GMT\r\n
+Location: http://127.0.0.1:18080/api/\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: content-length, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### GET /api/v1 itself
+=== GET /api/v1 HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:42 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 416\r\n
+\r\n
+--- body: content-length, 416 bytes, sha256 04d1f7b43f4b8665321d4d667f518910751889789739a5ea4b048d600995a6aa
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+### GET /api/v1/ itself
+=== GET /api/v1/ HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:43 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 417\r\n
+\r\n
+--- body: content-length, 417 bytes, sha256 162c092be95958b0bc5d09ba883513bacb330fce5bf45c2a5bab920e7b1d8e12
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+### GET /api/v2/version
+=== GET /api/v2/version HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:44 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 424\r\n
+\r\n
+--- body: content-length, 424 bytes, sha256 a7e9102ceb69e7cc80887fc89cc22515eb631c190c0c722d59eb4bee4f63f084
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v2/version</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+### 500 on HTTP/1.1
+=== GET /api/v1/applications/local-1798569500442/jobs HTTP/1.1
+HTTP/1.1 500 Server Error\r\n
+Date: Thu, 31 Dec 2026 23:57:45 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 472\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 472 bytes, sha256 0099072a27de45112ca6adab3ed7cf9823fda5a0043cd753038dc3a76b46aeac
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 500 Request failed.</title>\n</head>\n<body><h2>HTTP ERROR 500 Request failed.</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/applications/local-1798569500442/jobs</td></tr>\n<tr><th>STATUS:</th><td>500</td></tr>\n<tr><th>MESSAGE:</th><td>Request failed.</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: closed by server
+
+### 500 on HTTP/1.1 with Connection: close
+=== GET /api/v1/applications/local-1798569500442/jobs HTTP/1.1
+HTTP/1.1 500 Server Error\r\n
+Date: Thu, 31 Dec 2026 23:57:46 GMT\r\n
+Connection: close\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 472\r\n
+\r\n
+--- body: content-length, 472 bytes, sha256 0099072a27de45112ca6adab3ed7cf9823fda5a0043cd753038dc3a76b46aeac
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 500 Request failed.</title>\n</head>\n<body><h2>HTTP ERROR 500 Request failed.</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/applications/local-1798569500442/jobs</td></tr>\n<tr><th>STATUS:</th><td>500</td></tr>\n<tr><th>MESSAGE:</th><td>Request failed.</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: closed by server
+
+### 500 on HTTP/1.0
+=== GET /api/v1/applications/local-1798569500442/jobs HTTP/1.0
+HTTP/1.1 500 Server Error\r\n
+Date: Thu, 31 Dec 2026 23:57:46 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 472\r\n
+\r\n
+--- body: content-length, 472 bytes, sha256 0099072a27de45112ca6adab3ed7cf9823fda5a0043cd753038dc3a76b46aeac
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 500 Request failed.</title>\n</head>\n<body><h2>HTTP ERROR 500 Request failed.</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/applications/local-1798569500442/jobs</td></tr>\n<tr><th>STATUS:</th><td>500</td></tr>\n<tr><th>MESSAGE:</th><td>Request failed.</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: closed by server
+
+### 500 on HTTP/1.0 with Connection: keep-alive
+=== GET /api/v1/applications/local-1798569500442/jobs HTTP/1.0
+HTTP/1.1 500 Server Error\r\n
+Date: Thu, 31 Dec 2026 23:57:46 GMT\r\n
+Connection: \r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 472\r\n
+\r\n
+--- body: content-length, 472 bytes, sha256 0099072a27de45112ca6adab3ed7cf9823fda5a0043cd753038dc3a76b46aeac
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 500 Request failed.</title>\n</head>\n<body><h2>HTTP ERROR 500 Request failed.</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/applications/local-1798569500442/jobs</td></tr>\n<tr><th>STATUS:</th><td>500</td></tr>\n<tr><th>MESSAGE:</th><td>Request failed.</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: closed by server
+
+### HEAD 500
+=== HEAD /api/v1/applications/local-1798569500442/jobs HTTP/1.1
+HTTP/1.1 500 Server Error\r\n
+Date: Thu, 31 Dec 2026 23:57:47 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 472\r\n
+Connection: close\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: closed by server
+
+### HTTP/1.0 large body
+=== GET /api/v1/applications/local-1798569272368/jobs HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:47 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+\r\n
+--- body: close-delimited, 22926 bytes, sha256 c3a74835ce19d0de783aa14a3f8c181f47e4f4fd62d10aaa6715dfbb40506f2d
+--- first bytes: b'[ {\n  "jobId" : 30,\n  "name" : "collect at /work/capture/job.py:139",\n  "description" : "bulk job 1",\n  "submissionTime" : "2026-12-29T18:35:10.515GMT",\n  "comp'
+--- after last response: closed by server
+
+### HTTP/1.0 large body with keep-alive
+=== GET /api/v1/applications/local-1798569272368/jobs HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:47 GMT\r\n
+Connection: keep-alive\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+\r\n
+--- body: close-delimited, 22926 bytes, sha256 c3a74835ce19d0de783aa14a3f8c181f47e4f4fd62d10aaa6715dfbb40506f2d
+--- first bytes: b'[ {\n  "jobId" : 30,\n  "name" : "collect at /work/capture/job.py:139",\n  "description" : "bulk job 1",\n  "submissionTime" : "2026-12-29T18:35:10.515GMT",\n  "comp'
+--- after last response: closed by server
+
+### HTTP/1.0 small body with keep-alive and close
+=== GET /api/v1/version HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:47 GMT\r\n
+Connection: keep-alive\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### HTTP/1.1 Connection: keep-alive
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:48 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### HTTP/1.1 Connection: Close in capitals
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:49 GMT\r\n
+Connection: close\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: closed by server
+
+### HTTP/1.1 Connection: upgrade, close
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:49 GMT\r\n
+Connection: close\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: closed by server
+
+### HEAD large body with Connection: close
+=== HEAD /api/v1/applications/local-1798569272368/jobs HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:49 GMT\r\n
+Connection: close\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: closed by server
+
+### HEAD large body on HTTP/1.0
+=== HEAD /api/v1/applications/local-1798569272368/jobs HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:49 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: closed by server
+
+### Jersey 404 on HTTP/1.0
+=== GET /api/v1/no-such-resource HTTP/1.0
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:49 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 433\r\n
+\r\n
+--- body: content-length, 433 bytes, sha256 491facabc936893b025d6cabadcce2213f1f3634585f6b6d561d1692ca11f166
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/no-such-resource</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: closed by server
+
+### Spark 404 with Connection: close
+=== GET /api/v1/applications/local-1798569272368/jobs/987654 HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:49 GMT\r\n
+Connection: close\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/plain\r\n
+Content-Length: 19\r\n
+\r\n
+--- body: content-length, 19 bytes, sha256 3b4e2e9b9b79f8c78970f226b3695046331bbccfe30c9fa83c1a38ac7974bd9b
+--- first bytes: b'unknown job: 987654'
+--- after last response: closed by server
+
+### Jersey 404 with Connection: close
+=== GET /api/v1/no-such-resource HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:49 GMT\r\n
+Connection: close\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 433\r\n
+\r\n
+--- body: content-length, 433 bytes, sha256 491facabc936893b025d6cabadcce2213f1f3634585f6b6d561d1692ca11f166
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/no-such-resource</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: closed by server
+
+### 405 with Connection: close
+=== POST /api/v1/version HTTP/1.1
+HTTP/1.1 405 Method Not Allowed\r\n
+Date: Thu, 31 Dec 2026 23:57:49 GMT\r\n
+Connection: close\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Allow: GET,OPTIONS\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 451\r\n
+\r\n
+--- body: content-length, 451 bytes, sha256 a70435c376c9fae3ebabe5639e8070a63e483c124dfd65c95674cc0b4adeafb7
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 405 Method Not Allowed</title>\n</head>\n<body><h2>HTTP ERROR 405 Method Not Allowed</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/version</td></tr>\n<tr><th>STATUS:</th><td>405</td></tr>\n<tr><th>MESSAGE:</th><td>Method Not Allowed</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: closed by server
+
+### bad message with Connection: close
+=== GET /api/v1//applications HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 70\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 70 bytes, sha256 97cdaff69761e789ac400008eff0c6b6321c7372370e16628c7f72892b7fa655
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Ambiguous URI empty segment</pre>'
+--- after last response: closed by server
+
+### 10-byte body then a second request
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:49 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:49 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### 1 MiB body
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:50 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### 1 MiB POST body
+=== POST /api/v1/version HTTP/1.1
+HTTP/1.1 405 Method Not Allowed\r\n
+Date: Thu, 31 Dec 2026 23:57:51 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Allow: GET,OPTIONS\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 451\r\n
+\r\n
+--- body: content-length, 451 bytes, sha256 a70435c376c9fae3ebabe5639e8070a63e483c124dfd65c95674cc0b4adeafb7
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 405 Method Not Allowed</title>\n</head>\n<body><h2>HTTP ERROR 405 Method Not Allowed</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/version</td></tr>\n<tr><th>STATUS:</th><td>405</td></tr>\n<tr><th>MESSAGE:</th><td>Method Not Allowed</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+### chunked request body then a second request
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:52 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:52 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### Expect: 100-continue with no body sent
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:53 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: closed by server
+
+### two requests in one write (pipelined)
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:53 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+=== GET /api/v1/applications?limit=1 HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:53 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 469\r\n
+\r\n
+--- body: content-length, 469 bytes, sha256 f55dfd902503b14ae67e6b6d8bd2e3748bcc6164fde27ff3ba060f7743ac12a7
+--- first bytes: b'[ {\n  "id" : "local-1798569900002",\n  "name" : "bloodpipe-serve-padding",\n  "attempts" : [ {\n    "startTime" : "2026-12-29T18:34:31.014GMT",\n    "endTime" : "20'
+--- after last response: still open after 1 s
+
+### pipelined request after a chunked answer
+=== GET /api/v1/applications/local-1798569272368/jobs HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:54 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+--- body: chunked (1 chunks), 22926 bytes, sha256 c3a74835ce19d0de783aa14a3f8c181f47e4f4fd62d10aaa6715dfbb40506f2d
+--- first bytes: b'[ {\n  "jobId" : 30,\n  "name" : "collect at /work/capture/job.py:139",\n  "description" : "bulk job 1",\n  "submissionTime" : "2026-12-29T18:35:10.515GMT",\n  "comp'
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:54 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+### body of 8,192 bytes
+=== GET /api/v1/applications/local-1798569900001/environment HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:55 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 8192\r\n
+\r\n
+--- body: content-length, 8192 bytes, sha256 eaf4ad9a8c6415e080c0c2059c50858e2c0c5fccbe57914e1b9013dadee4c048
+--- first bytes: b'{\n  "runtime" : {\n    "javaVersion" : "21.0.12.1 (Eclipse Adoptium)",\n    "javaHome" : "/opt/java/openjdk",\n    "scalaVersion" : "version 2.13.17"\n  },\n  "spark'
+--- after last response: still open after 1 s
+
+### body of 8,193 bytes
+=== GET /api/v1/applications/local-1798569900002/environment HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:56 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+--- body: chunked (1 chunks), 8193 bytes, sha256 8622f530c514b25a35bb4c6735e66a09eafb0b9a4c4655588bbc85535ed0b760
+--- first bytes: b'{\n  "runtime" : {\n    "javaVersion" : "21.0.12.1 (Eclipse Adoptium)",\n    "javaHome" : "/opt/java/openjdk",\n    "scalaVersion" : "version 2.13.17"\n  },\n  "spark'
+--- after last response: still open after 1 s
+
+### body of 8,192 bytes, Connection: close
+=== GET /api/v1/applications/local-1798569900001/environment HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:57 GMT\r\n
+Connection: close\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 8192\r\n
+\r\n
+--- body: content-length, 8192 bytes, sha256 eaf4ad9a8c6415e080c0c2059c50858e2c0c5fccbe57914e1b9013dadee4c048
+--- first bytes: b'{\n  "runtime" : {\n    "javaVersion" : "21.0.12.1 (Eclipse Adoptium)",\n    "javaHome" : "/opt/java/openjdk",\n    "scalaVersion" : "version 2.13.17"\n  },\n  "spark'
+--- after last response: closed by server
+
+### body of 8,193 bytes, Connection: close
+=== GET /api/v1/applications/local-1798569900002/environment HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:57 GMT\r\n
+Connection: close\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+\r\n
+--- body: close-delimited, 8193 bytes, sha256 8622f530c514b25a35bb4c6735e66a09eafb0b9a4c4655588bbc85535ed0b760
+--- first bytes: b'{\n  "runtime" : {\n    "javaVersion" : "21.0.12.1 (Eclipse Adoptium)",\n    "javaHome" : "/opt/java/openjdk",\n    "scalaVersion" : "version 2.13.17"\n  },\n  "spark'
+--- after last response: closed by server
+
+### body of 8,192 bytes, HTTP/1.0
+=== GET /api/v1/applications/local-1798569900001/environment HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:57 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 8192\r\n
+\r\n
+--- body: content-length, 8192 bytes, sha256 eaf4ad9a8c6415e080c0c2059c50858e2c0c5fccbe57914e1b9013dadee4c048
+--- first bytes: b'{\n  "runtime" : {\n    "javaVersion" : "21.0.12.1 (Eclipse Adoptium)",\n    "javaHome" : "/opt/java/openjdk",\n    "scalaVersion" : "version 2.13.17"\n  },\n  "spark'
+--- after last response: closed by server
+
+### body of 8,193 bytes, HTTP/1.0
+=== GET /api/v1/applications/local-1798569900002/environment HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:57 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+\r\n
+--- body: close-delimited, 8193 bytes, sha256 8622f530c514b25a35bb4c6735e66a09eafb0b9a4c4655588bbc85535ed0b760
+--- first bytes: b'{\n  "runtime" : {\n    "javaVersion" : "21.0.12.1 (Eclipse Adoptium)",\n    "javaHome" : "/opt/java/openjdk",\n    "scalaVersion" : "version 2.13.17"\n  },\n  "spark'
+--- after last response: closed by server
+
+### body of 8,193 bytes, HTTP/1.0 keep-alive
+=== GET /api/v1/applications/local-1798569900002/environment HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:57 GMT\r\n
+Connection: keep-alive\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+\r\n
+--- body: close-delimited, 8193 bytes, sha256 8622f530c514b25a35bb4c6735e66a09eafb0b9a4c4655588bbc85535ed0b760
+--- first bytes: b'{\n  "runtime" : {\n    "javaVersion" : "21.0.12.1 (Eclipse Adoptium)",\n    "javaHome" : "/opt/java/openjdk",\n    "scalaVersion" : "version 2.13.17"\n  },\n  "spark'
+--- after last response: closed by server
+
+### HEAD body of 8,192 bytes
+=== HEAD /api/v1/applications/local-1798569900001/environment HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:57 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Content-Length: 8192\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### HEAD body of 8,193 bytes
+=== HEAD /api/v1/applications/local-1798569900002/environment HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:58 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+### HEAD body of 8,193 bytes, HTTP/1.0
+=== HEAD /api/v1/applications/local-1798569900002/environment HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Thu, 31 Dec 2026 23:57:59 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: closed by server
+
+### escaped markup and controls in an unmatched target
+=== GET /api/v1/no%3Cscript%3E%22%27%26%1B%5B31mSECRET-CANARY HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:57:59 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 462\r\n
+\r\n
+--- body: content-length, 462 bytes, sha256 f400f3fcf48dfacc07c830a9ab482c24995f6f3ef3ab4f418043df1212682518
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/no%3Cscript%3E%22%27%26%1B%5B31mSECRET-CANARY</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+### escaped markup and controls in an application ID
+=== GET /api/v1/applications/%3Cscript%3E%22%27%26%1B%5B31mSECRET-CANARY/jobs HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:58:00 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/plain\r\n
+Content-Length: 42\r\n
+\r\n
+--- body: content-length, 42 bytes, sha256 c520efa563abf5a1c6ca7a16e4a35357ec6397ab77b919c2dc7bcb9c09ccfdb8
+--- first bytes: b'no such app: <script>"\'&\x1b[31mSECRET-CANARY'
+--- after last response: still open after 1 s
+
+### raw quote and ampersand in an unmatched target
+=== GET /api/v1/a"b&c<d>'e HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:58:01 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 447\r\n
+\r\n
+--- body: content-length, 447 bytes, sha256 fea595465fd5b92fa49653543b01b45f401512bb19c3d66992bc7289869af0c6
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/a&quot;b&amp;c&lt;d&gt;&apos;e</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+### query with markup on an unmatched target
+=== GET /api/v1/nothing?x=%3Cb%3E HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Thu, 31 Dec 2026 23:58:02 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 424\r\n
+\r\n
+--- body: content-length, 424 bytes, sha256 824db9bf1bb00ccd1efb3fa62a9fef6ba3aa744cf7c01a50f4ab3ab89fec4df9
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/nothing</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+### idle connection
+=== (nothing sent)
+--- outcome: closed by server after 8.0 s
+--- received 0 bytes: b''
+
+### slow head: request line only
+=== GET /api/v1/version HTTP/1.1
+--- outcome: closed by server after 8.0 s
+--- received 0 bytes: b''
+
+### idle after an answer (keep-alive)
+=== GET /api/v1/version HTTP/1.1
+--- outcome: closed by server after 8.0 s
+--- received 301 bytes: b'HTTP/1.1 200 OK\r\nDate: Thu, 31 Dec 2026 23:58:19 GMT\r\nCache-Control: no-cache, no-store, must-revalidate\r\nX-Frame-Options: SAMEORIGIN\r\nX-XSS-Protection: 1; mode=block\r\nX-Content-Type-Options: nosniff\r\nContent-Type: application/json\r\nVary: Accept-Encoding\r\nContent-Length: 23\r\n\r\n{\n  "spark" : "4.1.4"\n}'
+

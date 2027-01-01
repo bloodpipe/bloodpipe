@@ -12,8 +12,10 @@ tests and not performance claims: for a Spark-shaped Zstandard stream of at
 least 3 GiB decoded, a 1,000-segment rolling set and a gzip stream above 100
 to 1, `analyse`'s peak exceeds that of the same input cut short by at most
 16 MiB, the reduced input holding at least twice Limits.spill_buffer_records
-task ends; and a stream with a 64 MiB window peaks below 192 MiB. No scratch
-directory is left behind.
+task ends; and a stream with a 64 MiB window peaks at most 16 MiB above its
+bound: the same content at level 1, plus the allowance for a window above
+8 MiB (2 x window + 128 KiB, read from the frame header; brief, accepted
+change of 1 January 2027). No scratch directory is left behind.
 """
 
 import json
@@ -86,6 +88,25 @@ def zstd_stream(path, tasks, level=1, window_log=None):
         f.write(c.flush(zstd.ZstdCompressor.FLUSH_FRAME))
 
 
+def zstd_window(path):
+    """The window the first frame's header declares (RFC 8878 section
+    3.1.1.1.2). Every frame of a zstd_stream file comes from one compressor
+    with the same parameters, so the first frame's window is every frame's."""
+    with open(path, "rb") as f:
+        head = f.read(14)
+    assert head[:4] == b"\x28\xb5\x2f\xfd", path
+    fhd = head[4]
+    if fhd & 0x20:  # Single segment: the window is the content size.
+        size_bytes = (1, 2, 4, 8)[fhd >> 6]
+        dict_bytes = (0, 1, 2, 4)[fhd & 3]
+        at = 5 + dict_bytes
+        size = int.from_bytes(head[at:at + size_bytes], "little")
+        return size + 256 if size_bytes == 2 else size
+    wd = head[5]
+    base = 1 << (10 + (wd >> 3))
+    return base + (base >> 3) * (wd & 7)
+
+
 def main():
     suite = harness.Suite("test_codec_limits")
     out = os.path.join(harness.OUT, "codec-limits")
@@ -148,13 +169,24 @@ def main():
         _, g_cut = measured(os.path.join(out, "ratio-cut.gz"), env)
         print("test_codec_limits: gzip peak %s, cut short %s" % (g_big, g_cut))
         suite.check("gzip: within 16 MiB of the short input", g_big - g_cut <= 16 * MIB, (g_big, g_cut))
-        # A 64 MiB window (level 22 with window_log 26).
+        # A 64 MiB window (level 19 with window_log 26). Its bound is derived,
+        # not fixed: the peak of the same content at level 1 (a window of at
+        # most 8 MiB, so no allowance), plus the allowance its frame header
+        # declares, 2 x window + 128 KiB, plus SO-12's 16 MiB margin.
         w = os.path.join(out, "window-64mib.zstd")
+        w1 = os.path.join(out, "window-level1.zstd")
         zstd_stream(w, small_tasks, level=19, window_log=26)
+        zstd_stream(w1, small_tasks, level=1)
+        window = zstd_window(w)
         proc, w_rss = measured(w, env)
-        print("test_codec_limits: 64 MiB window peak %s" % w_rss)
+        _, l1_rss = measured(w1, env)
+        suite.equal("64 MiB window: header declares 64 MiB", window, 64 * MIB)
+        suite.check("level 1: no window allowance", zstd_window(w1) <= 8 * MIB, zstd_window(w1))
+        bound = l1_rss + 2 * window + 128 * 1024 + 16 * MIB if l1_rss is not None else None
+        print("test_codec_limits: 64 MiB window peak %s, level 1 peak %s, bound %s" % (w_rss, l1_rss, bound))
         suite.equal("64 MiB window: complete", json.loads(proc.stdout)["status"] in ("complete", "partial"), True)
-        suite.check("64 MiB window: peak under 192 MiB", w_rss is not None and w_rss < 192 * MIB, w_rss)
+        suite.check("64 MiB window: within level 1 + allowance + 16 MiB",
+                    w_rss is not None and bound is not None and w_rss <= bound, (w_rss, l1_rss, bound))
     else:
         print("test_codec_limits: memory bounds skipped (set BLOODPIPE_SCHEDULED=1)")
     suite.equal("no scratch directory left", [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])

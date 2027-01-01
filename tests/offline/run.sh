@@ -133,10 +133,86 @@ echo "offline: $n reports, diffs and api answers compared with the network disab
 exit $fail
 SH
 
+# Slice 001c (T040): `serve` with outbound traffic blocked and only loopback
+# allowed. It serves the read-only FX1 4.1.4 copy and must answer as `api`
+# answered outside the sandbox; then the parity (quick), bind and signals
+# suites run inside the same sandbox.
+cat > "$work/check-serve.sh" <<'SH'
+#!/bin/sh
+# $4 is the interpreter the rest of the suite runs under, by absolute path:
+# under `sudo`, PATH is sudo's secure_path, whose python3 is the system one
+# (3.12 on ubuntu-24.04, without compression.zstd), not setup-python's.
+bin="$1"; work="$2"; root="$3"; py="$4"; fail=0
+"$py" -I - "$bin" "$work" "$root" <<'PY' || fail=1
+import os, signal, subprocess, sys, time
+bin, work, root = sys.argv[1:4]
+sys.path.insert(0, os.path.join(root, "tests", "serve"))
+import rawclient
+port = 18000 + os.getpid() % 1000
+env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC", "TMPDIR": os.path.join(work, "tmp")}
+p = subprocess.Popen([bin, "serve", "--port", str(port), "--bind", "127.0.0.1", os.path.join(work, "inputs", "fx1-4.1.4")],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+line = p.stderr.readline()
+if not line.startswith(b"bloodpipe: serving "):
+    print("offline: serve did not listen: %r" % line, file=sys.stderr)
+    sys.exit(1)
+bad = 0
+n = 0
+for l in open(os.path.join(work, "api-requests")):
+    name, inp, target = l.split()
+    if inp != "fx1-4.1.4":
+        continue
+    want = open(os.path.join(work, "expected", name), "rb").read()
+    body, _, code = want.rpartition(b"exit ")
+    if code.strip() != b"0":
+        continue
+    if not target.endswith("/logs") and body.endswith(b"\n"):
+        body = body[:-1]
+    got = []
+    raw = ("GET /api/v1%s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n" % target).encode()
+    rawclient.exchange("127.0.0.1", port, [{"raw": raw}], observe=0, sink=got.append, keep_prefix=0)
+    n += 1
+    if b"".join(got) != body:
+        print("offline: serve %s differs from api" % target, file=sys.stderr)
+        bad += 1
+p.send_signal(signal.SIGTERM)
+code = p.wait(30)
+if code != 143:
+    print("offline: serve exited %d after SIGTERM" % code, file=sys.stderr)
+    bad += 1
+print("offline: serve answered %d requests from read-only input as api did" % n)
+sys.exit(1 if bad or n == 0 else 0)
+PY
+for suite in "test_parity.py --quick --no-zip fx1-4.1.4-plain" test_bind.py test_signals.py; do
+  # shellcheck disable=SC2086
+  if (cd "$root" && "$py" -I tests/serve/$suite) > "$work/tmp/serve-suite.out" 2>&1; then
+    echo "offline: $(tail -1 "$work/tmp/serve-suite.out")"
+  else
+    echo "offline: tests/serve/$suite failed" >&2; tail -20 "$work/tmp/serve-suite.out" >&2; fail=1
+  fi
+done
+exit $fail
+SH
+
+# The interpreter this script was started with, by absolute path, for the
+# sandboxes (PR #4's second Linux run: sudo's secure_path found the system
+# python3 instead).
+py=$(command -v python3)
+case "$py" in /*) ;; *) echo "offline: python3 is not on PATH" >&2; exit 1 ;; esac
+# The serve suites run here need the test-only hook program (001c research
+# R11), which tests/run.py builds only for the shards holding serve suites.
+hooks="$root/tests/.out/bloodpipe-hooks"
+if [ ! -x "$hooks" ]; then
+  (cd "$root" && blood --frozen build bloodpipe.testhooks.main -o "$hooks") > "$work/tmp/hooks-build.out" 2>&1 \
+    || { echo "offline: cannot build the hook program" >&2; tail -20 "$work/tmp/hooks-build.out" >&2; exit 1; }
+fi
+
 status=0
 case "$(uname -s)" in
   Darwin)
     sandbox-exec -p '(version 1) (allow default) (deny network*)' sh "$work/check.sh" "$bin" "$work" || status=$?
+    sandbox-exec -p '(version 1) (allow default) (deny network*) (allow network* (local ip "localhost:*")) (allow network* (remote ip "localhost:*"))' \
+      sh "$work/check-serve.sh" "$bin" "$work" "$root" "$py" || status=$?
     ;;
   Linux)
     # Run as the calling user, never as root, which could write to the
@@ -147,6 +223,15 @@ case "$(uname -s)" in
     else
       sudo -n unshare --net setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
         sh "$work/check.sh" "$bin" "$work" || status=$?
+    fi
+    # `serve` needs the namespace's loopback up, which needs root in it; the
+    # server and the suites then run as the calling user again.
+    if sudo -n true 2>/dev/null; then
+      sudo -n unshare --net sh -c 'ip link set lo up && exec setpriv --reuid="$0" --regid="$1" --init-groups sh "$2" "$3" "$4" "$5" "$6"' \
+        "$(id -u)" "$(id -g)" "$work/check-serve.sh" "$bin" "$work" "$root" "$py" || status=$?
+    else
+      unshare --net --map-root-user sh -c 'ip link set lo up && sh "$0" "$1" "$2" "$3" "$4"' \
+        "$work/check-serve.sh" "$bin" "$work" "$root" "$py" || status=$?
     fi
     ;;
   *)

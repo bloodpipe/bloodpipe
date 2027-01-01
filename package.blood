@@ -1,8 +1,8 @@
 Package {
     name: "bloodpipe"
-    version: "0.1.0"
+    version: "0.1.1"
     entry: "bloodpipe.main"
     toolchain: "0.0.26"
-    caps: [.Env, .Fs, .Stdio, .Random, .Process]
+    caps: [.Env, .Fs, .Stdio, .Random, .Process, .Net, .Clock]
     deps: [Dep { name: "uint", source: .Blood }, Dep { name: "lz4", source: .Blood }, Dep { name: "snappy", source: .Blood }]
 }

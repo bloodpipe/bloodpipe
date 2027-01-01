@@ -153,11 +153,15 @@ priv fn ld_poll(w: Option<std.sys.SignalWatcher>) -> Option<ShsSignal> needs { s
     }
 }
 
-/// A watcher of SIGTERM alone, kept by the engine: when the reading layer
-/// reports INTERRUPTED (it consumed the signal from the caller's watcher),
-/// this one tells SIGTERM from SIGINT.
-priv fn ld_term_watcher() -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
-    let opened = try std.sys.Signals.open([std.sys.Signal.Term])
+/// A watcher of one signal. The engine gives the reading layer a SIGINT-only
+/// watcher and keeps a SIGTERM-only one that it polls itself, so each signal
+/// has exactly one reader during replay and its kind is never lost: on Linux
+/// a signal is a single pending item that the first `signalfd` read
+/// dequeues, so a second watcher cannot tell afterwards which signal the
+/// layer took (001c, PR #4's first Linux run; macOS's kqueue notifies every
+/// watcher, which hid this).
+priv fn ld_one_watcher(sig: std.sys.Signal) -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
+    let opened = try std.sys.Signals.open([sig])
     match move opened {
         .Ok(x) => .Some(x),
         .Err(_) => .None,
@@ -199,15 +203,17 @@ priv fn ld_load(paths: [str], move options: LoadOptions, after_path: (u64) -> ()
         },
     }
     let w = ShsWriter { lw, sc, limits, jobs: 0, stage_attempts: 0, task_starts: 0, task_ends: 0, executors: 0, entities: 0 }
-    let term: Option<std.sys.SignalWatcher> = if watcher.is_some() { ld_term_watcher() } else { .None }
+    let term: Option<std.sys.SignalWatcher> = if watcher.is_some() { ld_one_watcher(std.sys.Signal.Term) } else { .None }
+    let int_w: Option<std.sys.SignalWatcher> = if watcher.is_some() { ld_one_watcher(std.sys.Signal.Int) } else { .None }
     let loads: Vec<PathLoad> = []
     let fault: Option<LoadError> = .None
     for i in 0..paths.len() {
-        if ld_poll(watcher) is .Some(sig) {
+        let between: Option<ShsSignal> = if ld_poll(term) is .Some(s) { .Some(s) } else if ld_poll(int_w) is .Some(s) { .Some(s) } else { ld_poll(watcher) }
+        if between is .Some(sig) {
             fault = .Some(LoadError { code: .Interrupted, input_index: .Some(i), signal: .Some(sig) })
             break
         }
-        let r = try replay_path(paths[i], i, limits, mut watcher, mut w)
+        let r = try replay_path(paths[i], i, limits, mut int_w, term, mut w)
         match r {
             .Ok(p) => {
                 loads.push(p)
@@ -215,13 +221,14 @@ priv fn ld_load(paths: [str], move options: LoadOptions, after_path: (u64) -> ()
             },
             .Err(e) => {
                 let f = ld_err(e.code, .Some(i))
-                if e.code == .Interrupted && ld_poll(term) is .Some(.Sigterm) { f.signal = .Some(.Sigterm) }
+                if e.code == .Interrupted && (e.term || ld_poll(term) is .Some(.Sigterm)) { f.signal = .Some(.Sigterm) }
                 fault = .Some(f)
                 break
             },
         }
     }
     close_watcher(move term)
+    close_watcher(move int_w)
     close_watcher(move watcher)
     let ShsWriter { lw, sc, .. } = w
     if fault is .Some(f) {

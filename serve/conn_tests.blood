@@ -1,0 +1,121 @@
+namespace bloodpipe
+
+test "Ceilings defaults equal data-model.md" {
+    let c = Ceilings.defaults()
+    assert c.max_connections == 128
+    assert c.max_large_answers == 16
+    assert c.slot_wait_ns == 30_000_000_000
+    assert c.accept_backoff_ns == 1_000_000_000
+    assert c.max_head_bytes == 8192
+    assert c.send_queue_bytes == 262_144
+    assert c.fill_budget_bytes == 65_536
+    assert c.buffered_max_bytes == 8192
+    assert c.idle_ns == 8_000_000_000
+    assert c.drain_ns == 5_000_000_000
+    assert c.linger_bytes == 65_536
+    assert c.linger_ns == 2_000_000_000
+}
+
+test "the producer steps only below the send queue's ceiling" {
+    let c = Ceilings.defaults()
+    let k = Connection.new(0, c)
+    assert !k.may_fill(c)
+    k.state = .Answering
+    assert k.may_fill(c)
+    let x: u8 = 'x'
+    k.outbox.push_bytes(Vec.filled(262_143, x).view_of())
+    assert k.may_fill(c)
+    k.outbox.push_byte('x')
+    assert !k.may_fill(c)
+}
+
+test "the idle deadline restarts on every byte and expires after 8 seconds" {
+    let c = Ceilings.defaults()
+    let k = Connection.new(1_000, c)
+    assert !k.expired(1_000 + 7_999_999_999)
+    assert k.expired(1_000 + 8_000_000_000)
+    k.touch(5_000_000_000, c)
+    assert !k.expired(12_999_999_999)
+    assert k.expired(13_000_000_000)
+}
+
+test "a waiting request has its idle deadline suspended and a 30-second slot deadline" {
+    let c = Ceilings.defaults()
+    let k = Connection.new(0, c)
+    k.wait_for_slot(1_000_000_000, c)
+    assert !k.expired(9_000_000_000)
+    assert !k.expired(30_999_999_999)
+    assert k.expired(31_000_000_000)
+}
+
+test "a lingering close discards at most 64 KiB for at most 2 seconds" {
+    let c = Ceilings.defaults()
+    let k = Connection.new(0, c)
+    k.inbox.push_str("GET / HTTP/1.1\r\n")
+    k.start_linger(10, c)
+    assert k.inbox.is_empty()
+    assert !k.discard(65_535, c)
+    assert k.discard(1, c)
+    assert !k.expired(10 + 1_999_999_999)
+    assert k.expired(10 + 2_000_000_000)
+}
+
+test "only a connection with nothing in progress is idle" {
+    let c = Ceilings.defaults()
+    let k = Connection.new(0, c)
+    assert k.idle()
+    k.inbox.push_str("GET")
+    assert !k.idle()
+    k.inbox.clear()
+    k.state = .Answering
+    assert !k.idle()
+}
+
+priv fn ct_text(n: u64) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for i in 0..n { v.push(('a' + (i % 26).to_u8())) }
+    v
+}
+
+test "a chunked step is bounded and the last step queues the last chunk" {
+    provide { std.sys.Host } {
+        let c = Ceilings.defaults()
+        let cat = Catalogue.empty()
+        let k = Connection.new(0, c)
+        k.state = .Answering
+        k.chunked = true
+        let body = ct_text(100_000)
+        let a = Answer.resource(Producer.fixed(body.view_of()), .Small)
+        let scratch = std.bytes.Bytes.new()
+        let first = k.step(mut a, cat, mut scratch, c, .None)
+        assert first == .Open
+        assert k.outbox.len() <= 65_536 + 8_192 + 10
+        let second = k.step(mut a, cat, mut scratch, c, .None)
+        assert second == .Done
+        let out = k.outbox.view_of()
+        assert out.len() > 5
+        assert std.bytes.eq(out[out.len() - 5..out.len()], b"0\r\n\r\n")
+        a.close()
+        cat.close()
+    }
+}
+
+test "a failed producer queues nothing more and no last chunk" {
+    provide { std.sys.Host } {
+        let c = Ceilings.defaults()
+        let cat = Catalogue.empty()
+        let k = Connection.new(0, c)
+        k.state = .Answering
+        k.chunked = true
+        let a = Answer.internal_error()
+        let scratch = std.bytes.Bytes.new()
+        assert k.step(mut a, cat, mut scratch, c, .None) == .Failed
+        assert k.outbox.is_empty()
+        a.close()
+        let b = Answer.resource(Producer.fixed(ct_text(200_000).view_of()), .Small)
+        assert k.step(mut b, cat, mut scratch, c, .Some(100_000)) == .Open
+        assert k.step(mut b, cat, mut scratch, c, .Some(100_000)) == .Failed
+        b.close()
+        cat.close()
+    }
+}

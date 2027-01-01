@@ -51,7 +51,117 @@ pub enum Parsed {
     Api(ApiArgs)
 }
 
-pub const UNAVAILABLE_COMMANDS: [str; 3] = ["serve", "check", "tui"]
+pub const UNAVAILABLE_COMMANDS: [str; 2] = ["check", "tui"]
+
+/// The `serve` synopsis (specs/001c-serve/contracts/cli.md).
+pub const SERVE_SYNOPSIS: str = "bloodpipe serve [--port N] [--bind ADDR]... [--] PATH..."
+
+/// `serve`'s command line (data-model.md ServeArgs).
+@derive(Eq, std.Show)
+pub struct ServeArgs {
+    pub paths: Vec<str>
+    pub port: u16
+    /// Empty for the default pair.
+    pub binds: Vec<LoopbackAddr>
+}
+
+/// `serve`'s command line, decided before any file or socket.
+@derive(Eq, std.Show)
+pub enum ServeParse {
+    Help
+    Usage
+    /// A `--bind` IP literal outside loopback: NON_LOOPBACK_BIND.
+    NonLoopback
+    Run(ServeArgs)
+}
+
+/// A decimal port from 1 to 65535.
+priv fn parse_port(s: str) -> Option<u16> {
+    if s.is_empty() || s.len() > 5 { return .None }
+    let v: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    if v < 1 || v > 65535 { .None } else { .Some(v.to_u16()) }
+}
+
+/// Parses the arguments after `serve` (contracts/cli.md, Arguments): options
+/// anywhere before `--`; `--help` is help; every usage error, then every
+/// `--bind` address, is checked before anything else happens.
+pub fn parse_serve_args(args: [str]) -> ServeParse {
+    let paths: Vec<str> = []
+    let binds: Vec<str> = []
+    let port: Option<u16> = .None
+    let options = true
+    let usage = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if options && a == "--" {
+            options = false
+            continue
+        }
+        if options && a == "--help" { return .Help }
+        if options && a == "--port" {
+            if i >= args.len() || port.is_some() {
+                usage = true
+                i += 1
+                continue
+            }
+            port = parse_port(args[i])
+            if port.is_none() { usage = true }
+            i += 1
+            continue
+        }
+        if options && a == "--bind" {
+            if i >= args.len() {
+                usage = true
+                continue
+            }
+            binds.push(args[i].clone())
+            i += 1
+            continue
+        }
+        if options && a.starts_with("-") && a.len() > 1 {
+            usage = true
+            continue
+        }
+        paths.push(a)
+    }
+    if usage || paths.is_empty() { return .Usage }
+    let p = port ?? SERVE_DEFAULT_PORT
+    let out: Vec<LoopbackAddr> = []
+    let non_loopback = false
+    for b in binds {
+        // 0 usable, 1 not loopback, 2 not an IP literal.
+        let kind: u8 = 0
+        let got: Option<LoopbackAddr> = try {
+            .Some(loopback_addr(b, p, true)?)
+        } catch {
+            NonLoopbackBind { .. } => {
+                kind = 1
+                .None
+            },
+            BadBindAddress { .. } => {
+                kind = 2
+                .None
+            },
+        }
+        if kind == 2 { return .Usage }
+        if kind == 1 { non_loopback = true }
+        if got is .Some(x) {
+            for y in out {
+                if y.socket_addr() == x.socket_addr() { return .Usage }
+            }
+            out.push(x)
+        }
+    }
+    if non_loopback { return .NonLoopback }
+    .Run(ServeArgs { paths, port: p, binds: out })
+}
 
 /// The `api` synopsis.
 pub const API_SYNOPSIS: str = "bloodpipe api [--] PATH ENDPOINT"

@@ -379,6 +379,45 @@ test "a signal raised exactly between two PATHs stops the load before the second
     }
 }
 
+// 001c task T047 found this against the History Server's answers for
+// sync-emr_missing_sql_events: a job naming an SQL execution that has no
+// SQLExecutionStart creates the execution without a plan graph, and
+// SqlResource's planGraph lookup then throws NoSuchElementException, which
+// BaseAppResource.withUI answers as `no such app`, for the list page holding
+// it and for the execution itself.
+test "an SQL execution without a plan graph is answered as withUI answers NoSuchElementException" {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all("tests/.out/engine-graphless")?
+        let path = "tests/.out/engine-graphless/app-graphless"
+        let b = std.bytes.Bytes.new()
+        b.push_str(r#"{"Event":"SparkListenerLogStart","Spark Version":"4.1.4"}"#)
+        b.push_byte('\n')
+        b.push_str(r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-graphless","Timestamp":1798569271014,"User":"u"}"#)
+        b.push_byte('\n')
+        let info = r#"{"Stage ID":0,"Stage Attempt ID":0,"Stage Name":"s","Number of Tasks":0,"RDD Info":[],"Parent IDs":[],"Details":"","Accumulables":[]}"#
+        b.push_str("{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":1798569272000,\"Stage Infos\":[${info}],\"Stage IDs\":[0],\"Properties\":{\"spark.sql.execution.id\":\"1\"}}\n")
+        b.push_str(r#"{"Event":"SparkListenerJobEnd","Job ID":0,"Completion Time":1798569273000,"Job Result":{"Result":"JobSucceeded"}}"#)
+        b.push_byte('\n')
+        b.push_str(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":1798569274000}"#)
+        b.push_byte('\n')
+        std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move b))?
+        let res = et_load([path])?
+        let LoadResult { catalogue, .. } = res
+        let (s1, b1, _, _) = et_run(catalogue, "/applications/app-graphless/sql", 65536)
+        assert s1 == 404
+        assert std.text.from_utf8_lossy(b1.view_of()) == "no such app: app-graphless"
+        let (s2, b2, _, _) = et_run(catalogue, "/applications/app-graphless/sql/1", 65536)
+        assert s2 == 404
+        assert std.text.from_utf8_lossy(b2.view_of()) == "no such app: app-graphless"
+        let (s3, b3, _, _) = et_run(catalogue, "/applications/app-graphless/sql?offset=1", 65536)
+        assert s3 == 200
+        assert std.text.from_utf8_lossy(b3.view_of()) == "[ ]"
+        let (s4, _, _, _) = et_run(catalogue, "/applications/app-graphless/sql/2", 65536)
+        assert s4 == 404
+        catalogue.close()
+    }
+}
+
 /// The FX1 4.1.4 plain capture without execution `eid`'s SQL start event, as
 /// in Sync Computing's `emr_missing_sql_events` sample: the execution is
 /// known only from its job's `spark.sql.execution.id`, so it has no plan graph.

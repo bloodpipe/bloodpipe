@@ -153,15 +153,16 @@ parity harness records it apart, by input, never as a match or a mismatch
 
 ## HTTP-level differences in `serve`
 
-These come from SP1 (ADR 0005) and concern framing, not JSON bodies:
+These come from SP1 (ADR 0005) and concern framing, not JSON bodies. Slice 001c checked every other wire behaviour against the pinned History Server's captures in `tests/serve/shs/` (`heads.shs.txt`, `extra.shs.txt`, `limits.shs.txt`), and `tests/serve/test_wire.py` replays them; what differs is listed here:
 
 - **No gzip:** `serve` answers uncompressed even when the client accepts gzip, which HTTP always allows. The History Server compresses some responses.
-- **`OPTIONS`:** `serve` answers `405`; the History Server returns a generated WADL document.
-- **Error-page hash:** Jetty's HTML error pages carry a per-process hash; normalisations N3 and N4 already ignore it.
+- **`OPTIONS`:** on a matched resource `serve` answers Jetty's page-less `405` with `Allow: GET,OPTIONS`; the History Server returns a generated WADL document. `OPTIONS *` and `OPTIONS` on an unmatched path are answered as the History Server answers them.
+- **Error-page hash:** Jetty's HTML error pages carry a per-process hash; `serve` writes `org.glassfish.jersey.servlet.ServletContainer-00000000`, and normalisations N3 and N4 already ignore it.
 - **Chunking threshold:** like the History Server, `serve` sends `Content-Length` up to 8 KiB and chunked transfer above it, so clients see the same framing.
 - **`Date` header:** differs by definition.
-- **Paths outside `/api/v1`:** `serve` answers them with Jersey's 404 page. The History Server serves its web UI there; the UI pages are out of scope.
-- **Request bodies:** `serve` never reads a request body. It answers the request, discards at most 64 KiB of the body during a lingering close and closes the connection. The History Server's Jetty connector handles the body itself.
+- **Paths outside `/api/v1`:** `serve` answers them with Jersey's 404 page. The History Server serves its web UI there (`/` and `/jobs/` answer 200, `/api` redirects with 302); the UI pages are out of scope.
+- **Chunked request bodies:** `serve` never parses a request body. A `Content-Length` body is discarded unread and the connection stays open, as the History Server's connector does. A chunked body is not read: `serve` answers with `Connection: close` as its last header, discards at most 64 KiB during a lingering close and closes the connection, where the History Server reads the body and keeps the connection.
+- **`Content-Disposition` of `/logs`:** a character of the application ID outside printable ASCII is written as `?` (a control as a space); the History Server writes ISO-8859-1 bytes for U+0080 to U+00FF. No captured application ID holds one.
 - **Waiting for a large answer:** at most 16 large answers (a task list ordered by run time, a stage's tasks filtered by status, a task summary, a stage with summaries, or `/logs`) are produced at once. A further one waits for a slot, and if none frees within 30 seconds its connection closes without an answer. The History Server's connector would queue the request instead (ADR 0007).
 - **Client limits:** `serve` holds at most 128 connections, pausing accepting at the limit, and closes a connection idle for 8 seconds, as the History Server's connector does (ADR 0007).
 

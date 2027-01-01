@@ -12,6 +12,11 @@ std.sys.Clock, or any ordering in source/inventory.blood or
 source/rollover.blood (a sort_by and every function it calls) reads a
 modification time (slice 002 T072; spec INV-04, VEN-04). The .Process
 capability is granted only for std.sys.Signals (research R2).
+
+Slice 001c (task T015; its research R2): `serve` adds .Net and .Clock to the
+capabilities, and serve/ and testhooks/ may name std.sys.Net and
+std.sys.Process (the guard layers, and the guard tests' control cases).
+tests/policy/test_serve_policy.py checks their use instead.
 """
 
 import os
@@ -33,7 +38,10 @@ FORBIDDEN = [
     (r"\bstd\.sys\.(command|spawn|spawn_io|run|run_bytes|exec)\b", "a process-spawning API"),
     (r"\bstd\.os\.(fork|exec\w*|spawn\w*|posix_spawn)\b", "a process-spawning API"),
 ]
-FORBIDDEN_CAPS = [".Net", ".Clock", ".Tty", ".Db", ".Scheduler"]
+FORBIDDEN_CAPS = [".Tty", ".Db", ".Scheduler"]
+# Patterns test_serve_policy.py checks instead under these directories.
+SERVE_EXEMPT = {"std.sys.Net", "a std.sys.Process API", "a process-spawning API"}
+SERVE_DIRS = ("serve/", "testhooks/")
 
 
 def tracked_blood():
@@ -97,6 +105,8 @@ def main():
                 for pattern, what in FORBIDDEN:
                     if what == "@overflow(wrap)" and rel == "scala/order.blood":
                         continue
+                    if what in SERVE_EXEMPT and rel.startswith(SERVE_DIRS):
+                        continue
                     if re.search(pattern, code):
                         suite.check("%s:%d uses %s" % (rel, n, what), False, line.strip())
     # Slice 003 (T065; brief section 9): the comparison has no file system,
@@ -134,7 +144,7 @@ def main():
     for cap in FORBIDDEN_CAPS:
         suite.check("package.blood does not grant %s" % cap, cap not in granted, granted)
     suite.equal("package.blood grants exactly the planned capabilities",
-                sorted(granted), sorted([".Env", ".Fs", ".Stdio", ".Random", ".Process"]))
+                sorted(granted), sorted([".Env", ".Fs", ".Stdio", ".Random", ".Process", ".Net", ".Clock"]))
     return suite.finish()
 
 

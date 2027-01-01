@@ -103,10 +103,14 @@ Principle V asks for measurements with a ceiling decision:
 
 - **SP1:** 2.2 MiB resident when idle and 2.5 MiB peak while streaming 205 MB
   to one client (ADR 0005, Evidence; `spikes/serve/FINDINGS.md`).
-- **Per connection:** not yet measured. T029 records the figure on macOS arm64
-  and Linux x86-64 when 001c is implemented, and it is added here then. Until
-  it is, the bounds above are design values from 001c research R6, not
-  measurements.
+- **Per connection (001c task T029, 1 January 2027, Apple M2, macOS 27.2.1,
+  resident memory sampled every 20 ms from the level after startup):** one
+  stream of a 353 MB task list grew it by 0.16 MiB; 128 concurrent
+  slow-reading task lists (`Small`) by 16.92 MiB, 135.4 KiB per connection,
+  against the design bound of 408 KiB; 16 `Large` answers beside 112 `Small`
+  ones by 12.09 MiB, against the design bound of about 115 MiB. Linux x86-64
+  figures come from the same suite in CI. These are engineering measurements,
+  not performance claims.
 
 ## Consequences
 

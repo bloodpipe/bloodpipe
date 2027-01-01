@@ -1,0 +1,727 @@
+namespace bloodpipe
+
+// The event loop (spec SRV-04 to SRV-14; research R3 to R6, R10;
+// contracts/http.md). One thread, every socket non-blocking, one readiness
+// queue holding the listeners, every connection and the signal watcher, so a
+// signal is an ordinary event. Ported from spikes/serve/server.blood. The
+// engine's answers are linear, so they live in a slot table beside the
+// connection map (research R3). The monotonic clock is read here and in
+// serve/conn.blood only (ADR 0008).
+
+/// Tokens: listener `i` is `SV_LISTENER_BASE + i`, the signal watcher is
+/// `SV_SIGNAL_TOKEN`, and a connection is its descriptor plus one.
+pub const SV_LISTENER_BASE: u64 = 4611686018427387904
+pub const SV_SIGNAL_TOKEN: u64 = 2305843009213693952
+
+/// Producer steps one connection may take per readiness event, so one fast
+/// reader delays the others by a bounded amount.
+priv const SV_STEPS_PER_EVENT: u64 = 4
+
+/// The server's state (data-model.md ServerState). Linear: it holds the open
+/// answers.
+pub linear struct Server {
+    pub conns: Map<i32, Connection>
+    pub listeners: Vec<i32>
+    /// The listeners are in the readiness queue (accepting).
+    pub accepting: bool
+    /// Open and waiting answers, and the connection each belongs to.
+    pub answers: Vec<Answer>
+    pub answer_fds: Vec<i32>
+    /// Connections waiting for a `Large` slot, oldest first.
+    pub waiting: Vec<i32>
+    pub large_open: u64
+    /// When accepting resumes after EMFILE or ENFILE; 0 when not paused so.
+    pub accept_resume_ns: u64
+    pub stopping: bool
+    pub signal: Option<std.sys.Signal>
+    pub stop_deadline_ns: u64
+    pub scratch: std.bytes.Bytes
+    pub ceilings: Ceilings
+    pub faults: Faults
+    /// The largest send queue seen (reported by the hook program).
+    pub max_queue: u64
+}
+
+pub fn Server.new(move listeners: Vec<i32>, ceilings: Ceilings, faults: Faults) -> Server {
+    Server {
+        conns: Map.new(),
+        listeners,
+        accepting: false,
+        answers: Vec.new_linear(),
+        answer_fds: [],
+        waiting: [],
+        large_open: 0,
+        accept_resume_ns: 0,
+        stopping: false,
+        signal: .None,
+        stop_deadline_ns: 0,
+        scratch: std.bytes.Bytes.with_capacity(65536 + 8192),
+        ceilings,
+        faults,
+        max_queue: 0,
+    }
+}
+
+/// Closes every answer (producers first, engine need N9) and gives the
+/// server up. Connections and listeners are closed by `sv_run`.
+pub fn Server.close(move s: Server) needs { std.sys.Fs } {
+    let Server { answers, .. } = s
+    answers.drain_with { move a => a.close() }
+}
+
+@derive(Copy, Eq, std.Show)
+priv enum SvIo {
+    Moved { n: u64 }
+    Blocked
+    Ended
+    Failed
+}
+
+priv fn sv_io_of(e: std.sys.IoError) -> SvIo {
+    match e.kind {
+        .WouldBlock => .Blocked,
+        .Other(code) => if code == std.os.EINTR { .Blocked } else { .Failed },
+        _ => .Failed,
+    }
+}
+
+priv fn sv_close_fd(fd: i32) needs { std.sys.Net } {
+    let f = std.os.from_raw(fd)
+    std.sys.Net.close_quiet(move f)
+}
+
+priv fn sv_read(fd: i32, mut into: std.bytes.Bytes, max: u64) -> SvIo needs { std.sys.Net } {
+    let f = std.os.from_raw(fd)
+    let got: SvIo = try {
+        let n = std.sys.Net.recv_upto(f, mut into, max)?
+        if n == 0 { SvIo.Ended } else { SvIo.Moved { n } }
+    } catch { e => sv_io_of(e) }
+    let _ = std.os.into_raw(move f)
+    got
+}
+
+priv fn sv_write(fd: i32, tx: std.bytes.Bytes) -> SvIo needs { std.sys.Net } {
+    let f = std.os.from_raw(fd)
+    let put: SvIo = try {
+        SvIo.Moved { n: std.sys.Net.send_from(f, tx, 0)? }
+    } catch { e => sv_io_of(e) }
+    let _ = std.os.into_raw(move f)
+    put
+}
+
+priv fn sv_shutdown_write(fd: i32) needs { std.sys.Net } {
+    let f = std.os.from_raw(fd)
+    let _ = try std.sys.Net.shutdown_write(f)
+    let _ = std.os.into_raw(move f)
+}
+
+priv fn sv_watch(mut poll: std.sys.Poller, fd: i32, raw: u64, interest: std.sys.Interest) -> bool needs { std.sys.Poll } {
+    let token = std.sys.Token { raw }
+    let m = try std.sys.Poll.modify(mut poll, fd, token, interest)
+    if m.is_ok() { return true }
+    let r = try std.sys.Poll.register(mut poll, fd, token, interest)
+    r.is_ok()
+}
+
+priv fn sv_unwatch(mut poll: std.sys.Poller, fd: i32) needs { std.sys.Poll } {
+    let _ = try std.sys.Poll.deregister(mut poll, fd)
+}
+
+// ---------------------------------------------------------------- answers
+
+priv fn sv_slot(s: Server, fd: i32) -> Option<u64> {
+    for i in 0..s.answer_fds.len() {
+        if s.answer_fds[i] == fd { return .Some(i) }
+    }
+    .None
+}
+
+/// Takes the answer of connection `fd` out of the slot table.
+priv fn sv_take(mut s: Server, fd: i32) -> Option<Answer> {
+    let .Some(i) = sv_slot(s, fd) else { return .None }
+    let _ = s.answer_fds.swap_remove(i) ?? 0
+    let a = s.answers.swap_remove(i) catch { NotFound => return .None }
+    .Some(a)
+}
+
+priv fn sv_put(mut s: Server, fd: i32, move a: Answer) {
+    s.answers.push_linear(move a)
+    s.answer_fds.push(fd)
+}
+
+/// Closes connection `fd`'s answer, if any, and frees its `Large` slot.
+priv fn sv_drop_answer(mut s: Server, fd: i32, mut c: Connection) needs { std.sys.Fs } {
+    if sv_take(mut s, fd) is .Some(a) { a.close() }
+    if c.large {
+        c.large = false
+        if c.state != .WaitingForSlot && s.large_open > 0 { s.large_open -= 1 }
+    }
+    let kept: Vec<i32> = []
+    for w in s.waiting {
+        if w != fd { kept.push(w) }
+    }
+    s.waiting = kept
+}
+
+// ---------------------------------------------------------------- framing
+
+priv fn sv_date() -> str needs { std.sys.Clock } { now_date_line() }
+
+/// The raw path of a target, for Jetty's pages: up to `?`.
+priv fn sv_raw_path(target: str) -> str {
+    let q = target.find("?") ?? target.len()
+    target[0..q].clone()
+}
+
+/// Queues a whole answer whose body is known: a page, an empty error, or
+/// OPTIONS *.
+priv fn sv_send_fixed(mut c: Connection, head: RequestHead, status: u16, style: Style, ct: str, extra: str, body: [u8]) needs { std.sys.Clock } {
+    let plan = plan_frame(head, status, style, .Some(body.len()))
+    write_head(mut c.outbox, HeadSpec { status, style, content_type: ct.clone(), framing: plan.framing, echo: plan.echo, close_last: plan.close_last, head_only: plan.head_only, extra: extra.clone() }, sv_date())
+    if !plan.head_only { c.outbox.push_bytes(body) }
+    if plan.close_after { c.close_after = true }
+}
+
+/// Jetty's page for `status`, or its page-less answer for a method other
+/// than GET, POST and HEAD (contracts/http.md, Methods).
+priv fn sv_send_error(mut c: Connection, head: RequestHead, status: u16, message: str) needs { std.sys.Clock } {
+    let extra = if status == 405 { ALLOW_405 } else { "" }
+    if head.method is .Other | .Options {
+        sv_send_fixed(mut c, head, status, .Empty, "", extra, [])
+        return
+    }
+    let page = jetty_error_page(sv_raw_path(head.target), status, message)
+    sv_send_fixed(mut c, head, status, .JettyError, CT_HTML, extra, page.view_of())
+}
+
+/// Jetty's bad-message answer: no `Date`, and the connection closes.
+priv fn sv_send_bad(mut c: Connection, status: u16, reason: str) {
+    let page = std.bytes.of_str(bad_message_page(status, reason))
+    write_head(mut c.outbox, HeadSpec { status, style: .BadMessage, content_type: CT_HTML, framing: .Length { n: page.len() }, echo: .None, close_last: false, head_only: false, extra: "" }, "")
+    c.outbox.push_bytes(page.view_of())
+    c.close_after = true
+}
+
+/// Starts producing an admitted answer: the probe of research R4 decides the
+/// framing, then the head and the probed bytes are queued.
+priv fn sv_begin(mut s: Server, cat: Catalogue, fd: i32, mut c: Connection, head: RequestHead, move a: Answer) needs { std.sys.Fs, std.sys.Clock } {
+    let probe = std.bytes.Bytes.with_capacity(16384)
+    let limit = s.ceilings.buffered_max_bytes
+    let done = false
+    while !done && probe.len() <= limit {
+        done = a.body.fill(cat, mut probe, limit + 1 - probe.len())
+    }
+    c.produced = probe.len()
+    if a.body.failure().is_some() || (if s.faults.fail_after_bytes is .Some(n) { done == false && c.produced >= n } else { false }) {
+        // Failed before its head: no answer at all (contracts/http.md).
+        a.close()
+        sv_release_slot(mut s, mut c)
+        c.state = .ReadingHead
+        c.abort = true
+        return
+    }
+    let known: Option<u64> = if done && probe.len() <= limit { .Some(probe.len()) } else { .None }
+    let (style, ct, extra) = kind_style(a.kind)
+    let plan = plan_frame(head, a.status, style, known)
+    write_head(mut c.outbox, HeadSpec { status: a.status, style, content_type: ct, framing: plan.framing, echo: plan.echo, close_last: plan.close_last, head_only: plan.head_only, extra }, sv_date())
+    if plan.close_after { c.close_after = true }
+    let chunked = plan.framing is .Chunked
+    if plan.head_only || done {
+        if !plan.head_only {
+            if chunked {
+                push_chunk(mut c.outbox, probe.view_of())
+                push_last_chunk(mut c.outbox)
+            } else {
+                c.outbox.push_bytes(probe.view_of())
+            }
+        }
+        a.close()
+        sv_release_slot(mut s, mut c)
+        c.state = .ReadingHead
+        return
+    }
+    if chunked { push_chunk(mut c.outbox, probe.view_of()) } else { c.outbox.push_bytes(probe.view_of()) }
+    c.chunked = chunked
+    c.state = .Answering
+    sv_put(mut s, fd, move a)
+}
+
+/// Frees the connection's `Large` slot, if it holds one.
+priv fn sv_release_slot(mut s: Server, mut c: Connection) {
+    if c.large {
+        c.large = false
+        if s.large_open > 0 { s.large_open -= 1 }
+    }
+}
+
+/// Answers one parsed request (contracts/http.md, Requests).
+priv fn sv_request(mut s: Server, cat: Catalogue, fd: i32, mut c: Connection, head: RequestHead, now: u64) needs { std.sys.Fs, std.sys.Clock } {
+    c.head_only = head.method is .Head
+    if head.target == "*" {
+        if head.method is .Options {
+            sv_send_fixed(mut c, head, 200, .Options, "", "Allow: GET, HEAD, TRACE, OPTIONS\r\n", [])
+        } else {
+            sv_send_bad(mut c, 400, BAD_REQUEST)
+        }
+        return
+    }
+    let req = match decode_target(head.target) {
+        .Ok(r) => r,
+        .Bad(b) => {
+            sv_send_bad(mut c, 400, b.reason)
+            return
+        },
+    }
+    if !req.api_prefixed {
+        sv_send_error(mut c, head, 404, "Not Found")
+        return
+    }
+    if !(head.method is .Get | .Head) {
+        if match_path(req) is .Matched { sv_send_error(mut c, head, 405, "Method Not Allowed") } else { sv_send_error(mut c, head, 404, "Not Found") }
+        return
+    }
+    let a = shs_answer(cat, req)
+    if a.kind is .JerseyNotFound {
+        a.close()
+        sv_send_error(mut c, head, 404, "Not Found")
+        return
+    }
+    if a.kind is .ServerError { .. } {
+        a.close()
+        sv_send_error(mut c, head, 500, "Request failed.")
+        return
+    }
+    if a.working_set == .Large {
+        c.large = true
+        if s.large_open >= s.ceilings.max_large_answers {
+            c.pending = .Some(head.clone())
+            c.wait_for_slot(now, s.ceilings)
+            s.waiting.push(fd)
+            sv_put(mut s, fd, move a)
+            return
+        }
+        s.large_open += 1
+    }
+    sv_begin(mut s, cat, fd, mut c, head, move a)
+}
+
+/// Parses and answers whole requests in `c.inbox`, one at a time: the next
+/// is read only once the previous answer's producer has ended.
+priv fn sv_take_requests(mut s: Server, cat: Catalogue, fd: i32, mut c: Connection, now: u64) needs { std.sys.Fs, std.sys.Clock } {
+    while c.state == .ReadingHead && !c.close_after && !c.abort && c.outbox.len() < s.ceilings.send_queue_bytes {
+        c.drop_body()
+        if c.inbox.is_empty() || c.discard_left > 0 { return }
+        match parse_head(c.inbox.view_of(), s.ceilings.max_head_bytes) {
+            .Incomplete => return,
+            .Bad { status, reason } => {
+                c.inbox.clear()
+                sv_send_bad(mut c, status, reason)
+                return
+            },
+            .Done { head, len } => {
+                c.inbox.consume(len)
+                c.discard_left = head.body_length
+                c.drop_body()
+                sv_request(mut s, cat, fd, mut c, head, now)
+            },
+        }
+    }
+}
+
+// ---------------------------------------------------------------- connections
+
+/// What a connection needs next.
+@derive(Copy, Eq, std.Show)
+priv enum SvNext {
+    Read
+    Write
+    /// Queued bytes are sent; shut down sending and discard input.
+    Linger
+    /// Close now.
+    Close
+    /// Out of the readiness queue: waiting for a `Large` slot.
+    Park
+}
+
+/// Sends queued bytes and steps the open answer until the socket is full,
+/// the step allowance is spent, or the answer ends.
+priv fn sv_pump(mut s: Server, cat: Catalogue, fd: i32, mut c: Connection, now: u64) -> SvNext needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    let steps: u64 = 0
+    loop {
+        if c.outbox.len() > s.max_queue { s.max_queue = c.outbox.len() }
+        if !c.outbox.is_empty() {
+            match sv_write(fd, c.outbox) {
+                // A full socket may report zero bytes sent: that is no
+                // progress, and must not restart the idle timer.
+                .Moved { n } if n == 0 => return .Write,
+                .Moved { n } => {
+                    c.outbox.consume(n)
+                    c.touch(now, s.ceilings)
+                    continue
+                },
+                .Blocked => return .Write,
+                _ => return .Close,
+            }
+        }
+        if c.abort { return .Close }
+        if c.state == .WaitingForSlot { return .Park }
+        if c.state == .Answering {
+            if steps >= SV_STEPS_PER_EVENT || !c.may_fill(s.ceilings) { return .Write }
+            steps += 1
+            let .Some(a) = sv_take(mut s, fd) else {
+                c.state = .ReadingHead
+                c.abort = true
+                continue
+            }
+            let got = c.step(mut a, cat, mut s.scratch, s.ceilings, s.faults.fail_after_bytes)
+            match got {
+                .Open => sv_put(mut s, fd, move a),
+                .Done => {
+                    a.close()
+                    sv_release_slot(mut s, mut c)
+                    c.state = .ReadingHead
+                },
+                .Failed => {
+                    // No last chunk: the client sees an incomplete answer.
+                    a.close()
+                    sv_release_slot(mut s, mut c)
+                    c.state = .ReadingHead
+                    c.abort = true
+                },
+            }
+            continue
+        }
+        if c.close_after { return .Linger }
+        if (!c.inbox.is_empty() || c.discard_left > 0) && !s.stopping {
+            let before = c.outbox.len()
+            sv_take_requests(mut s, cat, fd, mut c, now)
+            if c.outbox.len() > before || c.state != .ReadingHead || c.abort || c.close_after { continue }
+        }
+        if s.stopping { return .Close }
+        return .Read
+    }
+}
+
+/// Serves connection `fd` after a readiness event.
+priv fn sv_on_conn(mut s: Server, cat: Catalogue, mut poll: std.sys.Poller, fd: i32, readable: bool, dead: bool, now: u64) needs { std.sys.Poll, std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    let .Some(c) = s.conns.remove(fd) else { return }
+    if c.state == .Lingering {
+        let ended = dead
+        if readable {
+            let sink = std.bytes.Bytes.new()
+            loop {
+                sink.clear()
+                match sv_read(fd, mut sink, 16384) {
+                    .Moved { n } => {
+                        if c.discard(n, s.ceilings) {
+                            ended = true
+                            break
+                        }
+                    },
+                    .Blocked => break,
+                    _ => {
+                        ended = true
+                        break
+                    },
+                }
+            }
+        }
+        if ended { sv_hang_up(mut s, mut poll, fd, move c) } else { sv_keep(mut s, mut poll, fd, move c, .Read) }
+        return
+    }
+    if dead && !readable {
+        sv_hang_up(mut s, mut poll, fd, move c)
+        return
+    }
+    let eof = false
+    if readable && c.state == .ReadingHead && !c.close_after && !c.abort {
+        // Read no more than a head can hold beyond what is already queued.
+        let room = s.ceilings.max_head_bytes + 16384
+        if c.inbox.len() < room {
+            match sv_read(fd, mut c.inbox, room - c.inbox.len()) {
+                .Moved { .. } => c.touch(now, s.ceilings),
+                .Ended => eof = true,
+                .Failed => eof = true,
+                .Blocked => {},
+            }
+        }
+    }
+    if eof && c.outbox.is_empty() && c.state == .ReadingHead {
+        sv_hang_up(mut s, mut poll, fd, move c)
+        return
+    }
+    if !s.stopping { sv_take_requests(mut s, cat, fd, mut c, now) }
+    let next = sv_pump(mut s, cat, fd, mut c, now)
+    if eof && next == .Read {
+        sv_hang_up(mut s, mut poll, fd, move c)
+        return
+    }
+    sv_keep(mut s, mut poll, fd, move c, next)
+}
+
+/// Puts connection `fd` back with the interest `next` asks for, or closes it.
+priv fn sv_keep(mut s: Server, mut poll: std.sys.Poller, fd: i32, move c: Connection, next: SvNext) needs { std.sys.Poll, std.sys.Net, std.sys.Fs } {
+    let token = fd.to_u64() + 1
+    match next {
+        .Read => {
+            if sv_watch(mut poll, fd, token, std.sys.Interest.of(.Readable)) {
+                s.conns.insert(fd, move c)
+            } else {
+                sv_hang_up(mut s, mut poll, fd, move c)
+            }
+        },
+        .Write => {
+            if sv_watch(mut poll, fd, token, std.sys.Interest.of(.Writable)) {
+                s.conns.insert(fd, move c)
+            } else {
+                sv_hang_up(mut s, mut poll, fd, move c)
+            }
+        },
+        .Park => {
+            sv_unwatch(mut poll, fd)
+            s.conns.insert(fd, move c)
+        },
+        .Linger => {
+            sv_shutdown_write(fd)
+            c.start_linger(std.perf.now_ns(), s.ceilings)
+            if sv_watch(mut poll, fd, token, std.sys.Interest.of(.Readable)) {
+                s.conns.insert(fd, move c)
+            } else {
+                sv_hang_up(mut s, mut poll, fd, move c)
+            }
+        },
+        .Close => sv_hang_up(mut s, mut poll, fd, move c),
+    }
+}
+
+/// Closes connection `fd` and everything it holds; resumes accepting if the
+/// connection table was full, and admits a waiting `Large` request if a slot
+/// freed.
+priv fn sv_hang_up(mut s: Server, mut poll: std.sys.Poller, fd: i32, move c: Connection) needs { std.sys.Poll, std.sys.Net, std.sys.Fs } {
+    let k = c
+    sv_drop_answer(mut s, fd, mut k)
+    sv_unwatch(mut poll, fd)
+    sv_close_fd(fd)
+    if !s.stopping && !s.accepting && s.accept_resume_ns == 0 && s.conns.len() < s.ceilings.max_connections {
+        sv_listen_on(mut s, mut poll)
+    }
+}
+
+/// Admits waiting `Large` requests while slots are free, oldest first.
+priv fn sv_admit(mut s: Server, cat: Catalogue, mut poll: std.sys.Poller, now: u64) needs { std.sys.Poll, std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    while s.large_open < s.ceilings.max_large_answers && !s.waiting.is_empty() && !s.stopping {
+        let fd = s.waiting[0]
+        let rest: Vec<i32> = []
+        for i in 1..s.waiting.len() { rest.push(s.waiting[i]) }
+        s.waiting = rest
+        let .Some(c) = s.conns.remove(fd) else { continue }
+        let .Some(a) = sv_take(mut s, fd) else {
+            sv_hang_up(mut s, mut poll, fd, move c)
+            continue
+        }
+        let .Some(head) = c.pending.take() else {
+            a.close()
+            sv_hang_up(mut s, mut poll, fd, move c)
+            continue
+        }
+        s.large_open += 1
+        c.state = .ReadingHead
+        c.touch(now, s.ceilings)
+        sv_begin(mut s, cat, fd, mut c, head, move a)
+        let next = sv_pump(mut s, cat, fd, mut c, now)
+        sv_keep(mut s, mut poll, fd, move c, next)
+    }
+}
+
+// ---------------------------------------------------------------- listeners
+
+/// Puts every listener in the readiness queue.
+priv fn sv_listen_on(mut s: Server, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+    for i in 0..s.listeners.len() {
+        let _ = sv_watch(mut poll, s.listeners[i], SV_LISTENER_BASE + i, std.sys.Interest.of(.Readable))
+    }
+    s.accepting = true
+}
+
+/// Takes every listener out of the readiness queue; waiting clients stay in
+/// the kernel's accept queue (SRV-10).
+priv fn sv_listen_off(mut s: Server, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+    for l in s.listeners { sv_unwatch(mut poll, l) }
+    s.accepting = false
+}
+
+/// What one `accept` gave.
+@derive(Copy, Eq, std.Show)
+pub enum AcceptStep {
+    Got { fd: i32 }
+    /// Nothing more to accept now.
+    Empty
+    /// The connection was aborted before it was accepted: skip it.
+    Skip
+    /// Out of descriptors: pause accepting.
+    Exhausted
+}
+
+/// Classifies an `accept` failure (SRV-10).
+pub fn accept_step_of(e: std.sys.IoError) -> AcceptStep {
+    match e.kind {
+        .Other(code) => {
+            if code == std.os.EMFILE || code == std.os.ENFILE { return .Exhausted }
+            if code == std.os.ECONNABORTED || code == std.os.EINTR { return .Skip }
+            .Empty
+        },
+        _ => .Empty,
+    }
+}
+
+priv fn sv_accept_one(listener: i32) -> AcceptStep needs { std.sys.Net } {
+    let l = std.os.from_raw(listener)
+    let got: AcceptStep = try {
+        let f = std.sys.Net.accept_nonblocking(l)?
+        AcceptStep.Got { fd: std.os.into_raw(move f) }
+    } catch { e => accept_step_of(e) }
+    let _ = std.os.into_raw(move l)
+    got
+}
+
+priv fn sv_accept(mut s: Server, mut poll: std.sys.Poller, listener: i32, now: u64) needs { std.sys.Poll, std.sys.Net } {
+    loop {
+        if s.conns.len() >= s.ceilings.max_connections {
+            sv_listen_off(mut s, mut poll)
+            return
+        }
+        match sv_accept_one(listener) {
+            .Got { fd } => {
+                if sv_watch(mut poll, fd, fd.to_u64() + 1, std.sys.Interest.of(.Readable)) {
+                    s.conns.insert(fd, Connection.new(now, s.ceilings))
+                } else {
+                    sv_close_fd(fd)
+                }
+            },
+            .Skip => continue,
+            .Exhausted => {
+                sv_listen_off(mut s, mut poll)
+                s.accept_resume_ns = now + s.ceilings.accept_backoff_ns
+                return
+            },
+            .Empty => return,
+        }
+    }
+}
+
+// ---------------------------------------------------------------- stop
+
+/// The exit status for a stop by `sig`: 130 for SIGINT, 143 for SIGTERM.
+pub fn serve_exit_for(sig: Option<std.sys.Signal>) -> u8 {
+    match sig {
+        .Some(.Int) => 130,
+        .Some(.Term) => 143,
+        _ => 1,
+    }
+}
+
+/// The first signal: close the listeners, idle connections and waiting
+/// requests at once; let open answers finish until the drain deadline.
+priv fn sv_begin_stop(mut s: Server, mut poll: std.sys.Poller, now: u64) needs { std.sys.Poll, std.sys.Net, std.sys.Fs } {
+    s.stopping = true
+    s.stop_deadline_ns = now + s.ceilings.drain_ns
+    for l in s.listeners {
+        sv_unwatch(mut poll, l)
+        sv_close_fd(l)
+    }
+    s.listeners = []
+    s.accepting = false
+    let gone: Vec<i32> = []
+    s.conns.for_each { fd, c =>
+        if c.idle() || c.state == .WaitingForSlot || (c.state == .ReadingHead && c.outbox.is_empty()) { gone.push(fd) }
+    }
+    for fd in gone {
+        if s.conns.remove(fd) is .Some(c) { sv_hang_up(mut s, mut poll, fd, move c) }
+    }
+    s.waiting = []
+}
+
+// ---------------------------------------------------------------- the loop
+
+/// The nearest deadline, as a poll timeout from `now`.
+priv fn sv_timeout(s: Server, now: u64) -> Option<u64> {
+    let next: u64 = std.u64.MAX
+    s.conns.for_each { _fd, c =>
+        let d = c.next_deadline()
+        if d < next { next = d }
+    }
+    if s.accept_resume_ns > 0 && s.accept_resume_ns < next { next = s.accept_resume_ns }
+    if s.stopping && s.stop_deadline_ns < next { next = s.stop_deadline_ns }
+    if next == std.u64.MAX { return .None }
+    .Some(if next > now { next - now } else { 0 })
+}
+
+/// Closes every connection whose deadline has passed: idle, slow head,
+/// unread answer (no last chunk), slot wait or linger (SRV-10, SRV-11).
+priv fn sv_expire(mut s: Server, mut poll: std.sys.Poller, now: u64) needs { std.sys.Poll, std.sys.Net, std.sys.Fs } {
+    let gone: Vec<i32> = []
+    s.conns.for_each { fd, c =>
+        if c.expired(now) { gone.push(fd) }
+    }
+    for fd in gone {
+        if s.conns.remove(fd) is .Some(c) { sv_hang_up(mut s, mut poll, fd, move c) }
+    }
+    if s.accept_resume_ns > 0 && now >= s.accept_resume_ns && !s.stopping {
+        s.accept_resume_ns = 0
+        if s.conns.len() < s.ceilings.max_connections { sv_listen_on(mut s, mut poll) }
+    }
+}
+
+/// Serves until a stop signal and the drain end; answers the exit status, or
+/// 1 when the readiness queue fails (INTERNAL_ERROR).
+pub fn sv_run(mut s: Server, cat: Catalogue, mut poll: std.sys.Poller, w: std.sys.SignalWatcher) -> u8 needs { std.sys.Poll, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Signals } {
+    let sig_fd: i32 = match std.sys.Signals.poll_fd(w) {
+        .Some(b) => b.raw_fd(),
+        .None => -1,
+    }
+    if sig_fd < 0 || !sv_watch(mut poll, sig_fd, SV_SIGNAL_TOKEN, std.sys.Interest.of(.Readable)) { return 1 }
+    sv_listen_on(mut s, mut poll)
+    // A signal that came between the load and the first wait is pending on
+    // the watcher, so the first wait reports it.
+    let ready = Vec.with_capacity(std.sys.POLL_BATCH)
+    let code = loop {
+        let now = std.perf.now_ns()
+        if s.stopping && (s.conns.len() == 0 || now >= s.stop_deadline_ns) { break serve_exit_for(s.signal) }
+        sv_expire(mut s, mut poll, now)
+        sv_admit(mut s, cat, mut poll, now)
+        let waited = try std.sys.Poll.wait(mut poll, mut ready, sv_timeout(s, now))
+        if waited is .Err(e) {
+            if e.kind == std.sys.IoKind.Other(std.os.EINTR) { continue }
+            break 1
+        }
+        let now2 = std.perf.now_ns()
+        for i in 0..ready.len() {
+            let ev = ready[i]
+            let raw = ev.token.raw
+            if raw == SV_SIGNAL_TOKEN {
+                let got = std.sys.Signals.try_recv(w) ?? .None
+                if got is .Some(sig) {
+                    if s.signal.is_none() { s.signal = .Some(sig) }
+                    if !s.stopping { sv_begin_stop(mut s, mut poll, now2) }
+                }
+            } else if raw >= SV_LISTENER_BASE {
+                let idx = raw - SV_LISTENER_BASE
+                if idx < s.listeners.len() && !s.stopping { sv_accept(mut s, mut poll, s.listeners[idx], now2) }
+            } else {
+                sv_on_conn(mut s, cat, mut poll, (raw - 1).to_i32(), ev.readable, ev.hangup || ev.error, now2)
+            }
+        }
+    }
+    let left: Vec<i32> = []
+    s.conns.for_each { fd, _c => left.push(fd) }
+    for fd in left {
+        if s.conns.remove(fd) is .Some(c) { sv_hang_up(mut s, mut poll, fd, move c) }
+    }
+    for l in s.listeners {
+        sv_unwatch(mut poll, l)
+        sv_close_fd(l)
+    }
+    s.listeners = []
+    sv_unwatch(mut poll, sig_fd)
+    code
+}

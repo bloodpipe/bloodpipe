@@ -5,15 +5,15 @@ This guide runs `serve` and the checks that prove it. The contracts are [contrac
 ## Prerequisites
 
 - Blood 0.0.26 from `BLOOD_VERSION`, and Python 3 for the harness (`tests/setup.sh`).
-- 001a and 001b implemented, so that `bloodpipe api` answers.
-- For the supplementary capture (`tests/serve/capture_extra.py`, run once and committed) and the scheduled suite: Docker with FX1's pinned 4.1.4 image.
-- The test-only hook program: `blood build bloodpipe.testhooks.main -o tests/.out/bloodpipe-hooks` (never part of a release).
+- 001a, 001b and slice 002 on `main`, so that `bloodpipe api` answers every input form.
+- For the supplementary captures (`tests/serve/capture_extra.py`, run once and committed) and the scheduled golden: Docker with FX1's pinned 4.1.4 image.
+- The test-only hook program: `blood build bloodpipe.testhooks.main -o tests/.out/bloodpipe-hooks` (never part of a release; `tests/run.py` builds it first).
 
 ## Build and run
 
 ```sh
 blood build
-./bloodpipe serve fixtures/spark/4.1.4/plain/<event file>
+./bloodpipe serve fixtures/spark/4.1.4/plain/events/local-1798569272368
 # stderr: bloodpipe: serving http://127.0.0.1:18080/api/v1
 #         bloodpipe: serving http://[::1]:18080/api/v1
 curl -s http://127.0.0.1:18080/api/v1/applications
@@ -28,7 +28,8 @@ The table lists each scenario, its command and the expected outcome:
 | Scenario | Command | Expected |
 | --- | --- | --- |
 | Unit tests. | `blood test` | Every `serve/*_tests.blood` passes. |
-| Every pull-request suite. | `python3 -I tests/run.py` | Includes every `tests/serve/` suite below except the scheduled one. |
+| Every pull-request suite. | `python3 -I tests/run.py` | Builds the hook program, then runs every suite, `SERVE_SUITES` last: every `tests/serve/` suite below except the scheduled one. |
+| Slice 002's inputs. | `python3 -I tests/serve/test_sets.py` | A rolling directory and a plain file listed together; unlisted sets left out with the note; a symbolic link refused; every listed `fx1-*` and `set-*` golden answered as captured. |
 | Refused binds. | `python3 -I tests/serve/test_bind.py` | `0.0.0.0`, `::`, `192.168.1.10` and `::ffff:127.0.0.1` exit 2 with `NON_LOOPBACK_BIND`; `localhost` exits 2 with `USAGE`; nothing listens. |
 | Parity with the History Server. | `python3 -I tests/serve/test_parity.py` | For every committed slice-001 golden input and request, sent with the goldens' request headers: status, headers in order (except `Date`) and body equal after N1 to N6. |
 | Wire behaviour. | `python3 -I tests/serve/test_wire.py` | `HEAD`, HTTP/1.0, `Connection`, `POST`, `OPTIONS`, `//`, stray `%`, `%2F` and `+` heads, and the T004 cases, equal `tests/serve/shs/heads.shs.txt` and `extra.shs.txt` apart from `Date` and the documented differences. |
@@ -37,4 +38,11 @@ The table lists each scenario, its command and the expected outcome:
 | Streaming and memory. | `python3 -I tests/serve/test_stream.py` and `python3 -I tests/serve/test_memory.py` | A generated task list of more than 200 MB arrives chunked with the generator's task count, keep-alive holds, memory grows by less than 16 MiB. |
 | Offline and sockets. | `sh tests/offline/run.sh` (extended with the `serve` suite) and `python3 -I tests/serve/test_sockets.py` | Suite passes with outbound traffic blocked and a read-only input directory; only loopback sockets exist. |
 | Policy. | `python3 -I tests/policy/test_serve_policy.py` | Caps, guards and forbidden operations unchanged. |
-| Scheduled: ZIP64 and large bytes. | `python3 -I tests/serve/scheduled.py` | A `/logs` answer above 4 GiB opens in `zipfile` with ZIP64 records, the member equals the input and memory grows by less than 16 MiB; the large task list equals its local golden; the head parser survives the long fuzz budget. |
+| Scheduled: ZIP64 and large bytes. | `python3 -I tests/serve/scheduled.py` (with `--golden DIR` after `tests/serve/capture_extra.py --input LOG --out DIR`) | A `/logs` answer above 4 GiB opens in `zipfile` with ZIP64 records, the member equals the input and memory grows by less than 16 MiB; the large task list equals its local golden; the head parser survives the long fuzz budget. |
+
+## Measurements (untimed)
+
+| Measurement | Command | Recorded in |
+| --- | --- | --- |
+| The PATH ceiling at its real value, and ADR 0011's worst case at scale. | `nice python3 -I tests/serve/measure_paths.py --warm 2 paths-10000 paths-over sets-100x1000 sets-10x10000` | ADR 0009, ADR 0011. |
+| The handed-over History Server comparison. | `python3 -I fixtures/fetch.py fetch`, `python3 -I tests/serve/capture_extra.py --goldens ID...`, then `python3 -I tests/serve/test_parity.py --no-zip --root goldens/.local/shs-4.1.4 ID...` | `eval/results/001c-parity.md`. |

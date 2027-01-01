@@ -37,7 +37,7 @@ The parsed command line (spec SRV-01; [contracts/cli.md](./contracts/cli.md)):
 | `slot_deadline_ns` | `u64` | Monotonic time when a waiting request's connection closes without an answer: the wait's start plus `Ceilings.slot_wait_ns`. |
 | `inbox` | `std.bytes.Bytes` | Unparsed request bytes; at most `Ceilings.max_head_bytes` before a head ends, then the oversized-head answer. |
 | `outbox` | `std.bytes.Bytes` | Queued response bytes; the producer is stepped only while below `Ceilings.send_queue_bytes`. |
-| `answer` | `Option<engine.Producer>` | The open answer's producer (a tagged struct, R3). |
+| `answer` | `Option<u64>` | The slot in `ServerState.answers` holding the open answer; the engine's `Answer` is linear, so it cannot live in the `Map` (research R3). |
 | `framing` | enum `Length`, `Chunked`, `CloseDelimited` | Chosen per answer (R4): `Length` up to `Ceilings.buffered_max_bytes`; beyond it `Chunked` on HTTP/1.1 unless `client_close`, otherwise `CloseDelimited`. |
 | `client_close` | `bool` | The connection closes after this answer because of the client: it sent `Connection: close` (HTTP/1.1), or it is HTTP/1.0 without `Connection: keep-alive`. Decides framing and `close_after`; never decides the echo. |
 | `echo_connection` | enum `None`, `Close`, `KeepAlive` | The `Connection` header written once after `Date`: `Close` when the client sent `Connection: close`, `KeepAlive` when an HTTP/1.0 client sent `Connection: keep-alive`, otherwise `None` (`contracts/http.md`). |
@@ -51,6 +51,7 @@ The parsed command line (spec SRV-01; [contracts/cli.md](./contracts/cli.md)):
 | --- | --- | --- |
 | `listeners` | `Vec<Listener>` | One or two by default; one per `--bind` otherwise. |
 | `conns` | `Map<i32, Connection>` | At most `Ceilings.max_connections` entries; checked before `accept`; a connection in its lingering close keeps its entry until it closes. |
+| `answers` | `Vec<Option<Answer>>` | One slot per open answer, at most `Ceilings.max_connections`; emptied with `Answer.close` when the answer ends, fails or its connection closes, and all emptied before `Catalogue.close`. |
 | `large_answers` | `u64` | Open producers whose engine working set is `Large`, at most `Ceilings.max_large_answers`. |
 | `accept_resume_ns` | `u64` | When accepting resumes after `EMFILE` or `ENFILE`: that failure plus `Ceilings.accept_backoff_ns`, or earlier when a connection closes. |
 | `stopping` | `bool` | Set by the first signal. |

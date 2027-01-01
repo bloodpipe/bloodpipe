@@ -22,6 +22,8 @@ pub linear struct ShsWriter {
     pub task_ends: u64
     pub executors: u64
     pub entities: u64
+    /// Files kept over the whole catalogue (ShsLimits.max_loaded_files).
+    pub files: u64 = 0
     /// Keyed records not yet in the log: the latest payload of each, and the
     /// record already on disk for the key, if any. Nothing reads a keyed
     /// record before `finish_store`, so a key written many times costs one

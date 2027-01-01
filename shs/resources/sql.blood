@@ -8,10 +8,12 @@ priv fn sq_flags(rt: Route) -> RenderFlags {
         task_status: [], quantiles: [] }
 }
 
-/// SqlResource reads each listed execution's plan graph, whatever `details`
-/// says. An execution without one (its start event missing) throws
-/// NoSuchElementException, which BaseAppResource.withUI answers as
-/// `no such app: KEY`, for the whole list or for that execution.
+// An execution without a plan graph (a job named it, but its
+// SQLExecutionStart is missing) makes SqlResource's planGraph lookup throw
+// NoSuchElementException, which BaseAppResource.withUI answers as Spark's
+// 404 `no such app: APP[/ATTEMPT]`: for the list page that holds it and for
+// the execution itself (captured: sync-emr_missing_sql_events, 001c T047).
+
 pub fn sqls_answer(cat: Catalogue, at: AttemptRef, rt: Route, app_key: str) -> Answer needs { std.sys.Fs } {
     let s = cat.store(at) catch { e => return Answer.store_failed(e) }
     let n = s.sqls.len()
@@ -30,8 +32,9 @@ pub fn sqls_answer(cat: Catalogue, at: AttemptRef, rt: Route, app_key: str) -> A
 pub fn sql_answer(cat: Catalogue, at: AttemptRef, rt: Route, app_key: str) -> Answer needs { std.sys.Fs } {
     let s = cat.store(at) catch { e => return Answer.store_failed(e) }
     let .Some(rec) = s.lookup(StoreKey.ints(SK_SQL, rt.a, 0)) else { return Answer.spark_text(404, "unknown query execution id: ${rt.a}") }
-    for e in s.sqls.view_of() {
-        if e.key.a == rt.a && e.flag == 1 { return Answer.spark_text(404, "no such app: ${app_key}") }
+    let key = StoreKey.ints(SK_SQL, rt.a, 0)
+    for e in s.sqls {
+        if e.key == key && e.flag == 1 { return Answer.spark_text(404, "no such app: ${app_key}") }
     }
     Answer.resource(Producer.frames([Frame.rec(rec)], sq_flags(rt), at), .Small)
 }

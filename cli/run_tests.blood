@@ -122,21 +122,21 @@ test "lowered store ceilings end the run with RESOURCE_LIMIT, exit 6, no report 
                 Limits { max_scratch_bytes: 1000, ..base },
             ]
             for limits in cases {
-                let json = run(["analyse", "--json", "oracle/vectors/variant-r/events.jsonl"], limits)
+                let json = run_watched(["analyse", "--json", "oracle/vectors/variant-r/events.jsonl"], limits, open_signals())
                 assert json.code == 6
                 assert json.out == error_envelope(.ResourceLimit)
-                let text = run(["analyse", "oracle/vectors/variant-r/events.jsonl"], limits)
+                let text = run_watched(["analyse", "oracle/vectors/variant-r/events.jsonl"], limits, open_signals())
                 assert text.code == 6
                 assert text.out == ""
                 assert text.err == error_line(.ResourceLimit)
                 assert scratch_dirs(t.path())? == 0
             }
             let small = Limits { max_input_bytes: 100, ..Limits.brief() }
-            let r = run(["analyse", "--json", BASELINE_B], small)
+            let r = run_watched(["analyse", "--json", BASELINE_B], small, open_signals())
             assert r.code == 6 && r.out == error_envelope(.ResourceLimit)
             assert scratch_dirs(t.path())? == 0
             // Spilling for real still leaves nothing behind.
-            let ok = run(["analyse", "--json", "oracle/vectors/variant-r/events.jsonl"], base)
+            let ok = run_watched(["analyse", "--json", "oracle/vectors/variant-r/events.jsonl"], base, open_signals())
             assert ok.code == 0
             assert scratch_dirs(t.path())? == 0
         }
@@ -181,7 +181,7 @@ test "lowered ZIP ceilings end the run with RESOURCE_LIMIT, exit 6 and no scratc
                 Limits { max_decoded_bytes: 100, ..Limits.brief() },
             ]
             for limits in cases {
-                let r = run(["analyse", "--json", "oracle/vectors/zip-macos-set/events.zip"], limits)
+                let r = run_watched(["analyse", "--json", "oracle/vectors/zip-macos-set/events.zip"], limits, open_signals())
                 assert r.code == 6
                 assert r.out == error_envelope(.ResourceLimit)
                 assert scratch_dirs(t.path())? == 0
@@ -265,24 +265,24 @@ test "a fatal baseline ends the run with side baseline and the candidate is neve
     provide { std.sys.Host } {
         // A missing candidate would fail INPUT_NOT_FOUND; only the baseline's
         // NO_USABLE_EVENTS is reported.
-        let (o, log) = run_diff(diff_args(true, false, vec_path("empty"), "oracle/vectors/does-not-exist.jsonl"), Limits.brief())
+        let (o, log) = run_diff_watched(diff_args(true, false, vec_path("empty"), "oracle/vectors/does-not-exist.jsonl"), Limits.brief(), open_signals())
         assert o.code == 3
         assert o.out == diff_error_envelope(.NoUsableEvents, .Some(.Baseline))
         assert log.is_empty()
-        let (t, _) = run_diff(diff_args(false, false, vec_path("empty"), "oracle/vectors/does-not-exist.jsonl"), Limits.brief())
+        let (t, _) = run_diff_watched(diff_args(false, false, vec_path("empty"), "oracle/vectors/does-not-exist.jsonl"), Limits.brief(), open_signals())
         assert t.out == "" && t.err == "bloodpipe: baseline: NO_USABLE_EVENTS: The input holds no usable Spark listener events.\n"
     }
 }
 
 test "a fatal candidate wins over a partial baseline, and strict stops at the baseline's first defect" {
     provide { std.sys.Host } {
-        let (o, _) = run_diff(diff_args(true, false, vec_path("truncated-last"), vec_path("two-applications")), Limits.brief())
+        let (o, _) = run_diff_watched(diff_args(true, false, vec_path("truncated-last"), vec_path("two-applications")), Limits.brief(), open_signals())
         assert o.code == 3
         assert o.out == diff_error_envelope(.MultipleApplications, .Some(.Candidate))
-        let (s, _) = run_diff(diff_args(true, true, vec_path("truncated-last"), "oracle/vectors/does-not-exist.jsonl"), Limits.brief())
+        let (s, _) = run_diff_watched(diff_args(true, true, vec_path("truncated-last"), "oracle/vectors/does-not-exist.jsonl"), Limits.brief(), open_signals())
         assert s.code == 3
         assert s.out == diff_error_envelope(.TruncatedRecord, .Some(.Baseline))
-        let (p, _) = run_diff(diff_args(true, false, BASELINE_B, vec_path("truncated-last")), Limits.brief())
+        let (p, _) = run_diff_watched(diff_args(true, false, BASELINE_B, vec_path("truncated-last")), Limits.brief(), open_signals())
         assert p.code == 4
         assert p.out.contains("\"status\":\"inconclusive\"")
     }
@@ -297,7 +297,7 @@ test "the baseline's scratch directory is removed before the candidate's is crea
             // run: 2 end runs of 576 B with their tails and 2 start runs of
             // 256 B, well over half of a 3,000-byte budget on each side.
             let limits = Limits { spill_buffer_records: 4, max_scratch_bytes: 3000, ..Limits.brief() }
-            let (o, log) = run_diff(diff_args(true, false, vec_path("variant-r"), vec_path("variant-r")), limits)
+            let (o, log) = run_diff_watched(diff_args(true, false, vec_path("variant-r"), vec_path("variant-r")), limits, open_signals())
             assert o.code == 0
             assert created(log) == 2
             assert log.len() == 4

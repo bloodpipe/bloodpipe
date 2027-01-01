@@ -78,6 +78,9 @@ pub enum Code {
     DuplicateAttempt
     AmbiguousLogName
     UnsafeTerminalOutput
+    NonLoopbackBind
+    PortUnavailable
+    Terminated
 }
 
 /// What a code does to a run.
@@ -114,7 +117,7 @@ pub struct CodeInfo {
     pub message: str
 }
 
-pub const REGISTRY: [CodeInfo; 70] = [
+pub const REGISTRY: [CodeInfo; 73] = [
     CodeInfo { code: .Usage, name: "USAGE", effect: .Fatal, exit: 2, located: false, message: "The command line is not valid. Run 'bloodpipe analyse --help' for usage." },
     CodeInfo { code: .InputNotFound, name: "INPUT_NOT_FOUND", effect: .Fatal, exit: 3, located: false, message: "The input path does not exist." },
     CodeInfo { code: .InputUnreadable, name: "INPUT_UNREADABLE", effect: .Fatal, exit: 3, located: false, message: "The input cannot be read." },
@@ -185,6 +188,9 @@ pub const REGISTRY: [CodeInfo; 70] = [
     CodeInfo { code: .DuplicateAttempt, name: "DUPLICATE_ATTEMPT", effect: .Fatal, exit: 3, located: false, message: "Two inputs hold the same application attempt; give each attempt once." },
     CodeInfo { code: .AmbiguousLogName, name: "AMBIGUOUS_LOG_NAME", effect: .Fatal, exit: 3, located: false, message: "Two inputs of one application have the same file name; rename one of them." },
     CodeInfo { code: .UnsafeTerminalOutput, name: "UNSAFE_TERMINAL_OUTPUT", effect: .Fatal, exit: 2, located: false, message: "The answer contains bytes a terminal would interpret; redirect standard output to a file or a pipe." },
+    CodeInfo { code: .NonLoopbackBind, name: "NON_LOOPBACK_BIND", effect: .Fatal, exit: 2, located: false, message: "serve listens on loopback addresses only (127.0.0.0 to 127.255.255.255, and ::1)." },
+    CodeInfo { code: .PortUnavailable, name: "PORT_UNAVAILABLE", effect: .Fatal, exit: 3, located: false, message: "The port cannot be used on a loopback address." },
+    CodeInfo { code: .Terminated, name: "TERMINATED", effect: .Fatal, exit: 143, located: false, message: "Terminated; the server stopped." },
 ]
 
 /// HISTORY_SERVER_CANNOT_LOAD's message when there is no application start at
@@ -214,7 +220,7 @@ pub struct CommandRow {
     pub message: str
 }
 
-pub const COMMAND_ROWS: [CommandRow; 9] = [
+pub const COMMAND_ROWS: [CommandRow; 13] = [
     CommandRow { code: .InputChanged, command: "api", phase: "load", kind: "Error", exit: 3, message: "The input changed or disappeared while it was being read; no answer was given." },
     CommandRow { code: .InputChanged, command: "api", phase: "answer", kind: "Answer failure", exit: 3, message: "The input changed after it was loaded; the archive is incomplete." },
     CommandRow { code: .InputUnreadable, command: "api", phase: "answer", kind: "Answer failure", exit: 3, message: "The input could not be read again; the archive is incomplete." },
@@ -224,6 +230,10 @@ pub const COMMAND_ROWS: [CommandRow; 9] = [
     CommandRow { code: .Interrupted, command: "api", phase: "load", kind: "Error", exit: 130, message: "Interrupted; no answer was written." },
     CommandRow { code: .Interrupted, command: "api", phase: "answer", kind: "Error", exit: 130, message: "Interrupted; the answer is incomplete." },
     CommandRow { code: .CorruptStream, command: "api", phase: "load", kind: "Error", exit: 3, message: "The compressed event data is damaged; no answer was given." },
+    CommandRow { code: .CorruptStream, command: "serve", phase: "load", kind: "Error", exit: 3, message: "The compressed event data is damaged; no answer was given." },
+    CommandRow { code: .InputChanged, command: "serve", phase: "load", kind: "Error", exit: 3, message: "The input changed or disappeared while it was being read; no answer was given." },
+    CommandRow { code: .ArithmeticOverflow, command: "serve", phase: "load", kind: "Error", exit: 6, message: "A value in the input is outside the exact range Bloodpipe supports, or would be converted with loss; no answer was given." },
+    CommandRow { code: .Interrupted, command: "serve", phase: "load", kind: "Error", exit: 130, message: "Interrupted; the server stopped." },
 ]
 
 /// The row for (code, command, phase), if the command gives the code its own.
@@ -237,10 +247,11 @@ pub fn command_row(code: Code, command: str, phase: str) -> Option<CommandRow> {
 /// The `USAGE` message for each command (slice 003 contracts/registry.md,
 /// the one home of these messages; 001b's `api` row is there too): it names
 /// the command whose line was invalid. Keep each row on one line.
-pub const USAGE_MESSAGES: [(str, str); 3] = [
+pub const USAGE_MESSAGES: [(str, str); 4] = [
     ("analyse", "The command line is not valid. Run 'bloodpipe analyse --help' for usage."),
     ("diff", "The command line is not valid. Run 'bloodpipe diff --help' for usage."),
     ("api", "The command line is not valid. Run 'bloodpipe api --help' for usage."),
+    ("serve", "The command line is not valid. Run 'bloodpipe serve --help' for usage."),
 ]
 
 /// The `USAGE` message for `command`; `analyse`'s for a command not listed.

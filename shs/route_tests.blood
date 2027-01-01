@@ -95,3 +95,16 @@ test "date parameters in both formats" {
     assert simple_date_param("3000-01-01") == .Some(32_503_680_000_000)
     assert simple_date_param("bogus").is_none()
 }
+
+// 001c's wire tests found this: Jersey matches templates against the encoded
+// path (tests/serve/shs/heads.shs.txt, `GET {A}/jobs/%30` answered 404 with
+// the request URI, and `local%2D{ID}` decoded as an application ID).
+test "templates match the encoded path; parameter values are decoded" {
+    assert rt_kind("/applications/app-1/jobs/%30") == -2
+    assert rt_kind("/applications/app-1/jobs/0") == RT_JOB.to_i64()
+    assert rt_kind("/%76ersion") == -1
+    assert rt_kind("/applications/app-1/%6Aobs") == RT_ATTEMPT.to_i64() || rt_kind("/applications/app-1/%6Aobs") == -2
+    let .Ok(r) = route_request(rt_req("/applications/local%2D1/executors/dri%76er/threads")) else { assert false }
+    assert r.app == "local-1"
+    assert r.executor_id == .Some("driver")
+}

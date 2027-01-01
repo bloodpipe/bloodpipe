@@ -156,6 +156,13 @@ against the pinned Spark History Server 4.1.4 on the same logs
 | 1 million tasks | 45.1 s | 1,527 MiB | At most 4.51 s and 382 MiB. |
 | 5 million tasks | Out of heap on a 2 GiB heap | Not applicable | Completes, or a documented limit. |
 
+One kind of log gets more memory than these targets. If a log's Zstandard
+frames declare a window above 8 MiB, Bloodpipe may use up to 2 × window +
+128 KiB more, which is the decoder's bound for that window. At the 64 MiB
+window ceiling, that's at most 128.1 MiB. Bloodpipe reads the window from the
+frame header before allocating it. Such logs are still read, and a window
+above 64 MiB is refused with `RESOURCE_LIMIT`.
+
 How Bloodpipe got here, including the earlier design that failed its utility
 test, is in [`docs/history.md`](docs/history.md).
 

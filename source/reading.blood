@@ -144,6 +144,17 @@ priv fn ReadPoll.due(mut r: ReadPoll, n: u64) -> bool {
 }
 
 /// Closes a watcher, if there is one.
+/// A watcher for SIGINT and SIGTERM, or None when it cannot be opened.
+/// `main` opens the command's watchers with this before anything else, so no
+/// signal meets the default action once the program is running (001c).
+pub fn open_signals() -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
+    let opened = try std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])
+    match move opened {
+        .Ok(x) => .Some(x),
+        .Err(_) => .None,
+    }
+}
+
 pub fn close_watcher(move w: Option<std.sys.SignalWatcher>) needs { std.sys.Signals } {
     match move w {
         .Some(x) => { let _ = try std.sys.Signals.close(move x) },

@@ -303,6 +303,40 @@ are deliberately not required, because either would refuse the deploy key's
 direct push. Other branches, including the access-check branch, carry no
 rules.
 
+### Note, 1 January 2027: release builds use full link-time optimisation
+
+Release builds run `blood --frozen build --release --lto full` on both targets
+(owner decision for release 0.1.1). On PR #6's code, full LTO cut `api`'s
+cycles by 13 to 17% and `analyse`'s and `diff`'s by 5 to 6%, with
+byte-identical answers and the same memory; for example, `api` on the n100k
+Q04 query fell from 9.645 to 8.370 billion cycles, with resident memory about
+51 MiB either way (macOS, `tests/.out/pgo/` in the `api-speedup` worktree).
+Profile-guided optimisation is not used.
+
+On Linux, Blood needs `ld.lld` for LTO, from the same LLVM as the `clang` that
+produces the bitcode. The `ubuntu-24.04` image installs `lld-18` alongside its
+default Clang 18.1.3, so the release workflow sets
+`BLOOD_LLVM_BIN=/usr/lib/llvm-18/bin` and fails unless that directory's
+`ld.lld` reports LLD 18.1.3 and the default `clang` is 18.1.3. lld 18.1.3 is
+therefore a recorded build input: an image change fails the build rather than
+silently changing the linker. On macOS, Apple's linker performs the LTO with
+Xcode's toolchain (Apple clang 21.0.0 on `macos-26`).
+
+Every check above holds under LTO. In release dry run 53116528970 (branch
+`release-lto`):
+
+| Check | macOS arm64 | Linux x86-64 |
+| --- | --- | --- |
+| Reproducible rebuild | A second build from a fresh store (`--db`), to the same file name in another directory, is byte-identical: `95995426…754e`. | Byte-identical: `9acc5234…81df`, with `BLOOD_NO_RELR=1`. |
+| Across runs | Run 53114623404, on another runner with the same product code, built the same bytes. | The same. |
+| Target OS | `LC_BUILD_VERSION` minos 15.0, SDK 26.5. | glibc versions needed `GLIBC_2.2.5` to `GLIBC_2.34`; no `GLIBC_ABI_DT_RELR`, no `RELR` entries. |
+| Native linkage | `/usr/lib/libSystem.B.dylib` only. | `libc.so.6` only. |
+| Size | 2,037,478 bytes, against 2,010,214 without LTO (CI run 53073539422 on `16942da`, same product code). | 2,375,216 bytes, against 2,167,496 without LTO; `GLIBC_2.17` is no longer needed. |
+| On the packaged tarball | The full suite on clean `macos-15` (three shards) and smoke checks on `macos-26`. | The full suite on clean `ubuntu-24.04` (two shards) and smoke checks in stock `ubuntu:22.04` (glibc 2.35). |
+
+The reproducibility check is now a permanent gate in the release workflow's
+build job, not a one-off measurement.
+
 ## Consequences
 
 - A compiler upgrade means changing `BLOOD_VERSION`, every

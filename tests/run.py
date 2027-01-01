@@ -72,35 +72,43 @@ API_SUITES = [
 ]
 SUITES = SUITES + API_SUITES
 
-# CI's splits of SUITES (ci.yml: three shards on macOS, two on Linux), by
-# suite wall time measured in CI, so each shard takes about the same time.
-# A suite added to SUITES must be added to one shard of every split, or every
-# run fails (tests/run_tests.py checks this too). Rebalance from the
-# `(N s)` times each CI shard prints.
+# CI's splits of SUITES (ci.yml: three shards on macOS, two on Linux),
+# balanced by the suite times of CI run 53057471075 (seconds, macos-26 and
+# ubuntu-24.04). api/test_cases.py alone takes 4,392 s on macOS and 1,253 s
+# on Linux, so it has a shard to itself with only the quick suites, and no
+# split of whole suites makes macOS shorter than it. A suite added to SUITES
+# must be added to one shard of every split, or every run fails
+# (tests/run_tests.py checks this too). Rebalance from the `(N s)` times each
+# CI shard prints.
+_QUICK = [
+    "contract/test_registry.py",
+    "golden/test_vectors.py",
+    "golden/test_diffs.py",
+    "contract/test_fields.py",
+    "privacy/test_canaries.py",
+    "cli/test_exit_codes.py",
+    "policy/test_source_policy.py",
+    "api/test_cases.py",
+    "policy/test_api_policy.py",
+    "policy/test_exception_boundary.py",
+]
 SHARDS = {
     3: [
+        # About 4,410 s on macOS.
+        _QUICK,
+        # About 1,940 s on macOS.
         [
-            "contract/test_registry.py",
-            "golden/test_vectors.py",
             "golden/test_captures.py",
             "golden/test_views.py",
-            "golden/test_diffs.py",
-            "contract/test_fields.py",
-            "privacy/test_canaries.py",
-            "cli/test_exit_codes.py",
             "contract/test_schema.py",
-            "api/test_cases.py",
-            "privacy/test_api_canaries.py",
-        ],
-        [
             "determinism/run.sh",
             "offline/run.sh",
-            "policy/test_source_policy.py",
             "api/test_goldens.py",
+            "privacy/test_api_canaries.py",
             "determinism/run_api.sh",
-            "policy/test_api_policy.py",
-            "policy/test_exception_boundary.py",
         ],
+        # About 1,030 s on macOS, plus blood test (ci.yml runs it in the last
+        # shard).
         [
             "inputs/test_damaged.py",
             "inputs/test_zip.py",
@@ -125,29 +133,18 @@ SHARDS = {
         ],
     ],
     2: [
+        # About 1,260 s on Linux.
+        _QUICK,
+        # About 1,160 s on Linux, plus blood test.
         [
-            "contract/test_registry.py",
-            "golden/test_vectors.py",
             "golden/test_captures.py",
-            "golden/test_views.py",
-            "golden/test_diffs.py",
-            "contract/test_fields.py",
-            "privacy/test_canaries.py",
-            "cli/test_exit_codes.py",
-            "contract/test_schema.py",
-            "policy/test_source_policy.py",
-            "api/test_cases.py",
-            "privacy/test_api_canaries.py",
-            "determinism/run_api.sh",
-            "policy/test_api_policy.py",
-            "policy/test_exception_boundary.py",
-        ],
-        [
             "inputs/test_damaged.py",
             "inputs/test_zip.py",
             "limits/test_zip_memory.py",
             "limits/test_diff_memory.py",
+            "golden/test_views.py",
             "limits/test_ceilings.py",
+            "contract/test_schema.py",
             "determinism/run.sh",
             "offline/run.sh",
             "inputs/test_rolling.py",
@@ -165,6 +162,8 @@ SHARDS = {
             "api/test_logs_zip.py",
             "api/test_streams.py",
             "api/test_ceilings.py",
+            "privacy/test_api_canaries.py",
+            "determinism/run_api.sh",
             "api/test_oracle_sensitivity.py",
         ],
     ],

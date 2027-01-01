@@ -33,6 +33,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -114,8 +115,20 @@ HOOKS = os.path.join(TESTS, ".out", "bloodpipe-hooks")
 
 
 def build_hooks():
-    """Builds the test-only hook program; never part of a release."""
+    """Builds the test-only hook program; never part of a release. With no
+    `blood` on PATH, as on the release workflow's toolchain-free verify
+    runners, a prebuilt tests/.out/bloodpipe-hooks is used instead; with
+    `blood`, it is always rebuilt, so a stale copy is never run."""
     blood = os.environ.get("BLOOD") or "blood"
+    if shutil.which(blood) is None:
+        if os.path.isfile(HOOKS) and os.access(HOOKS, os.X_OK):
+            print("note: no `%s` on PATH; using the prebuilt hook program %s" % (blood, os.path.relpath(HOOKS, ROOT)))
+            return True
+        print("tests/run.py: the serve suites need the hook program %s, but there is no prebuilt one and no "
+              "`%s` on PATH to build it; build it with `blood --frozen build bloodpipe.testhooks.main -o %s`"
+              % (os.path.relpath(HOOKS, ROOT), blood, os.path.relpath(HOOKS, ROOT)))
+        return False
+    os.makedirs(os.path.dirname(HOOKS), exist_ok=True)
     proc = subprocess.run([blood, "--frozen", "build", "bloodpipe.testhooks.main", "-o", HOOKS], cwd=ROOT,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if proc.returncode != 0:

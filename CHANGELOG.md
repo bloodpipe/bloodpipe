@@ -7,10 +7,12 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
-The first release is 0.1.1. Version 0.1.0 is skipped and never released:
-test runs of the release workflow left permanent public build attestations on
-files named `bloodpipe-0.1.0-<target>.tar.gz`, so no released file may share
-that name. The release workflow refuses a `v0.1.0` tag.
+## [0.1.1] - 2027-01-01
+
+The first release. Version 0.1.0 is skipped and never released: test runs of
+the release workflow left permanent public build attestations on files named
+`bloodpipe-0.1.0-<target>.tar.gz`, so no released file may share that name.
+The release workflow refuses a `v0.1.0` tag.
 
 ### Added
 
@@ -23,23 +25,53 @@ that name. The release workflow refuses a `v0.1.0` tag.
   with both values, and the reasons the runs might not be comparable, such as
   `VERSION_CHANGED`, `SETTINGS_CHANGED` or `PARTIAL_INPUT`. Stage IDs are
   never matched across runs.
-- ZIP input: `analyse` and `diff` read a plain Spark listener event log, or a
-  ZIP archive holding one, such as a History Server `/logs` download.
-- JSON output (`--json`) under report schema 1.1, published in `schema/`, with
-  a short summary view (`--summary`) for agents and `--fields` to select
-  top-level result keys.
-- Damaged and in-progress logs are reported as partial (exit 4) with the
-  first occurrence of each defect; `--strict` refuses them instead (exit 3).
-- Distinct exit codes from brief section 5, fixed resource ceilings (exit 6),
-  and byte-identical output whatever the locale, time zone or terminal width.
+- `bloodpipe api PATH ENDPOINT` prints the Spark History Server's `/api/v1`
+  answer for one endpoint, byte for byte as the pinned History Server 4.1.4
+  answers the same log, with no server and no Java.
 - `bloodpipe serve [--port N] [--bind ADDR]... PATH...` answers the Spark
   History Server REST API (`/api/v1`) over HTTP, on loopback only (127.0.0.1
-  and ::1 by default), for every input form `analyse` reads, with the pinned
-  History Server's status codes, headers and bodies. It loads each PATH once,
-  never re-reads it, runs in the foreground and stops on Ctrl-C (exit 130) or
-  SIGTERM (exit 143) after letting open answers finish for up to 5 seconds.
-- Release channels, available from the first release: GitHub Releases with
-  SHA-256 checksums and build provenance attestations, `install.sh`, and the
+  and ::1 by default), with the pinned History Server's status codes, headers
+  and bodies, so existing History Server clients work unchanged. An input the
+  History Server cannot load is left out of the listing, with a note. It
+  loads each PATH once, never re-reads it, runs in the foreground and stops on
+  Ctrl-C (exit 130) or SIGTERM (exit 143) after letting open answers finish
+  for up to 5 seconds.
+- Rolling and compressed inputs: a single event file plain or compressed with
+  Zstandard, gzip, LZ4, Snappy or LZF, recognised from its content; a Spark
+  rolling directory, including a compacted one; a Databricks classic rollover
+  directory, ordered by its metadata records; and a ZIP holding any of these,
+  such as a History Server `/logs` download.
+- JSON output (`--json`) under report schema 1.2, published in `schema/`, with
+  a short summary view (`--summary`) for agents and `--fields` to select
+  top-level result keys.
+- Damaged, incomplete and in-progress inputs are reported as partial (exit 4)
+  with the first occurrence of each defect; `--strict` refuses them instead
+  (exit 3).
+- Distinct exit codes from brief section 5, fixed resource ceilings (exit 6),
+  and byte-identical output whatever the locale, time zone or terminal width.
+- Release channels: GitHub Releases with SHA-256 checksums and build
+  provenance attestations bound to the release tag, `install.sh`, and the
   Homebrew tap `haemodynamics/tap`.
 
-[Unreleased]: https://github.com/haemodynamics/bloodpipe/commits/main
+### Fixed
+
+- `api` and `serve`: for a SQL execution without a plan graph, such as one
+  known only from a job's `spark.sql.execution.id`, the SQL list and the
+  execution answered 200 where the History Server answers 404 `no such app`.
+  They now answer as the History Server does. The fix shipped with slice
+  001c (pull request #4, task T047; `eval/results/001c-parity.md`). Slice
+  004's comparison of fetched real-world logs independently found the same
+  defect: it caused all 5 differing responses of 33,090.
+
+### Known limitations
+
+- Each `api` call replays the whole log, so several separate queries of a
+  large log take longer in total than the History Server's single load. To
+  ask several questions, use `serve`, which loads the log once. A planned
+  multi-threaded replay shortens each replay; it is not in this release.
+- A log whose Zstandard frames declare a window above 8 MiB needs up to
+  128.1 MiB more memory for its decoder; such logs are still read.
+- `serve` loads at most 1,000,000 files across its PATHs.
+
+[Unreleased]: https://github.com/haemodynamics/bloodpipe/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/haemodynamics/bloodpipe/releases/tag/v0.1.1

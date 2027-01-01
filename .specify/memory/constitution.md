@@ -123,8 +123,13 @@ new fixture has a manifest entry or is synthetic.
   ceiling is checked before insertion, and exceeding it returns `RESOURCE_LIMIT` with exit 6.
 - There is no automatic fallback to unlimited memory, and no unbounded in-memory task table
   (§9 M0 item 4, §13).
-- One sequential decoder and one reducer are used initially. Event-local allocations are
-  released after each projection. Input is snapshot at open; appended data is never consumed and
+- Each input is read by one sequential reader, and its events are reduced by one reducer on one
+  thread, in input order. The engine behind `api` and `serve` may parse and decode lines on
+  worker threads that decide nothing and hold no state beyond their batch: every state change
+  stays with the one reducer, in line order, and the number of workers never changes an output
+  byte (ADR 0012, accepted change of 1 January 2027). The pipeline's memory is bounded by the
+  batches in flight, and its peak footprint is measured at every ceiling. Event-local
+  allocations are released after each projection. Input is snapshot at open; appended data is never consumed and
   logs are never tailed (§10, §13).
 - `diff` finishes and releases the first store before opening the second (§13).
 - The time and space complexity of the chosen store is recorded. Constant total storage is never
@@ -284,4 +289,4 @@ measurement and host record.
 - Runtime guidance for agents is in `AGENTS.md`. When it disagrees with the brief, the brief
   wins.
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-31
+**Version**: 1.4.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2027-01-01

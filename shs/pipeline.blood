@@ -1,0 +1,163 @@
+namespace bloodpipe
+
+// The replay pipeline (ADR 0012; slice 014, specs/014-replay-pipeline/): the
+// calling thread reads lines and cuts them into batches; worker tasks parse
+// and decode each line (`rp_outcome`), deciding nothing; the calling thread
+// applies the results in line order (`rp_apply` in shs/replay.blood). Only
+// `Batch` and `BatchOut` cross threads, through two channels; workers also
+// read one stop flag. Every worker is forked and joined inside `shs_load`.
+
+/// A line longer than this is never sent to a worker (RPL-05): it is the
+/// threshold at which replay drops a document's buffers (RP_KEEP_DOC_BYTES).
+pub const PL_LONG_LINE_BYTES: u64 = 1_048_576
+
+/// A batch holds at most this many line bytes (RPL-04), or one line up to
+/// PL_LONG_LINE_BYTES. ADR 0012 item 3 set 1 MiB; 256 KiB holds the
+/// pipeline's addition to the footprint at W = 4 near 16 MiB rather than
+/// near 60 on n100k (the batches in flight and their decoded events, kept
+/// by the allocator once freed), for gate 2's criterion 7 (slice 014,
+/// clarification Q9).
+pub const PL_BATCH_BYTES: u64 = 262_144
+
+/// A batch holds at most this many lines (RPL-04).
+pub const PL_BATCH_LINES: u64 = 256
+
+/// Batches in flight per worker (RPL-04).
+pub const PL_FLIGHT_PER_WORKER: u64 = 2
+
+/// The most batches in flight for `workers` workers.
+pub fn pl_flight(workers: u64) -> u64 { PL_FLIGHT_PER_WORKER * workers }
+
+/// One entry of a batch, in read order. A line's bytes end at `end` in the
+/// batch's buffer and start where the previous line's ended.
+pub enum BatchEntry {
+    Line { item: LineItem, end: u64, listing: bool }
+    /// A file of the input starts (slice 002): the previous file has ended.
+    FileStart { ordinal: u64 }
+    /// A corrupt boundary: CORRUPT_STREAM, unless an earlier fault won.
+    Corrupt
+    /// The engine's SIGTERM watcher fired: INTERRUPTED, unless an earlier
+    /// fault won.
+    Term
+}
+
+/// Lines and markers on their way to a worker.
+pub struct Batch {
+    pub seq: u64
+    pub bytes: std.bytes.Bytes
+    pub entries: Vec<BatchEntry>
+}
+
+/// One entry of a batch's results, in read order: a line with its outcome,
+/// or a marker as it was sent.
+pub enum OutEntry {
+    Line { item: LineItem, listing: bool, out: LineOut }
+    FileStart { ordinal: u64 }
+    Corrupt
+    Term
+}
+
+/// A batch's results.
+pub struct BatchOut {
+    pub seq: u64
+    pub entries: Vec<OutEntry>
+}
+
+pub fn Batch.new(seq: u64) -> Batch { Batch { seq, bytes: std.bytes.Bytes.new(), entries: [] } }
+
+/// Whether a line of `len` bytes still fits in the batch.
+pub fn Batch.fits(b: Batch, len: u64) -> bool {
+    b.entries.is_empty() || (b.entries.len() < PL_BATCH_LINES && b.bytes.len() + len <= PL_BATCH_BYTES)
+}
+
+/// `W` (RPL-09): at most `replay_workers`, and one fewer than the pool's
+/// width, so the calling thread keeps a thread of its own. 0 runs the replay
+/// on the calling thread alone.
+pub fn pl_workers(replay_workers: u64, width: u64) -> u64 {
+    if width <= 1 { return 0 }
+    std.num.min(replay_workers, width - 1)
+}
+
+/// What the calling thread and the workers share: batches out, results back,
+/// applied results back again to be freed on a worker (story 4), and the stop
+/// flag. Forked once per load in `shs_load`, which releases it.
+pub struct Pipe {
+    pub todo: std.sync.Channel<Batch>
+    pub done: std.sync.Channel<BatchOut>
+    pub trash: std.sync.Channel<BatchOut>
+    pub stop: std.sync.Atomic<bool>
+}
+
+pub fn Pipe.new(workers: u64) -> Pipe {
+    Pipe { todo: std.sync.Channel.new(std.num.max(1, pl_flight(workers))), done: std.sync.Channel.new(0), trash: std.sync.Channel.new(0),
+        stop: std.sync.Atomic.new(false) }
+}
+
+/// Releases the channels; whatever they still hold is freed here.
+pub fn Pipe.release(move p: Pipe) {
+    let Pipe { todo, done, trash, .. } = p
+    std.sync.Channel.release(move todo)
+    std.sync.Channel.release(move done)
+    std.sync.Channel.release(move trash)
+}
+
+/// A worker: takes batches until the work channel closes, first freeing the
+/// results the calling thread has applied. After the stop flag is set (a
+/// fault or a signal on the calling thread), it answers every batch at once
+/// without parsing, since no later result can change the outcome.
+pub fn pl_work(p: Pipe) {
+    let doc = JDoc.new()
+    loop {
+        pl_free(p)
+        let b = p.todo.recv() catch { std.sync.ChannelClosed { .. } => break }
+        let out = pl_batch(mut doc, move b, p.stop.load(.Acquire))
+        let _ = p.done.send(move out)
+    }
+    pl_free(p)
+}
+
+/// Frees every applied result waiting in the trash channel.
+priv fn pl_free(p: Pipe) {
+    loop {
+        let got = p.trash.try_recv()
+        if got.is_err() { break }
+    }
+}
+
+/// Every line's outcome in one batch; `skip` answers RP_SKIPPED for each.
+pub fn pl_batch(mut doc: JDoc, move b: Batch, skip: bool) -> BatchOut {
+    let Batch { seq, bytes, entries } = b
+    let outs: Vec<OutEntry> = Vec.with_capacity(entries.len())
+    let start: u64 = 0
+    for e in entries {
+        match e {
+            .Line { item, end, listing } => {
+                let parse = !skip && !(item.kind is .Blank) && !(item.kind is .Oversized { .. })
+                let out = if parse { rp_outcome(mut doc, bytes.view_of()[start..end], listing, item.start_offset) } else { LineOut.skipped() }
+                outs.push(.Line { item, listing, out })
+                start = end
+            },
+            .FileStart { ordinal } => outs.push(.FileStart { ordinal }),
+            .Corrupt => outs.push(.Corrupt),
+            .Term => outs.push(.Term),
+        }
+    }
+    BatchOut { seq, entries: outs }
+}
+
+/// The calling thread's side of the pipeline for one PATH.
+pub struct PipeRun {
+    pub workers: u64
+    /// The sequence number of the batch being filled. Every PATH starts at 0:
+    /// nothing is in flight between PATHs.
+    pub next_seq: u64 = 1
+    /// Batches sent and not yet applied: at most 2 × workers.
+    pub in_flight: u64 = 0
+    /// Results that arrived before their turn, by sequence number.
+    pub early: Map<u64, BatchOut> = Map.new()
+    /// The next sequence number to apply.
+    pub next_apply: u64 = 0
+    pub filling: Batch = Batch.new(0)
+}
+
+pub fn PipeRun.new(workers: u64) -> PipeRun { PipeRun { workers } }

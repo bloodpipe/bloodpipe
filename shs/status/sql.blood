@@ -56,6 +56,12 @@ pub fn sq_update_cmp(a: [u8], b: [u8]) -> Ordering {
     tk_read_i64(a, 24).to_u64().cmp(tk_read_i64(b, 24).to_u64())
 }
 
+/// `sq_update_cmp` as a radix key: generation and arrival unsigned,
+/// accumulator and task index signed.
+pub const SQ_UPDATE_KEY: FixedKey = FixedKey { words: 4, signed: 0b0110 }
+/// `sq_value_cmp` as a radix key: both signed.
+pub const SQ_VALUE_KEY: FixedKey = FixedKey { words: 2, signed: 0b11 }
+
 /// Accumulator, then value.
 pub fn sq_value_cmp(a: [u8], b: [u8]) -> Ordering {
     let c = sq_i64(a, 0).cmp(sq_i64(b, 0))
@@ -113,7 +119,7 @@ pub struct SqlListener {
 
 pub fn SqlListener.new(retained: u64, max_resident: u64, spill_cap: u64) -> SqlListener {
     SqlListener { live: Map.new(), stage_metrics: Map.new(), type_maps: [], written: Map.new(), graphs: Map.new(),
-        retained, resident: 0, max_resident, updates: FixedSorter.new(SQ_UPDATE_BYTES, spill_cap), seq: 0, generations: 0,
+        retained, resident: 0, max_resident, updates: FixedSorter.new(SQ_UPDATE_BYTES, spill_cap, SQ_UPDATE_KEY), seq: 0, generations: 0,
         spill_cap }
 }
 
@@ -258,10 +264,10 @@ priv fn sq_aggregate(mut q: SqlListener, mut sc: Scratch, ex: LiveExecution) -> 
     let live: Set<u64> = Set.new()
     for sm in q.stage_metrics.values_view() { let _ = live.insert(sm.generation) }
     // Pass 1: the last value per task index.
-    let kept = FixedSorter.new(SQ_UPDATE_BYTES, q.spill_cap)
-    let values = FixedSorter.new(SQ_VALUE_BYTES, q.spill_cap)
+    let kept = FixedSorter.new(SQ_UPDATE_BYTES, q.spill_cap, SQ_UPDATE_KEY)
+    let values = FixedSorter.new(SQ_VALUE_BYTES, q.spill_cap, SQ_VALUE_KEY)
     let reported: Map<(u64, i64), i64> = Map.new()
-    let old = std.mem.replace(mut q.updates, FixedSorter.new(SQ_UPDATE_BYTES, q.spill_cap))
+    let old = std.mem.replace(mut q.updates, FixedSorter.new(SQ_UPDATE_BYTES, q.spill_cap, SQ_UPDATE_KEY))
     old.compact(sq_update_cmp, SQ_FAN_IN, mut sc)?
     let m = old.merge(sq_update_cmp, SQ_FAN_IN, mut sc)?
     let r = try {
@@ -282,11 +288,11 @@ priv fn sq_aggregate(mut q: SqlListener, mut sc: Scratch, ex: LiveExecution) -> 
                     let v = std.bytes.Bytes.new()
                     tk_push_i64(mut v, acc)
                     tk_push_i64(mut v, sq_i64(c, 32))
-                    values.push(v.view_of(), sq_value_cmp, mut sc)?
+                    values.push(v.view_of(), mut sc)?
                     let n = reported.get_view((generation, acc)) ?? 0
                     reported.insert((generation, acc), n + 1)
                 }
-                if live.contains(generation) { kept.push(c, sq_update_cmp, mut sc)? }
+                if live.contains(generation) { kept.push(c, mut sc)? }
             }
             cur = std.mem.replace(mut next, std.bytes.Bytes.new())
             have = more
@@ -556,7 +562,7 @@ priv fn sq_stage_update(mut q: SqlListener, mut sc: Scratch, sid: i64, att: i64,
             if idx < 0 || idx >= sm.num_tasks { continue }
             q.seq += 1
             let rec = sq_update_rec(sm.generation, a.id, idx, q.seq, value)
-            q.updates.push(rec.view_of(), sq_update_cmp, mut sc)?
+            q.updates.push(rec.view_of(), mut sc)?
             if !sm.accs.contains(a.id) { sm.accs.push(a.id) }
             if metric_needs_max(t) {
                 let have = false

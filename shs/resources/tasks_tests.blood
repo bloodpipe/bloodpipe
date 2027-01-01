@@ -155,45 +155,47 @@ priv fn tt_body(cat: Catalogue, target: str, budget: u64) -> (Vec<u8>, bool, Wor
 // up to three times that on a loaded host or a CI runner.
 @timeout(ms: 300_000)
 test "a 100,000-task stage: orders, quantiles and bounded steps" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("tasks")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let p = std.path.join(t.path(), "events")
-        tt_large_log(p)?
-        let r = shs_load([p], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        let app = "/applications/app-t/stages/3/0"
-        // The ordering buffer of a runtime sort: one (value, position) pair
-        // per task, within the producer bound.
-        assert TT_N.to_u64() * 16 <= catalogue.limits.max_producer_working_bytes
-        // The three shortest run times are 0, 1 and 2: their task IDs.
-        let want: Vec<i64> = []
-        for k in 0i64..3 {
-            for i in 0..TT_N {
-                if tt_run(i) == k { want.push(i) }
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("tasks")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let p = std.path.join(t.path(), "events")
+            tt_large_log(p)?
+            let r = shs_load([p], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            let app = "/applications/app-t/stages/3/0"
+            // The ordering buffer of a runtime sort: one (value, position) pair
+            // per task, within the producer bound.
+            assert TT_N.to_u64() * 16 <= catalogue.limits.max_producer_working_bytes
+            // The three shortest run times are 0, 1 and 2: their task IDs.
+            let want: Vec<i64> = []
+            for k in 0i64..3 {
+                for i in 0..TT_N {
+                    if tt_run(i) == k { want.push(i) }
+                }
             }
+            let (asc, ok1, ws1) = tt_body(catalogue, "${app}/taskList?sortBy=runtime&length=3", 65_536)
+            let text = std.text.from_utf8_lossy(asc.view_of())
+            let pos0 = text.find("\"taskId\" : ${want[0]},") ?? 0
+            let pos1 = text.find("\"taskId\" : ${want[1]},") ?? 0
+            let pos2 = text.find("\"taskId\" : ${want[2]},") ?? 0
+            assert ok1 && ws1 == WorkingSet.Large
+            assert pos0 > 0 && pos0 < pos1 && pos1 < pos2
+            // Descending: the longest run time, N - 1, first.
+            let (desc, ok2, _) = tt_body(catalogue, "${app}/taskList?sortBy=-runtime&length=1", 1)
+            let longest: i64 = 0
+            for i in 0..TT_N {
+                if tt_run(i) == TT_N - 1 { longest = i }
+            }
+            assert ok2 && std.text.from_utf8_lossy(desc.view_of()).contains("\"taskId\" : ${longest},")
+            // taskSummary: index min(floor(q * n), n - 1) of the sorted run times.
+            let (sum, ok3, ws3) = tt_body(catalogue, "${app}/taskSummary?quantiles=0.05,0.5,1.0", 1)
+            assert ok3 && ws3 == WorkingSet.Large
+            assert std.text.from_utf8_lossy(sum.view_of()).contains("\"executorRunTime\" : [ 5000.0, 50000.0, 99999.0 ]")
+            // The whole list's streaming is tests/api/test_streams.py's (a
+            // 100,000-task log through a pipe).
+            catalogue.close()
         }
-        let (asc, ok1, ws1) = tt_body(catalogue, "${app}/taskList?sortBy=runtime&length=3", 65_536)
-        let text = std.text.from_utf8_lossy(asc.view_of())
-        let pos0 = text.find("\"taskId\" : ${want[0]},") ?? 0
-        let pos1 = text.find("\"taskId\" : ${want[1]},") ?? 0
-        let pos2 = text.find("\"taskId\" : ${want[2]},") ?? 0
-        assert ok1 && ws1 == WorkingSet.Large
-        assert pos0 > 0 && pos0 < pos1 && pos1 < pos2
-        // Descending: the longest run time, N - 1, first.
-        let (desc, ok2, _) = tt_body(catalogue, "${app}/taskList?sortBy=-runtime&length=1", 1)
-        let longest: i64 = 0
-        for i in 0..TT_N {
-            if tt_run(i) == TT_N - 1 { longest = i }
-        }
-        assert ok2 && std.text.from_utf8_lossy(desc.view_of()).contains("\"taskId\" : ${longest},")
-        // taskSummary: index min(floor(q * n), n - 1) of the sorted run times.
-        let (sum, ok3, ws3) = tt_body(catalogue, "${app}/taskSummary?quantiles=0.05,0.5,1.0", 1)
-        assert ok3 && ws3 == WorkingSet.Large
-        assert std.text.from_utf8_lossy(sum.view_of()).contains("\"executorRunTime\" : [ 5000.0, 50000.0, 99999.0 ]")
-        // The whole list's streaming is tests/api/test_streams.py's (a
-        // 100,000-task log through a pipe).
-        catalogue.close()
     }
 }
 
@@ -214,7 +216,7 @@ priv fn tk_task(tid: i64, duration: i64, run: i64, killed: bool) -> Vec<str> {
     [start, end]
 }
 
-priv fn tk_bodies(tasks: [Vec<str>], extra: [str], targets: [str]) -> Vec<(u16, str)> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { std.sys.IoError } {
+priv fn tk_bodies(tasks: [Vec<str>], extra: [str], targets: [str]) -> Vec<(u16, str)> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError } {
     let t = std.r#test.TempDir.with_prefix("tasks")?
     defer std.r#test.TempDir.close_quiet(move t)
     let p = std.path.join(t.path(), "events")
@@ -278,48 +280,56 @@ priv fn tk_ids(body: str) -> Vec<i64> {
 }
 
 test "taskList orders: task ID, run time ascending and descending with task-ID ties" {
-    provide { std.sys.Host } {
-        // Run times 5, 3, 5, 3: ties broken by task ID, reversed with the order.
-        let tasks: Vec<Vec<str>> = [tk_task(0, 10, 5, false), tk_task(1, 10, 3, false), tk_task(2, 10, 5, false), tk_task(3, 10, 3, false)]
-        let app = "/applications/app-t/stages/3/0/taskList"
-        let b = tk_bodies(tasks.view_of(), [], ["${app}?length=10", "${app}?sortBy=runtime&length=10", "${app}?sortBy=-runtime&length=10"])?
-        assert b.len() == 3
-        assert tk_ids(b[0].1) == [0, 1, 2, 3]
-        assert tk_ids(b[1].1) == [1, 3, 0, 2]
-        assert tk_ids(b[2].1) == [2, 0, 3, 1]
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            // Run times 5, 3, 5, 3: ties broken by task ID, reversed with the order.
+            let tasks: Vec<Vec<str>> = [tk_task(0, 10, 5, false), tk_task(1, 10, 3, false), tk_task(2, 10, 5, false), tk_task(3, 10, 3, false)]
+            let app = "/applications/app-t/stages/3/0/taskList"
+            let b = tk_bodies(tasks.view_of(), [], ["${app}?length=10", "${app}?sortBy=runtime&length=10", "${app}?sortBy=-runtime&length=10"])?
+            assert b.len() == 3
+            assert tk_ids(b[0].1) == [0, 1, 2, 3]
+            assert tk_ids(b[1].1) == [1, 3, 0, 2]
+            assert tk_ids(b[2].1) == [2, 0, 3, 1]
+        }
     }
 }
 
 test "status filters apply before offset and length" {
-    provide { std.sys.Host } {
-        let tasks: Vec<Vec<str>> = [tk_task(0, 10, 5, false), tk_task(1, 10, 5, true), tk_task(2, 10, 5, true), tk_task(3, 10, 5, true)]
-        let app = "/applications/app-t/stages/3/0/taskList"
-        let b = tk_bodies(tasks.view_of(), [], ["${app}?status=killed&offset=1&length=1", "${app}?status=success&offset=1&length=5"])?
-        assert b.len() == 2
-        assert tk_ids(b[0].1) == [2]
-        assert tk_ids(b[1].1).is_empty()
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let tasks: Vec<Vec<str>> = [tk_task(0, 10, 5, false), tk_task(1, 10, 5, true), tk_task(2, 10, 5, true), tk_task(3, 10, 5, true)]
+            let app = "/applications/app-t/stages/3/0/taskList"
+            let b = tk_bodies(tasks.view_of(), [], ["${app}?status=killed&offset=1&length=1", "${app}?status=success&offset=1&length=5"])?
+            assert b.len() == 2
+            assert tk_ids(b[0].1) == [2]
+            assert tk_ids(b[1].1).is_empty()
+        }
     }
 }
 
 test "taskSummary: n counts tasks with a non-negative run time; durations include unsuccessful tasks" {
-    provide { std.sys.Host } {
-        // Two successes (run 10 and 20, durations 100 and 200) and a killed
-        // task with metrics (duration 50): its metrics are stored negated, so
-        // n = 2 and the quantile 1.0 index is 1, while the duration index
-        // holds all three durations: 50, 100, 200.
-        let tasks: Vec<Vec<str>> = [tk_task(0, 100, 10, false), tk_task(1, 200, 20, false), tk_task(2, 50, 30, true)]
-        let b = tk_bodies(tasks.view_of(), [], ["/applications/app-t/stages/3/0/taskSummary?quantiles=1.0"])?
-        assert b.len() == 1 && b[0].0 == 200
-        assert b[0].1.contains("\"executorRunTime\" : [ 20.0 ]")
-        assert b[0].1.contains("\"duration\" : [ 100.0 ]")
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            // Two successes (run 10 and 20, durations 100 and 200) and a killed
+            // task with metrics (duration 50): its metrics are stored negated, so
+            // n = 2 and the quantile 1.0 index is 1, while the duration index
+            // holds all three durations: 50, 100, 200.
+            let tasks: Vec<Vec<str>> = [tk_task(0, 100, 10, false), tk_task(1, 200, 20, false), tk_task(2, 50, 30, true)]
+            let b = tk_bodies(tasks.view_of(), [], ["/applications/app-t/stages/3/0/taskSummary?quantiles=1.0"])?
+            assert b.len() == 1 && b[0].0 == 200
+            assert b[0].1.contains("\"executorRunTime\" : [ 20.0 ]")
+            assert b[0].1.contains("\"duration\" : [ 100.0 ]")
+        }
     }
 }
 
 test "taskSummary with no task that reported metrics is a 404 naming the stage attempt" {
-    provide { std.sys.Host } {
-        let running = "{\"Event\":\"SparkListenerTaskStart\",\"Stage ID\":3,\"Stage Attempt ID\":0,\"Task Info\":${tk_info(0, 101_000, 0, false)}}"
-        let b = tk_bodies([], [running], ["/applications/app-t/stages/3/0/taskSummary"])?
-        assert b.len() == 1
-        assert b[0].0 == 404 && b[0].1 == "No tasks reported metrics for 3 / 0 yet."
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let running = "{\"Event\":\"SparkListenerTaskStart\",\"Stage ID\":3,\"Stage Attempt ID\":0,\"Task Info\":${tk_info(0, 101_000, 0, false)}}"
+            let b = tk_bodies([], [running], ["/applications/app-t/stages/3/0/taskSummary"])?
+            assert b.len() == 1
+            assert b[0].0 == 404 && b[0].1 == "No tasks reported metrics for 3 / 0 yet."
+        }
     }
 }

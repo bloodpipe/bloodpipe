@@ -1,0 +1,345 @@
+namespace bloodpipe
+
+// The replay pipeline (slice 014, RPL-12; ADR 0012 item 9), written before
+// the pipeline: every load gives the same result at W = 0, 1, 2 and 4. The
+// oracle is the single-thread path (W = 0), which every other suite checks
+// against the History Server's goldens; a load's result is fingerprinted as
+// its outcomes and the bytes of a fixed set of answers for every attempt.
+// W is min(replay_workers, the pool's width - 1), so a host with fewer than
+// five CPUs runs fewer workers for 4.
+
+priv const PT_BASE: str = "oracle/vectors/baseline-b/events.jsonl"
+priv const PT_WORKERS: [u64; 4] = [0, 1, 2, 4]
+
+/// The lines each fault is made of.
+priv const PT_NOT_JSON: str = "{\"Event\":\"SparkListenerTaskEnd\",\"Stage"
+priv const PT_OVERFLOW: str = r#"{"Event":"SparkListenerApplicationEnd","Timestamp":1.5}"#
+priv const PT_STOP: str = r#"{"Event":"SparkListenerJobEnd","Completion Time":1,"Job Result":{"Result":"JobSucceeded"}}"#
+priv const PT_BLANK: str = "   "
+priv const PT_LISTING_END: str = r#"{"Event":"SparkListenerApplicationEnd","Timestamp":111000}"#
+
+priv fn pt_base() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(PT_BASE)?.lines()
+}
+
+/// A line nested 200 deep, beyond the 128 ceiling.
+priv fn pt_too_deep() -> str {
+    let s = "{\"Event\":\"org.example.Deep\",\"d\":"
+    for _ in 0..200 { s.push("[") }
+    for _ in 0..200 { s.push("]") }
+    s.push("}")
+    s
+}
+
+/// An unknown event padded to exactly `len` bytes: parsed, then skipped.
+priv fn pt_pad(len: u64) -> str {
+    let s = "{\"Event\":\"org.example.Pad\",\"p\":\""
+    while s.len() + 2 < len { s.push("x") }
+    s.push("\"}")
+    s
+}
+
+/// The baseline with `tasks` extra tasks in stage 7, each a start and an end
+/// line: 22 + 2 × tasks lines.
+priv fn pt_lines(base: [str], tasks: u64, app: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..3 { out.push(base[i].replace("app-synthetic-0001", app)) }
+    for t in 0..tasks {
+        let id = "\"Task ID\":${t + 100},\"Index\":${t + 100}"
+        out.push(base[3].replace("\"Task ID\":0,\"Index\":0", id))
+        out.push(base[11].replace("\"Task ID\":0,\"Index\":0", id))
+    }
+    for i in 3..base.len() { out.push(base[i].clone()) }
+    out
+}
+
+priv fn pt_write(dir: str, name: str, lines: [str]) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let p = std.path.join(dir, name)
+    let b = std.bytes.Bytes.new()
+    for l in lines {
+        b.push_str(l)
+        b.push_byte('\n')
+    }
+    std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move b))?
+    p
+}
+
+priv fn pt_request(target: str) -> Request {
+    match decode_target(target) {
+        .Ok(r) => r,
+        .Bad(_) => Request { segments: [], raw_segments: [], params: [], api_prefixed: false, raw_path: "" },
+    }
+}
+
+/// An answer's status, failure and body, driven to its end.
+priv fn pt_answer(cat: Catalogue, target: str) -> str needs { std.sys.Fs } {
+    let a = shs_answer(cat, pt_request(target))
+    let status = a.status
+    let all = std.bytes.Bytes.new()
+    loop {
+        let done = a.body.fill(cat, mut all, 65_536)
+        if done { break }
+    }
+    let failed = a.body.failure().is_some()
+    a.close()
+    let body = std.text.from_utf8_slice(all.view_of()) ?? "(not UTF-8, ${all.len()} bytes)"
+    "${target} ${status} ${failed}\n${body}\n"
+}
+
+priv fn pt_text(t: JText) -> str { std.text.from_utf8_slice(t.view()) ?? "" }
+
+/// The fingerprint of a load: its error, or its outcomes and the answers of
+/// every attempt.
+priv fn pt_print(paths: [str], limits: ShsLimits) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
+    let r = try shs_load(paths, LoadOptions { limits, watcher: .None })
+    match move r {
+        .Err(e) => "error ${std.text.show(e)}",
+        .Ok(x) => {
+            let LoadResult { catalogue, outcomes } = x
+            let out = ""
+            for o in outcomes {
+                match o {
+                    .Loaded { input_index } => out.push("loaded ${input_index}\n"),
+                    .Unlisted { input_index, cause } => out.push("unlisted ${input_index} ${std.text.show(cause)}\n"),
+                }
+            }
+            out.push(pt_answer(catalogue, "/applications"))
+            let prefixes: Vec<str> = []
+            for app in catalogue.apps {
+                for at in app.attempts {
+                    let p = "/applications/${pt_text(app.id)}"
+                    if at.listing.attempt_id is .Some(a) { p.push("/${pt_text(a)}") }
+                    prefixes.push(p)
+                }
+            }
+            for p in prefixes {
+                for sub in ["", "/jobs", "/stages?details=true&withSummaries=true", "/executors", "/allexecutors", "/environment",
+                    "/sql?details=true", "/storage/rdd", "/allmiscellaneousprocess"] {
+                    out.push(pt_answer(catalogue, "${p}${sub}"))
+                }
+            }
+            catalogue.close()
+            out
+        },
+    }
+}
+
+/// Every worker count gives the W = 0 fingerprint.
+priv fn pt_same(paths: [str], limits: ShsLimits) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
+    let l0 = limits
+    l0.replay_workers = 0
+    let want = pt_print(paths, l0)
+    for w in PT_WORKERS {
+        let l = limits
+        l.replay_workers = w
+        let got = pt_print(paths, l)
+        if got != want {
+            dbg("fingerprint differs at replay_workers ${w}")
+            return false
+        }
+    }
+    true
+}
+
+/// A limit on line length low enough to make oversized lines cheap, and
+/// above the 1 MiB batch threshold.
+priv fn pt_limits() -> ShsLimits {
+    let l = ShsLimits.defaults()
+    l.base.max_line_bytes = 2_097_152
+    l
+}
+
+test "each line outcome at the first line, at a batch boundary and at the last line: the same result at every worker count" {
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("pipeline")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let base = pt_base()?
+            // 22 + 2 × 1,100 = 2,222 lines: several batches of PL_BATCH_LINES.
+            let lines = pt_lines(base.view_of(), 1_100, "app-synthetic-0001")
+            let last = lines.len()
+            let faults: Vec<str> = [PT_NOT_JSON, pt_too_deep(), PT_OVERFLOW, PT_STOP, PT_BLANK, pt_pad(2_097_153)]
+            let n: u64 = 0
+            for f in faults {
+                // Line numbers, 1-based: the first line, the last of batch 1,
+                // the first of batch 2, and the last line.
+                for at in [1u64, PL_BATCH_LINES, PL_BATCH_LINES + 1, last] {
+                    let l = lines.clone()
+                    l[at - 1] = f.clone()
+                    let p = pt_write(t.path(), "log-${n}", l.view_of())?
+                    n += 1
+                    assert pt_same([p], pt_limits())
+                }
+            }
+        }
+    }
+}
+
+test "a stop keeps the listing's later lines, and a later fault still fails the load, at every worker count" {
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("pipeline")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let base = pt_base()?
+            let lines = pt_lines(base.view_of(), 1_100, "app-synthetic-0001")
+            let a = lines.clone()
+            a[1_020] = PT_STOP
+            a[1_500] = PT_LISTING_END
+            let pa = pt_write(t.path(), "stop-listing", a.view_of())?
+            assert pt_same([pa], pt_limits())
+            let b = a.clone()
+            b[2_000] = pt_too_deep()
+            let pb = pt_write(t.path(), "stop-deep", b.view_of())?
+            assert pt_same([pb], pt_limits())
+            let c = a.clone()
+            c[2_000] = PT_NOT_JSON
+            let pc = pt_write(t.path(), "stop-bad", c.view_of())?
+            assert pt_same([pc], pt_limits())
+        }
+    }
+}
+
+test "batches cut by bytes, lines of exactly 1 MiB and 1 MiB + 1, one line and no line: the same result at every worker count" {
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("pipeline")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let base = pt_base()?
+            let lines = pt_lines(base.view_of(), 200, "app-synthetic-0001")
+            // Lines of a tenth of a batch from line 4: a batch is full after
+            // about ten, so lines 12 to 14 straddle the first cut by bytes.
+            let cut = lines.clone()
+            for i in 3..40 { cut[i] = pt_pad(PL_BATCH_BYTES / 10) }
+            for f in [PT_OVERFLOW, PT_NOT_JSON] {
+                for at in [12u64, 13, 14] {
+                    let l = cut.clone()
+                    l[at - 1] = f.clone()
+                    let p = pt_write(t.path(), "cut-${at}-${f.len()}", l.view_of())?
+                    assert pt_same([p], pt_limits())
+                }
+            }
+            let long = lines.clone()
+            long[10] = pt_pad(PL_LONG_LINE_BYTES)
+            long[20] = pt_pad(PL_LONG_LINE_BYTES + 1)
+            long[21] = pt_pad(PL_LONG_LINE_BYTES + 1)
+            long[30] = PT_NOT_JSON
+            let pl = pt_write(t.path(), "long", long.view_of())?
+            assert pt_same([pl], pt_limits())
+            let first: Vec<str> = [base[0].clone()]
+            let one = pt_write(t.path(), "one", first.view_of())?
+            assert pt_same([one], pt_limits())
+            let none: Vec<str> = []
+            let empty = pt_write(t.path(), "empty", none.view_of())?
+            assert pt_same([empty], pt_limits())
+        }
+    }
+}
+
+test "rolling sets: many small files across batches, and a middle file's last line not JSON, in progress or not" {
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("pipeline")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let base = pt_base()?
+            let lines = pt_lines(base.view_of(), 1_100, "app-synthetic-0001")
+            for in_progress in [false, true] {
+                for bad_tail in [false, true] {
+                    let d = std.path.join(t.path(), "set-${in_progress}-${bad_tail}/eventlog_v2_app-synthetic-0001")
+                    std.sys.Fs.make_dir_all(d)?
+                    let none: Vec<str> = []
+                    let _ = pt_write(d, if in_progress { "appstatus_app-synthetic-0001.inprogress" } else { "appstatus_app-synthetic-0001" }, none.view_of())?
+                    // 7 lines a file: 318 files, so a batch spans about 146.
+                    let i: u64 = 0
+                    let f: u64 = 1
+                    while i < lines.len() {
+                        let part: Vec<str> = []
+                        let j = std.num.min(i + 7, lines.len())
+                        for k in i..j { part.push(lines[k].clone()) }
+                        if bad_tail && f == 150 { part.push(PT_NOT_JSON.clone()) }
+                        let _ = pt_write(d, "events_${f}_app-synthetic-0001", part.view_of())?
+                        i = j
+                        f += 1
+                    }
+                    assert pt_same([d], pt_limits())
+                }
+            }
+        }
+    }
+}
+
+test "three PATHs in one catalogue, and a corrupt stream, give the same result at every worker count" {
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("pipeline")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let base = pt_base()?
+            let a = pt_write(t.path(), "a", pt_lines(base.view_of(), 700, "app-a").view_of())?
+            let b = pt_write(t.path(), "b", pt_lines(base.view_of(), 1_300, "app-b").view_of())?
+            assert pt_same([a, b, PT_BASE], pt_limits())
+            assert pt_same(["oracle/vectors/zstd-corrupt-early/events.zstd"], pt_limits())
+        }
+    }
+}
+
+test "pl_workers: one fewer than the pool's width, at most replay_workers" {
+    assert pl_workers(4, 1) == 0
+    assert pl_workers(4, 0) == 0
+    assert pl_workers(4, 2) == 1
+    assert pl_workers(4, 3) == 2
+    assert pl_workers(4, 16) == 4
+    assert pl_workers(0, 16) == 0
+}
+
+/// A log of about 24 MiB: the reading layer and the engine poll every 8 MiB.
+priv fn pt_big(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let base = pt_base()?
+    pt_write(dir, "big", pt_lines(base.view_of(), 10_000, "app-synthetic-0001").view_of())?
+}
+
+test "a signal mid-replay gives INTERRUPTED with its kind and leaves no scratch, at every worker count" {
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("pipeline")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let big = pt_big(t.path())?
+            let tmp = std.path.join(t.path(), "tmp")
+            std.sys.Fs.create_dir(tmp)?
+            let width = std.tasks.Tasks.width()
+            provide { std.sys.Signals.Test, std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", tmp)?) } {
+                for replay_workers in PT_WORKERS {
+                    for sig in [std.sys.Signal.Int, std.sys.Signal.Term] {
+                        let workers = pl_workers(replay_workers, width)
+                        let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                        let pipe = Pipe.new(workers)
+                        // After line 5,000 (about 6 MiB), before the poll at 8 MiB.
+                        let r = scope {
+                            let ts: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+                            for _ in 0..workers { ts.push_linear(fork { pl_work(pipe) }) }
+                            let r = try ld_load([big.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .Some(w) }, pipe, workers,
+                                { _ => }, { line => if line == 5_000 { std.sys.Signals.Test.inject(sig) } })
+                            std.sync.Channel.close(pipe.todo)
+                            ts.drain_with { move x => std.tasks.Task.join_ok(move x) }
+                            r
+                        }
+                        pipe.release()
+                        let want = if sig == std.sys.Signal.Term { ShsSignal.Sigterm } else { ShsSignal.Sigint }
+                        match move r {
+                            .Ok(x) => {
+                                let LoadResult { catalogue, .. } = x
+                                catalogue.close()
+                                assert false
+                            },
+                            .Err(e) => {
+                                assert e.code == .Interrupted
+                                assert e.signal == .Some(want)
+                                assert e.input_index == .Some(0)
+                            },
+                        }
+                        assert std.sys.Signals.Test.open_count() == 0
+                        assert std.sys.Fs.list(tmp)?.len() == 0
+                    }
+                }
+            }
+        }
+    }
+}

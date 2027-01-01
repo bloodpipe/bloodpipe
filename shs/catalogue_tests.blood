@@ -28,7 +28,7 @@ priv fn ct_write(dir: str, name: str, lines: [str]) -> str needs { std.sys.Fs } 
 }
 
 /// Loads with `limits` and answers the failure code, or None after closing.
-priv fn ct_code(paths: [str], limits: ShsLimits) -> Option<LoadError> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+priv fn ct_code(paths: [str], limits: ShsLimits) -> Option<LoadError> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
     let r = try shs_load(paths, LoadOptions { limits, watcher: .None })
     match move r {
         .Ok(x) => {
@@ -40,7 +40,7 @@ priv fn ct_code(paths: [str], limits: ShsLimits) -> Option<LoadError> needs { st
     }
 }
 
-priv fn ct_status(paths: [str], target: str) -> (u16, Vec<u8>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+priv fn ct_status(paths: [str], target: str) -> (u16, Vec<u8>) needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
     let r = try shs_load(paths, LoadOptions { limits: ShsLimits.defaults(), watcher: .None })
     let .Ok(x) = r else { return (0, []) }
     let LoadResult { catalogue, .. } = x
@@ -61,97 +61,108 @@ priv fn ct_status(paths: [str], target: str) -> (u16, Vec<u8>) needs { std.sys.E
 }
 
 test "the same attempt twice is DUPLICATE_ATTEMPT; equal log names are AMBIGUOUS_LOG_NAME" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("cat")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let d1 = std.path.join(t.path(), "a")
-        let d2 = std.path.join(t.path(), "b")
-        std.sys.Fs.create_dir(d1)?
-        std.sys.Fs.create_dir(d2)?
-        let p1 = ct_write(d1, "log1", [ct_start("1"), CT_END])?
-        let p2 = ct_write(d2, "log2", [ct_start("1"), CT_END])?
-        let e = ct_code([p1.clone(), p2], ShsLimits.defaults())
-        assert e == .Some(LoadError { code: .DuplicateAttempt, input_index: .Some(1), signal: .None })
-        let p3 = ct_write(d2, "log1", [ct_start("2"), CT_END])?
-        let e2 = ct_code([p1.clone(), p3.clone()], ShsLimits.defaults())
-        assert e2 == .Some(LoadError { code: .AmbiguousLogName, input_index: .Some(1), signal: .None })
-        // Two attempts of one application with different names load and merge.
-        let p4 = ct_write(d2, "log4", [ct_start("2"), CT_END])?
-        let r = shs_load([p1, p4], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, outcomes } = r
-        let n = catalogue.apps.len()
-        let k = catalogue.listed()
-        catalogue.close()
-        assert n == 1 && k == 2
-        assert outcomes.len() == 2
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("cat")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let d1 = std.path.join(t.path(), "a")
+            let d2 = std.path.join(t.path(), "b")
+            std.sys.Fs.create_dir(d1)?
+            std.sys.Fs.create_dir(d2)?
+            let p1 = ct_write(d1, "log1", [ct_start("1"), CT_END])?
+            let p2 = ct_write(d2, "log2", [ct_start("1"), CT_END])?
+            let e = ct_code([p1.clone(), p2], ShsLimits.defaults())
+            assert e == .Some(LoadError { code: .DuplicateAttempt, input_index: .Some(1), signal: .None })
+            let p3 = ct_write(d2, "log1", [ct_start("2"), CT_END])?
+            let e2 = ct_code([p1.clone(), p3.clone()], ShsLimits.defaults())
+            assert e2 == .Some(LoadError { code: .AmbiguousLogName, input_index: .Some(1), signal: .None })
+            // Two attempts of one application with different names load and merge.
+            let p4 = ct_write(d2, "log4", [ct_start("2"), CT_END])?
+            let r = shs_load([p1, p4], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, outcomes } = r
+            let n = catalogue.apps.len()
+            let k = catalogue.listed()
+            catalogue.close()
+            assert n == 1 && k == 2
+            assert outcomes.len() == 2
+        }
     }
 }
 
 test "max_paths lowered refuses before any read, and ceilings count over the whole catalogue" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("cat")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
-            let missing = std.path.join(t.path(), "missing")
-            let limits = ShsLimits { max_paths: 2, ..ShsLimits.defaults() }
-            let e = ct_code([missing.clone(), missing.clone(), missing.clone()], limits)
-            assert e is .Some(LoadError { code: .ResourceLimit, input_index: .None, .. })
-            let p1 = ct_write(t.path(), "x1", [ct_start("1"), CT_JOB, CT_JOB1, CT_END])?
-            let p2 = ct_write(t.path(), "x2", [ct_start("2"), CT_JOB, CT_JOB1, CT_END])?
-            let small = ShsLimits { base: Limits { max_jobs: 3, ..Limits.brief() }, ..ShsLimits.defaults() }
-            assert ct_code([p1.clone()], small).is_none()
-            let e2 = ct_code([p1, p2], small)
-            assert e2 is .Some(LoadError { code: .ResourceLimit, input_index: .Some(1), .. })
-            assert scratch_dirs(t.path())? == 0
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("cat")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+                let missing = std.path.join(t.path(), "missing")
+                let limits = ShsLimits { max_paths: 2, ..ShsLimits.defaults() }
+                let e = ct_code([missing.clone(), missing.clone(), missing.clone()], limits)
+                assert e is .Some(LoadError { code: .ResourceLimit, input_index: .None, .. })
+                let p1 = ct_write(t.path(), "x1", [ct_start("1"), CT_JOB, CT_JOB1, CT_END])?
+                let p2 = ct_write(t.path(), "x2", [ct_start("2"), CT_JOB, CT_JOB1, CT_END])?
+                let small = ShsLimits { base: Limits { max_jobs: 3, ..Limits.brief() }, ..ShsLimits.defaults() }
+                assert ct_code([p1.clone()], small).is_none()
+                let e2 = ct_code([p1, p2], small)
+                assert e2 is .Some(LoadError { code: .ResourceLimit, input_index: .Some(1), .. })
+                assert scratch_dirs(t.path())? == 0
+            }
         }
     }
 }
 
 test "a refused PATH ends the load with its code and input index" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("cat")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let ok = ct_write(t.path(), "ok", [CT_START, CT_END])?
-        let missing = std.path.join(t.path(), "missing")
-        let e = ct_code([ok, missing], ShsLimits.defaults())
-        assert e is .Some(LoadError { code: .InputNotFound, input_index: .Some(1), signal: .None, .. })
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("cat")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let ok = ct_write(t.path(), "ok", [CT_START, CT_END])?
+            let missing = std.path.join(t.path(), "missing")
+            let e = ct_code([ok, missing], ShsLimits.defaults())
+            assert e is .Some(LoadError { code: .InputNotFound, input_index: .Some(1), signal: .None, .. })
+        }
     }
 }
 
 test "a start without User is Unlisted with that field; no start is Unlisted too" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("cat")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let p = ct_write(t.path(), "nouser", [r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"a","Timestamp":1}"#])?
-        let q = ct_write(t.path(), "nostart", [CT_JOB])?
-        let r = shs_load([p, q], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, outcomes } = r
-        let listed = catalogue.listed()
-        catalogue.close()
-        assert listed == 0
-        assert outcomes[0] is .Unlisted { input_index: 0, cause: .Missing { field: .User } }
-        assert outcomes[1] is .Unlisted { input_index: 1, cause: .Missing { field: .ApplicationStart } }
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("cat")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let p = ct_write(t.path(), "nouser", [r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"a","Timestamp":1}"#])?
+            let q = ct_write(t.path(), "nostart", [CT_JOB])?
+            let r = shs_load([p, q], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, outcomes } = r
+            let listed = catalogue.listed()
+            catalogue.close()
+            assert listed == 0
+            assert outcomes[0] is .Unlisted { input_index: 0, cause: .Missing { field: .User } }
+            assert outcomes[1] is .Unlisted { input_index: 1, cause: .Missing { field: .ApplicationStart } }
+        }
     }
 }
 
 test "outcomes follow argument order: loaded and unlisted PATHs" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("catalogue")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let nouser = r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-2","Timestamp":100000}"#
-        let a = ct_write(t.path(), "a", [CT_START, CT_JOB, CT_END])?
-        let b = ct_write(t.path(), "b", [nouser, CT_END])?
-        let r = shs_load([b, a], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, outcomes } = r
-        let listed = catalogue.listed()
-        catalogue.close()
-        assert outcomes.len() == 2
-        assert outcomes[0] is .Unlisted { input_index: 0, cause: .Missing { field: .User } }
-        assert outcomes[1] is .Loaded { input_index: 1 }
-        assert listed == 1
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("catalogue")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let nouser = r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-2","Timestamp":100000}"#
+            let a = ct_write(t.path(), "a", [CT_START, CT_JOB, CT_END])?
+            let b = ct_write(t.path(), "b", [nouser, CT_END])?
+            let r = shs_load([b, a], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, outcomes } = r
+            let listed = catalogue.listed()
+            catalogue.close()
+            assert outcomes.len() == 2
+            assert outcomes[0] is .Unlisted { input_index: 0, cause: .Missing { field: .User } }
+            assert outcomes[1] is .Loaded { input_index: 1 }
+            assert listed == 1
+        }
     }
 }
 
+/// Every open descriptor, the runtime's included.
 priv fn ct_open_fds() -> u64 needs { std.sys.Fs } {
     let r = try std.sys.Fs.list("/dev/fd")
     match r {
@@ -160,43 +171,116 @@ priv fn ct_open_fds() -> u64 needs { std.sys.Fs } {
     }
 }
 
+/// The descriptors that name a file or directory: Bloodpipe's own. On Linux,
+/// `/proc/self/fd` says what each one is, and an anonymous descriptor (an
+/// eventfd or epoll the runtime's thread pool may create, slice 014), a pipe
+/// or a socket is never one the catalogue holds; the listing's own handle on
+/// `/proc/self/fd` is not counted either. Elsewhere every descriptor counts.
+priv fn ct_open_files() -> u64 needs { std.sys.Fs } {
+    let r = try std.sys.Fs.list("/proc/self/fd")
+    let .Ok(v) = r else { return ct_open_fds() }
+    let n: u64 = 0
+    for e in v {
+        let l = std.sys.Fs.read_link(std.path.join("/proc/self/fd", e.name)) ?? ""
+        if l.starts_with("/") && !l.starts_with("/proc/") { n += 1 }
+    }
+    n
+}
+
+/// Every descriptor and what it is, for a failing assertion's output.
+priv fn ct_fd_table() -> str needs { std.sys.Fs } {
+    let r = try std.sys.Fs.list("/proc/self/fd")
+    let .Ok(v) = r else { return "(no /proc/self/fd)" }
+    let s = ""
+    for e in v { s.push(" ${e.name}=${std.sys.Fs.read_link(std.path.join("/proc/self/fd", e.name)) ?? "?"}") }
+    s
+}
+
 test "after load the catalogue holds exactly one descriptor, and none after close" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("catalogue")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let a = ct_write(t.path(), "a", [CT_START, CT_JOB, CT_END])?
-        let b = ct_write(t.path(), "b", [ct_start("2"), CT_JOB1, CT_END])?
-        let before = ct_open_fds()
-        let r = shs_load([a, b], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        let during = ct_open_fds()
-        catalogue.close()
-        let after = ct_open_fds()
-        assert before > 0
-        assert during == before + 1
-        assert after == before
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("catalogue")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let a = ct_write(t.path(), "a", [CT_START, CT_JOB, CT_END])?
+            let b = ct_write(t.path(), "b", [ct_start("2"), CT_JOB1, CT_END])?
+            let before = ct_open_files()
+            let r = shs_load([a, b], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            let during = ct_open_files()
+            let table = ct_fd_table()
+            catalogue.close()
+            let after = ct_open_files()
+            if during != before + 1 || after != before { dbg("descriptors: before ${before}, during ${during}, after ${after}; during load:${table}") }
+            assert before > 0
+            assert during == before + 1
+            assert after == before
+        }
+    }
+}
+
+// Slice 014: the pipeline's threads leave no descriptor behind. Ten loads of
+// a rolling set of 1,000 files at the host's worker count: each load holds
+// exactly one file (the record log) until close, and the count of every
+// descriptor, the runtime's included, is the same after each load as after
+// the first, so nothing grows per load or per file.
+test "ten loads of a 1,000-file set leave no descriptor behind" {
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("catalogue")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let d = std.path.join(t.path(), "eventlog_v2_app-synthetic-0001")
+            std.sys.Fs.make_dir_all(d)?
+            std.sys.Fs.write(std.path.join(d, "appstatus_app-synthetic-0001"), [])?
+            let base = std.sys.Fs.read_text("oracle/vectors/baseline-b/events.jsonl")?.lines()
+            for f in 1u64..1_001 {
+                let b = std.bytes.Bytes.new()
+                if f == 1 { for k in 0..3 { b.push_str(base[k]); b.push_byte('\n') } }
+                if f > 1 && f < 1_000 { b.push_str(base[3]); b.push_byte('\n') }
+                if f == 1_000 { for k in 3..base.len() { b.push_str(base[k]); b.push_byte('\n') } }
+                std.sys.Fs.write(std.path.join(d, "events_${f}_app-synthetic-0001"), std.bytes.Bytes.into_vec(move b))?
+            }
+            let files = ct_open_files()
+            let all: Option<u64> = .None
+            for k in 0u64..10 {
+                let r = shs_load([d.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+                let LoadResult { catalogue, outcomes } = r
+                assert outcomes.len() == 1 && outcomes[0] is .Loaded { .. }
+                let during = ct_open_files()
+                catalogue.close()
+                let now = ct_open_fds()
+                if during != files + 1 || ct_open_files() != files || (all is .Some(a) && now != a) {
+                    dbg("load ${k}: files ${files}, during ${during}, all ${now}:${ct_fd_table()}")
+                }
+                assert during == files + 1
+                assert ct_open_files() == files
+                if all is .Some(a) { assert now == a }
+                all = .Some(now)
+            }
+        }
     }
 }
 
 test "the scratch directory is removed after every failure" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("catalogue")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let tmp = std.path.join(t.path(), "tmp")
-        std.sys.Fs.create_dir(tmp)?
-        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", tmp)?) } {
-            let a = ct_write(t.path(), "a", [CT_START, CT_JOB, CT_END])?
-            let a2 = ct_write(t.path(), "a2", [CT_START, CT_JOB, CT_END])?
-            let three = ct_write(t.path(), "three", [CT_START, CT_JOB, CT_JOB1, CT_END])?
-            let missing = std.path.join(t.path(), "missing")
-            let jobs1 = ShsLimits { base: Limits { max_jobs: 1, ..Limits.brief() }, ..ShsLimits.defaults() }
-            // A refused PATH after a loaded one, a duplicate attempt, a ceiling.
-            assert ct_code([a.clone(), missing], ShsLimits.defaults()).is_some()
-            assert std.sys.Fs.list(tmp)?.len() == 0
-            assert ct_code([a, a2], ShsLimits.defaults()).is_some()
-            assert std.sys.Fs.list(tmp)?.len() == 0
-            assert ct_code([three], jobs1).is_some()
-            assert std.sys.Fs.list(tmp)?.len() == 0
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("catalogue")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let tmp = std.path.join(t.path(), "tmp")
+            std.sys.Fs.create_dir(tmp)?
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", tmp)?) } {
+                let a = ct_write(t.path(), "a", [CT_START, CT_JOB, CT_END])?
+                let a2 = ct_write(t.path(), "a2", [CT_START, CT_JOB, CT_END])?
+                let three = ct_write(t.path(), "three", [CT_START, CT_JOB, CT_JOB1, CT_END])?
+                let missing = std.path.join(t.path(), "missing")
+                let jobs1 = ShsLimits { base: Limits { max_jobs: 1, ..Limits.brief() }, ..ShsLimits.defaults() }
+                // A refused PATH after a loaded one, a duplicate attempt, a ceiling.
+                assert ct_code([a.clone(), missing], ShsLimits.defaults()).is_some()
+                assert std.sys.Fs.list(tmp)?.len() == 0
+                assert ct_code([a, a2], ShsLimits.defaults()).is_some()
+                assert std.sys.Fs.list(tmp)?.len() == 0
+                assert ct_code([three], jobs1).is_some()
+                assert std.sys.Fs.list(tmp)?.len() == 0
+            }
         }
     }
 }
@@ -212,44 +296,48 @@ priv fn ct_copy_set(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoE
 }
 
 test "a rolling set's LoadedLog holds its form, folder, files, last event file's time and status" {
-    provide { std.sys.Host } {
-        let p = "oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001"
-        let r = shs_load([p.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, outcomes } = r
-        assert outcomes.len() == 1 && outcomes[0] is .Loaded { input_index: 0 }
-        let log = catalogue.apps[0].attempts[0].log.clone()
-        catalogue.close()
-        assert log.form == InputForm.SparkRolling
-        assert log.folder_name == .Some("eventlog_v2_app-synthetic-0001") && log.name == "eventlog_v2_app-synthetic-0001"
-        let names: Vec<str> = []
-        for f in log.files { names.push(f.name.clone()) }
-        assert names == ["appstatus_app-synthetic-0001", "events_1_app-synthetic-0001", "events_2_app-synthetic-0001", "events_3_app-synthetic-0001"]
-        let st = std.sys.Fs.stat(std.path.join(p, "events_3_app-synthetic-0001"))?
-        assert log.mtime_ms == st.modified.ns / 1_000_000
-        assert !log.in_progress
-        for f in log.files { assert f.member.is_none() && f.member_crc32.is_none() }
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let p = "oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001"
+            let r = shs_load([p.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .None }) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, outcomes } = r
+            assert outcomes.len() == 1 && outcomes[0] is .Loaded { input_index: 0 }
+            let log = catalogue.apps[0].attempts[0].log.clone()
+            catalogue.close()
+            assert log.form == InputForm.SparkRolling
+            assert log.folder_name == .Some("eventlog_v2_app-synthetic-0001") && log.name == "eventlog_v2_app-synthetic-0001"
+            let names: Vec<str> = []
+            for f in log.files { names.push(f.name.clone()) }
+            assert names == ["appstatus_app-synthetic-0001", "events_1_app-synthetic-0001", "events_2_app-synthetic-0001", "events_3_app-synthetic-0001"]
+            let st = std.sys.Fs.stat(std.path.join(p, "events_3_app-synthetic-0001"))?
+            assert log.mtime_ms == st.modified.ns / 1_000_000
+            assert !log.in_progress
+            for f in log.files { assert f.member.is_none() && f.member_crc32.is_none() }
+        }
     }
 }
 
 test "a middle file whose last line is not JSON is skipped in progress, and the later file is replayed" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("catset")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        for in_progress in [true, false] {
-            let d = std.path.join(t.path(), if in_progress { "eventlog_v2_app-synthetic-0001" } else { "done/eventlog_v2_app-synthetic-0001" })
-            ct_copy_set("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", d)?
-            let mid = std.path.join(d, "events_2_app-synthetic-0001")
-            let b = std.sys.Fs.read(mid)?
-            for c in std.bytes.of_str("{\"Event\":\"SparkListenerTaskEnd\",\"Stage").view_of() { b.push(c) }
-            b.push('\n')
-            std.sys.Fs.write(mid, b)?
-            if in_progress {
-                std.sys.Fs.rename(std.path.join(d, "appstatus_app-synthetic-0001"), std.path.join(d, "appstatus_app-synthetic-0001.inprogress"))?
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("catset")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            for in_progress in [true, false] {
+                let d = std.path.join(t.path(), if in_progress { "eventlog_v2_app-synthetic-0001" } else { "done/eventlog_v2_app-synthetic-0001" })
+                ct_copy_set("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", d)?
+                let mid = std.path.join(d, "events_2_app-synthetic-0001")
+                let b = std.sys.Fs.read(mid)?
+                for c in std.bytes.of_str("{\"Event\":\"SparkListenerTaskEnd\",\"Stage").view_of() { b.push(c) }
+                b.push('\n')
+                std.sys.Fs.write(mid, b)?
+                if in_progress {
+                    std.sys.Fs.rename(std.path.join(d, "appstatus_app-synthetic-0001"), std.path.join(d, "appstatus_app-synthetic-0001.inprogress"))?
+                }
+                let (status, _) = ct_status([d], "/applications/app-synthetic-0001/jobs")
+                // In progress: maybeTruncated skips it, file 3 follows; complete:
+                // the History Server cannot build the attempt (500).
+                assert status == (if in_progress { 200 } else { 500 })
             }
-            let (status, _) = ct_status([d], "/applications/app-synthetic-0001/jobs")
-            // In progress: maybeTruncated skips it, file 3 follows; complete:
-            // the History Server cannot build the attempt (500).
-            assert status == (if in_progress { 200 } else { 500 })
         }
     }
 }
@@ -258,22 +346,24 @@ test "a middle file whose last line is not JSON is skipped in progress, and the 
 // catalogue-wide ceiling on loaded files, LoadedLog.files over every input,
 // checked before each insertion.
 test "max_loaded_files counts every input's files over the whole catalogue, before insertion" {
-    provide { std.sys.Host } {
-        assert ShsLimits.defaults().max_loaded_files == 1_000_000
-        let t = std.r#test.TempDir.with_prefix("cat-files")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
-            let set = "oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001"
-            let plain = ct_write(t.path(), "x1", [CT_START, CT_JOB, CT_END])?
-            let four = ShsLimits { max_loaded_files: 4, ..ShsLimits.defaults() }
-            assert ct_code([set.clone()], four).is_none()
-            let e = ct_code([set.clone(), plain.clone()], four)
-            assert e is .Some(LoadError { code: .ResourceLimit, input_index: .Some(1), .. })
-            let e2 = ct_code([plain.clone(), set.clone()], four)
-            assert e2 is .Some(LoadError { code: .ResourceLimit, input_index: .Some(1), .. })
-            let five = ShsLimits { max_loaded_files: 5, ..ShsLimits.defaults() }
-            assert ct_code([set.clone(), plain.clone()], five).is_none()
-            assert scratch_dirs(t.path())? == 0
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            assert ShsLimits.defaults().max_loaded_files == 1_000_000
+            let t = std.r#test.TempDir.with_prefix("cat-files")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+                let set = "oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001"
+                let plain = ct_write(t.path(), "x1", [CT_START, CT_JOB, CT_END])?
+                let four = ShsLimits { max_loaded_files: 4, ..ShsLimits.defaults() }
+                assert ct_code([set.clone()], four).is_none()
+                let e = ct_code([set.clone(), plain.clone()], four)
+                assert e is .Some(LoadError { code: .ResourceLimit, input_index: .Some(1), .. })
+                let e2 = ct_code([plain.clone(), set.clone()], four)
+                assert e2 is .Some(LoadError { code: .ResourceLimit, input_index: .Some(1), .. })
+                let five = ShsLimits { max_loaded_files: 5, ..ShsLimits.defaults() }
+                assert ct_code([set.clone(), plain.clone()], five).is_none()
+                assert scratch_dirs(t.path())? == 0
+            }
         }
     }
 }

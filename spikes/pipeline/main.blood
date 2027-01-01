@@ -1,0 +1,164 @@
+namespace pipeline_spike
+
+// Allocator behaviour across threads (slice 014, ADR 0012 item 4): worker
+// tasks allocate event-like values, and either the calling thread frees them
+// (mode `c`) or sends them back to be freed on a worker (mode `r`). Blood's
+// allocator never returns freed memory to the system, so if a block freed on
+// one thread is never reused by another, the footprint grows with the total
+// churn rather than with what is in flight. The calling thread's own work is
+// what ADR 0012 gives it: copying each batch's lines into one buffer, and
+// reading each event.
+//
+// Usage: pipeline_spike MODE WORKERS BATCHES   (MODE: s single, c, r, p: each worker frees its own)
+
+priv struct Batch {
+    seq: u64
+    bytes: std.bytes.Bytes
+    ends: Vec<u64>
+}
+
+priv struct Event {
+    name: str
+    fields: Vec<str>
+    values: Vec<i64>
+}
+
+priv struct Done {
+    seq: u64
+    events: Vec<Event>
+    batch: Batch
+}
+
+priv const LINES_PER_BATCH: u64 = 1024
+
+priv fn template() -> Vec<Vec<u8>> {
+    let lines: Vec<Vec<u8>> = []
+    for i in 0..LINES_PER_BATCH {
+        let n = 200 + ((i * 104729) % 1800)
+        let b: Vec<u8> = Vec.with_capacity(n)
+        for k in 0..n { b.push(((k + i) % 26 + 97).to_u8()) }
+        lines.push(b)
+    }
+    lines
+}
+
+priv fn make_batch(seq: u64, t: Vec<Vec<u8>>) -> Batch {
+    let total: u64 = 0
+    for l in t { total += l.len() }
+    let bytes = std.bytes.Bytes.with_capacity(total)
+    let ends: Vec<u64> = Vec.with_capacity(t.len())
+    for l in t {
+        bytes.push_bytes(l.view_of())
+        ends.push(bytes.len())
+    }
+    Batch { seq, bytes, ends }
+}
+
+priv fn decode(line: [u8]) -> Event {
+    let fields: Vec<str> = []
+    let values: Vec<i64> = []
+    let i: u64 = 0
+    while i + 16 <= line.len() {
+        let s = std.text.from_utf8_slice(line[i..i + 16]) ?? ""
+        fields.push(s)
+        values.push(i.to_i64())
+        i += 24
+    }
+    Event { name: "SparkListenerTaskEnd", fields, values }
+}
+
+priv fn work(move b: Batch) -> Done {
+    let events: Vec<Event> = []
+    let start: u64 = 0
+    for e in b.ends {
+        events.push(decode(b.bytes.view_of()[start..e]))
+        start = e
+    }
+    Done { seq: b.seq, events, batch: b }
+}
+
+priv fn checksum(d: Done) -> u64 {
+    let s: u64 = 0
+    for e in d.events {
+        s = (s + e.fields.len() + e.values.len()) % 1_000_000_007
+    }
+    s
+}
+
+priv fn run_single(batches: u64) -> u64 {
+    let t = template()
+    let sum: u64 = 0
+    for seq in 0..batches {
+        let d = work(move make_batch(seq, t))
+        sum = (sum + checksum(d)) % 1_000_000_007
+    }
+    sum
+}
+
+/// `recycle`: consumed results go back to a worker, which frees them.
+priv fn run_pool(workers: u64, batches: u64, recycle: bool, local: bool) -> u64 needs { std.tasks.Tasks } {
+    let t = template()
+    let todo: std.sync.Channel<Batch> = std.sync.Channel.new(2 * workers)
+    let done: std.sync.Channel<Done> = std.sync.Channel.new(0)
+    let trash: std.sync.Channel<Done> = std.sync.Channel.new(0)
+    let sum: u64 = 0
+    scope {
+        let ts: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        for _ in 0..workers {
+            ts.push_linear(fork {
+                loop {
+                    loop {
+                        let r = trash.try_recv()
+                        if r is .Err(_) { break }
+                    }
+                    let b = todo.recv() catch { std.sync.ChannelClosed { .. } => break }
+                    let d = work(move b)
+                    if local {
+                        let c = checksum(d)
+                        let _ = done.send(Done { seq: d.seq, events: [], batch: Batch { seq: c, bytes: std.bytes.Bytes.new(), ends: [] } })
+                    } else {
+                        let _ = done.send(move d)
+                    }
+                }
+            })
+        }
+        let pending: Map<u64, Done> = Map.new()
+        let next: u64 = 0
+        let sent: u64 = 0
+        while next < batches {
+            while sent < batches && sent - next < 2 * workers {
+                let _ = todo.send(make_batch(sent, t))
+                sent += 1
+            }
+            while !pending.contains(next) {
+                let d = done.recv() catch { std.sync.ChannelClosed { .. } => break }
+                pending.insert(d.seq, d)
+            }
+            let .Some(d) = pending.remove(next) else { break }
+            sum = (sum + checksum(d)) % 1_000_000_007
+            if recycle { let _ = trash.send(move d) }
+            next += 1
+        }
+        std.sync.Channel.close(todo)
+        ts.drain_with { move t => std.tasks.Task.join_ok(move t) }
+    }
+    std.sync.Channel.release(move todo)
+    std.sync.Channel.release(move done)
+    std.sync.Channel.release(move trash)
+    sum
+}
+
+pub fn main() -> u8 {
+    let a = provide { std.sys.Host } { std.os.args() }
+    if a.len() < 3 { return 2 }
+    let mode = a[0].clone()
+    let workers = std.num.parse_u64(a[1]) ?? 0
+    let batches = std.num.parse_u64(a[2]) ?? 0
+    let sum = if mode == "s" { run_single(batches) } else {
+        provide { std.tasks.PoolTasks } { run_pool(workers, batches, mode == "r", mode == "p") }
+    }
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out(std.bytes.of_str("${sum}\n")) catch { std.sys.IoError { .. } => return 1 }
+    }
+    0
+}

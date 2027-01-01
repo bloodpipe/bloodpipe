@@ -18,27 +18,16 @@ priv fn lt_start(id: str, time: i64) -> str {
 
 priv fn lt_end(time: i64) -> str { "{\"Event\":\"SparkListenerApplicationEnd\",\"Timestamp\":${time}}" }
 
-/// Offers lines at the given offsets, as the replay offers them.
+/// Offers lines at the given offsets, as the replay offers them: each
+/// listing line's outcome (`rp_outcome`), its note applied in order.
 priv fn lt_collect(lines: [(u64, str)]) -> ListingCollector {
     let c = ListingCollector.new()
+    let doc = JDoc.new()
     for l in lines {
         let b = std.bytes.of_str(l.1)
         if !listing_line(b.view_of()) { continue }
-        let d = jd_test_parse(b.view_of()) catch {
-            NotJson { .. } => {
-                c.offer(1, l.0, .None, .None, false)
-                continue
-            },
-            JDepth { .. } => continue,
-        }
-        let ev: Option<ShsEvent> = decode_event(d) catch {
-            ShsStop { .. } => {
-                c.offer(1, l.0, .Some(d), .None, true)
-                continue
-            },
-            ShsOverflow { .. } => continue,
-        }
-        c.offer(1, l.0, .Some(d), ev, false)
+        let out = rp_outcome(mut doc, b.view_of(), true, l.0)
+        if out.note is .Some(n) { c.apply(n.clone(), 1) }
     }
     c
 }
@@ -107,18 +96,12 @@ test "a line starting exactly at size - 1 MiB is dropped; one starting a byte af
 
 priv fn lt_offer(mut c: ListingCollector, file: u64, offset: u64, text: str) {
     let b = std.bytes.of_str(text)
-    let d = jd_test_parse(b.view_of()) catch {
-        NotJson { .. } => {
-            c.offer(file, offset, .None, .None, false)
-            return
-        },
-        JDepth { .. } => return,
-    }
-    let ev: Option<ShsEvent> = decode_event(d) catch {
-        ShsStop { .. } => return,
-        ShsOverflow { .. } => return,
-    }
-    c.offer(file, offset, .Some(d), ev, false)
+    let doc = JDoc.new()
+    let out = rp_outcome(mut doc, b.view_of(), true, offset)
+    // These cases offer a stopped line to no one: only a line that is not
+    // JSON, or that decodes, reaches the listing here.
+    if out.code == RP_STOP { return }
+    if out.note is .Some(n) { c.apply(n.clone(), file) }
 }
 
 test "a line that is not JSON is tolerated only as the last listing line of its own file, in progress" {

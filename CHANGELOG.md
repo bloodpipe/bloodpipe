@@ -25,6 +25,18 @@ release's notes on GitHub are its section here.
 
 - JSON output moves to report schema 1.3, published in `schema/` beside
   1.0 to 1.2: 1.2 plus `efficiency` and `efficiency_deltas`.
+- `bloodpipe api` and `bloodpipe serve` parse and decode a log's lines on up
+  to four worker threads while one thread applies them in line order, so a
+  large log's first full answer comes sooner. Every answer is byte for byte
+  the same at any worker count. Blood's `BLOOD_THREADS` sets the thread pool;
+  `BLOOD_THREADS=1` keeps everything on one thread (slice 014, ADR 0012).
+- `bloodpipe api` answers `/version`, `/applications`, one application, one
+  attempt and the `/logs` routes from the log's listing lines alone, as the
+  History Server does. A log whose other lines go beyond a nesting-depth or
+  arithmetic limit is now listed and its logs downloadable, as the History
+  Server lists it; every other route still refuses it (specification
+  API-16).
+- Less work per task and per SQL metric update while replaying.
 
 ## [0.1.1] - 2027-01-01
 

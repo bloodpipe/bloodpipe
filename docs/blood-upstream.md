@@ -35,7 +35,14 @@ the process's physical footprint falls by about the buffer's size.
 `release memory`, `freed`, `footprint`, `RSS`.
 
 **Upstream so far:** Blood 0.0.29 (31 December 2026) notes "flushed caches in
-`trim_heap` (#13300)". This might be the fix; it is untested.
+`trim_heap` (#13300)". Tested on 1 January 2027 with 0.0.30 against 0.0.26 on
+macOS arm64, release build, 512 MiB freed (a buffer grown by doubling plus
+256 blocks of 1 MiB): `trim_heap()` still returns `false`, and the physical
+footprint stays at its peak (774 MB) after the free and after the trim. #13300
+empties the thread's buffer and slab caches before the trim and stops embedded
+libraries changing glibc's `mallopt` settings; the trim itself still releases
+nothing on macOS. **Not fixed.** 0.0.30's documentation still does not mention
+`BLOOD_NO_RELR`, though the binary still reads it.
 
 ## `BLOOD_NO_RELR` is undocumented
 

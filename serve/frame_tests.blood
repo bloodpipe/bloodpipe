@@ -9,6 +9,7 @@ priv fn ft_head(method: Method, http10: bool, close_token: bool, keep: bool, has
         close_token,
         keep_alive_echo: http10 && keep,
         has_body,
+        body_length: 0,
     }
 }
 

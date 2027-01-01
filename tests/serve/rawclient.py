@@ -137,6 +137,8 @@ def connect(host, port, timeout):
 
 def after_state(sock, wait):
     """What the server does with the connection within `wait` seconds."""
+    if wait <= 0:
+        return "not observed"
     sock.settimeout(wait)
     try:
         tail = sock.recv(1)

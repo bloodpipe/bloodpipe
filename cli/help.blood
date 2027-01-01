@@ -15,6 +15,7 @@ pub fn root_help() -> str {
     s.push("  $ANALYSE_SYNOPSIS\n")
     s.push("  $DIFF_SYNOPSIS\n")
     s.push("  $API_SYNOPSIS\n")
+    s.push("  $SERVE_SYNOPSIS\n")
     for name in UNAVAILABLE_COMMANDS {
         s.push("  bloodpipe $name  (not available in this build)\n")
     }
@@ -129,5 +130,24 @@ pub fn diff_help() -> str {
     }
     s.push("\nStage IDs are local to each run and are never matched across runs.\n")
     s.push(diff_fields_help())
+    s
+}
+
+/// The body of `serve --help` (specs/001c-serve/contracts/cli.md, Help).
+pub fn serve_help() -> str {
+    let s = "Usage: $SERVE_SYNOPSIS\n\n"
+    s.push("Answer the Spark History Server REST API (/api/v1) over HTTP on loopback,\n")
+    s.push("for the logs at each PATH, until stopped. The answers are those of\n")
+    s.push("'bloodpipe api'; see docs/shs-compatibility.md for the endpoints and\n")
+    s.push("documented differences.\n\n")
+    s.push("Options:\n")
+    s.push("  --port N       Port, 1 to 65535 (default 18080).\n")
+    s.push("  --bind ADDR    Listen on ADDR, an IPv4 address in 127.0.0.0/8 or ::1;\n")
+    s.push("                 repeatable. Default: 127.0.0.1 and ::1.\n")
+    s.push("  --help         Show this help.\n\n")
+    s.push(path_help())
+    s.push("Stop with Ctrl-C (exit 130) or SIGTERM (exit 143); open answers get 5 seconds.\n")
+    s.push("Exit codes: 2 invalid command line or non-loopback address, 3 an input or port\n")
+    s.push("that cannot be used, 6 a resource limit, 1 an internal error.\n")
     s
 }

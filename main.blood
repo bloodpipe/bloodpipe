@@ -18,6 +18,7 @@ pub fn main() -> u8 {
         provide { InboundOnly, NoSpawn } {
             let args = std.os.args()
             if !args.is_empty() && args[0] == "api" { return api_main(args.view_of()[1..args.len()], ShsLimits.defaults()) }
+            if !args.is_empty() && args[0] == "serve" { return serve_main(args.view_of()[1..args.len()], ShsLimits.defaults(), Ceilings.defaults(), Faults.none()) }
             write_outcome(run(args, Limits.brief()))
         }
     }

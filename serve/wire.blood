@@ -16,6 +16,7 @@ pub enum Method {
     Get
     Head
     Post
+    Options
     Other
 }
 
@@ -33,9 +34,13 @@ pub struct RequestHead {
     pub close_token: bool
     /// HTTP/1.0 with the `keep-alive` token (echoed as `Connection: keep-alive`).
     pub keep_alive_echo: bool
-    /// `Content-Length` above zero, or any `Transfer-Encoding`: the body is
-    /// never read, so the connection closes after the answer.
+    /// A body `serve` does not read: a chunked one, or one the client holds
+    /// back for `Expect: 100-continue`. The answer carries `Connection: close`
+    /// and the connection closes after it.
     pub has_body: bool
+    /// A `Content-Length` body: its bytes are discarded, unread, before the
+    /// next request, as Jetty consumes a body the resource ignores.
+    pub body_length: u64
 }
 
 /// What the start of a connection's input holds.
@@ -227,9 +232,11 @@ pub fn parse_head(rx: [u8], max_head: u64) -> HeadParse {
     }
     let close_token = false
     let keep_token = false
-    let has_body = false
     let hosts: u64 = 0
     let lengths: u64 = 0
+    let length: u64 = 0
+    let chunked = false
+    let expect = false
     let at = first.next
     loop {
         let .Some(l) = wr_line(body, at) else { return .Incomplete }
@@ -259,14 +266,14 @@ pub fn parse_head(rx: [u8], max_head: u64) -> HeadParse {
         } else if wr_eq_ci(body, l.from, colon, "content-length") {
             lengths += 1
             if lengths > 1 { return wr_bad("Multiple Content-Lengths") }
-            if v1 == v0 { return wr_bad("Invalid Content-Length Value") }
-            let zero = true
+            if v1 == v0 || v1 - v0 > 18 { return wr_bad("Invalid Content-Length Value") }
             for i in v0..v1 {
                 let c = body[i]
                 if c < '0' || c > '9' { return wr_bad("Invalid Content-Length Value") }
-                if c != '0' { zero = false }
+                length = length * 10 + (c - '0').to_u64()
             }
-            if !zero { has_body = true }
+        } else if wr_eq_ci(body, l.from, colon, "expect") {
+            if wr_has_token(body, v0, v1, "100-continue") { expect = true }
         } else if wr_eq_ci(body, l.from, colon, "transfer-encoding") {
             // Jetty accepts only a coding list that ends in chunked.
             let last = v0
@@ -277,7 +284,7 @@ pub fn parse_head(rx: [u8], max_head: u64) -> HeadParse {
             }
             let a = wr_trim_from(body, last, v1)
             if !wr_eq_ci(body, a, v1, "chunked") { return wr_bad("Bad Transfer-Encoding, chunked not last") }
-            has_body = true
+            chunked = true
         }
     }
     if !http10 && hosts == 0 { return wr_bad("No Host") }
@@ -287,6 +294,8 @@ pub fn parse_head(rx: [u8], max_head: u64) -> HeadParse {
         Method.Head
     } else if wr_eq(body, 0, sp1, "POST") {
         Method.Post
+    } else if wr_eq(body, 0, sp1, "OPTIONS") {
+        Method.Options
     } else {
         Method.Other
     }
@@ -294,7 +303,9 @@ pub fn parse_head(rx: [u8], max_head: u64) -> HeadParse {
     // even beside close; an HTTP/1.1 client that names close ends it.
     let keep10 = http10 && keep_token
     let client_close = if http10 { !keep10 } else { close_token }
-    let head = RequestHead { method, target, http10, client_close, close_token, keep_alive_echo: keep10, has_body }
+    let has_body = chunked || (expect && length > 0)
+    let body_length = if has_body { 0 } else { length }
+    let head = RequestHead { method, target, http10, client_close, close_token, keep_alive_echo: keep10, has_body, body_length }
     .Done { head, len: start + at }
 }
 

@@ -111,7 +111,7 @@ test "accepted forms: bare LF, leading empty lines, absolute form, no Host on HT
     assert h4.client_close
     let .Done { head: h5, .. } = parse_head(b"OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n", 8192) else { assert false }
     assert h5.target == "*"
-    assert h5.method == .Other
+    assert h5.method == .Options
     let .Done { head: h6, .. } = parse_head(b"get /api/v1/version HTTP/1.1\r\nHost: x\r\n\r\n", 8192) else { assert false }
     assert h6.method == .Other
 }
@@ -126,7 +126,12 @@ test "Connection tokens as Jetty reads them (extra.shs.txt)" {
     let .Done { head: c, .. } = parse_head(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: upgrade, close\r\n\r\n", 8192) else { assert false }
     assert c.client_close
     let .Done { head: d, .. } = parse_head(b"GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n", 8192) else { assert false }
-    assert d.has_body
+    assert !d.has_body
+    assert d.body_length == 10
+    let .Done { head: e, .. } = parse_head(b"GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n", 8192) else { assert false }
+    assert e.has_body
+    let .Done { head: f, .. } = parse_head(b"GET / HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n", 8192) else { assert false }
+    assert f.has_body
 }
 
 test "the JSON head matches the SP1 capture of /version" {

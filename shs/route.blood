@@ -177,9 +177,14 @@ priv fn rt_is_sub(s: str) -> bool {
 /// Matches and converts a decoded request.
 pub fn route_request(r: Request) -> Routed {
     let seg = r.segments
+    // Jersey matches templates, literals and `\d+` patterns alike, against
+    // the encoded path (tests/serve/shs/heads.shs.txt: `jobs/%30` is not a
+    // job ID); parameter values are decoded.
+    let raw = r.raw_segments
     let n = seg.len()
-    if n == 1 && seg[0] == "version" { return .Ok(rt_new(RT_VERSION)) }
-    if n == 0 || seg[0] != "applications" { return .JerseyNotFound }
+    if raw.len() != n { return .JerseyNotFound }
+    if n == 1 && raw[0] == "version" { return .Ok(rt_new(RT_VERSION)) }
+    if n == 0 || raw[0] != "applications" { return .JerseyNotFound }
     if n == 1 {
         let rt = rt_new(RT_APPLICATIONS)
         let .Some(st) = rt_enums(r, "status", APP_STATUSES) else { return .JerseyNotFound }
@@ -200,7 +205,7 @@ pub fn route_request(r: Request) -> Routed {
         return .Ok(rt)
     }
     // A resource of the application, or else its `{attemptId}` locator.
-    let first = route_sub(r, seg.view_of()[2..n])
+    let first = route_sub(r, raw.view_of()[2..n], seg.view_of()[2..n])
     match move first {
         .PathMiss => {},
         .Ok(x) => {
@@ -216,7 +221,7 @@ pub fn route_request(r: Request) -> Routed {
         rt.attempt = .Some(attempt)
         return .Ok(rt)
     }
-    let second = route_sub(r, seg.view_of()[3..n])
+    let second = route_sub(r, raw.view_of()[3..n], seg.view_of()[3..n])
     match move second {
         .PathMiss => .UriNotFound,
         .Ok(x) => {
@@ -228,7 +233,9 @@ pub fn route_request(r: Request) -> Routed {
     }
 }
 
-priv fn route_sub(r: Request, s: [str]) -> Routed {
+/// `s` are the encoded segments, matched as Jersey matches; `dec` the
+/// decoded ones, for parameter values.
+priv fn route_sub(r: Request, s: [str], dec: [str]) -> Routed {
     let n = s.len()
     let head = s[0]
     if !rt_is_sub(head) { return .PathMiss }
@@ -251,7 +258,7 @@ priv fn route_sub(r: Request, s: [str]) -> Routed {
         if n == 1 { return .Ok(rt_new(RT_EXECUTORS)) }
         if n == 3 && s[2] == "threads" {
             let rt = rt_new(RT_EXECUTOR_THREADS)
-            rt.executor_id = .Some(s[1].clone())
+            rt.executor_id = .Some(dec[1].clone())
             return .Ok(rt)
         }
         return .PathMiss

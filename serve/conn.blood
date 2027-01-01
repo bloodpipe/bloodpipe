@@ -66,6 +66,16 @@ pub struct Connection {
     pub linger_deadline_ns: u64 = 0
     /// Input discarded while lingering.
     pub lingered: u64 = 0
+    /// Bytes of a request body still to discard before the next head.
+    pub discard_left: u64 = 0
+}
+
+/// Drops request-body bytes from the front of `inbox`.
+pub fn Connection.drop_body(mut k: Connection) {
+    if k.discard_left == 0 { return }
+    let n = std.num.min(k.discard_left, k.inbox.len())
+    k.inbox.consume(n)
+    k.discard_left -= n
 }
 
 pub fn Connection.new(now_ns: u64, c: Ceilings) -> Connection {

@@ -175,6 +175,14 @@ at about 5 MiB.
    it is written, and a group's inputs are deleted once its output is
    complete. A failed pass leaves every surviving run listed, so cleanup still
    removes it.
+4. **One block size, recycled.** Every block the store reads from or writes
+   to a run (records, tails, and the spare block a tail read fills) is
+   `IO_BLOCK_BYTES` (128 KiB) and comes from a pool in `Scratch`. A spill or
+   merge returns its blocks when it ends, and the next one reuses them. The
+   store therefore holds at most the blocks it ever needed at once: 26 for an
+   identity merge at the fan-in (3 per task-end run, plus 2 for a pass's
+   output), and 9 for a later order. The counts are the same at 16 runs as at
+   64. `FixedSorter`, used only by `api`'s SQL listener, keeps its own blocks.
 
 **Costs.** Each pass reads and writes the runs once more. With a fan-in of 8,
 inputs above 8 buffers (2,097,152 records in one order) need one extra pass,
@@ -199,8 +207,30 @@ of the same build at 7,000,000 task ends peaked at 223.6 MiB (plain) and
 236.3 MiB (Zstandard). The allocation profile is steadier. Before the fix,
 the block-buffer allocations grew from 28.6 MiB at 524,288 task ends to
 97.2 MiB at 2,097,152, while the sorters' own buffers stayed at 191 MiB.
-With the fix, the scheduled SO-12 test passes on macOS: the 3 GiB Zstandard
-stream peaks at 174.3 MiB against 187.4 MiB cut short.
+With the fan-in alone, the scheduled SO-12 test passed on the reference host
+and on Linux in CI, but failed on the macOS CI runner (dispatched run
+53116288064). There, the 3 GiB Zstandard stream peaked 17.1 MiB above its
+cut-short input, and the gzip stream 22.1 MiB above. Two causes remained:
+
+- **Live heap still depended on open runs.** The long input can leave up to
+  8 runs per sorter after compaction, and the cut-short input leaves 2. Each
+  open run held a block of 8,192 records (1.18 MB for a task-end run), so live
+  heap rose from 165.7 MiB at 2 runs to 181.1 MiB at 8.
+- **Freed blocks stayed resident.** Every spill and merge source allocated
+  its own block and freed it afterwards: 1,023 such allocations for the
+  3 GiB stream against 30 for the cut-short input. macOS's allocator keeps
+  freed blocks resident, so peak RSS counted them. Disabling its large-block
+  cache (`MallocLargeCache=0`) made the runs deterministic and brought the
+  deltas down to the live-heap differences. Disabling its medium region
+  (`MallocMediumZone=0`), which small-memory Macs such as CI runners lack,
+  reproduced CI's Zstandard failure on the reference host: +16.6 and
+  +16.0 MiB.
+
+Decision 4 removes both. On the reference host with the medium region
+disabled, the long input's peak footprint now exceeds the cut-short one's by
+2.2 MiB (Zstandard) and 1.6 MiB (gzip), identically in both repeats. Live
+heap peaks at 163.6 MiB at 524,288 task ends and at 166.6 MiB from 2,097,152
+to 7,000,000.
 
 Answers are byte-identical to `main`'s build (`f66c5a7`) on two generated
 Zstandard logs of about 3.2 million task ends each, 12 or more runs per order.

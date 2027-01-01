@@ -5,7 +5,7 @@ namespace bloodpipe
 // most `Limits.spill_buffer_records` records; a full buffer is sorted and
 // written as one run file, and the last buffer stays in memory as one more
 // merge source. A merge opens each run once, keeps one descriptor per run in a
-// linear Vec<std.os.Fd>, reads 8,192-record blocks with pread, and picks the
+// linear Vec<std.os.Fd>, reads IO_BLOCK_BYTES blocks with pread, and picks the
 // next record with a binary heap: O(n log k) for k runs. A sorter with more
 // than MERGE_FAN_IN runs first merges them in passes, so a merge's memory does
 // not grow with input length (ADR 0004, amendment of 1 January 2027).
@@ -65,8 +65,8 @@ pub fn open_run_bound(limits: Limits) -> u64 {
 /// order, into new runs in scratch, charged to the scratch budget.
 pub const MERGE_FAN_IN: u64 = 8
 
-/// Bytes of a tail file read at once during a merge (research R21).
-pub const TAIL_BLOCK_BYTES: u64 = 65_536
+/// Bytes of whole records of `rb` bytes that fit one block.
+pub fn block_fill(rb: u64) -> u64 { (IO_BLOCK_BYTES / rb) * rb }
 
 priv fn sort_records(order: SortOrder, mut v: Vec<TaskRecord>) {
     match order {
@@ -108,30 +108,34 @@ pub fn Sorter.total(s: Sorter) -> u64 { s.total }
 
 priv fn write_blocks(order: SortOrder, recs: Vec<TaskRecord>, mut w: RunWriter, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
     let rb = record_bytes(order)
-    let blk = std.bytes.Bytes.with_capacity(BLOCK_RECORDS * rb)
+    let full = block_fill(rb)
+    let blk = sc.take_block()
     for r in recs {
         encode_record(order, r, mut blk)
-        if blk.len() >= BLOCK_RECORDS * rb {
+        if blk.len() >= full {
             w.write(blk.view_of(), mut sc)?
             blk.clear()
         }
     }
     if blk.len() > 0 { w.write(blk.view_of(), mut sc)? }
+    sc.give_block(move blk)
 }
 
 /// Writes the buffered records' tails, in the records' sorted order.
 priv fn write_tails(recs: Vec<TaskRecord>, tails: std.bytes.Bytes, mut w: RunWriter, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
-    let blk = std.bytes.Bytes.with_capacity(TAIL_BLOCK_BYTES + MAX_TAIL_BYTES)
+    let blk = sc.take_block()
     let all = tails.view_of()
     for r in recs {
         let (_, end) = decode_tail(all, r.tail_at)
         blk.push_bytes(all[r.tail_at..end])
-        if blk.len() >= TAIL_BLOCK_BYTES {
+        // Flush while the next tail still fits the block.
+        if blk.len() + MAX_TAIL_BYTES > IO_BLOCK_BYTES {
             w.write(blk.view_of(), mut sc)?
             blk.clear()
         }
     }
     if blk.len() > 0 { w.write(blk.view_of(), mut sc)? }
+    sc.give_block(move blk)
 }
 
 /// Sorts the buffer and writes it as one run in a new owner-only file, with
@@ -213,6 +217,8 @@ priv struct MergeSource {
     tail_fd: u64 = 0
     tail_off: u64 = 0
     tail_blk: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// The block the next tail read fills, behind what is left of `tail_blk`.
+    tail_spare: std.bytes.Bytes = std.bytes.Bytes.new()
     tail_pos: u64 = 0
 }
 
@@ -340,38 +346,41 @@ priv fn merge_group(order: SortOrder, cap: u64, tail_cap: u64, move group: Vec<R
 
 /// Writes every record of a merge, in blocks, as a run.
 priv fn write_merged(order: SortOrder, mut m: Merger, mut w: RunWriter, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
-    let rb = record_bytes(order)
-    let blk = std.bytes.Bytes.with_capacity(BLOCK_RECORDS * rb)
+    let full = block_fill(record_bytes(order))
+    let blk = sc.take_block()
     while m.next(mut sc)? is .Some(r) {
         encode_record(order, r, mut blk)
-        if blk.len() >= BLOCK_RECORDS * rb {
+        if blk.len() >= full {
             w.write(blk.view_of(), mut sc)?
             blk.clear()
         }
     }
     if blk.len() > 0 { w.write(blk.view_of(), mut sc)? }
+    sc.give_block(move blk)
 }
 
 /// Writes every record of a merge as a run, and each record's tail, in the
 /// same order, as its companion tail file.
 priv fn write_merged_tails(order: SortOrder, mut m: Merger, mut w: RunWriter, mut tw: RunWriter, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
-    let rb = record_bytes(order)
-    let blk = std.bytes.Bytes.with_capacity(BLOCK_RECORDS * rb)
-    let tblk = std.bytes.Bytes.with_capacity(TAIL_BLOCK_BYTES + MAX_TAIL_BYTES)
+    let full = block_fill(record_bytes(order))
+    let blk = sc.take_block()
+    let tblk = sc.take_block()
     while m.next(mut sc)? is .Some(r) {
         encode_record(order, r, mut blk)
         encode_tail(m.last_tail(), mut tblk)
-        if blk.len() >= BLOCK_RECORDS * rb {
+        if blk.len() >= full {
             w.write(blk.view_of(), mut sc)?
             blk.clear()
         }
-        if tblk.len() >= TAIL_BLOCK_BYTES {
+        if tblk.len() + MAX_TAIL_BYTES > IO_BLOCK_BYTES {
             tw.write(tblk.view_of(), mut sc)?
             tblk.clear()
         }
     }
     if blk.len() > 0 { w.write(blk.view_of(), mut sc)? }
     if tblk.len() > 0 { tw.write(tblk.view_of(), mut sc)? }
+    sc.give_block(move blk)
+    sc.give_block(move tblk)
 }
 
 /// Opens a merge over every run and tail of `sorters` as they are.
@@ -391,12 +400,14 @@ priv fn open_merge(move sorters: Vec<Sorter>, order: SortOrder, max_open: u64, m
                 let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(f.path), .Read)
                 match move opened {
                     .Ok(fd) => {
-                        let src = MergeSource { order: so, is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len() }
+                        let src = MergeSource { order: so, is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len(), blk: sc.take_block() }
                         fds.push_linear(move fd)
                         if !f.tail_path.is_empty() {
                             src.has_tails = true
                             src.tail_path = f.tail_path.clone()
                             src.tail_len = f.tail_bytes
+                            src.tail_blk = sc.take_block()
+                            src.tail_spare = sc.take_block()
                             let topened = try std.sys.Fs.open_os(std.path.OsPath.from_str(f.tail_path), .Read)
                             match move topened {
                                 .Ok(tfd) => {
@@ -438,8 +449,7 @@ priv fn Merger.refill(mut m: Merger, i: u64) -> bool needs { std.sys.Fs } fails 
     let off = m.srcs[i].off
     let len = m.srcs[i].len
     if off >= len { return false }
-    let rb = record_bytes(m.srcs[i].order)
-    let want = std.num.min(BLOCK_RECORDS * rb, len - off)
+    let want = std.num.min(block_fill(record_bytes(m.srcs[i].order)), len - off)
     let blk = std.mem.replace(mut m.srcs[i].blk, std.bytes.Bytes.new())
     blk.clear()
     let fi = m.srcs[i].fd_index
@@ -460,13 +470,16 @@ priv fn Merger.fill_tail(mut m: Merger, i: u64) needs { std.sys.Fs } fails { Sto
     let off = m.srcs[i].tail_off
     let len = m.srcs[i].tail_len
     if rem >= MAX_TAIL_BYTES || off >= len { return }
-    let want = std.num.min(TAIL_BLOCK_BYTES, len - off)
+    // What is left (under MAX_TAIL_BYTES) and the read share one block.
+    let want = std.num.min(IO_BLOCK_BYTES - MAX_TAIL_BYTES, len - off)
     let old = std.mem.replace(mut m.srcs[i].tail_blk, std.bytes.Bytes.new())
-    let blk = std.bytes.Bytes.with_capacity(rem + want)
+    let blk = std.mem.replace(mut m.srcs[i].tail_spare, std.bytes.Bytes.new())
+    blk.clear()
     blk.push_bytes(old.view_of()[m.srcs[i].tail_pos..])
     let fi = m.srcs[i].tail_fd
     let res = try std.sys.Fs.read_at(m.fds[fi], off, want, mut blk)
     m.srcs[i].tail_blk = blk
+    m.srcs[i].tail_spare = old
     m.srcs[i].tail_pos = 0
     let .Ok(got) = res else { fail StoreError.Io }
     if got != want { fail StoreError.Io }
@@ -589,10 +602,16 @@ pub fn Merger.close(move m: Merger, mut sc: Scratch) needs { std.sys.Fs } {
     let n = fds.len()
     close_fds(move fds)
     sc.note_open(0, n)
-    for s in srcs {
-        if !s.is_mem {
-            sc.remove_run(s.path, s.len)
-            if s.has_tails { sc.remove_run(s.tail_path, s.tail_len) }
+    for s in move srcs {
+        let MergeSource { is_mem, path, len, has_tails, tail_path, tail_len, blk, tail_blk, tail_spare, .. } = s
+        if !is_mem {
+            sc.remove_run(path, len)
+            sc.give_block(move blk)
+            if has_tails {
+                sc.remove_run(tail_path, tail_len)
+                sc.give_block(move tail_blk)
+                sc.give_block(move tail_spare)
+            }
         }
     }
     let _ = opened

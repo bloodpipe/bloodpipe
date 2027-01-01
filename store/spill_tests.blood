@@ -809,15 +809,17 @@ test "a merge refuses more runs than it may open, and discard removes the runs" 
 }
 
 // Merge fan-in (ADR 0004 amendment, 1 January 2027; slice 002 SO-12): a merge
-// holds at most MERGE_FAN_IN runs per sorter open, whatever the run count, so
-// its memory (one block buffer per open run) does not grow with input length;
-// and records that compare equal come out in their original order, so every
-// answer is byte-identical to one merge over all runs.
+// holds at most MERGE_FAN_IN runs per sorter open, whatever the run count, and
+// every block comes from the Scratch's pool, so the blocks the store ever held
+// at once (the pool's size at the end) are the same for 16 runs as for 64; and
+// records that compare equal come out in their original order, so every answer
+// is byte-identical to one merge over all runs.
 
 /// The identity events (with each record's tail) of `runs` x 4 task ends,
 /// spilled every `cap` records, each identity twice with the repeat in a
-/// distant run; and the most files a merge held open at once.
-priv fn fan_in_case(runs: u64, cap: u64) -> (Vec<(str, u64, Tail)>, u64) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+/// distant run; the most files a merge held open at once; and the most blocks
+/// the store held at once.
+priv fn fan_in_case(runs: u64, cap: u64) -> (Vec<(str, u64, Tail)>, u64, u64) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
     let limits = Limits { spill_buffer_records: cap, ..Limits.brief() }
     let sc = Scratch.new(1 << 30)
     let st = TaskStore.new(limits)
@@ -845,30 +847,39 @@ priv fn fan_in_case(runs: u64, cap: u64) -> (Vec<(str, u64, Tail)>, u64) needs {
     ip.close(mut sc)
     r?
     let open = sc.open_max
+    let blocks = sc.pool.len()
     sc.cleanup()
-    (out, open)
+    (out, open, blocks)
 }
 
-test "the identity merge holds at most MERGE_FAN_IN runs open, and its answers do not depend on the run count" {
+test "the identity merge holds at most MERGE_FAN_IN runs and the same blocks at 16 runs as at 64, and its answers do not depend on the run count" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("fanin")?
         defer std.r#test.TempDir.close_quiet(move t)
         provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
             for runs in [4u64, 16, 64] {
-                let (spilled, open) = fan_in_case(runs, 4)?
-                let (whole, _) = fan_in_case(runs, 1 << 20)?
+                let (spilled, open, blocks) = fan_in_case(runs, 4)?
+                let (whole, _, _) = fan_in_case(runs, 1 << 20)?
                 assert spilled == whole
                 assert spilled.len() == runs * 4
-                // Each end run has its tail file beside it.
+                // Each end run has its tail file beside it, and holds three
+                // blocks: records, tails, and the tail read behind them. A
+                // pass over MERGE_FAN_IN runs writes through two more.
                 assert open <= 2 * MERGE_FAN_IN
-                if runs > MERGE_FAN_IN { assert open == 2 * MERGE_FAN_IN }
+                if runs > MERGE_FAN_IN {
+                    assert open == 2 * MERGE_FAN_IN
+                    assert blocks == 3 * MERGE_FAN_IN + 2
+                } else {
+                    // The last buffer stays in memory: runs - 1 on disk.
+                    assert blocks == 3 * (runs - 1)
+                }
             }
             assert leftover(t.path())? == 0
         }
     }
 }
 
-test "a later-order merge holds at most MERGE_FAN_IN runs open, and its order does not depend on the run count" {
+test "a later-order merge holds at most MERGE_FAN_IN runs and the same blocks at 16 runs as at 64, and its order does not depend on the run count" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("fanin")?
         defer std.r#test.TempDir.close_quiet(move t)
@@ -876,6 +887,7 @@ test "a later-order merge holds at most MERGE_FAN_IN runs open, and its order do
             for runs in [4u64, 16, 64] {
                 let outs: Vec<Vec<OrderRec>> = []
                 let opens: Vec<u64> = []
+                let blocks: Vec<u64> = []
                 for cap in [4u64, 1 << 20] {
                     let sc = Scratch.new(1 << 30)
                     let s = KeySorter.new(.DiskSpill, cap)
@@ -883,11 +895,19 @@ test "a later-order merge holds at most MERGE_FAN_IN runs open, and its order do
                     for a in 0..runs * 4 { s.push(OrderRec { stage_id: 1, attempt_id: 0, key: Sum.of(a % 5), task_id: a % 7 }, mut sc)? }
                     outs.push(later_all(s, mut sc)?)
                     opens.push(sc.open_max)
+                    blocks.push(sc.pool.len())
                     sc.cleanup()
                 }
                 assert outs[0] == outs[1]
                 assert opens[0] <= MERGE_FAN_IN
-                if runs > MERGE_FAN_IN { assert opens[0] == MERGE_FAN_IN }
+                // One block per open run, and one more for a pass's output.
+                if runs > MERGE_FAN_IN {
+                    assert opens[0] == MERGE_FAN_IN
+                    assert blocks[0] == MERGE_FAN_IN + 1
+                } else {
+                    assert blocks[0] == runs - 1
+                }
+                assert blocks[1] == 0
             }
             assert leftover(t.path())? == 0
         }

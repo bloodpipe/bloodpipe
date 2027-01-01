@@ -119,11 +119,12 @@ priv fn KeySorter.spill(mut s: KeySorter, mut sc: Scratch) needs { std.sys.Env, 
     sc.charge(bytes)?
     sc.release(bytes)
     let w = sc.new_run()?
-    let blk = std.bytes.Bytes.with_capacity(BLOCK_RECORDS * rb)
+    let full = block_fill(rb)
+    let blk = sc.take_block()
     let failed: Option<StoreError> = .None
     for r in s.buf {
         encode_later(order, r, mut blk)
-        if blk.len() >= BLOCK_RECORDS * rb {
+        if blk.len() >= full {
             let wrote = try w.write(blk.view_of(), mut sc)
             if wrote is .Err(e) {
                 failed = .Some(e)
@@ -136,6 +137,7 @@ priv fn KeySorter.spill(mut s: KeySorter, mut sc: Scratch) needs { std.sys.Env, 
         let wrote = try w.write(blk.view_of(), mut sc)
         if wrote is .Err(e) { failed = .Some(e) }
     }
+    sc.give_block(move blk)
     if failed is .Some(e) {
         sc.abandon_run(move w)
         fail e
@@ -230,18 +232,19 @@ priv fn key_merge_group(order: LaterOrder, cap: u64, move group: Vec<RunFile>, m
             fail e
         },
     }
-    let rb = later_bytes(order)
+    let full = block_fill(later_bytes(order))
+    let blk = sc.take_block()
     let r = try {
-        let blk = std.bytes.Bytes.with_capacity(BLOCK_RECORDS * rb)
         while m.next()? is .Some(rec) {
             encode_later(order, rec, mut blk)
-            if blk.len() >= BLOCK_RECORDS * rb {
+            if blk.len() >= full {
                 w.write(blk.view_of(), mut sc)?
                 blk.clear()
             }
         }
         if blk.len() > 0 { w.write(blk.view_of(), mut sc)? }
     }
+    sc.give_block(move blk)
     m.close(mut sc)
     if r is .Err(e) {
         sc.abandon_run(move w)
@@ -262,7 +265,7 @@ priv fn KeySorter.open_merge(move s: KeySorter, max_open: u64, mut sc: Scratch) 
             let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(f.path), .Read)
             match move opened {
                 .Ok(fd) => {
-                    srcs.push(KeySource { is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len() })
+                    srcs.push(KeySource { is_mem: false, path: f.path.clone(), len: f.bytes, fd_index: fds.len(), blk: sc.take_block() })
                     fds.push_linear(move fd)
                 },
                 .Err(_) => failed = true,
@@ -306,7 +309,7 @@ priv fn KeyMerger.load(mut m: KeyMerger, i: u64) needs { std.sys.Fs } fails { St
             m.srcs[i].live = false
             return
         }
-        let want = std.num.min(BLOCK_RECORDS * rb, len - off)
+        let want = std.num.min(block_fill(rb), len - off)
         let blk = std.mem.replace(mut m.srcs[i].blk, std.bytes.Bytes.new())
         blk.clear()
         let fi = m.srcs[i].fd_index
@@ -397,7 +400,11 @@ pub fn KeyMerger.close(move m: KeyMerger, mut sc: Scratch) needs { std.sys.Fs } 
     let n = fds.len()
     close_fds(move fds)
     sc.note_open(0, n)
-    for s in srcs {
-        if !s.is_mem { sc.remove_run(s.path, s.len) }
+    for s in move srcs {
+        let KeySource { is_mem, path, len, blk, .. } = s
+        if !is_mem {
+            sc.remove_run(path, len)
+            sc.give_block(move blk)
+        }
     }
 }

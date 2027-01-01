@@ -16,10 +16,11 @@
     "settings all null, tasks.speculative 0 and unmeasured_attempts 0, as in baseline-b.",
     "coverage.records 12.",
     "Slice 003 wall time (AC-02, unions not sums): W = [10000, 15000]; stage [11000, 13000] 2000, outside 3000; tasks [11000, 12000] and [11000, 12500] union 1500, idle 3500; jobs [11000, 13000] and [11500, 13500] with the tasks union to [11000, 13500] = 2500, job_without_task 2500 - 1500 = 1000, no_job 5000 - 2500 = 2500.",
-    "Task time: ratios 0 over 2500 are 0.00; run equals duration, so the scheduler delay is 0. Counters all 0 with 2 samples (no shuffle read, so no blocks)."
+    "Task time: ratios 0 over 2500 are 0.00; run equals duration, so the scheduler delay is 0. Counters all 0 with 2 samples (no shuffle read, so no blocks).",
+    "Slice 011: input 2000 bytes. wall 5000 x 10^9 / 2000 = 2500000000.00; executor run 2500 x 10^9 / 2000 = 1250000000.00; CPU 0 ns x 10^3 / 2000 = 0.00; shuffle read 0 / 2000 = 0.00; shuffle write 100 / 2000 = 0.05; disk spill 0 / 2000 = 0.00."
   ],
   "expect": {
-    "schema_version": "1.3",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "analyse",
     "status": "complete",
@@ -77,7 +78,8 @@
       },
       "task_time": {"gc_ratio": "0.00", "fetch_wait_ratio": "0.00", "shuffle_write_ratio": "0.00", "cpu_ratio": "0.00", "scheduler_delay_ms": "0"},
       "counters": {"executor_deserialize_ms": "0", "executor_deserialize_cpu_ns": "0", "executor_cpu_ns": "0", "result_size_bytes": "0", "result_serialization_ms": "0", "max_task_peak_on_heap_execution_bytes": "0", "max_task_peak_off_heap_execution_bytes": "0", "shuffle_remote_blocks_fetched": "0", "shuffle_local_blocks_fetched": "0", "shuffle_fetch_wait_ms": "0", "shuffle_remote_bytes_read_to_disk": "0", "shuffle_records_read": "0", "shuffle_remote_requests_ms": "0", "push_corrupt_merged_block_chunks": "0", "push_merged_fetch_fallback_count": "0", "push_merged_remote_blocks_fetched": "0", "push_merged_local_blocks_fetched": "0", "push_merged_remote_chunks_fetched": "0", "push_merged_local_chunks_fetched": "0", "push_merged_remote_bytes_read": "0", "push_merged_local_bytes_read": "0", "push_merged_remote_requests_ms": "0", "shuffle_write_time_ns": "0", "shuffle_records_written": "0", "input_records_read": "0", "output_bytes_written": "0", "output_records_written": "0"},
-      "counter_samples": {"executor_deserialize_ms": 2, "executor_deserialize_cpu_ns": 2, "executor_cpu_ns": 2, "result_size_bytes": 2, "result_serialization_ms": 2, "max_task_peak_on_heap_execution_bytes": 2, "max_task_peak_off_heap_execution_bytes": 2, "shuffle_remote_blocks_fetched": 2, "shuffle_local_blocks_fetched": 2, "shuffle_fetch_wait_ms": 2, "shuffle_remote_bytes_read_to_disk": 2, "shuffle_records_read": 2, "shuffle_remote_requests_ms": 2, "push_corrupt_merged_block_chunks": 2, "push_merged_fetch_fallback_count": 2, "push_merged_remote_blocks_fetched": 2, "push_merged_local_blocks_fetched": 2, "push_merged_remote_chunks_fetched": 2, "push_merged_local_chunks_fetched": 2, "push_merged_remote_bytes_read": 2, "push_merged_local_bytes_read": 2, "push_merged_remote_requests_ms": 2, "shuffle_write_time_ns": 2, "shuffle_records_written": 2, "input_records_read": 2, "output_bytes_written": 2, "output_records_written": 2}
+      "counter_samples": {"executor_deserialize_ms": 2, "executor_deserialize_cpu_ns": 2, "executor_cpu_ns": 2, "result_size_bytes": 2, "result_serialization_ms": 2, "max_task_peak_on_heap_execution_bytes": 2, "max_task_peak_off_heap_execution_bytes": 2, "shuffle_remote_blocks_fetched": 2, "shuffle_local_blocks_fetched": 2, "shuffle_fetch_wait_ms": 2, "shuffle_remote_bytes_read_to_disk": 2, "shuffle_records_read": 2, "shuffle_remote_requests_ms": 2, "push_corrupt_merged_block_chunks": 2, "push_merged_fetch_fallback_count": 2, "push_merged_remote_blocks_fetched": 2, "push_merged_local_blocks_fetched": 2, "push_merged_remote_chunks_fetched": 2, "push_merged_local_chunks_fetched": 2, "push_merged_remote_bytes_read": 2, "push_merged_local_bytes_read": 2, "push_merged_remote_requests_ms": 2, "shuffle_write_time_ns": 2, "shuffle_records_written": 2, "input_records_read": 2, "output_bytes_written": 2, "output_records_written": 2},
+      "efficiency": {"wall_ms_per_input_gb": {"value": "2500000000.00", "reason": null}, "executor_run_ms_per_input_gb": {"value": "1250000000.00", "reason": null}, "executor_cpu_ms_per_input_gb": {"value": "0.00", "reason": null}, "shuffle_read_bytes_per_input_byte": {"value": "0.00", "reason": null}, "shuffle_write_bytes_per_input_byte": {"value": "0.05", "reason": null}, "disk_spill_bytes_per_input_byte": {"value": "0.00", "reason": null}}
     },
     "warnings": [],
     "warnings_omitted": 0,

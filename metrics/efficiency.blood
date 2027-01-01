@@ -1,0 +1,89 @@
+namespace bloodpipe
+
+// Work per unit of input (slice 011 spec EFF-01 to EFF-06; data-model.md
+// Fraction, Efficiency keys, EfficiencyEntry). Pure functions of the
+// application-scope totals slice 003 already freezes: nothing is stored, and
+// nothing here grows with the input (research R1, R5).
+
+pub const N_EFFICIENCY: u64 = 6
+
+/// `result.efficiency` keys, in data-model.md order.
+pub const EFFICIENCY_KEYS: [str; 6] = [
+    "wall_ms_per_input_gb", "executor_run_ms_per_input_gb", "executor_cpu_ms_per_input_gb",
+    "shuffle_read_bytes_per_input_byte", "shuffle_write_bytes_per_input_byte", "disk_spill_bytes_per_input_byte",
+]
+
+pub const E_WALL: u64 = 0
+pub const E_RUN: u64 = 1
+pub const E_CPU: u64 = 2
+pub const E_SHUFFLE_READ: u64 = 3
+pub const E_SHUFFLE_WRITE: u64 = 4
+pub const E_DISK_SPILL: u64 = 5
+
+/// Bytes in a decimal GB.
+pub const GB: u64 = 1_000_000_000
+
+/// One ratio: its exact fraction, or the reason it is undefined.
+@derive(Copy, Eq)
+pub struct EfficiencyEntry {
+    pub fraction: Option<Fraction> = .None
+    pub reason: Option<Code> = .None
+}
+
+/// The value as JSON prints it: the fraction rounded once to two places.
+pub fn EfficiencyEntry.value_text(e: EfficiencyEntry) -> Option<str> fails { std.DivByZero, ArithOverflow } {
+    match e.fraction {
+        .Some(f) => .Some(f.round_2dp()?),
+        .None => .None,
+    }
+}
+
+/// A numerator's total and sample count, with its scale folded in.
+priv fn numerator(total: Sum, samples: u64, measured: u64, scale: u64) -> EfficiencyEntry fails { ArithOverflow } {
+    if samples == 0 { return EfficiencyEntry { reason: .Some(.MissingMetric) } }
+    if samples < measured { return EfficiencyEntry { reason: .Some(.IncompleteMetric) } }
+    EfficiencyEntry { fraction: .Some(Fraction { num: total.times(scale)?, den: Sum.of(1) }) }
+}
+
+/// The six entries for one scope (data-model.md EfficiencyEntry): the
+/// denominator's reasons first, because they apply to all six alike, then
+/// each numerator's.
+pub fn efficiency_of(runtime: Option<u64>, m: Metrics, c: Counters) -> [EfficiencyEntry; 6] fails { ArithOverflow } {
+    let out: [EfficiencyEntry; 6] = [EfficiencyEntry {}; 6]
+    let input_samples = m.samples[K_INPUT]
+    let denominator: Option<Code> = if input_samples == 0 {
+        .Some(.MissingInput)
+    } else if input_samples < m.measured {
+        .Some(.IncompleteInput)
+    } else if !m.totals[K_INPUT].is_positive() {
+        .Some(.ZeroInput)
+    } else {
+        .None
+    }
+    if denominator is .Some(code) {
+        for i in 0..N_EFFICIENCY { out[i] = EfficiencyEntry { reason: .Some(code) } }
+        return out
+    }
+    let input = m.totals[K_INPUT]
+    out[E_WALL] = match runtime {
+        .Some(ms) => EfficiencyEntry { fraction: .Some(Fraction { num: Sum.of(ms).times(GB)?, den: Sum.of(1) }) },
+        .None => EfficiencyEntry { reason: .Some(.MissingMetric) },
+    }
+    out[E_RUN] = numerator(m.totals[K_RUN], m.samples[K_RUN], m.measured, GB)?
+    // Nanoseconds to milliseconds (÷ 10^6) per GB (× 10^9): × 10^3.
+    out[E_CPU] = numerator(c.totals[C_EXECUTOR_CPU_NS], c.samples[C_EXECUTOR_CPU_NS], m.measured, 1000)?
+    out[E_SHUFFLE_READ] = numerator(m.totals[K_SHUFFLE_READ], m.samples[K_SHUFFLE_READ], m.measured, 1)?
+    out[E_SHUFFLE_WRITE] = numerator(m.totals[K_SHUFFLE_WRITE], m.samples[K_SHUFFLE_WRITE], m.measured, 1)?
+    out[E_DISK_SPILL] = numerator(m.totals[K_DISK_SPILL], m.samples[K_DISK_SPILL], m.measured, 1)?
+    for i in 0..N_EFFICIENCY {
+        if out[i].fraction is .Some(f) {
+            out[i] = EfficiencyEntry { fraction: .Some(Fraction { num: f.num, den: input }) }
+        }
+    }
+    out
+}
+
+/// The application-scope entries of a frozen analysis.
+pub fn Analysis.efficiency(a: Analysis) -> [EfficiencyEntry; 6] fails { ArithOverflow } {
+    efficiency_of(a.runtime, a.metrics, a.counters)?
+}

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/haemodynamics/bloodpipe/schema/report-1.3.schema.json",
-  "title": "Bloodpipe report, schema version 1.3: analyse, diff and check envelopes and their error variants",
-  "description": "Bloodpipe's `analyse`, `diff` and `check` envelopes, schema version 1.3: 1.2 with slice 005's `check` (specs/005-check/contracts/schema-1.3.md): command check, status breach, and the check, check_summary and check_selection results, each diff's result plus `policy`.",
+  "title": "Bloodpipe report, schema version 1.3: analyse and diff envelopes and their error variants",
+  "description": "Bloodpipe's `analyse` and `diff` envelopes, schema version 1.3: 1.2 (described below) with slice 011's additions (specs/011-efficiency/contracts/schema-1.3.md): `efficiency` in the full analyse result and `efficiency_deltas` in the full diff result, each also selectable with --fields. 1.2: Bloodpipe's `analyse` and `diff` envelopes, schema version 1.2: 1.1 (slice 003, specs/003-findings-and-diff/contracts/schema-1.1.md) with the source changes of slice 002 (specs/002-rolling-and-compressed/spec.md SRC-03): source.family takes spark, databricks_classic or emr, source.segments counts the files read (1 to 10,000) and source.compacted is a boolean. Consumers validate a document against the schema of the version it declares.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,8 +26,7 @@
     "command": {
       "enum": [
         "analyse",
-        "diff",
-        "check"
+        "diff"
       ]
     },
     "status": {
@@ -35,8 +34,7 @@
         "complete",
         "partial",
         "inconclusive",
-        "error",
-        "breach"
+        "error"
       ]
     },
     "result": {
@@ -61,15 +59,6 @@
         },
         {
           "$ref": "#/$defs/diff_selection"
-        },
-        {
-          "$ref": "#/$defs/check"
-        },
-        {
-          "$ref": "#/$defs/check_summary"
-        },
-        {
-          "$ref": "#/$defs/check_selection"
         }
       ]
     },
@@ -157,82 +146,8 @@
             }
           }
         }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "command": {
-            "const": "check"
-          }
-        },
-        "required": [
-          "command"
-        ]
       },
-      "then": {
-        "properties": {
-          "status": {
-            "enum": [
-              "complete",
-              "breach",
-              "inconclusive",
-              "error"
-            ]
-          },
-          "result": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/$defs/check"
-              },
-              {
-                "$ref": "#/$defs/check_summary"
-              },
-              {
-                "$ref": "#/$defs/check_selection"
-              }
-            ]
-          },
-          "error": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/$defs/diff_error"
-              }
-            ]
-          },
-          "warnings": {
-            "items": {
-              "properties": {
-                "side": {
-                  "enum": [
-                    "baseline",
-                    "candidate"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "command": {
-            "const": "analyse"
-          }
-        },
-        "required": [
-          "command"
-        ]
-      },
-      "then": {
+      "else": {
         "properties": {
           "status": {
             "enum": [
@@ -503,7 +418,8 @@
         "wall_time",
         "task_time",
         "counters",
-        "counter_samples"
+        "counter_samples",
+        "efficiency"
       ],
       "properties": {
         "source": {
@@ -639,6 +555,9 @@
         },
         "counter_samples": {
           "$ref": "#/$defs/counter_samples"
+        },
+        "efficiency": {
+          "$ref": "#/$defs/efficiency"
         }
       },
       "description": "The full result (default view)."
@@ -1175,6 +1094,9 @@
         },
         "counter_samples": {
           "$ref": "#/$defs/analysis/properties/counter_samples"
+        },
+        "efficiency": {
+          "$ref": "#/$defs/analysis/properties/efficiency"
         }
       }
     },
@@ -1662,6 +1584,92 @@
         }
       }
     },
+    "efficiency_entry": {
+      "description": "One work-per-input ratio (slice 011): a two-place ratio with a null reason, or null with the first applicable reason.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "reason"
+      ],
+      "properties": {
+        "value": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ratio"
+            }
+          ]
+        },
+        "reason": {
+          "enum": [
+            null,
+            "MISSING_INPUT",
+            "INCOMPLETE_INPUT",
+            "ZERO_INPUT",
+            "MISSING_METRIC",
+            "INCOMPLETE_METRIC"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "value": {
+              "type": "null"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "null"
+            }
+          }
+        }
+      ]
+    },
+    "efficiency": {
+      "description": "Work per unit of observed input (slice 011): three ratios in ms per 10^9 input bytes and three in bytes per input byte.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wall_ms_per_input_gb",
+        "executor_run_ms_per_input_gb",
+        "executor_cpu_ms_per_input_gb",
+        "shuffle_read_bytes_per_input_byte",
+        "shuffle_write_bytes_per_input_byte",
+        "disk_spill_bytes_per_input_byte"
+      ],
+      "properties": {
+        "wall_ms_per_input_gb": {
+          "$ref": "#/$defs/efficiency_entry"
+        },
+        "executor_run_ms_per_input_gb": {
+          "$ref": "#/$defs/efficiency_entry"
+        },
+        "executor_cpu_ms_per_input_gb": {
+          "$ref": "#/$defs/efficiency_entry"
+        },
+        "shuffle_read_bytes_per_input_byte": {
+          "$ref": "#/$defs/efficiency_entry"
+        },
+        "shuffle_write_bytes_per_input_byte": {
+          "$ref": "#/$defs/efficiency_entry"
+        },
+        "disk_spill_bytes_per_input_byte": {
+          "$ref": "#/$defs/efficiency_entry"
+        }
+      }
+    },
     "delta": {
       "type": "object",
       "additionalProperties": false,
@@ -1710,6 +1718,86 @@
         }
       }
     },
+    "ratio_delta": {
+      "description": "A delta of two ratios (slice 011), computed from exact fractions.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "before",
+        "after",
+        "absolute",
+        "percent",
+        "reason"
+      ],
+      "properties": {
+        "before": {
+          "$ref": "#/$defs/ratio_or_null"
+        },
+        "after": {
+          "$ref": "#/$defs/ratio_or_null"
+        },
+        "absolute": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/signed_ratio"
+            }
+          ]
+        },
+        "percent": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/signed_ratio"
+            }
+          ]
+        },
+        "reason": {
+          "enum": [
+            null,
+            "PARTIAL_INPUT",
+            "MISSING_METRIC",
+            "ZERO_BASELINE"
+          ]
+        }
+      }
+    },
+    "efficiency_deltas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wall_ms_per_input_gb",
+        "executor_run_ms_per_input_gb",
+        "executor_cpu_ms_per_input_gb",
+        "shuffle_read_bytes_per_input_byte",
+        "shuffle_write_bytes_per_input_byte",
+        "disk_spill_bytes_per_input_byte"
+      ],
+      "properties": {
+        "wall_ms_per_input_gb": {
+          "$ref": "#/$defs/ratio_delta"
+        },
+        "executor_run_ms_per_input_gb": {
+          "$ref": "#/$defs/ratio_delta"
+        },
+        "executor_cpu_ms_per_input_gb": {
+          "$ref": "#/$defs/ratio_delta"
+        },
+        "shuffle_read_bytes_per_input_byte": {
+          "$ref": "#/$defs/ratio_delta"
+        },
+        "shuffle_write_bytes_per_input_byte": {
+          "$ref": "#/$defs/ratio_delta"
+        },
+        "disk_spill_bytes_per_input_byte": {
+          "$ref": "#/$defs/ratio_delta"
+        }
+      }
+    },
     "diff_analysis": {
       "allOf": [
         {
@@ -1731,7 +1819,8 @@
         "comparability",
         "reasons",
         "settings_changes",
-        "deltas"
+        "deltas",
+        "efficiency_deltas"
       ],
       "properties": {
         "baseline": {
@@ -1862,6 +1951,9 @@
               "$ref": "#/$defs/delta"
             }
           }
+        },
+        "efficiency_deltas": {
+          "$ref": "#/$defs/efficiency_deltas"
         }
       }
     },
@@ -2032,6 +2124,9 @@
         },
         "deltas": {
           "$ref": "#/$defs/diff/properties/deltas"
+        },
+        "efficiency_deltas": {
+          "$ref": "#/$defs/diff/properties/efficiency_deltas"
         }
       }
     },
@@ -2059,256 +2154,6 @@
           ]
         }
       }
-    },
-    "verdict": {
-      "enum": [
-        "pass",
-        "breach",
-        "inconclusive"
-      ]
-    },
-    "percent_limit": {
-      "description": "A percentage limit as given, with exactly two decimals, 0.00 to 10000.00 (slice 005 spec POL-01).",
-      "type": "string",
-      "pattern": "^(0|[1-9][0-9]{0,4})\\.[0-9]{2}$",
-      "maxLength": 8
-    },
-    "limit_result": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "name",
-        "figure",
-        "limit",
-        "before",
-        "after",
-        "absolute",
-        "percent",
-        "verdict",
-        "reason"
-      ],
-      "properties": {
-        "name": {
-          "enum": [
-            "max_runtime_increase_pct",
-            "max_stage_covered_increase_pct",
-            "max_disk_spill_increase_pct",
-            "max_disk_spill_increase_bytes",
-            "max_failed_attempts_increase"
-          ]
-        },
-        "figure": {
-          "enum": [
-            "runtime_ms",
-            "wall_time.stage_covered_ms",
-            "metrics.disk_spill_bytes",
-            "tasks.failed"
-          ]
-        },
-        "limit": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/percent_limit"
-            },
-            {
-              "$ref": "#/$defs/exact"
-            }
-          ]
-        },
-        "before": {
-          "$ref": "#/$defs/exact_or_null"
-        },
-        "after": {
-          "$ref": "#/$defs/exact_or_null"
-        },
-        "absolute": {
-          "oneOf": [
-            {
-              "type": "null"
-            },
-            {
-              "$ref": "#/$defs/signed"
-            }
-          ]
-        },
-        "percent": {
-          "oneOf": [
-            {
-              "type": "null"
-            },
-            {
-              "$ref": "#/$defs/signed_ratio"
-            }
-          ]
-        },
-        "verdict": {
-          "$ref": "#/$defs/verdict"
-        },
-        "reason": {
-          "enum": [
-            null,
-            "PARTIAL_INPUT",
-            "MISSING_METRIC",
-            "UNTIMED_INTERVALS",
-            "ZERO_BASELINE"
-          ]
-        }
-      }
-    },
-    "policy": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "comparable",
-        "verdict",
-        "reasons",
-        "max_runtime_increase_pct",
-        "limits"
-      ],
-      "properties": {
-        "comparable": {
-          "type": "boolean"
-        },
-        "verdict": {
-          "$ref": "#/$defs/verdict"
-        },
-        "reasons": {
-          "type": "array",
-          "uniqueItems": true,
-          "maxItems": 9,
-          "items": {
-            "$ref": "#/$defs/code"
-          }
-        },
-        "max_runtime_increase_pct": {
-          "oneOf": [
-            {
-              "type": "null"
-            },
-            {
-              "$ref": "#/$defs/percent_limit"
-            }
-          ]
-        },
-        "limits": {
-          "type": "array",
-          "maxItems": 5,
-          "items": {
-            "$ref": "#/$defs/limit_result"
-          }
-        }
-      }
-    },
-    "check": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "baseline": {
-          "$ref": "#/$defs/diff/properties/baseline"
-        },
-        "candidate": {
-          "$ref": "#/$defs/diff/properties/candidate"
-        },
-        "comparability": {
-          "$ref": "#/$defs/diff/properties/comparability"
-        },
-        "reasons": {
-          "$ref": "#/$defs/diff/properties/reasons"
-        },
-        "settings_changes": {
-          "$ref": "#/$defs/diff/properties/settings_changes"
-        },
-        "deltas": {
-          "$ref": "#/$defs/diff/properties/deltas"
-        },
-        "policy": {
-          "$ref": "#/$defs/policy"
-        }
-      },
-      "required": [
-        "baseline",
-        "candidate",
-        "comparability",
-        "reasons",
-        "settings_changes",
-        "deltas",
-        "policy"
-      ],
-      "description": "diff's full result, then policy (slice 005 spec CHK-04). Each key refers to diff's definition."
-    },
-    "check_summary": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "comparability": {
-          "$ref": "#/$defs/diff_summary/properties/comparability"
-        },
-        "reasons": {
-          "$ref": "#/$defs/diff_summary/properties/reasons"
-        },
-        "runtime_ms": {
-          "$ref": "#/$defs/diff_summary/properties/runtime_ms"
-        },
-        "stage_covered_ms": {
-          "$ref": "#/$defs/diff_summary/properties/stage_covered_ms"
-        },
-        "outside_stages_ms": {
-          "$ref": "#/$defs/diff_summary/properties/outside_stages_ms"
-        },
-        "deltas": {
-          "$ref": "#/$defs/diff_summary/properties/deltas"
-        },
-        "baseline": {
-          "$ref": "#/$defs/diff_summary/properties/baseline"
-        },
-        "candidate": {
-          "$ref": "#/$defs/diff_summary/properties/candidate"
-        },
-        "policy": {
-          "$ref": "#/$defs/policy"
-        }
-      },
-      "required": [
-        "comparability",
-        "reasons",
-        "runtime_ms",
-        "stage_covered_ms",
-        "outside_stages_ms",
-        "deltas",
-        "baseline",
-        "candidate",
-        "policy"
-      ],
-      "description": "diff --summary's result, then policy (slice 005 spec CHK-05)."
-    },
-    "check_selection": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "baseline": {
-          "$ref": "#/$defs/diff_selection/properties/baseline"
-        },
-        "candidate": {
-          "$ref": "#/$defs/diff_selection/properties/candidate"
-        },
-        "comparability": {
-          "$ref": "#/$defs/diff_selection/properties/comparability"
-        },
-        "reasons": {
-          "$ref": "#/$defs/diff_selection/properties/reasons"
-        },
-        "settings_changes": {
-          "$ref": "#/$defs/diff_selection/properties/settings_changes"
-        },
-        "deltas": {
-          "$ref": "#/$defs/diff_selection/properties/deltas"
-        },
-        "policy": {
-          "$ref": "#/$defs/policy"
-        }
-      },
-      "minProperties": 1,
-      "description": "--fields: any of diff's keys and policy (slice 005 spec CHK-06)."
     }
   }
 }

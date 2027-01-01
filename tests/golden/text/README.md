@@ -49,6 +49,21 @@ confirms it reproduces the five hand-written goldens above; it then wrote the
 three new ones, `shuffle-read-tail.txt`, `failed-attempts-cost.txt` and
 `wall-time-untimed.txt`, from those vectors' hand-written expectations.
 
+## Slice 011: work per unit of input
+
+Every golden above gained the block of
+`specs/011-efficiency/contracts/text-output.md`, added by hand: in `analyse`,
+six `n/a (ZERO_INPUT)` lines (`n/a (MISSING_INPUT)` for `idle`, which has no
+measured attempt), because none of those vectors reads input bytes; in `diff`,
+six `n/a -> n/a` lines ending `MISSING_METRIC)`, or `PARTIAL_INPUT)` for
+`diff-b-vs-truncated.txt`. The worked examples of `diff-b-vs-c.txt` and
+`diff-summary-b-vs-c.txt` are otherwise unchanged; the summary has no block.
+
+| File | Derivation |
+| --- | --- |
+| `efficiency-e.txt` | Written by `derive.py` from `oracle/vectors/efficiency-e/expected.json`; its block equals the contract's worked example. |
+| `diff-efficiency-input-doubled.txt` | By hand: B's layout with E's sizes (2,000,000,000 bytes is `1.86 GiB`, 4,000,000,000 is `3.73 GiB`, 1,200,000,000 is `1.12 GiB`, 400,000,000 is `381.47 MiB`), `INPUT_BYTES_CHANGED`, and the contract's worked example for the block. |
+| `diff-efficiency-partial.txt` | By hand: the candidate is E without its application end, `partial` with 21 records; every change line ends `PARTIAL_INPUT)`, with `n/a` for the candidate's wall time and six wall-time figures; its one warning group is `MISSING_APPLICATION_END: 1`, with no location. |
 ## Slice 005: `check` goldens
 
 Each file is the text `bloodpipe check` prints for one pair, written by hand:

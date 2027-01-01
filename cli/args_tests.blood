@@ -339,3 +339,18 @@ test "check --help stands alone" {
     assert parse_args(w) is .Run(CommandLine { command: .CheckHelp, .. })
     assert is_check_usage(["--help", "b"])
 }
+
+// Slice 011 (tasks.md T018, T028; EFF-13): analyse --fields accepts efficiency.
+
+test "analyse --fields accepts efficiency, bit 18 of RESULT_KEYS" {
+    assert parsed(["analyse", "--json", "--fields", "efficiency", "x"]) is .Run(CommandLine { view: .Fields, fields: 0x40000, .. })
+    assert parsed(["analyse", "--json", "--fields", "efficiency,runtime_ms", "x"]) is .Run(CommandLine { fields: 0x40008, .. })
+    assert is_usage(["analyse", "--json", "--fields", "efficiency.wall_ms_per_input_gb", "x"])
+    assert is_usage(["analyse", "--json", "--fields", "efficiency,efficiency", "x"])
+}
+
+test "diff --fields accepts efficiency_deltas, bit 6 of DIFF_KEYS" {
+    assert parsed(["diff", "--json", "--fields", "efficiency_deltas", "b", "c"]) is .Run(CommandLine { view: .Fields, fields: 0x40, .. })
+    assert parsed(["diff", "--json", "--fields", "efficiency_deltas,deltas", "b", "c"]) is .Run(CommandLine { fields: 0x60, .. })
+    assert parsed(["diff", "--json", "--fields", "efficiency", "b", "c"]) is .Usage { .. }
+}

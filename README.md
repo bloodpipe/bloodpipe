@@ -99,8 +99,8 @@ Release 0.1.1 has these commands:
 
 | Command | What it does |
 | --- | --- |
-| `analyse` | Reports where one run spent its time: wall time split into stage-covered, busy, idle and outside-stage time, job and task outcomes, resource totals, the longest stage attempts, and findings with the counters behind them. |
-| `diff` | Compares two runs: directional deltas with both values, and the reasons the runs might not be comparable. Stage IDs are never matched across runs. |
+| `analyse` | Reports where one run spent its time: wall time split into stage-covered, busy, idle and outside-stage time, job and task outcomes, resource totals, work per unit of input read (time, CPU, shuffle and spill per GB or per byte of input), the longest stage attempts, and findings with the counters behind them. |
+| `diff` | Compares two runs: directional deltas with both values, the change in work per unit of input, and the reasons the runs might not be comparable, such as a change in input bytes. Stage IDs are never matched across runs. |
 | `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same bytes as the pinned Spark History Server 4.1.4, with no server and no Java. |
 | `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. It loads each PATH once, listens on `127.0.0.1` and `::1` by default (port 18080) and refuses any non-loopback address. Stop it with Ctrl-C (exit 130) or SIGTERM (exit 143); open answers get 5 seconds. |
 

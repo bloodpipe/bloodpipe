@@ -21,6 +21,14 @@ Changes (candidate minus baseline):
   in a job with no task: 1.00 s -> 1.00 s, 0 ms (0.00%)
   no job: 3.00 s -> 6.00 s, +3.00 s (+100.00%)
 
+Work per unit of input (candidate minus baseline; input is bytes read, not dataset size):
+  wall time: n/a -> n/a ms per input GB, n/a (n/a, MISSING_METRIC)
+  executor run time: n/a -> n/a ms per input GB, n/a (n/a, MISSING_METRIC)
+  executor CPU time: n/a -> n/a ms per input GB, n/a (n/a, MISSING_METRIC)
+  shuffle read: n/a -> n/a bytes per input byte, n/a (n/a, MISSING_METRIC)
+  shuffle write: n/a -> n/a bytes per input byte, n/a (n/a, MISSING_METRIC)
+  disk spill: n/a -> n/a bytes per input byte, n/a (n/a, MISSING_METRIC)
+
 Baseline stage attempts: 1 shown of 1, longest first
   stage 7 attempt 0: succeeded, 9.00 s
 Candidate stage attempts: 1 shown of 1, longest first

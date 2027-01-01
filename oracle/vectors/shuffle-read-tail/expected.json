@@ -14,10 +14,11 @@
     "Durations all 1000: no LONG_TASK_TAIL (max is not 3 x median); no spill or failure.",
     "Wall time: stage [1000, 3000] 2000, outside 3500 - 2000 = 1500; tasks [1000, 2000] busy 1000, idle 2500; job [1000, 3000] with tasks 2000, job_without_task 1000, no_job 1500.",
     "Counters: every task reads remote and local bytes, so Remote and Local Blocks Fetched are 1 each: 12 and 12; Remote Bytes Read To Disk 0; all others 0; 12 samples. Task time: run equals duration, so 0.00 ratios and scheduler delay 0.",
-    "coverage.records 30: six lifecycle records plus 12 starts and 12 ends."
+    "coverage.records 30: six lifecycle records plus 12 starts and 12 ends.",
+    "Slice 011 (spec US1 scenario 2; data-model.md EfficiencyEntry rule 3): input_bytes is a measured 0 with every measured attempt sampled, so all six efficiency values are null with ZERO_INPUT."
   ],
   "expect": {
-    "schema_version": "1.3",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "analyse",
     "status": "complete",
@@ -256,7 +257,8 @@
         "input_records_read": 12,
         "output_bytes_written": 12,
         "output_records_written": 12
-      }
+      },
+      "efficiency": {"wall_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_run_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_cpu_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_read_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_write_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "disk_spill_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}}
     },
     "warnings": [],
     "warnings_omitted": 0,

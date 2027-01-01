@@ -8,7 +8,8 @@
   ],
   "hand_derived": [
     "The idle report with a window of 0 ms: runtime_ms 0, and every wall-time figure 0 (slice 003 WT-02: nothing is outside an empty window).",
-    "An end equal to its start is not contradictory (CONTRADICTORY_ENDPOINTS needs an end before the start), so the report is complete with no warning."
+    "An end equal to its start is not contradictory (CONTRADICTORY_ENDPOINTS needs an end before the start), so the report is complete with no warning.",
+    "Slice 011: no measured attempt, so all six efficiency values are idle's, null with MISSING_INPUT."
   ],
   "same_as": "idle",
   "set": {

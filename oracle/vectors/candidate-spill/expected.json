@@ -8,7 +8,8 @@
   "hand_derived": [
     "disk_spill_bytes 8192 at application and stage scope (task 7 only; the other seven spill 0).",
     "DISK_SPILL evidence: disk_spill_bytes 8192, max_task_disk_spill_bytes 8192; the median of seven 0s and 8192 stays 0; measured_attempts 8 and the memory fields are B's.",
-    "Every other figure is B's: spill is not in any duration, wall-time or task-time figure."
+    "Every other figure is B's: spill is not in any duration, wall-time or task-time figure.",
+    "Slice 011: input_bytes is B's measured 0 with every measured attempt sampled, so all six efficiency values are B's, null with ZERO_INPUT."
   ],
   "same_as": "baseline-b",
   "set": {

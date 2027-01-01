@@ -94,11 +94,13 @@ The median `check` peak is 4,046,848 bytes (3.9 MiB) above the larger `analyse` 
 
 **Rationale**: Constitution IX. Writing `{"$diff": "b-vs-c"}` keeps each expectation short and ties it to the already hand-checked diff, so the new hand work is the policy object, which is where the new rules are.
 
-## R12. Schema 1.3
+## R12. Schema 1.4 (first written as 1.3)
 
-**Decision**: `report-1.3.schema.json` is 1.2 with: `schema_version` const `1.3`; `command` adds `check`; `status` adds `breach`; the `if` on `command` gains a `check` branch whose `result` is `check`, `check_summary` or `check_selection` and whose `error` is `diff_error`; new definitions `policy`, `limit_result`, `verdict` and the three result shapes, each `allOf` the corresponding `diff` shape plus `policy`. `tests/contract/test_schema.py` fails unless 1.3 differs from 1.2 in exactly these places.
+**Decision**: `report-1.4.schema.json` is slice 011's 1.3 with: `schema_version` const `1.4`; `command` adds `check`; `status` adds `breach`; the `if` on `command` gains a `check` branch whose `result` is `check`, `check_summary` or `check_selection` and whose `error` is `diff_error`; new definitions `policy`, `limit_result`, `verdict` and the three result shapes, each `allOf` the corresponding `diff` shape plus `policy`. `tests/contract/test_schema.py` fails unless 1.4 differs from 1.3 in exactly these places.
 
 **Rationale**: Section 6's minor-version rule; slice 003's pattern of narrowing per command. Reusing `diff`'s definitions by reference keeps slice 011's additions to `diff` flowing into `check`.
+
+**Renumbering.** This slice was first written as 1.3 on 1.2. Slice 011 merged first with its own 1.3 (`efficiency`, `efficiency_deltas`), so the schema became 1.4 on 011's 1.3. Because `check`, `check_summary` and `check_selection` list `diff`'s properties by reference, regenerating them on 011's 1.3 added `efficiency_deltas` to a full `check` result with no other change.
 
 ## R13. Text layout
 

@@ -1,0 +1,32 @@
+{
+  "vector": "efficiency-e2",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 011's spec.md and data-model.md, on brief section 12's baseline B.",
+  "brief_states": [
+    "Slice 011 spec US2 scenario 1: E with twice the input and the same work."
+  ],
+  "hand_derived": [
+    "E with Bytes Read 500000000 on every task: input_bytes 4000000000 at both scopes.",
+    "Read bytes per winner 500000000 + 150000000 = 650000000: slowest and median 650000000, read_ratio 1.00.",
+    "Efficiency: wall 12000 x 10^9 / 4000000000 = 3000.00; executor run 15000 x 10^9 / 4000000000 = 3750.00; CPU 7500000000 x 10^3 / 4000000000 = 1875.00; shuffle read 1200000000 / 4000000000 = 0.30; shuffle write 400000000 / 4000000000 = 0.10; disk spill 4096 / 4000000000 rounded 0.00."
+  ],
+  "same_as": "efficiency-e",
+  "set": {
+    "result.metrics.input_bytes": "4000000000",
+    "result.stages.0.metrics.input_bytes": "4000000000",
+    "result.findings.1.evidence.slowest_read_bytes": "650000000",
+    "result.findings.1.evidence.median_read_bytes": "650000000",
+    "result.efficiency.wall_ms_per_input_gb.value": "3000.00",
+    "result.efficiency.wall_ms_per_input_gb.reason": null,
+    "result.efficiency.executor_run_ms_per_input_gb.value": "3750.00",
+    "result.efficiency.executor_run_ms_per_input_gb.reason": null,
+    "result.efficiency.executor_cpu_ms_per_input_gb.value": "1875.00",
+    "result.efficiency.executor_cpu_ms_per_input_gb.reason": null,
+    "result.efficiency.shuffle_read_bytes_per_input_byte.value": "0.30",
+    "result.efficiency.shuffle_read_bytes_per_input_byte.reason": null,
+    "result.efficiency.shuffle_write_bytes_per_input_byte.value": "0.10",
+    "result.efficiency.shuffle_write_bytes_per_input_byte.reason": null,
+    "result.efficiency.disk_spill_bytes_per_input_byte.value": "0.00",
+    "result.efficiency.disk_spill_bytes_per_input_byte.reason": null
+  }
+}

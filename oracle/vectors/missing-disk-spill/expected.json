@@ -9,7 +9,8 @@
   "hand_derived": [
     "Task 2's Task Metrics lack Disk Bytes Spilled: disk_spill_bytes null with 7 samples at application and stage scope.",
     "The total is not complete, so DISK_SPILL is not raised; LONG_TASK_TAIL, B's second finding, is the only one.",
-    "Nothing else changes: no warning (a missing optional counter is not an integrity defect, section 11), status complete."
+    "Nothing else changes: no warning (a missing optional counter is not an integrity defect, section 11), status complete.",
+    "Slice 011: input_bytes is still a measured 0 with every attempt sampled, and the denominator's reason comes first (011 data-model.md EfficiencyEntry), so all six efficiency values are B's, null with ZERO_INPUT."
   ],
   "same_as": "baseline-b",
   "set": {

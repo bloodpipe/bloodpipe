@@ -16,7 +16,10 @@ report/registry.blood yet (001c before it is implemented) is reported as
 pending, not compared. Slice 002 adds rows in
 specs/002-rolling-and-compressed/contracts/registry.md (spec SRC-04): its new
 errors and warnings, and the new messages of widened codes, must appear in
-001a's file unchanged, which stays the one registry for analyse. Other suites import `registry_codes()` to assert that
+001a's file unchanged, which stays the one registry for analyse. Slice 011
+adds its efficiency reasons in specs/011-efficiency/contracts/registry.md;
+its row for `MISSING_METRIC` reuses slice 003's code and is not a new one.
+Other suites import `registry_codes()` to assert that
 every code Bloodpipe emits is registered.
 """
 
@@ -39,6 +42,7 @@ FEATURES = [
 ]
 REGISTRY_003_MD = os.path.join(harness.CONTRACTS_003, "registry.md")
 REGISTRY_005_MD = os.path.join(harness.CONTRACTS_005, "registry.md")
+REGISTRY_011_MD = os.path.join(SPECS, "011-efficiency", "contracts", "registry.md")
 REGISTRY_BLOOD = os.path.join(harness.ROOT, "report", "registry.blood")
 
 
@@ -83,10 +87,32 @@ def contract(path=REGISTRY_MD):
 
 
 def base_contract():
-    """The codes every command shares: 001a's, slice 003's and slice 005's."""
+    """The codes every command shares: 001a's, slice 003's, slice 011's and slice 005's."""
     rows = contract()
     rows.update(contract_003())
+    rows.update(contract_011(rows))
     rows.update(contract_005())
+    return rows
+
+
+def contract_011(earlier):
+    """The efficiency reasons slice 011 adds; a code defined earlier (MISSING_METRIC) keeps its row."""
+    rows = {}
+    section = None
+    with open(REGISTRY_011_MD, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("## "):
+                section = line[3:].strip()
+                continue
+            if section != "Efficiency reasons" or not line.startswith("|"):
+                continue
+            cells = _cells(line)
+            code = _tick(cells[0]) if cells else None
+            if code is None or not re.fullmatch(r"[A-Z][A-Z0-9_]*", code) or len(cells) != 4:
+                continue
+            if code in earlier:
+                continue
+            rows[code] = ("efficiency", 0, False, _tick(cells[3]))
     return rows
 
 
@@ -198,7 +224,8 @@ def blood():
     rows = {}
     effects = {"Fatal": "fatal", "Partial": "partial", "Info": "info",
                "StderrOnly": "stderr", "Finding": "finding", "Reason": "reason",
-               "ChangingReason": "changing", "DeltaReason": "delta", "PolicyReason": "policy"}
+               "ChangingReason": "changing", "DeltaReason": "delta",
+               "EfficiencyReason": "efficiency", "PolicyReason": "policy"}
     with open(REGISTRY_BLOOD, encoding="utf-8") as f:
         for line in f:
             m = ROW.search(line)

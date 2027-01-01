@@ -1,6 +1,6 @@
 # JSON field dictionary, slice 005
 
-This file extends the dictionaries of slice 001a (`specs/001-analyse-plain-log/contracts/fields.md`) and slice 003 (`specs/003-findings-and-diff/contracts/fields.md`), whose conventions, types, units and expansion rules apply. It changes the envelope rows, which `analyse --help` and `diff --help` print in their place, and adds the `check` rows, which `check --help` prints. `tests/contract/test_fields.py` fails if the help output, the dictionaries and the 1.3 schema disagree; the schema walker follows the `check` branch of the 1.3 schema's `if` on `command`.
+This file extends the dictionaries of slice 001a (`specs/001-analyse-plain-log/contracts/fields.md`) and slice 003 (`specs/003-findings-and-diff/contracts/fields.md`), whose conventions, types, units and expansion rules apply. It changes the envelope rows, which `analyse --help` and `diff --help` print in their place, and adds the `check` rows, which `check --help` prints. `tests/contract/test_fields.py` fails if the help output, the dictionaries and the 1.4 schema disagree; the schema walker follows the `check` branch of the 1.4 schema's `if` on `command`. Slice 011's `efficiency_deltas` is one of `diff`'s full-result keys, so `<diff result path>` covers it.
 
 New units: `percent` (a decimal string with two places, a percentage of the baseline), and `figure` (the unit of the limit's figure: `ms` for `runtime_ms` and `wall_time.stage_covered_ms`, `bytes` for `metrics.disk_spill_bytes`, `count` for `tasks.failed`).
 
@@ -10,7 +10,7 @@ New expansion placeholders: `<diff result path>` expands to every path of slice 
 
 | Path | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `schema_version` | string | text | `1.3` in this build. |
+| `schema_version` | string | text | `1.4` in this build. |
 | `command` | string | enum | `analyse`, `diff` or `check`. |
 | `status` | string | enum | `complete`, `partial` (analyse), `inconclusive` (diff and check), `breach` (check), or `error`. |
 | `warnings[].side` | string | enum | `input` (analyse), or `baseline` or `candidate` (diff and check). |

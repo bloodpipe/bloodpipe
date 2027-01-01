@@ -38,7 +38,7 @@ description: "Task list for slice 005: check, the regression policy"
 
 ## Phase 2: Foundational
 
-**Purpose**: Oracle, registry, schema 1.3 and status. The user story depends on these.
+**Purpose**: Oracle, registry, schema 1.3 (renumbered 1.4 after slice 011 merged first; see research R12) and status. The user story depends on these.
 
 ### Oracle (OR1)
 

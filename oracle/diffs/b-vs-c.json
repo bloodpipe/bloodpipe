@@ -17,10 +17,11 @@
     "absolute is written without a plus sign (spec Clarifications, OQ-3).",
     "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides. Every metric delta is 0, so the summary's deltas is empty.",
     "--fields reasons,comparability gives comparability then reasons, in full-result order (spec US5 scenario 4).",
-    "Usage views (spec US5 scenario 3): each exits 2 before any file is opened, with the diff USAGE envelope and side null when --json precedes --; without --json, text mode prints nothing on stdout."
+    "Usage views (spec US5 scenario 3): each exits 2 before any file is opened, with the diff USAGE envelope and side null when --json precedes --; without --json, text mode prints nothing on stdout.",
+    "Slice 011 EFF-09: neither side has a defined ratio (each reads zero input bytes, so ZERO_INPUT, or has an incomplete input total), so every efficiency delta is null with MISSING_METRIC."
   ],
   "expect": {
-    "schema_version": "1.3",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "diff",
     "status": "complete",
@@ -143,7 +144,8 @@
           "percent": "100.00",
           "reason": null
         }
-      }
+      },
+      "efficiency_deltas": {"wall_ms_per_input_gb": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "MISSING_METRIC"}, "executor_run_ms_per_input_gb": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "MISSING_METRIC"}, "executor_cpu_ms_per_input_gb": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "MISSING_METRIC"}, "shuffle_read_bytes_per_input_byte": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "MISSING_METRIC"}, "shuffle_write_bytes_per_input_byte": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "MISSING_METRIC"}, "disk_spill_bytes_per_input_byte": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "MISSING_METRIC"}}
     },
     "warnings": [],
     "warnings_omitted": 0,
@@ -164,7 +166,7 @@
         "reasons,comparability"
       ],
       "expect": {
-        "schema_version": "1.3",
+        "schema_version": "1.4",
         "tool_version": "0.1.1",
         "command": "diff",
         "status": "complete",

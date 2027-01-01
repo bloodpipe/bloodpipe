@@ -73,7 +73,7 @@ CHECKS = os.path.join(HERE, "checks")
 CONTRACTS = os.path.join(ROOT, "specs", "001-analyse-plain-log", "contracts")
 CONTRACTS_003 = os.path.join(ROOT, "specs", "003-findings-and-diff", "contracts")
 CONTRACTS_005 = os.path.join(ROOT, "specs", "005-check", "contracts")
-SCHEMA_VERSION = "1.3"
+SCHEMA_VERSION = "1.4"
 
 
 def load(path):
@@ -357,7 +357,7 @@ def diff_tolerant(name, spec):
 
 def example_003(path):
     """Slice 003's published contract example as this build prints it: the
-    example declares schema 1.1, and slice 002's renumbering to 1.2 changes
+    example declares schema 1.1, and the later renumberings (1.2 by slice 002, 1.3 by slice 011, 1.4 by slice 005) change
     only `schema_version` (docs/plan.md coordination notes). Answers the
     bytes."""
     with open(path, "rb") as f:
@@ -778,6 +778,28 @@ def self_tests():
         if not failed:
             problems.append("%s was not detected" % what)
 
+    # Slice 011: a wrong efficiency value, and a reducer that takes a ratio's
+    # delta from the rounded values rather than the exact fractions, must each
+    # be detected.
+    expected = resolve("efficiency-e")
+    wrong = copy.deepcopy(expected)
+    wrong["result"]["efficiency"]["shuffle_read_bytes_per_input_byte"]["value"] = "0.61"
+    if not differences(wrong, reduce.run_analyse(["--", os.path.join(VECTORS, "efficiency-e", "events.jsonl")])):
+        problems.append("a wrong efficiency value was not detected")
+    original_fractions = reduce.efficiency_fractions
+
+    def rounded_first(result):
+        return {k: (None if f is None else Fraction(reduce.two_places(f)), r)
+                for k, (f, r) in original_fractions(result).items()}
+
+    reduce.efficiency_fractions = rounded_first
+    try:
+        failed = any(problems_ for _, problems_ in check_diff("efficiency-input-doubled"))
+    finally:
+        reduce.efficiency_fractions = original_fractions
+    if not failed:
+        problems.append("a ratio delta taken from rounded values was not detected")
+
     saved = MESSAGES["NO_USABLE_EVENTS"]
     MESSAGES["NO_USABLE_EVENTS"] = saved + " (changed)"
     try:
@@ -789,11 +811,11 @@ def self_tests():
 
 
 def load_schema():
-    """The published 1.3 schema (slice 003 T061 for 1.1; slice 002 renumbered it 1.2; slice 005 publishes 1.3), which every expectation now targets."""
+    """The published 1.4 schema (slice 003 T061 for 1.1; slice 002 renumbered it 1.2; slice 011 extended it to 1.3; slice 005 publishes 1.4), which every expectation now targets."""
     import jsonschema  # only with --schema; not needed for the ordinary run
-    path = os.path.join(ROOT, "schema", "report-1.3.schema.json")
+    path = os.path.join(ROOT, "schema", "report-1.4.schema.json")
     if not os.path.exists(path):
-        raise SystemExit("--schema needs schema/report-1.3.schema.json")
+        raise SystemExit("--schema needs schema/report-1.4.schema.json")
     return jsonschema.Draft202012Validator(load(path))
 
 

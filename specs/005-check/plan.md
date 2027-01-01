@@ -16,7 +16,7 @@ Add `bloodpipe check [--json] [--strict] [--summary | --fields NAMES] [--compara
 
 **Storage**: Unchanged: slice 001a's sorted spill runs (ADR 0004), one store and one scratch directory at a time, exactly as `diff` (slice 003 research R20). The policy holds no task data.
 
-**Testing**: `blood test` for the policy, parser and renderers; the Python harness under `tests/` for goldens against `oracle/checks/`, schema validation (1.3), fields, registry, exit codes, determinism, privacy, offline runs, memory (footprint) and the recipes; `oracle/check.py` for the oracle itself.
+**Testing**: `blood test` for the policy, parser and renderers; the Python harness under `tests/` for goldens against `oracle/checks/`, schema validation (1.4), fields, registry, exit codes, determinism, privacy, offline runs, memory (footprint) and the recipes; `oracle/check.py` for the oracle itself.
 
 **Target platform**: Apple Silicon macOS 15 or later and Linux x86-64 (glibc 2.34 or later), per ADR 0001. The CI script targets POSIX `sh` (`dash` and macOS `/bin/sh`).
 
@@ -43,7 +43,7 @@ Each row answers the principle's **Check** line from `.specify/memory/constituti
 | III. Exact measured counters | Every metric maps to a section 11 row; section 12 vectors and V06 cases are tests. | The limited figures are `runtime_ms`, `disk_spill_bytes` (section 11), `stage_covered_ms` (slice 003 WT-02) and `tasks.failed` (section 11's outcome classes). Comparison is exact in hundredths of a percentage point by cross-multiplication in checked 128-bit arithmetic, never on a rounded value (POL-08, research R4). Tests: section 12 B against C (AC-07 breach, equality, just over), zero baseline, equality and last-place tests at 2^64 - 1, overflow to exit 6 in unit tests. | Pass |
 | IV. Visible uncertainty | Each new failure mode has a registry code, status, exit and test; nothing turns unknown into zero. | New codes `COMPARABLE_NOT_ASSERTED`, `NO_SUCCESSFUL_JOB`, `FAILED_JOB` with effect `PolicyReason`; new status `breach` (exit 5) ([contracts/registry.md](./contracts/registry.md)). Missing evidence never passes (POL-06, POL-07, POL-13); every unmet condition is listed (POL-05); `--comparable` is never inferred (POL-04). | Pass |
 | V. Bounded resource use | Every growing structure has a ceiling and a test that reaches it; graceful exit 6. | No structure grows with the input (LIM-08, research R6): five limit results, nine reasons, one document bounded by `diff`'s. `diff`'s release of the first store is reused unchanged and tested again through `check` (memory test SO-55). No ceiling changes. | Pass |
-| VI. Deterministic versioned outputs | Schema validation and stdout snapshots under two locales and time zones; published-field changes state major or minor. | Schema 1.3 is a minor change: `command` `check`, status `breach`, `policy`, three codes ([contracts/schema-1.3.md](./contracts/schema-1.3.md)); 1.0 to 1.2 stay published. `tests/contract/test_schema.py` validates every `check` document; `tests/determinism/run.sh` gains check pairs. No clock is read. | Pass |
+| VI. Deterministic versioned outputs | Schema validation and stdout snapshots under two locales and time zones; published-field changes state major or minor. | Schema 1.4 is a minor change over slice 011's 1.3: `command` `check`, status `breach`, `policy`, three codes ([contracts/schema-1.4.md](./contracts/schema-1.4.md)); 1.0 to 1.3 stay published. `tests/contract/test_schema.py` validates every `check` document; `tests/determinism/run.sh` gains check pairs. No clock is read. | Pass |
 | VII. Native Blood builds | Pinned toolchain and every new dependency with its record; tasks end with the finish gate on both platforms. | Blood 0.0.26; no new dependency. The final phase runs `blood check`, `lint` in every CI package, `test`, `build` locally, and the full suite in CI on macOS arm64 and Linux x86-64. | Pass |
 | VIII. Fixture-driven compatibility | Every input variant has a named fixture with a manifest entry and expected outcome; the spec lists what stays unsupported. | `check` reads exactly what `diff` reads, every variant already fixtured; the policy is tested on synthetic oracle vectors. Unsupported: spec, Permitted exclusions. | Pass |
 | IX. Independent test oracles | Each expected output names its oracle. | JSON goldens name `oracle/checks/<name>.json`, written by hand from the brief and this spec over a named hand-checked diff pair; `oracle/reduce.py check` is checked against them and never writes them. Text goldens name [contracts/text-output.md](./contracts/text-output.md)'s worked example. The recipe test's expectations come from section 5's exit table. Oracle tasks precede the code they test. | Pass |
@@ -80,7 +80,7 @@ specs/005-check/
 │   ├── cli.md         # Synopsis, parsing rules, order of work, help
 │   ├── registry.md    # New codes and the new status
 │   ├── fields.md      # check --help's field dictionary
-│   ├── schema-1.3.md  # Changes from 1.2
+│   ├── schema-1.4.md  # Changes from 1.3
 │   ├── text-output.md # Text layout and worked example
 │   └── examples/      # Hand-written documents
 ├── checklists/
@@ -105,11 +105,11 @@ render/
 ├── check.blood        # New: check JSON (full, fields, summary), text, error envelope
 ├── check_tests.blood  # New
 ├── diff.blood         # Body writers split from the envelope so check reuses them
-└── json.blood         # SCHEMA_VERSION 1.3
+└── json.blood         # SCHEMA_VERSION 1.4
 report/
 └── registry.blood     # Three codes, effect PolicyReason, status Breach (exit 5)
 schema/
-└── report-1.3.schema.json
+└── report-1.4.schema.json
 oracle/
 ├── reduce.py          # check command
 ├── check.py           # loads oracle/checks/

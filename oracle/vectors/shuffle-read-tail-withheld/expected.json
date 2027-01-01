@@ -18,7 +18,7 @@
     "coverage.records 58. --strict gives UNTIMED_SUCCESS."
   ],
   "expect": {
-    "schema_version": "1.2",
+    "schema_version": "1.3",
     "tool_version": "0.1.1",
     "command": "analyse",
     "status": "partial",

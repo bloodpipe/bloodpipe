@@ -16,6 +16,7 @@ ORACLE = os.path.join(ROOT, "oracle")
 VECTORS = os.path.join(ORACLE, "vectors")
 CONTRACTS = os.path.join(ROOT, "specs", "001-analyse-plain-log", "contracts")
 CONTRACTS_003 = os.path.join(ROOT, "specs", "003-findings-and-diff", "contracts")
+CONTRACTS_005 = os.path.join(ROOT, "specs", "005-check", "contracts")
 OUT = os.path.join(TESTS, ".out")
 
 sys.path.insert(0, ORACLE)
@@ -123,6 +124,28 @@ def diff_runs(name):
     import check  # noqa: E402
 
     return check.diff_runs(name)
+
+
+def check(args, env=None, timeout=600, cwd=None):
+    """Runs `./bloodpipe check` with `args` (options and both paths) and
+    returns a Run with stdout and stderr as bytes and the exit code."""
+    return run(["check"] + list(args), env=env, timeout=timeout, cwd=cwd)
+
+
+def check_names():
+    """The oracle's hand-written check pairs, oracle/checks/<name>.json (slice 005)."""
+    import check as oracle_check  # noqa: E402
+
+    return oracle_check.check_names()
+
+
+def check_runs(name):
+    """Every run of one oracle check pair, through oracle/check.py's loader:
+    dicts with `label`, `args` (after `check`), `expect` (the whole envelope,
+    or None when nothing is printed on stdout) and `exit`."""
+    import check as oracle_check  # noqa: E402
+
+    return oracle_check.check_runs(name)
 
 
 def nonblank_lines(path):

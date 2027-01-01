@@ -15,7 +15,7 @@
     "Counters: the generator writes every further counter 0 and no shuffle bytes, so every block count is 0; 2 samples each."
   ],
   "expect": {
-    "schema_version": "1.2",
+    "schema_version": "1.3",
     "tool_version": "0.1.1",
     "command": "analyse",
     "status": "complete",

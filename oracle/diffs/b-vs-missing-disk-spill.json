@@ -1,0 +1,144 @@
+{
+ "name": "b-vs-missing-disk-spill",
+ "baseline": "baseline-b",
+ "candidate": "missing-disk-spill",
+ "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts, for slice 005's check pairs.",
+ "brief_states": [
+  "Brief section 7: if either operand is unavailable, emit the available operands and null differences with MISSING_METRIC."
+ ],
+ "hand_derived": [
+  "Each side's result is its vector's hand-written analyse result, whose stage rows are within slice 003's five (Limits.diff_rows).",
+  "The candidate's disk_spill_bytes is null (one task lacks the counter), so that delta is {4096, null, null, null, MISSING_METRIC}.",
+  "Every other figure equals B's, as in b-vs-b. Reasons as in b-vs-c."
+ ],
+ "expect": {
+  "schema_version": "1.3",
+  "tool_version": "0.1.1",
+  "command": "diff",
+  "status": "complete",
+  "result": {
+   "baseline": {
+    "$vector": "baseline-b"
+   },
+   "candidate": {
+    "$vector": "missing-disk-spill"
+   },
+   "comparability": "unverified",
+   "reasons": [
+    "VERSION_UNKNOWN",
+    "WORKLOAD_UNVERIFIED"
+   ],
+   "settings_changes": [],
+   "deltas": {
+    "runtime_ms": {
+     "before": "12000",
+     "after": "12000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "executor_run_ms": {
+     "before": "15000",
+     "after": "15000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "jvm_gc_ms": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "input_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "shuffle_read_bytes": {
+     "before": "800",
+     "after": "800",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "shuffle_write_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "disk_spill_bytes": {
+     "before": "4096",
+     "after": null,
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "memory_spill_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "max_task_peak_execution_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "stage_covered_ms": {
+     "before": "9000",
+     "after": "9000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "outside_stages_ms": {
+     "before": "3000",
+     "after": "3000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "busy_ms": {
+     "before": "8000",
+     "after": "8000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "idle_ms": {
+     "before": "4000",
+     "after": "4000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "job_without_task_ms": {
+     "before": "1000",
+     "after": "1000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "no_job_ms": {
+     "before": "3000",
+     "after": "3000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    }
+   }
+  },
+  "warnings": [],
+  "warnings_omitted": 0,
+  "error": null
+ }
+}

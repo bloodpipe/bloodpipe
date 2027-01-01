@@ -1228,9 +1228,29 @@ def build_all():
     for rel, data in slice002.build_vendor(b_lines, lines_to_bytes, Zip).items():
         files[rel] = data
 
+    for folder, data in slice_005().items():
+        jsonl(folder, data)
+
     files["oversized-line/events.jsonl"] = oversized_line
     files["too-many-jobs/events.jsonl"] = too_many_jobs
     return files
+
+
+# ------------------------------------------------------------------ slice 005: check
+
+def slice_005():
+    """The vectors of slice 005's check pairs (specs/005-check tasks.md T004),
+    each baseline B with one change, or the idle log with none of its time."""
+    spill = b_tasks()
+    spill[7]["disk_spill"] = 8192  # candidate-spill: task 7 spills twice B's bytes
+    missing = b_tasks()
+    missing[2]["drop_metric_keys"] = ["Disk Bytes Spilled"]  # missing-disk-spill
+    return {
+        "candidate-spill": section_12(tasks=spill),
+        "missing-disk-spill": section_12(tasks=missing),
+        # zero-runtime: an application that starts and ends at the same instant, with no job.
+        "zero-runtime": [app_start(1000), app_end(1000)],
+    }
 
 
 def materialise(value):

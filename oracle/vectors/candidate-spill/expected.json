@@ -1,0 +1,20 @@
+{
+  "vector": "candidate-spill",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief sections 11 and 12 and slice 003's data-model.md.",
+  "brief_states": [
+    "Slice 005 spec US5 scenario 7: a candidate like B whose task 7 spills 8192 disk bytes instead of 4096."
+  ],
+  "hand_derived": [
+    "disk_spill_bytes 8192 at application and stage scope (task 7 only; the other seven spill 0).",
+    "DISK_SPILL evidence: disk_spill_bytes 8192, max_task_disk_spill_bytes 8192; the median of seven 0s and 8192 stays 0; measured_attempts 8 and the memory fields are B's.",
+    "Every other figure is B's: spill is not in any duration, wall-time or task-time figure."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.metrics.disk_spill_bytes": "8192",
+    "result.stages.0.metrics.disk_spill_bytes": "8192",
+    "result.findings.0.evidence.disk_spill_bytes": "8192",
+    "result.findings.0.evidence.max_task_disk_spill_bytes": "8192"
+  }
+}

@@ -1,0 +1,16 @@
+{
+ "name": "truncated-vs-two-applications",
+ "diff": "truncated-vs-two-applications",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Section 5: a fatal read failure takes precedence over a previously observed partial condition."
+ ],
+ "hand_derived": [
+  "The diff pair is the candidate's MULTIPLE_APPLICATIONS error over a partial baseline, exit 3, with command check."
+ ]
+}

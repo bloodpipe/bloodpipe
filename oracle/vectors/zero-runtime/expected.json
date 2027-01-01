@@ -1,0 +1,20 @@
+{
+  "vector": "zero-runtime",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from brief sections 6 and 11, on the idle report.",
+  "brief_states": [
+    "Section 11: runtime_ms is application end minus start: 1000 - 1000 = 0, a measured zero.",
+    "Slice 005 spec POL-05: a baseline runtime of 0 and a run with no successful job each withhold the verdict."
+  ],
+  "hand_derived": [
+    "The idle report with a window of 0 ms: runtime_ms 0, and every wall-time figure 0 (slice 003 WT-02: nothing is outside an empty window).",
+    "An end equal to its start is not contradictory (CONTRADICTORY_ENDPOINTS needs an end before the start), so the report is complete with no warning."
+  ],
+  "same_as": "idle",
+  "set": {
+    "result.runtime_ms": "0",
+    "result.wall_time.outside_stages_ms": "0",
+    "result.wall_time.idle_ms": "0",
+    "result.wall_time.no_job_ms": "0"
+  }
+}

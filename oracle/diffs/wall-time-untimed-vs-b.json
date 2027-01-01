@@ -1,0 +1,147 @@
+{
+ "name": "wall-time-untimed-vs-b",
+ "baseline": "wall-time-untimed",
+ "candidate": "baseline-b",
+ "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts, for slice 005's check pairs.",
+ "brief_states": [
+  "Slice 003 CMP-04: a wall-time key where either side has an untimed interval carries UNTIMED_INTERVALS; a zero baseline keeps its absolute with ZERO_BASELINE."
+ ],
+ "hand_derived": [
+  "Each side's result is its vector's hand-written analyse result, whose stage rows are within slice 003's five (Limits.diff_rows).",
+  "untimed-intervals with the sides swapped: each absolute negated, each percent taken over the new baseline.",
+  "runtime 12000 - 9000 = 3000; 3000 / 9000 = 33.333...% = 33.33. executor run 15000 - 1600 = 13400; 13400 / 1600 = 837.50%.",
+  "shuffle read 0 to 800 and disk spill 0 to 4096: absolute kept, percent null, ZERO_BASELINE.",
+  "stage_covered 9000 - 3000 = 6000, 200.00%; outside 3000 - 6000 = -3000, -50.00%; busy 8000 - 1500 = 6500, 433.333...% = 433.33; idle 4000 - 7500 = -3500, -46.666...% = -46.67; job_without_task 1000 - 3000 = -2000, -66.67; no_job 3000 - 4500 = -1500, -33.33; each UNTIMED_INTERVALS (the baseline has untimed intervals).",
+  "Both input totals a measured 0: no input reason. Reasons as in untimed-intervals."
+ ],
+ "expect": {
+  "schema_version": "1.3",
+  "tool_version": "0.1.1",
+  "command": "diff",
+  "status": "complete",
+  "result": {
+   "baseline": {
+    "$vector": "wall-time-untimed"
+   },
+   "candidate": {
+    "$vector": "baseline-b"
+   },
+   "comparability": "unverified",
+   "reasons": [
+    "VERSION_UNKNOWN",
+    "WORKLOAD_UNVERIFIED"
+   ],
+   "settings_changes": [],
+   "deltas": {
+    "runtime_ms": {
+     "before": "9000",
+     "after": "12000",
+     "absolute": "3000",
+     "percent": "33.33",
+     "reason": null
+    },
+    "executor_run_ms": {
+     "before": "1600",
+     "after": "15000",
+     "absolute": "13400",
+     "percent": "837.50",
+     "reason": null
+    },
+    "jvm_gc_ms": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "input_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "shuffle_read_bytes": {
+     "before": "0",
+     "after": "800",
+     "absolute": "800",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "shuffle_write_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "disk_spill_bytes": {
+     "before": "0",
+     "after": "4096",
+     "absolute": "4096",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "memory_spill_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "max_task_peak_execution_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "stage_covered_ms": {
+     "before": "3000",
+     "after": "9000",
+     "absolute": "6000",
+     "percent": "200.00",
+     "reason": "UNTIMED_INTERVALS"
+    },
+    "outside_stages_ms": {
+     "before": "6000",
+     "after": "3000",
+     "absolute": "-3000",
+     "percent": "-50.00",
+     "reason": "UNTIMED_INTERVALS"
+    },
+    "busy_ms": {
+     "before": "1500",
+     "after": "8000",
+     "absolute": "6500",
+     "percent": "433.33",
+     "reason": "UNTIMED_INTERVALS"
+    },
+    "idle_ms": {
+     "before": "7500",
+     "after": "4000",
+     "absolute": "-3500",
+     "percent": "-46.67",
+     "reason": "UNTIMED_INTERVALS"
+    },
+    "job_without_task_ms": {
+     "before": "3000",
+     "after": "1000",
+     "absolute": "-2000",
+     "percent": "-66.67",
+     "reason": "UNTIMED_INTERVALS"
+    },
+    "no_job_ms": {
+     "before": "4500",
+     "after": "3000",
+     "absolute": "-1500",
+     "percent": "-33.33",
+     "reason": "UNTIMED_INTERVALS"
+    }
+   }
+  },
+  "warnings": [],
+  "warnings_omitted": 0,
+  "error": null
+ }
+}

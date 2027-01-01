@@ -18,7 +18,7 @@
     "No measured attempt: every ratio and the scheduler delay null at both scopes; every counter null with 0 samples."
   ],
   "expect": {
-    "schema_version": "1.2",
+    "schema_version": "1.3",
     "tool_version": "0.1.1",
     "command": "analyse",
     "status": "complete",
@@ -516,7 +516,7 @@
         "--summary"
       ],
       "expect": {
-        "schema_version": "1.2",
+        "schema_version": "1.3",
         "tool_version": "0.1.1",
         "command": "analyse",
         "status": "complete",

@@ -1,0 +1,145 @@
+{
+ "name": "b-vs-candidate-spill",
+ "baseline": "baseline-b",
+ "candidate": "candidate-spill",
+ "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts, for slice 005's check pairs.",
+ "brief_states": [
+  "Slice 005 spec US5 scenario 7: disk spill 4096 to 8192, +4096, +100.00%."
+ ],
+ "hand_derived": [
+  "Each side's result is its vector's hand-written analyse result, whose stage rows are within slice 003's five (Limits.diff_rows).",
+  "Every other figure equals B's, so each delta is b-vs-b's: 0 with 0.00, or ZERO_BASELINE where B's value is 0.",
+  "disk_spill_bytes: 8192 - 4096 = 4096; 100 x 4096 / 4096 = 100.00.",
+  "Reasons as in b-vs-c: both input totals a measured 0 and equal; both versions null."
+ ],
+ "expect": {
+  "schema_version": "1.3",
+  "tool_version": "0.1.1",
+  "command": "diff",
+  "status": "complete",
+  "result": {
+   "baseline": {
+    "$vector": "baseline-b"
+   },
+   "candidate": {
+    "$vector": "candidate-spill"
+   },
+   "comparability": "unverified",
+   "reasons": [
+    "VERSION_UNKNOWN",
+    "WORKLOAD_UNVERIFIED"
+   ],
+   "settings_changes": [],
+   "deltas": {
+    "runtime_ms": {
+     "before": "12000",
+     "after": "12000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "executor_run_ms": {
+     "before": "15000",
+     "after": "15000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "jvm_gc_ms": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "input_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "shuffle_read_bytes": {
+     "before": "800",
+     "after": "800",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "shuffle_write_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "disk_spill_bytes": {
+     "before": "4096",
+     "after": "8192",
+     "absolute": "4096",
+     "percent": "100.00",
+     "reason": null
+    },
+    "memory_spill_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "max_task_peak_execution_bytes": {
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "stage_covered_ms": {
+     "before": "9000",
+     "after": "9000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "outside_stages_ms": {
+     "before": "3000",
+     "after": "3000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "busy_ms": {
+     "before": "8000",
+     "after": "8000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "idle_ms": {
+     "before": "4000",
+     "after": "4000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "job_without_task_ms": {
+     "before": "1000",
+     "after": "1000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    },
+    "no_job_ms": {
+     "before": "3000",
+     "after": "3000",
+     "absolute": "0",
+     "percent": "0.00",
+     "reason": null
+    }
+   }
+  },
+  "warnings": [],
+  "warnings_omitted": 0,
+  "error": null
+ }
+}

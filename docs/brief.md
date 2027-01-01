@@ -381,6 +381,21 @@
 >   release, where the published figures first appear. This replaces "first
 >   release after slice 004's benchmark".
 
+> **Accepted changes, 1 January 2027 (owner decisions on memory):**
+>
+> * **High-window Zstandard:** section 14's memory budgets gain an allowance,
+>   for a log whose Zstandard frames declare a window above 8 MiB, equal to
+>   the decoder's bound for that window (2 × window + 128 KiB, at most
+>   128.1 MiB at the 64 MiB ceiling). The allowance is read from the frame
+>   header before allocation, applies only to such logs, and is stated in the
+>   README. Logs are still read, not refused. ADR 0003's 64 MiB window ceiling
+>   is unchanged.
+> * **`serve` memory:** `serve` is held to the same 1.5 GiB peak-footprint
+>   budget as `api`, at any one ceiling at its real value on the macOS
+>   reference host. A new catalogue-wide ceiling of 1,000,000 loaded files
+>   (about 0.3 GiB) is added; beyond it, loading ends with `RESOURCE_LIMIT`
+>   and exit 6. ADR 0011's unbounded worst case no longer applies.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

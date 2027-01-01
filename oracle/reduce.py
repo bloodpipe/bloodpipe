@@ -10,7 +10,8 @@ v2 rolling directory, a Databricks rollover set, or a ZIP archive holding one
 of these. It emits the `analyse` envelope in the full, `--summary` and
 `--fields` views, with `--strict`, and the `diff` envelope in the same three
 views, with `--strict`, the order of work of slice 003's contracts/cli.md,
-and usage errors. Both commands emit schema 1.2.
+and usage errors. Both commands emit schema 1.3 (slice 011 adds `efficiency`
+and `efficiency_deltas`).
 
 Python 3 standard library only. It shares no code with Bloodpipe or with any
 existing Spark log or ZIP parser: the ZIP reader below parses the central
@@ -42,7 +43,7 @@ from fractions import Fraction
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import streams  # noqa: E402
 
-SCHEMA_VERSION = "1.2"
+SCHEMA_VERSION = "1.3"
 TOOL_VERSION = "0.1.1"
 
 # data-model.md Limits.
@@ -96,10 +97,22 @@ RESULT_KEYS = [
     "findings_omitted", "findings",
     # Slice 003 data-model.md AnalyseAdditions, after findings.
     "wall_time", "task_time", "counters", "counter_samples",
+    # Slice 011 data-model.md, after counter_samples.
+    "efficiency",
 ]
 
 # Slice 003 data-model.md DiffResult, in order.
-DIFF_KEYS = ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas"]
+DIFF_KEYS = ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas",
+             "efficiency_deltas"]
+# Slice 011 data-model.md "Efficiency keys": (key, numerator source, scale).
+EFFICIENCY = [
+    ("wall_ms_per_input_gb", ("runtime_ms",), 10 ** 9),
+    ("executor_run_ms_per_input_gb", ("metrics", "executor_run_ms"), 10 ** 9),
+    ("executor_cpu_ms_per_input_gb", ("counters", "executor_cpu_ns"), 10 ** 3),
+    ("shuffle_read_bytes_per_input_byte", ("metrics", "shuffle_read_bytes"), 1),
+    ("shuffle_write_bytes_per_input_byte", ("metrics", "shuffle_write_bytes"), 1),
+    ("disk_spill_bytes_per_input_byte", ("metrics", "disk_spill_bytes"), 1),
+]
 WALL_KEYS = ["stage_covered_ms", "outside_stages_ms", "busy_ms", "idle_ms",
              "job_without_task_ms", "no_job_ms"]
 # Slice 003 data-model.md Delta, Keys.
@@ -1318,7 +1331,69 @@ def finish(r, top_n):
         "counters": counters,
         "counter_samples": counter_samples,
     }
+    result["efficiency"] = efficiency(result)
     return result, ranked, findings
+
+
+# ================================================================ slice 011: work per unit of input
+
+def efficiency_fractions(result):
+    """{key: (Fraction or None, reason or None)} from a result's own fields
+    (slice 011 data-model.md EfficiencyEntry: denominator reasons first, then
+    the numerator's). `measured` is every terminal attempt less the unmeasured."""
+    measured = sum(result["tasks"][k] for k in ("success", "failed", "killed", "other")) - result["unmeasured_attempts"]
+    input_samples = result["samples"]["input_bytes"]
+    out = {}
+    for key, source, scale in EFFICIENCY:
+        if input_samples == 0:
+            out[key] = (None, "MISSING_INPUT")
+            continue
+        if input_samples < measured:
+            out[key] = (None, "INCOMPLETE_INPUT")
+            continue
+        denominator = int(result["metrics"]["input_bytes"])
+        if denominator == 0:
+            out[key] = (None, "ZERO_INPUT")
+            continue
+        if source == ("runtime_ms",):
+            numerator, samples = result["runtime_ms"], None
+        else:
+            numerator = result[source[0]][source[1]]
+            samples = result["samples" if source[0] == "metrics" else "counter_samples"][source[1]]
+        if numerator is None:
+            out[key] = (None, "INCOMPLETE_METRIC" if samples is not None and 0 < samples < measured
+                        else "MISSING_METRIC")
+            continue
+        out[key] = (Fraction(int(numerator) * scale, denominator), None)
+    return out
+
+
+def efficiency(result):
+    return {key: {"value": None if f is None else two_places(f), "reason": reason}
+            for key, (f, reason) in efficiency_fractions(result).items()}
+
+
+def efficiency_deltas(a, b, partial):
+    """Slice 011 data-model.md EfficiencyDelta, from exact fractions."""
+    before_all, after_all = efficiency_fractions(a), efficiency_fractions(b)
+    out = {}
+    for key, _, _ in EFFICIENCY:
+        before, after = before_all[key][0], after_all[key][0]
+        d = {"before": None if before is None else two_places(before),
+             "after": None if after is None else two_places(after),
+             "absolute": None, "percent": None, "reason": None}
+        if partial:
+            d["reason"] = "PARTIAL_INPUT"
+        elif before is None or after is None:
+            d["reason"] = "MISSING_METRIC"
+        else:
+            d["absolute"] = two_places(after - before)
+            if before == 0:
+                d["reason"] = "ZERO_BASELINE"
+            else:
+                d["percent"] = two_places(100 * (after - before) / before)
+        out[key] = d
+    return out
 
 
 # ================================================================ warnings and strict
@@ -2252,7 +2327,8 @@ def diff(baseline, candidate, view="full", fields=None, strict=False):
     partial = base["status"] == "partial" or cand["status"] == "partial"
     comparability, reasons, changes = comparison(a, b)
     full = {"baseline": a, "candidate": b, "comparability": comparability, "reasons": reasons,
-            "settings_changes": changes, "deltas": deltas(a, b, partial)}
+            "settings_changes": changes, "deltas": deltas(a, b, partial),
+            "efficiency_deltas": efficiency_deltas(a, b, partial)}
     groups = (warning_groups(base["occurrences"], "baseline")
               + warning_groups(cand["occurrences"], "candidate"))
     status = "inconclusive" if partial else "complete"

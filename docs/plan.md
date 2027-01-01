@@ -35,7 +35,7 @@ verified it and committed it.
 | S008 | Slice 008: numeric SQL operator metrics, sharing the `api` SQL replay. | S004. | todo |
 | S009 | Slice 009: stage matching in `diff` with keyed plan hashes, evidence and confidence. | S003, S008. | todo |
 | S010 | Slice 010: critical-path and ideal-parallelism model, behind its own validation gate. | S007. | todo |
-| S011 | Slice 011: work per unit of input (`efficiency` section in `analyse` and `diff`). | S003; specified after S004. | active |
+| S011 | Slice 011: work per unit of input (`efficiency` section in `analyse` and `diff`; schema 1.3). (done: 35 of 35 tasks, merged in PR #14 as `23c9b46` on 1 January 2027) | S003. | done |
 | S012 | Slice 012: physical plan changes in `diff` (`plan_changes`), behind a feasibility gate fixed before any capture. | S008, S009. | todo |
 | S013 | Slice 013: further opt-in `check` policies, with normalised limits across changed input only under an explicit opt-in. | S005, S011. | todo |
 | S014 | Slice 014: multi-threaded replay pipeline (ADR 0012): workers parse and decode, one thread applies events in order; byte-identical at every worker count; re-measure criterion 6. Implementing on branch `api-perf` (`specs/014-replay-pipeline/`): pipeline, listing scope, determinism suite, the calling thread's cuts, the footprint bound for criterion 7, every ceiling at `--warm 2` and the scaling figures done (28 of 29 tasks, 1 January 2027); PR #16 open. Constitution 1.4.0 (principle V) drafted on the branch. | S004; before S008. | active |

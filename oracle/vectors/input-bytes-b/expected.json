@@ -7,13 +7,26 @@
   ],
   "hand_derived": [
     "B with Input Metrics.Bytes Read 1000 on every task: input_bytes 8000 at both scopes.",
-    "Read bytes per winner 1000 + 100 = 1100: slowest 1100, median 1100, ratio stays 1.00."
+    "Read bytes per winner 1000 + 100 = 1100: slowest 1100, median 1100, ratio stays 1.00.",
+    "Slice 011: input 8000 bytes. wall 12000 x 10^9 / 8000 = 1500000000.00; executor run 15000 x 10^9 / 8000 = 1875000000.00; CPU 0 ns = 0.00; shuffle read 800 / 8000 = 0.10; shuffle write 0 / 8000 = 0.00; disk spill 4096 / 8000 = 0.512, rounded 0.51."
   ],
   "same_as": "baseline-b",
   "set": {
     "result.metrics.input_bytes": "8000",
     "result.stages.0.metrics.input_bytes": "8000",
     "result.findings.1.evidence.slowest_read_bytes": "1100",
-    "result.findings.1.evidence.median_read_bytes": "1100"
+    "result.findings.1.evidence.median_read_bytes": "1100",
+    "result.efficiency.wall_ms_per_input_gb.value": "1500000000.00",
+    "result.efficiency.wall_ms_per_input_gb.reason": null,
+    "result.efficiency.executor_run_ms_per_input_gb.value": "1875000000.00",
+    "result.efficiency.executor_run_ms_per_input_gb.reason": null,
+    "result.efficiency.executor_cpu_ms_per_input_gb.value": "0.00",
+    "result.efficiency.executor_cpu_ms_per_input_gb.reason": null,
+    "result.efficiency.shuffle_read_bytes_per_input_byte.value": "0.10",
+    "result.efficiency.shuffle_read_bytes_per_input_byte.reason": null,
+    "result.efficiency.shuffle_write_bytes_per_input_byte.value": "0.00",
+    "result.efficiency.shuffle_write_bytes_per_input_byte.reason": null,
+    "result.efficiency.disk_spill_bytes_per_input_byte.value": "0.51",
+    "result.efficiency.disk_spill_bytes_per_input_byte.reason": null
   }
 }

@@ -1,0 +1,102 @@
+namespace bloodpipe
+
+// Slice 011 (tasks.md T015; data-model.md EfficiencyEntry). Expected values
+// are hand computed in oracle/vectors/efficiency-*/expected.json.
+
+/// Vector E's application totals: 8 measured attempts, every counter sampled.
+priv fn e_metrics() -> Metrics {
+    let m = Metrics { measured: 8 }
+    for k in 0..N_METRICS { m.samples[k] = 8 }
+    m.totals[K_RUN] = Sum.of(15000)
+    m.totals[K_INPUT] = Sum.of(2_000_000_000)
+    m.totals[K_SHUFFLE_READ] = Sum.of(1_200_000_000)
+    m.totals[K_SHUFFLE_WRITE] = Sum.of(400_000_000)
+    m.totals[K_DISK_SPILL] = Sum.of(4096)
+    m
+}
+
+priv fn e_counters() -> Counters {
+    let c = Counters { measured: 8 }
+    for i in 0..N_COUNTERS_EXTRA { c.samples[i] = 8 }
+    c.totals[C_EXECUTOR_CPU_NS] = Sum.of(7_500_000_000)
+    c
+}
+
+priv fn six(code: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for _ in 0..6 { out.push(code.clone()) }
+    out
+}
+
+priv fn values(es: [EfficiencyEntry; 6]) -> Vec<str> fails { std.DivByZero, ArithOverflow } {
+    let out: Vec<str> = []
+    for e in es {
+        match e.value_text()? {
+            .Some(v) => out.push(v),
+            .None => out.push(if e.reason is .Some(c) { c.name() } else { "none" }),
+        }
+    }
+    out
+}
+
+test "vector E gives every value, disk spill rounding to 0.00" {
+    let got = values(efficiency_of(.Some(12000), e_metrics(), e_counters())?)?
+    assert got == ["6000.00", "7500.00", "3750.00", "0.60", "0.20", "0.00"]
+    for e in efficiency_of(.Some(12000), e_metrics(), e_counters())? { assert e.reason == .None }
+}
+
+test "the denominator's reason applies to all six, before any numerator's" {
+    let m = e_metrics()
+    m.samples[K_INPUT] = 0
+    m.samples[K_RUN] = 0
+    assert values(efficiency_of(.None, m, e_counters())?)? == six("MISSING_INPUT")
+    let m2 = e_metrics()
+    m2.samples[K_INPUT] = 7
+    assert values(efficiency_of(.Some(12000), m2, e_counters())?)? == six("INCOMPLETE_INPUT")
+    let m3 = e_metrics()
+    m3.totals[K_INPUT] = Sum.zero()
+    assert values(efficiency_of(.Some(12000), m3, e_counters())?)? == six("ZERO_INPUT")
+    // No measured attempt at all (the idle report): MISSING_INPUT.
+    assert values(efficiency_of(.Some(1000), Metrics {}, Counters {})?)? == six("MISSING_INPUT")
+}
+
+test "a numerator missing or incomplete nulls only its own ratio" {
+    let c = e_counters()
+    c.samples[C_EXECUTOR_CPU_NS] = 0
+    assert values(efficiency_of(.Some(12000), e_metrics(), c)?)? == ["6000.00", "7500.00", "MISSING_METRIC", "0.60", "0.20", "0.00"]
+    let c2 = e_counters()
+    c2.samples[C_EXECUTOR_CPU_NS] = 7
+    assert values(efficiency_of(.Some(12000), e_metrics(), c2)?)? == ["6000.00", "7500.00", "INCOMPLETE_METRIC", "0.60", "0.20", "0.00"]
+    // No application end: only wall time is undefined.
+    assert values(efficiency_of(.None, e_metrics(), e_counters())?)? == ["MISSING_METRIC", "7500.00", "3750.00", "0.60", "0.20", "0.00"]
+}
+
+test "a zero numerator over positive input is a defined 0.00, not null" {
+    let m = e_metrics()
+    m.totals[K_DISK_SPILL] = Sum.zero()
+    let es = efficiency_of(.Some(12000), m, e_counters())?
+    assert es[E_DISK_SPILL].reason == .None
+    assert es[E_DISK_SPILL].fraction is .Some(f) && f.is_zero()
+    assert es[E_DISK_SPILL].value_text()? == .Some("0.00")
+}
+
+test "input-bytes-b: 8000 input bytes" {
+    let m = e_metrics()
+    m.totals[K_INPUT] = Sum.of(8000)
+    m.totals[K_SHUFFLE_READ] = Sum.of(800)
+    m.totals[K_SHUFFLE_WRITE] = Sum.zero()
+    let c = e_counters()
+    c.totals[C_EXECUTOR_CPU_NS] = Sum.zero()
+    assert values(efficiency_of(.Some(12000), m, c)?)? == ["1500000000.00", "1875000000.00", "0.00", "0.10", "0.00", "0.51"]
+}
+
+test "the extreme vector prints its values in full" {
+    let m = Metrics { measured: 2 }
+    for k in 0..N_METRICS { m.samples[k] = 2 }
+    m.totals[K_INPUT] = Sum.of(2)
+    m.totals[K_RUN] = Sum.of(std.u64.MAX).plus(Sum.of(std.u64.MAX))?
+    let c = Counters { measured: 2 }
+    for i in 0..N_COUNTERS_EXTRA { c.samples[i] = 2 }
+    c.totals[C_EXECUTOR_CPU_NS] = m.totals[K_RUN]
+    assert values(efficiency_of(.Some(4000), m, c)?)? == ["2000000000000.00", "18446744073709551615000000000.00", "18446744073709551615000.00", "0.00", "0.00", "0.00"]
+}

@@ -22,7 +22,7 @@ import harness  # noqa: E402
 from test_registry import registry_codes  # noqa: E402
 
 # The nine committed section 6 and 12 vectors, then the twelve of T034,
-# then slice 003's.
+# then slice 003's and slice 011's.
 US1_VECTORS = [
     "idle", "baseline-b", "candidate-c", "variant-d", "variant-m", "variant-r",
     "seven-tasks", "half-ms-median", "overlapping-jobs",
@@ -37,10 +37,13 @@ US1_VECTORS = [
     "memory-spill-b", "input-bytes-b", "input-bytes-missing", "settings-b2",
     "settings-same-meaning", "settings-512mb", "settings-512m", "settings-malformed-size",
     "settings-bare-number",
+    # Slice 011's vectors (tasks.md T004; EFF-01 to EFF-06).
+    "efficiency-e", "efficiency-e2", "efficiency-e3", "efficiency-no-cpu", "efficiency-cpu-incomplete",
+    "efficiency-no-end", "efficiency-no-spill", "efficiency-extreme",
 ]
 
 TEXT_GOLDENS = ["idle", "baseline-b", "variant-r", "variant-m", "stage-retry",
-                "shuffle-read-tail", "failed-attempts-cost", "wall-time-untimed"]
+                "shuffle-read-tail", "failed-attempts-cost", "wall-time-untimed", "efficiency-e"]
 
 EXIT_FOR_STATUS = {"complete": 0, "partial": 4}
 

@@ -181,3 +181,59 @@ test "every new path at its maxima gives an exact value or ArithOverflow" {
     let ok: Option<str> = try signed_percent(Signed.diff(Sum.of(std.u64.MAX).times(1000)?, Sum.of(1)), Sum.of(1))
     assert ok.is_some()
 }
+
+// Slice 011 (data-model.md Fraction; research R2). Expected values are hand
+// computed in spec.md's scenarios and oracle/vectors/efficiency-*/expected.json.
+
+priv fn frac(num: u64, den: u64) -> Fraction { Fraction { num: Sum.of(num), den: Sum.of(den) } }
+
+test "a fraction rounds once, half away from zero, to two places" {
+    assert frac(12_000_000_000_000, 2_000_000_000).round_2dp()? == "6000.00"
+    assert frac(1_200_000_000, 2_000_000_000).round_2dp()? == "0.60"
+    assert frac(4096, 8000).round_2dp()? == "0.51"
+    assert frac(1, 200).round_2dp()? == "0.01"
+    assert frac(1, 201).round_2dp()? == "0.00"
+    assert frac(0, 7).round_2dp()? == "0.00"
+    assert frac(4096, 2_000_000_000).round_2dp()? == "0.00"
+    assert !frac(4096, 2_000_000_000).is_zero()
+    assert frac(0, 2_000_000_000).is_zero()
+}
+
+test "a fraction with the largest bounded operands prints in full" {
+    // 2 x (2^64 - 1) ms x 10^9 over 2 input bytes (oracle efficiency-extreme).
+    let twice = Sum.of(std.u64.MAX).plus(Sum.of(std.u64.MAX))?
+    let f = Fraction { num: twice.times(1_000_000_000)?, den: Sum.of(2) }
+    assert f.round_2dp()? == "18446744073709551615000000000.00"
+    // The widest numerator a Sum holds, over 1: no exponent, no overflow.
+    assert Fraction { num: Sum.max_value(), den: Sum.of(1) }.round_2dp()? == "340282366920938463463374607431768211455.00"
+}
+
+test "differences and percentages come from the exact fractions" {
+    let before = frac(4096, 2_000_000_000)
+    let after = frac(4096, 4_000_000_000)
+    assert diff_2dp(before, after)? == "0.00"
+    assert percent_2dp(before, after)? == "-50.00"
+    assert diff_2dp(frac(6000, 1), frac(3000, 1))? == "-3000.00"
+    assert diff_2dp(frac(3, 5), frac(6, 5))? == "0.60"
+    assert percent_2dp(frac(3, 5), frac(6, 5))? == "100.00"
+    assert percent_2dp(frac(3, 5), frac(3, 5))? == "0.00"
+    // A negative difference that rounds to zero prints without a sign.
+    assert diff_2dp(frac(1001, 1000), frac(1, 1))? == "0.00"
+    assert diff_2dp(frac(0, 2_000_000_000), frac(4096, 2_000_000_000))? == "0.00"
+    // fx1-3.5-vs-4.1: shuffle read 11931564/417796 to 11931564/7824.
+    assert diff_2dp(frac(11_931_564, 417_796), frac(11_931_564, 7824))? == "1496.44"
+    assert percent_2dp(frac(11_931_564, 417_796), frac(11_931_564, 7824))? == "5239.93"
+}
+
+test "a percentage over a zero baseline fails rather than dividing by zero" {
+    let r = percent_2dp(frac(0, 5), frac(1, 5)) catch { std.DivByZero {} => "zero", ArithOverflow {} => "overflow" }
+    assert r == "zero"
+}
+
+test "fraction arithmetic past 256 bits fails with ArithOverflow" {
+    let top = Fraction { num: Sum.max_value(), den: Sum.max_value() }
+    let r = percent_2dp(Fraction { num: Sum.of(1), den: Sum.max_value() }, top) catch { std.DivByZero {} => "zero", ArithOverflow {} => "overflow" }
+    assert r == "overflow"
+    // The same shape one power of two smaller succeeds.
+    assert percent_2dp(frac(1, 2), frac(1, 1))? == "100.00"
+}

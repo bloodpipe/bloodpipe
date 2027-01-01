@@ -1,0 +1,88 @@
+{
+  "vector": "efficiency-e",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 011's spec.md and data-model.md, on brief section 12's baseline B.",
+  "brief_states": [
+    "Slice 011 spec US1 scenario 1: wall 6000.00, executor run 7500.00, executor CPU 3750.00 ms per input GB; shuffle read 0.60, shuffle write 0.20, disk spill 0.00 bytes per input byte; every reason null."
+  ],
+  "hand_derived": [
+    "B with, on each of the eight tasks, Bytes Read 250000000, Local Bytes Read 90000000, Remote Bytes Read 60000000, Shuffle Bytes Written 50000000 and Executor CPU Time 500000 ns per ms of run time (500000000 for the seven 1000 ms tasks, 4000000000 for task 7). Remote Bytes Read To Disk stays 10 and disk spill stays 4096 on task 7.",
+    "input_bytes 8 x 250000000 = 2000000000; shuffle_read_bytes 8 x 150000000 = 1200000000; shuffle_write_bytes 8 x 50000000 = 400000000; at both scopes (one stage attempt).",
+    "counters.executor_cpu_ns 7 x 500000000 + 4000000000 = 7500000000; blocks fetched stay 8 each (one block per non-zero read).",
+    "task_time.cpu_ratio 7500000000 / (10^6 x 15000) = 0.50 at both scopes.",
+    "LONG_TASK_TAIL read bytes per winner 250000000 + 150000000 = 400000000 for every task: slowest 400000000, median 400000000, read_ratio 1.00 (unchanged).",
+    "Efficiency: wall 12000 x 10^9 / 2000000000 = 6000.00; executor run 15000 x 10^9 / 2000000000 = 7500.00; CPU 7500000000 x 10^3 / 2000000000 = 3750.00; shuffle read 1200000000 / 2000000000 = 0.60; shuffle write 400000000 / 2000000000 = 0.20; disk spill 4096 / 2000000000 = 0.000002048, rounded 0.00."
+  ],
+  "same_as": "baseline-b",
+  "set": {
+    "result.metrics.input_bytes": "2000000000",
+    "result.metrics.shuffle_read_bytes": "1200000000",
+    "result.metrics.shuffle_write_bytes": "400000000",
+    "result.stages.0.metrics.input_bytes": "2000000000",
+    "result.stages.0.metrics.shuffle_read_bytes": "1200000000",
+    "result.stages.0.metrics.shuffle_write_bytes": "400000000",
+    "result.counters.executor_cpu_ns": "7500000000",
+    "result.task_time.cpu_ratio": "0.50",
+    "result.stages.0.task_time.cpu_ratio": "0.50",
+    "result.findings.1.evidence.slowest_read_bytes": "400000000",
+    "result.findings.1.evidence.median_read_bytes": "400000000",
+    "result.efficiency.wall_ms_per_input_gb.value": "6000.00",
+    "result.efficiency.wall_ms_per_input_gb.reason": null,
+    "result.efficiency.executor_run_ms_per_input_gb.value": "7500.00",
+    "result.efficiency.executor_run_ms_per_input_gb.reason": null,
+    "result.efficiency.executor_cpu_ms_per_input_gb.value": "3750.00",
+    "result.efficiency.executor_cpu_ms_per_input_gb.reason": null,
+    "result.efficiency.shuffle_read_bytes_per_input_byte.value": "0.60",
+    "result.efficiency.shuffle_read_bytes_per_input_byte.reason": null,
+    "result.efficiency.shuffle_write_bytes_per_input_byte.value": "0.20",
+    "result.efficiency.shuffle_write_bytes_per_input_byte.reason": null,
+    "result.efficiency.disk_spill_bytes_per_input_byte.value": "0.00",
+    "result.efficiency.disk_spill_bytes_per_input_byte.reason": null
+  },
+  "views": [
+    {
+      "args": [
+        "--fields",
+        "efficiency"
+      ],
+      "note": "Slice 011 EFF-13: --fields efficiency selects only the section, in the normal envelope.",
+      "expect": {
+        "schema_version": "1.3",
+        "tool_version": "0.1.1",
+        "command": "analyse",
+        "status": "complete",
+        "result": {
+          "efficiency": {
+            "wall_ms_per_input_gb": {
+              "value": "6000.00",
+              "reason": null
+            },
+            "executor_run_ms_per_input_gb": {
+              "value": "7500.00",
+              "reason": null
+            },
+            "executor_cpu_ms_per_input_gb": {
+              "value": "3750.00",
+              "reason": null
+            },
+            "shuffle_read_bytes_per_input_byte": {
+              "value": "0.60",
+              "reason": null
+            },
+            "shuffle_write_bytes_per_input_byte": {
+              "value": "0.20",
+              "reason": null
+            },
+            "disk_spill_bytes_per_input_byte": {
+              "value": "0.00",
+              "reason": null
+            }
+          }
+        },
+        "warnings": [],
+        "warnings_omitted": 0,
+        "error": null
+      }
+    }
+  ]
+}

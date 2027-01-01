@@ -34,6 +34,8 @@ TEXT_GOLDENS = [
     ("diff-version-changed.txt", "tested-version", "untested-version", []),
     ("diff-settings-changed.txt", "settings", "settings-b2", []),
     ("diff-summary-b-vs-c.txt", "baseline-b", "candidate-c", ["--summary"]),
+    ("diff-efficiency-input-doubled.txt", "efficiency-e", "efficiency-e2", []),
+    ("diff-efficiency-partial.txt", "efficiency-e", "efficiency-no-end", []),
 ]
 
 SUMMARY_CEILING = 6144

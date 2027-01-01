@@ -1,14 +1,31 @@
 # Published JSON schema
 
-`report-1.2.schema.json` is the JSON Schema 2020-12 for every document this
-build emits: the `analyse` and `diff` envelopes of schema version 1.2, in the
+`report-1.3.schema.json` is the JSON Schema 2020-12 for every document this
+build emits: the `analyse` and `diff` envelopes of schema version 1.3, in the
+full, `--summary` and `--fields` views, and every error variant. It is
+`report-1.2.schema.json` with slice 011's changes
+(`specs/011-efficiency/contracts/schema-1.3.md`): `efficiency` (six
+work-per-input ratios, each a value or a reason) at the end of the full
+`analyse` result and `efficiency_deltas` after `deltas` in the full `diff`
+result, both selectable with `--fields`, and `schema_version` 1.3.
+`tests/contract/test_schema.py` fails unless 1.3 differs from 1.2 in exactly
+these places. Bloodpipe emits 1.3.
+
+**Version number.** Slice 005 (`check`) is built in parallel and also adds a
+minor version. Whichever of the two merges second renumbers to the next minor
+version, applies its changes on top of the other's, resolves the code
+registry, and adds the other slice's fields to its own schema, fixtures and
+help (coordinator's rule, 1 January 2027).
+
+`report-1.2.schema.json` is the JSON Schema 2020-12 for the documents of
+schema version 1.2: the `analyse` and `diff` envelopes, in the
 full, `--summary` and `--fields` views, and every error variant. It is
 `report-1.1.schema.json` with slice 002's changes
 (`specs/002-rolling-and-compressed/contracts/cli.md`, spec SRC-03):
 `source.family` an enum of `spark`, `databricks_classic` and `emr`,
 `source.segments` an integer from 1 to 10,000, `source.compacted` a boolean,
 and `schema_version` 1.2. `tests/contract/test_schema.py` fails unless 1.2
-differs from 1.1 in exactly these places. Bloodpipe emits 1.2.
+differs from 1.1 in exactly these places.
 
 `report-1.1.schema.json` is the JSON Schema 2020-12 for the documents of
 schema version 1.1, published by slice 003: the `analyse` and `diff` envelopes, in the
@@ -47,6 +64,20 @@ messages slice 002 changed (contracts/registry.md),
 validated against the 1.2 schema. Any other `analyse` error under 1.2 is its
 1.0 fixture with `schema_version` 1.2. All are built from the contracts and the oracle's hand-written
 expectations, never from Bloodpipe output.
+
+The documents in `fixtures/1.3/` are slice 011's 1.3 fixtures, validated
+against the 1.3 schema, each the whole tolerant envelope of an oracle
+expectation (never Bloodpipe output):
+
+| File | Source |
+| --- | --- |
+| `1.3/analyse-efficiency-e.json` | `oracle/vectors/efficiency-e/expected.json`: every efficiency value defined. |
+| `1.3/analyse-idle.json` | `oracle/vectors/idle/expected.json`: every efficiency value null with `MISSING_INPUT`. |
+| `1.3/diff-efficiency-input-doubled.json` | `oracle/diffs/efficiency-input-doubled.json`: `INPUT_BYTES_CHANGED` with every ratio at -50.00%. |
+| `1.3/diff-efficiency-partial.json` | `oracle/diffs/efficiency-partial.json`: `PARTIAL_INPUT` on every delta. |
+
+An `analyse` error under 1.3 is its 1.0 or 1.2 fixture with `schema_version`
+1.3. The 1.2 fixtures validate against 1.2, and as 1.3 against 1.3.
 
 The 1.1 fixtures are listed in this table:
 

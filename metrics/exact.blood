@@ -204,3 +204,78 @@ pub fn signed_percent(diff: Signed, before: Sum) -> str fails { std.DivByZero, A
 pub fn ns_ratio_2dp(ns: Sum, ms: Sum) -> str fails { std.DivByZero, ArithOverflow } {
     ratio_2dp(ns, ms.times(1_000_000)?, false)?
 }
+
+// Slice 011 (data-model.md Fraction; research R2): exact fractions for the
+// work-per-input ratios. Products of two Sums are formed in 256 bits, so no
+// cross product of in-ceiling totals can overflow; every step is still checked.
+
+/// An exact non-negative fraction; `den` is above 0 wherever one is built.
+@derive(Copy, Eq)
+pub struct Fraction {
+    pub num: Sum
+    pub den: Sum
+}
+
+priv fn w256(r: Result<uint.U256, std.Overflow>) -> uint.U256 fails { ArithOverflow } {
+    let .Ok(v) = r else { fail ArithOverflow {} }
+    v
+}
+
+priv fn u256_dec(x: uint.U256) -> str {
+    let buf: [u8; 80] = [0; 80]
+    let n = uint.U256.format_dec_into(x, mut buf) ?? 0
+    std.text.from_utf8_slice(buf[0..n]) ?? ""
+}
+
+/// `n / d` rounded half away from zero to two places, with `-` only when
+/// `negative` and the rounded value is not zero.
+priv fn wide_2dp(n: uint.U256, d: uint.U256, negative: bool) -> str fails { std.DivByZero, ArithOverflow } {
+    if uint.U256.is_zero(d) { fail std.DivByZero {} }
+    // round(100 n / d) = floor((200 n + d) / (2 d)).
+    let scaled = w256(try uint.U256.checked_mul(n, uint.U256.from_u64(200)))?
+    let top = w256(try uint.U256.checked_add(scaled, d))?
+    let bottom = w256(try uint.U256.checked_mul(d, uint.U256.from_u64(2)))?
+    let q = uint.U256.div(top, bottom)?
+    let (whole, cents) = uint.U256.div_rem_u64(q, 100)?
+    let s = ""
+    if negative && !uint.U256.is_zero(q) { s.push("-") }
+    s.push(u256_dec(whole))
+    s.push(".")
+    if cents < 10 { s.push("0") }
+    std.text.push_u64(mut s, cents)
+    s
+}
+
+priv fn sum_times_sum(a: Sum, b: Sum) -> uint.U256 { uint.U128.mul_wide(a.v, b.v) }
+
+/// The fraction rounded once to two places, as text such as "6000.00".
+pub fn Fraction.round_2dp(f: Fraction) -> str fails { std.DivByZero, ArithOverflow } {
+    wide_2dp(uint.U256.from_u128(f.num.v), uint.U256.from_u128(f.den.v), false)?
+}
+
+pub fn Fraction.is_zero(f: Fraction) -> bool { !f.num.is_positive() }
+
+/// `(after.num × before.den − before.num × after.den)` as a sign and magnitude.
+priv fn cross_diff(before: Fraction, after: Fraction) -> (bool, uint.U256) {
+    let cb = sum_times_sum(after.num, before.den)
+    let ad = sum_times_sum(before.num, after.den)
+    if uint.U256.lt(cb, ad) {
+        (true, uint.U256.checked_sub(ad, cb) ?? uint.U256.ZERO)
+    } else {
+        (false, uint.U256.checked_sub(cb, ad) ?? uint.U256.ZERO)
+    }
+}
+
+/// `after − before`, exactly, rounded once to two places.
+pub fn diff_2dp(before: Fraction, after: Fraction) -> str fails { std.DivByZero, ArithOverflow } {
+    let (negative, mag) = cross_diff(before, after)
+    wide_2dp(mag, sum_times_sum(before.den, after.den), negative)?
+}
+
+/// `100 × (after − before) / before`, exactly, rounded once to two places;
+/// fails with DivByZero when `before` is zero.
+pub fn percent_2dp(before: Fraction, after: Fraction) -> str fails { std.DivByZero, ArithOverflow } {
+    let (negative, mag) = cross_diff(before, after)
+    let hundred = w256(try uint.U256.checked_mul(mag, uint.U256.from_u64(100)))?
+    wide_2dp(hundred, sum_times_sum(before.num, after.den), negative)?
+}

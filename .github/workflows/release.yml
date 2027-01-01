@@ -214,7 +214,7 @@ jobs:
             lld=$("$LINUX_LLVM_BIN/ld.lld" --version)
             echo "$lld"
             case "$lld" in
-              "LLD $LINUX_LLD_VERSION "*) ;;
+              *"LLD $LINUX_LLD_VERSION "*) ;;
               *) echo "::error::expected LLD $LINUX_LLD_VERSION in $LINUX_LLVM_BIN, found: $lld"; exit 1 ;;
             esac
             case "$(clang --version | head -n 1)" in

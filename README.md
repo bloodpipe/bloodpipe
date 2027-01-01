@@ -160,6 +160,13 @@ answer differently is in [`docs/limitations.md`](docs/limitations.md); how
 to build it is in [`docs/build.md`](docs/build.md); and the utility
 evaluation of the real binary is in [`eval/results/T22.md`](eval/results/T22.md).
 
+One kind of log gets more memory than these targets. If a log's Zstandard
+frames declare a window above 8 MiB, Bloodpipe may use up to 2 × window +
+128 KiB more, which is the decoder's bound for that window. At the 64 MiB
+window ceiling, that's at most 128.1 MiB. Bloodpipe reads the window from the
+frame header before allocating it. Such logs are still read, and a window
+above 64 MiB is refused with `RESOURCE_LIMIT`.
+
 How Bloodpipe got here, including the earlier design that failed its utility
 test, is in [`docs/history.md`](docs/history.md).
 

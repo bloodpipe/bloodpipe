@@ -56,8 +56,8 @@ pub fn shs_answer(cat: Catalogue, r: Request) -> Answer needs { std.sys.Fs } {
     if k == RT_RDDS { return rdds_answer(cat, at) }
     if k == RT_RDD { return rdd_answer(cat, at, rt) }
     if k == RT_ENVIRONMENT { return environment_answer(cat, at, app_key) }
-    if k == RT_SQLS { return sqls_answer(cat, at, rt) }
-    if k == RT_SQL { return sql_answer(cat, at, rt) }
+    if k == RT_SQLS { return sqls_answer(cat, at, rt, app_key) }
+    if k == RT_SQL { return sql_answer(cat, at, rt, app_key) }
     if k == RT_STREAMING { return streaming_answer(cat, ai) }
     Answer.jersey_not_found()
 }

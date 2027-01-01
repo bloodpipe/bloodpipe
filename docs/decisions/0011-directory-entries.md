@@ -68,14 +68,45 @@ per segment.
    (inputs, executors, store entities, held text) are unchanged and still
    bound the catalogue as a whole.
 
-## Worst case for `serve`, to be measured in phase 5
+## Worst case for `serve`, measured at scale (001c tasks T046 and T048)
 
-The worst catalogue LIM-05 allows is 10,000 inputs of 10,000 segments each.
-That cannot be measured until `serve` exists on this branch (phase 5 waits
-for slice 001b). By extrapolation only, not measurement: listing is linear,
-so loading such a catalogue would take about 10,000 times the per-input warm
-median (on the order of 6 hours on this host under this load). How much of
-each input's listing `serve` keeps (001b's `LoadedLog` holds every file's
-record for `/logs`) is what phase 5 must measure; ADR 0009's catalogue
-ceilings bound the rest.
-Task T073's record of that case is completed when phase 5 runs it.
+The worst catalogue LIM-05 allows is 10,000 inputs of 10,000 segments each:
+100 million files. 001c task T046 (`tests/serve/measure_paths.py`,
+1 January 2027, Apple M2, macOS 27.2.1, not a quiet host: load 2.7 before and
+10.4 after) measured `serve` loading rolling sets of one-line segments, each
+input its own application, one first run and two warm runs, then answering
+`/applications` (every application listed, checked):
+
+| Catalogue | Files | Peak footprint, MiB | Peak RSS, MiB | Scratch | Time to listen (rehearsal only) |
+| --- | --- | --- | --- | --- | --- |
+| 100 inputs of 1,000 segments | 100,100 | 22.8 (22.8 to 22.8) | 25.0 | 0 | 5.2 to 5.4 s |
+| 10 inputs of 10,000 segments | 100,010 | 33.8 (32.9 to 36.3) | 36.1 (35.1 to 38.0) | 0 | 7.5 to 11.5 s |
+
+Memory grows with the number of files the catalogue keeps (each
+`LoadedLog.files` entry, for `/logs`): about 210 to 330 bytes per file, over
+the process's fixed 2 to 3 MiB. By extrapolation, the worst case of 100
+million files would have needed about 20 to 31 GiB, far past the 1.5 GiB
+budget.
+
+### The owner's decision (O3, 1 January 2027)
+
+The brief's accepted change of 1 January 2027 holds `serve` to the same
+1.5 GiB peak-footprint budget as `api` and adds a catalogue-wide ceiling,
+`ShsLimits.max_loaded_files`, of 1,000,000 loaded files: every input's
+`LoadedLog.files` counted over the whole catalogue, checked before each
+insertion, ending the load with `RESOURCE_LIMIT`, exit 6, beyond it (001c
+task T048; ADR 0009 records it with the other engine ceilings). LIM-05's
+per-input ceilings are unchanged, but no catalogue can now reach the
+100-million-file worst case: the largest loadable one holds 1,000,000 files,
+for example 100 inputs at the segment ceiling's order of size.
+
+Measured at its real value on 1 January 2027 (same host; `--warm 2`, one
+first run and two warm runs; `tests/serve/measure_paths.py files-max
+files-over`): 100 rolling sets of 9,999 segments and their status files,
+exactly 1,000,000 files, load and answer `/applications` (100 applications)
+with a peak physical footprint of 216.4 to 218.6 MiB (peak RSS 164.2 to
+217.2 MiB) and no scratch, about 115 to 122 seconds to listen (rehearsal
+only, not a performance figure); and one more single-file log, 1,000,001 files, ends the load with
+`RESOURCE_LIMIT`, exit 6, no answer and no scratch left. The binary was built
+from 001c's branch at `fa46d94` with its O3 and Linux changes (pushed
+together to PR #4); the source is `tests/.out/measure-files.json`.

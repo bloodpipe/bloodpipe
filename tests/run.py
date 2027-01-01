@@ -89,6 +89,39 @@ API_SUITES = [
 ]
 SUITES = SUITES + API_SUITES
 
+# The `serve` suites of slice 001c, in their fixed order (task T039). The
+# hook program (tests/.out/bloodpipe-hooks, research R11) is built first,
+# by any run that includes one of them; offline/run.sh builds it itself.
+SERVE_SUITES = [
+    ("policy/test_serve_policy.py", "python"),
+    ("serve/test_cli.py", "python"),
+    ("serve/test_bind.py", "python"),
+    ("serve/test_startup.py", "python"),
+    ("serve/test_wire.py", "python"),
+    ("serve/test_parity.py", "python"),
+    ("serve/test_sets.py", "python"),
+    ("serve/test_ceilings.py", "python"),
+    ("serve/test_signals.py", "python"),
+    ("serve/test_stream.py", "python"),
+    ("serve/test_memory.py", "python"),
+    ("serve/test_sockets.py", "python"),
+    ("serve/test_privacy.py", "python"),
+    ("serve/fuzz_wire.py", "python"),
+]
+SUITES = SUITES + SERVE_SUITES
+SERVE_PATHS = [p for p, _ in SERVE_SUITES]
+HOOKS = os.path.join(TESTS, ".out", "bloodpipe-hooks")
+
+
+def build_hooks():
+    """Builds the test-only hook program; never part of a release."""
+    blood = os.environ.get("BLOOD") or "blood"
+    proc = subprocess.run([blood, "--frozen", "build", "bloodpipe.testhooks.main", "-o", HOOKS], cwd=ROOT,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if proc.returncode != 0:
+        sys.stdout.write(proc.stdout.decode("utf-8", "replace")[-4000:])
+    return proc.returncode == 0
+
 # Slice 004's harness self-tests (bench/, eval/, fixtures/, tools/). They
 # need no binary and run offline on small inputs. Paths are relative to the
 # repository root; each is added by the task that writes it.
@@ -185,7 +218,9 @@ SHARDS = {
             "api/test_cases.py 5/8",
             "api/test_streams.py",
             "api/test_ceilings.py",
-        ],
+            # The serve suites (slice 001c): about 360 s in PR #4's CI runs,
+            # in the lightest macOS shard (about 20 minutes measured).
+        ] + SERVE_PATHS,
         # About 1,660 s.
         [
             "api/test_cases.py 6/8",
@@ -216,7 +251,8 @@ SHARDS = {
             "determinism/run_api.sh",
             "policy/test_api_policy.py",
             "policy/test_exception_boundary.py",
-        ],
+            # The serve suites (slice 001c): about 360 s in PR #4's CI runs.
+        ] + SERVE_PATHS,
         # About 1,530 s, with blood test (ci.yml runs it in this shard).
         [
             "inputs/test_damaged.py",
@@ -427,6 +463,9 @@ def main(argv):
         subprocess.run([sys.executable, "-I", os.path.join(ROOT, "oracle", "vectors", "generate.py"), "--missing"],
                        cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     failed = 0
+    if any(p in SERVE_PATHS for p, _, _ in suites) and not build_hooks():
+        print("FAIL building the hook program (tests/.out/bloodpipe-hooks)")
+        return 1
     results = []
     env = dict(os.environ, BLOODPIPE_LOCAL_SUITES="1") if local else None
     for path, how, part in suites:

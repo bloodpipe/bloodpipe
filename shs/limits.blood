@@ -20,6 +20,11 @@ pub struct ShsLimits {
     pub max_resident_text_bytes: u64 = 1_073_741_824
     /// PATHs in one catalogue (section 13's segment ceiling, read per input).
     pub max_paths: u64 = 10_000
+    /// Files the catalogue keeps for `/logs` (every input's LoadedLog.files),
+    /// counted over the whole catalogue: the owner's decision O3 of
+    /// 1 January 2027, holding `serve` to the 1.5 GiB budget (ADR 0009, ADR
+    /// 0011).
+    pub max_loaded_files: u64 = 1_000_000
     /// One store record (an RDD's partition list, a stage's killed-task
     /// summary, an executor's log map).
     pub max_record_bytes: u64 = 67_108_864

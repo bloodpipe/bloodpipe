@@ -58,7 +58,7 @@ test "help and version stand alone" {
 }
 
 test "unavailable commands are refused whatever follows" {
-    for name in ["serve", "check", "tui"] {
+    for name in ["check", "tui"] {
         let args: Vec<str> = [name.clone(), "x", "--json"]
         assert parse_args(args) == .Unavailable { name: name.clone() }
     }
@@ -167,4 +167,74 @@ test "diff --help stands alone, and JSON mode is recognised only before --" {
     assert diff_usage_json(["diff", "--json", "b", "--", "c", "d"]) == .Some(true)
     // An analyse usage error is not a diff one.
     assert parsed(["analyse"]) is .Usage { diff: false, .. }
+}
+
+// 001c task T020: the serve grammar (contracts/cli.md; SRV-01, SRV-02).
+
+priv fn sv(args: [str]) -> ServeParse { parse_serve_args(args) }
+
+priv fn sv_usage(args: [str]) -> bool { sv(args) == .Usage }
+
+test "serve takes one or more PATHs, in order" {
+    let .Run(a) = sv(["a"]) else { assert false }
+    assert a.paths == ["a"]
+    assert a.port == 18080
+    assert a.binds.is_empty()
+    let .Run(b) = sv(["a", "b", "c"]) else { assert false }
+    assert b.paths == ["a", "b", "c"]
+    assert sv_usage([])
+}
+
+test "serve --port takes 1 to 65535 once" {
+    let .Run(a) = sv(["--port", "1", "x"]) else { assert false }
+    assert a.port == 1
+    let .Run(b) = sv(["x", "--port", "65535"]) else { assert false }
+    assert b.port == 65535
+    let .Run(c) = sv(["--port", "18080", "x"]) else { assert false }
+    assert c.port == 18080
+    assert sv_usage(["--port", "0", "x"])
+    assert sv_usage(["--port", "65536", "x"])
+    assert sv_usage(["--port", "08x", "x"])
+    assert sv_usage(["--port", "", "x"])
+    assert sv_usage(["--port", "-1", "x"])
+    assert sv_usage(["--port", "1", "--port", "2", "x"])
+    assert sv_usage(["x", "--port"])
+    assert sv_usage(["--port=18080", "x"])
+}
+
+test "serve --bind is repeatable and checked before any file" {
+    let .Run(a) = sv(["--bind", "127.0.0.1", "--bind", "::1", "x"]) else { assert false }
+    assert a.binds.len() == 2
+    assert a.binds[0].socket_addr() == std.sys.SocketAddr.localhost(18080)
+    assert a.binds[1].socket_addr() == std.sys.SocketAddr.localhost_v6(18080)
+    assert a.binds[0].explicit
+    let .Run(b) = sv(["--bind", "127.1.2.3", "--port", "9", "x"]) else { assert false }
+    assert b.binds[0].socket_addr().port() == 9
+    assert sv_usage(["--bind", "127.0.0.1", "--bind", "127.0.0.1", "x"])
+    assert sv_usage(["--bind", "::1", "--bind", "[::1]", "x"])
+    assert sv_usage(["--bind", "localhost", "x"])
+    assert sv_usage(["--bind", "", "x"])
+    assert sv(["--bind", "0.0.0.0", "x"]) == .NonLoopback
+    assert sv(["--bind", "::", "x"]) == .NonLoopback
+    assert sv(["--bind", "192.168.1.10", "x"]) == .NonLoopback
+    assert sv(["--bind", "::ffff:127.0.0.1", "x"]) == .NonLoopback
+}
+
+test "a usage error outranks a non-loopback address; no PATH is usage" {
+    assert sv_usage(["--bind", "0.0.0.0", "--frob", "x"])
+    assert sv_usage(["--bind", "0.0.0.0"])
+}
+
+test "-- ends options, so a PATH may start with -" {
+    let .Run(a) = sv(["--", "-x", "--port"]) else { assert false }
+    assert a.paths == ["-x", "--port"]
+    assert sv_usage(["-x"])
+    assert sv_usage(["--frob", "x"])
+}
+
+test "serve --help before -- is help" {
+    assert sv(["--help"]) == .Help
+    assert sv(["x", "--help"]) == .Help
+    let .Run(a) = sv(["--", "--help"]) else { assert false }
+    assert a.paths == ["--help"]
 }

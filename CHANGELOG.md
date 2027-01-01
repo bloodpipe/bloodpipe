@@ -32,6 +32,12 @@ that name. The release workflow refuses a `v0.1.0` tag.
   first occurrence of each defect; `--strict` refuses them instead (exit 3).
 - Distinct exit codes from brief section 5, fixed resource ceilings (exit 6),
   and byte-identical output whatever the locale, time zone or terminal width.
+- `bloodpipe serve [--port N] [--bind ADDR]... PATH...` answers the Spark
+  History Server REST API (`/api/v1`) over HTTP, on loopback only (127.0.0.1
+  and ::1 by default), for every input form `analyse` reads, with the pinned
+  History Server's status codes, headers and bodies. It loads each PATH once,
+  never re-reads it, runs in the foreground and stops on Ctrl-C (exit 130) or
+  SIGTERM (exit 143) after letting open answers finish for up to 5 seconds.
 - Release channels, available from the first release: GitHub Releases with
   SHA-256 checksums and build provenance attestations, `install.sh`, and the
   Homebrew tap `haemodynamics/tap`.

@@ -37,6 +37,7 @@ body and no scratch left behind:
 | `max_entities` | 10,000,000 | Every other store index entry: executor-stage summaries, RDDs and their partitions, SQL executions, miscellaneous processes, resource profiles and speculation summaries. | Section 13's task-attempt count, 10 million. |
 | `max_resident_text_bytes` | 1,073,741,824 (1 GiB) | Text held by live entities and indexes: names, descriptions, properties, SQL plans, failure reasons and accumulable names. | A design value from 001b research R9, a quarter of section 13's 4 GiB scratch budget; section 13 has no memory ceiling to read it from. |
 | `max_paths` | 10,000 | PATHs in one catalogue (`serve PATH...`). | Section 13's 10,000 segments, read per input. |
+| `max_loaded_files` | 1,000,000 | Files the catalogue keeps for `/logs` (every input's `LoadedLog.files`), over the whole catalogue. | The owner's decision O3 of 1 January 2027 (brief, accepted change): `serve` held to the 1.5 GiB budget; ADR 0011 measured 210 to 330 bytes per file. Added by 001c task T048. |
 | `max_record_bytes` | 67,108,864 (64 MiB) | One stored record: an RDD's partition list, a stage's `killedTasksSummary`, an executor's log map. | Section 13's 64 MiB decoder window. |
 
 Section 13's own ceilings apply unchanged, with one rule for scope: every count
@@ -75,10 +76,12 @@ figure in this record is a performance claim (principle X).
     totalling just under 1 GiB of key text;
   - `max_record_bytes`: one cached RDD whose partition list makes its record
     just under 64 MiB, the partition count found by bisection.
-- **Not measured at its real value:** `max_paths`. `api` takes one PATH, so
-  10,000 PATHs can only be loaded through `serve` (001c), whose scheduled suite
-  measures it; until then `shs/catalogue_tests.blood` checks the ceiling at a
-  lowered value.
+- **`max_paths` through `serve`:** `api` takes one PATH, so 10,000 PATHs are
+  loaded through `serve` (001c task T046, `tests/serve/measure_paths.py`): one
+  one-application log per PATH from `tests/api/gen_large.py paths`; `serve`
+  loads them, answers `/applications` (10,000 applications, checked) and is
+  stopped with SIGTERM; 10,001 PATHs must end with `RESOURCE_LIMIT`, exit 6,
+  before any is read.
 - **Measures:** for each input at the ceiling, peak physical footprint (the
   "peak memory footprint" of `/usr/bin/time -l`, which counts compressed
   memory), peak resident memory (the child's `getrusage`) and the scratch
@@ -127,11 +130,19 @@ are rehearsal-only: the host's load average was 10 to 25.
 | `max_entities` | 9,999,990 processes | 1,045.6 (1,045.3 to 1,046.3) | 1,032.3 (1,027.8 to 1,036.9) | 1,229.1 | jobs=3 | pass (1,046.3; 489.7) |
 | `max_resident_text_bytes` | 1,073,000 processes with 1,000-byte IDs | 1,166.1 (1,166.0 to 1,166.1) | 1,183.1 (1,183.0 to 1,183.1) | 1,147.1 | alone | pass (1,166.1; 369.9) |
 | `max_record_bytes` | one RDD of 417,187 partitions (the largest that loads, to within 781) | 212.2 | 214.0 | 0.0 | alone | pass (212.5; 1,323.5) |
+| `max_paths` (through `serve`) | 10,000 one-application logs, one per PATH | 229.0 (229.0 to 229.0) | 231.1 (231.1 to 231.1) | 7.9 | alone | pass (229.0; 1,307.0) |
+| `max_loaded_files` (through `serve`) | 100 rolling sets of 9,999 segments and a status file: 1,000,000 files | 217.7 (216.4 to 218.6) | 208.5 (164.2 to 217.2) | 0.0 | alone | pass (218.6; 1,317.4) |
 
 Past each ceiling (one step beyond each input above), every run ended with
 `RESOURCE_LIMIT`, exit 6, no stdout byte and no scratch left behind.
-`max_paths` is not measured at its real value (see "How T087 measures
-them"). Every scratch figure is within section 13's 4 GiB, the largest
+`max_paths` and `max_loaded_files` were measured on 1 January 2027 by 001c
+tasks T046 and T048 on the same host (macOS 27.2.1, load average 6.2 before
+and 9.7 after), with the binary of 001c's branch at `fa46d94` plus its O3
+and Linux changes, pushed together to PR #4; 10,001 PATHs ended with
+`RESOURCE_LIMIT`, exit 6, no scratch left, before any PATH was read, and
+1,000,001 files ended the load the same way. The budget is the brief's
+1.5 GiB, which the owner's decision O3 applies to `serve`; the source is
+`tests/.out/measure-files.json`. Every scratch figure is within section 13's 4 GiB, the largest
 1,273.9 MiB. The source is `tests/.out/scale.md` and `scale.json`; the
 concurrent run's first text figure is in `scale-run1.json`.
 

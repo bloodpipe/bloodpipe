@@ -1,0 +1,156 @@
+namespace bloodpipe
+
+// `bloodpipe serve` (spec SRV-01 to SRV-08; research R10; contracts/cli.md):
+// check the command line and every bind address before any file or socket;
+// open serve's own signal watcher; load every PATH through the engine with a
+// second watcher; write the notes; listen; serve until a signal; close every
+// answer, then the catalogue (removing scratch); answer the exit status.
+// Stderr carries only fixed lines: no path and no value from a log.
+
+/// Faults the test hook program injects (research R11). The release binary
+/// passes `Faults.none()`, which injects nothing.
+@derive(Copy, Eq, std.Show)
+pub struct Faults {
+    /// A producer counts as failed once it has made this many bytes.
+    pub fail_after_bytes: Option<u64>
+    /// Write the largest send queue seen on stderr at exit.
+    pub report_max_queue: bool
+    /// Wait this long after the load, before listening (a window for a signal).
+    pub pause_after_load_ns: u64
+    /// The readiness queue cannot be opened.
+    pub poll_fails: bool
+}
+
+pub fn Faults.none() -> Faults { Faults { fail_after_bytes: .None, report_max_queue: false, pause_after_load_ns: 0, poll_fails: false } }
+
+priv fn sr_line(s: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str(s))
+}
+
+/// `serve`'s message for a code at load: its row in COMMAND_ROWS, else the
+/// registry's own.
+priv fn sr_message(code: Code) -> str {
+    if command_row(code, "serve", "load") is .Some(r) { return r.message.clone() }
+    code.message()
+}
+
+priv fn sr_exit(code: Code) -> u8 {
+    if command_row(code, "serve", "load") is .Some(r) { return r.exit }
+    code.error_exit()
+}
+
+/// Writes `bloodpipe: CODE: message` and answers the exit status.
+priv fn sr_err(code: Code) -> u8 needs { std.sys.Stdio } {
+    sr_line("bloodpipe: ${code.name()}: ${sr_message(code)}\n")
+    sr_exit(code)
+}
+
+/// The stop line after a signal: 130 INTERRUPTED, 143 TERMINATED.
+priv fn sr_stopped(code: u8) -> u8 needs { std.sys.Stdio } {
+    if code == 143 { return sr_err(.Terminated) }
+    if code == 130 { return sr_err(.Interrupted) }
+    sr_err(.InternalError)
+}
+
+/// Codes that name the whole catalogue, not one input.
+priv fn sr_catalogue_code(code: Code) -> bool {
+    code == .DuplicateAttempt || code == .AmbiguousLogName || code == .ResourceLimit || code == .ArithmeticOverflow || code == .InternalError
+}
+
+priv fn sr_load_error(e: LoadError) -> u8 needs { std.sys.Stdio } {
+    if e.code == .Interrupted {
+        return sr_stopped(if e.signal is .Some(.Sigterm) { 143 } else { 130 })
+    }
+    if e.input_index is .Some(i) && !sr_catalogue_code(e.code) {
+        sr_line("bloodpipe: input ${i + 1}: ${e.code.name()}: ${sr_message(e.code)}\n")
+        return sr_exit(e.code)
+    }
+    sr_err(e.code)
+}
+
+/// Runs `serve` with the arguments after `serve`; writes its own stdout and
+/// stderr and answers the exit status. Takes and closes the two watchers
+/// `main` opened first: `serve_w` for serving, `load_w` for the engine's load.
+pub fn serve_main_watched(args: [str], limits: ShsLimits, ceilings: Ceilings, faults: Faults, move serve_w: Option<std.sys.SignalWatcher>, move load_w: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let parsed = parse_serve_args(args)
+    let .Run(a) = parsed else {
+        close_watcher(move serve_w)
+        close_watcher(move load_w)
+        return match parsed {
+            .Help => write_outcome(Outcome { code: 0, out: serve_help(), err: "" }),
+            .Usage => {
+                sr_line("bloodpipe: ${Code.Usage.name()}: ${usage_message("serve")}\n")
+                2
+            },
+            .NonLoopback => sr_err(.NonLoopbackBind),
+            .Run(_) => sr_err(.InternalError),
+        }
+    }
+    let .Some(w) = serve_w else {
+        close_watcher(move load_w)
+        return sr_err(.InternalError)
+    }
+    let loaded = try shs_load(a.paths.view_of(), LoadOptions { limits, watcher: load_w })
+    let res = match move loaded {
+        .Ok(r) => r,
+        .Err(e) => {
+            let _ = try std.sys.Signals.close(move w)
+            return sr_load_error(e)
+        },
+    }
+    let LoadResult { catalogue, outcomes } = res
+    for o in outcomes {
+        if o is .Unlisted { input_index, .. } {
+            sr_line("bloodpipe: note: input ${input_index + 1} is not listed by the History Server (HISTORY_SERVER_CANNOT_LOAD).\n")
+        }
+    }
+    let code = serve_listen(a, catalogue, w, ceilings, faults)
+    code
+}
+
+/// From a loaded catalogue to the exit status: the pause the hook program
+/// may ask for, a signal check, listening, serving, and the ordered close.
+priv fn serve_listen(a: ServeArgs, move catalogue: Catalogue, move w: std.sys.SignalWatcher, ceilings: Ceilings, faults: Faults) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Signals, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let opened = if faults.poll_fails { Result<std.sys.Poller, std.sys.IoError>.Err(std.sys.io(std.sys.IoKind.Invalid, "readiness queue")) } else { try std.sys.Poll.open() }
+    let poll = match move opened {
+        .Ok(p) => p,
+        .Err(_) => {
+            catalogue.close()
+            let _ = try std.sys.Signals.close(move w)
+            return sr_err(.InternalError)
+        },
+    }
+    if faults.pause_after_load_ns > 0 {
+        let none = Vec.with_capacity(1)
+        let _ = try std.sys.Poll.wait(mut poll, mut none, .Some(faults.pause_after_load_ns))
+    }
+    // A signal during startup stops it before any socket exists.
+    let early = std.sys.Signals.try_recv(w) ?? .None
+    if early is .Some(sig) {
+        let _ = try std.sys.Poll.close(mut poll)
+        catalogue.close()
+        let _ = try std.sys.Signals.close(move w)
+        return sr_stopped(serve_exit_for(.Some(sig)))
+    }
+    let addrs = if a.binds.is_empty() { default_addrs(a.port) } else { a.binds.clone() }
+    let (fds, lines, no_ipv6) = match open_listeners(addrs) {
+        .Open { fds, lines, no_ipv6 } => (fds, lines, no_ipv6),
+        .PortUnavailable => {
+            let _ = try std.sys.Poll.close(mut poll)
+            catalogue.close()
+            let _ = try std.sys.Signals.close(move w)
+            return sr_err(.PortUnavailable)
+        },
+    }
+    if no_ipv6 { sr_line("bloodpipe: note: no IPv6 loopback; serving on 127.0.0.1 only.\n") }
+    for l in lines { sr_line(l) }
+    let s = Server.new(fds, ceilings, faults)
+    let code = sv_run(mut s, catalogue, mut poll, w)
+    let max_queue = s.max_queue
+    s.close()
+    let _ = try std.sys.Poll.close(mut poll)
+    catalogue.close()
+    let _ = try std.sys.Signals.close(move w)
+    if faults.report_max_queue { sr_line("bloodpipe-hooks: largest send queue $max_queue\n") }
+    sr_stopped(code)
+}

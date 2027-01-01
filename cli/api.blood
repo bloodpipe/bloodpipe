@@ -69,14 +69,6 @@ priv fn TermCheck.feed(mut c: TermCheck, b: [u8]) {
     }
 }
 
-priv fn api_open_watcher() -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
-    let opened = try std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])
-    match move opened {
-        .Ok(x) => .Some(x),
-        .Err(_) => .None,
-    }
-}
-
 /// The outcome of an `api` command line that ends before any I/O: its help,
 /// or a USAGE refusal (written once by main's write_outcome).
 pub fn api_outcome(a: ApiArgs) -> Outcome {
@@ -85,7 +77,7 @@ pub fn api_outcome(a: ApiArgs) -> Outcome {
         .Usage => Outcome { code: 2, out: "", err: "bloodpipe: ${Code.Usage.name()}: ${usage_message("api")}\n" },
         .Run { endpoint, .. } => match decode_target(endpoint) {
             .Bad(b) => api_bad_target(b.reason),
-            // A runnable command line is api_main's: nothing ends before I/O.
+            // A runnable command line is api_main_watched's: nothing ends before I/O.
             .Ok(_) => error_outcome(.InternalError, false),
         },
     }
@@ -96,14 +88,28 @@ priv fn api_bad_target(reason: str) -> Outcome {
 }
 
 /// Runs `api` with the arguments after `api`; writes stdout and stderr itself.
-pub fn api_main(args: [str], limits: ShsLimits) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+/// Takes and closes the two watchers `main` opened first, one for the load
+/// and one for writing the answer, so the process always has one.
+pub fn api_main_watched(args: [str], limits: ShsLimits, move load_w: Option<std.sys.SignalWatcher>, move write_w: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let code = api_run(args, limits, move load_w, write_w)
+    close_watcher(move write_w)
+    code
+}
+
+priv fn api_run(args: [str], limits: ShsLimits, move load_w: Option<std.sys.SignalWatcher>, write_w: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     let parsed = parse_api_args(args)
-    let .Run { path, endpoint } = parsed else { return write_outcome(api_outcome(parsed)) }
+    let .Run { path, endpoint } = parsed else {
+        close_watcher(move load_w)
+        return write_outcome(api_outcome(parsed))
+    }
     let request = match decode_target(endpoint) {
         .Ok(r) => r,
-        .Bad(b) => return write_outcome(api_bad_target(b.reason)),
+        .Bad(b) => {
+            close_watcher(move load_w)
+            return write_outcome(api_bad_target(b.reason))
+        },
     }
-    let loaded = try shs_load([path.clone()], LoadOptions { limits, watcher: api_open_watcher() })
+    let loaded = try shs_load([path.clone()], LoadOptions { limits, watcher: load_w })
     let res = match move loaded {
         .Ok(r) => r,
         .Err(e) => return api_err(e.code, false),
@@ -128,7 +134,7 @@ pub fn api_main(args: [str], limits: ShsLimits) -> u8 needs { std.sys.Stdio, std
         catalogue.close()
         return api_err(.InternalError, false)
     }
-    let code = api_respond(catalogue, request, limits.step_budget_bytes)
+    let code = api_respond(catalogue, request, limits.step_budget_bytes, write_w)
     catalogue.close()
     code
 }
@@ -136,7 +142,7 @@ pub fn api_main(args: [str], limits: ShsLimits) -> u8 needs { std.sys.Stdio, std
 /// Answers, checks, writes; answers the exit status. Writes never raise
 /// SIGPIPE: a closed pipe is OUTPUT_FAILED, exit 1, and the catalogue is still
 /// closed, so the scratch directory is removed.
-priv fn api_respond(cat: Catalogue, request: Request, step: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Signals } {
+priv fn api_respond(cat: Catalogue, request: Request, step: u64, w: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Signals } {
     let a = shs_answer(cat, request)
     let status = a.status
     let logs = a.kind is .Logs { .. }
@@ -179,7 +185,6 @@ priv fn api_respond(cat: Catalogue, request: Request, step: u64) -> u8 needs { s
             return api_err(f.code, true)
         }
     }
-    let w = api_open_watcher()
     let buf = std.bytes.Bytes.new()
     let done = false
     let fault: Option<Code> = .None
@@ -198,7 +203,6 @@ priv fn api_respond(cat: Catalogue, request: Request, step: u64) -> u8 needs { s
             }
         }
     }
-    close_watcher(move w)
     let failed = a.body.failure()
     a.close()
     if fault is .Some(c) { return api_err(c, true) }

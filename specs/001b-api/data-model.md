@@ -15,6 +15,7 @@ The ceilings only the engine has (spec API-09, research R9). The binary uses the
 | `max_entities` | 10,000,000 | `RESOURCE_LIMIT`, exit 6, before a new non-task index entry. |
 | `max_resident_text_bytes` | 1,073,741,824 (1 GiB) | `RESOURCE_LIMIT`, exit 6, before text is kept by a live entity or index. |
 | `max_paths` | 10,000 | `RESOURCE_LIMIT`, exit 6, before any file is read, when `load` is given more PATHs (section 13's segment ceiling, read per input). |
+| `max_loaded_files` | 1,000,000 | `RESOURCE_LIMIT`, exit 6, before the file that would pass it is kept: the files the catalogue keeps for `/logs` (every input's `LoadedLog.files`), counted over the whole catalogue. The owner's decision O3 of 1 January 2027 (brief, accepted change; added by 001c; ADR 0009, ADR 0011). |
 | `max_record_bytes` | 67,108,864 (64 MiB) | `RESOURCE_LIMIT`, exit 6, before writing one store record larger than this (an RDD's partition list, a stage's `killedTasksSummary`, an executor's log map). |
 | `max_producer_working_bytes` | 4,194,304 (4 MiB) | A derived constant, not a load ceiling: a producer's ordering buffers never exceed it, because retention caps a stage at 100,000 tasks and `max_executors` caps executor summaries, at most 32 bytes each. Exceeding it is an internal defect (`INTERNAL_ERROR`). |
 | `step_budget_bytes` | 65,536 | Producer step size used by `api`; `serve` passes its own. Not a ceiling. |
@@ -52,7 +53,7 @@ The resource a request names after Jersey's matching and parameter conversion (m
 | Entity.field | Type | Constraint |
 | --- | --- | --- |
 | `LoadOptions.limits` | `ShsLimits` | Defaults in the binary. |
-| `LoadOptions.watcher` | `Option<SignalWatcher>` | Passed to every reading-layer call during `load`, which the layer polls once per read chunk; the engine also polls it between PATHs and between replay batches. Producers never poll it. |
+| `LoadOptions.watcher` | `Option<SignalWatcher>` | Taken and closed by `load`, which polls it between PATHs. During replay the engine instead gives the reading layer a SIGINT-only watcher of its own and polls a SIGTERM-only one itself, both every 8 MiB of decoded line bytes, so each signal has one reader and its kind survives on Linux (001c). Producers never poll a watcher. |
 | `PathOutcome` | enum | `Loaded { log: LoadedLog }` or `Unlisted { input_index: u64, field: MissingField }`. A refused PATH ends the load (`LoadError`), so there is no refused outcome. |
 | `LoadResult` | struct | `{ catalogue: Catalogue, outcomes: Vec<PathOutcome> }`, one outcome per PATH in argument order. |
 | `LoadError.code`, `.input_index`, `.signal` | `Code`, `Option<u64>`, `Option<Signal>` | `signal` is `Some(Sigint)` or `Some(Sigterm)` exactly when `code` is `INTERRUPTED`; `input_index` names the PATH by position, never by path. |

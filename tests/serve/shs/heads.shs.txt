@@ -1,0 +1,559 @@
+# History Server 4.1.4 response heads, captured 2026-12-30T20:58:14Z
+# image apache/spark:4.1.4-scala2.13-java21-python3-ubuntu@sha256:847f91f8bb2f28d632064dfe632d423020f8fd60b27c7704c0e5bf5b0c6432c7
+# app local-1798569272368 (fixtures/spark/4.1.4/plain), broken local-1798569500442 (abrupt-plain, renamed)
+
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:15 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+=== HEAD /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:16 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:17 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 910\r\n
+\r\n
+--- body: content-length, 910 bytes, sha256 b5dc3c2c90341e955ae8cb583e8ad219bfd475676038bfbcdfe2039dd2a05437
+--- first bytes: b'[ {\n  "id" : "local-1798569272368",\n  "name" : "bloodpipe-fixture",\n  "attempts" : [ {\n    "startTime" : "2026-12-29T18:34:31.014GMT",\n    "endTime" : "2026-12-'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/jobs HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:18 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+--- body: chunked (1 chunks), 22926 bytes, sha256 c3a74835ce19d0de783aa14a3f8c181f47e4f4fd62d10aaa6715dfbb40506f2d
+--- first bytes: b'[ {\n  "jobId" : 30,\n  "name" : "collect at /work/capture/job.py:139",\n  "description" : "bulk job 1",\n  "submissionTime" : "2026-12-29T18:35:10.515GMT",\n  "comp'
+=== GET /api/v1/applications/local-1798569272368/jobs/0 HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:19 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 750\r\n
+\r\n
+--- body: content-length, 750 bytes, sha256 f116607eec9c5e7bb10f9348ec304ae0491afbb46f6a40eb46e97c85df53506f
+--- first bytes: b'{\n  "jobId" : 0,\n  "name" : "collect at /work/capture/job.py:139",\n  "description" : "range, repartition and aggregate",\n  "submissionTime" : "2026-12-29T18:34:'
+=== GET /api/v1/applications/local-1798569272368/environment HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:19 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+--- body: chunked (4 chunks), 98460 bytes, sha256 6c355a186b609abe34808cc1ea745505dc3fdac27b95b3de897e4204168973c0
+--- first bytes: b'{\n  "runtime" : {\n    "javaVersion" : "21.0.12.1 (Eclipse Adoptium)",\n    "javaHome" : "/opt/java/openjdk",\n    "scalaVersion" : "version 2.13.17"\n  },\n  "spark'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/version HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:20 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: closed by server
+
+=== GET /api/v1/version HTTP/1.0 [Connection: keep-alive]
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:20 GMT\r\n
+Connection: keep-alive\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/version HTTP/1.1 [Connection: close]
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:21 GMT\r\n
+Connection: close\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: closed by server
+
+=== GET /api/v1/applications/local-1798569272368/jobs/987654 HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Wed, 30 Dec 2026 20:58:21 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/plain\r\n
+Content-Length: 19\r\n
+\r\n
+--- body: content-length, 19 bytes, sha256 3b4e2e9b9b79f8c78970f226b3695046331bbccfe30c9fa83c1a38ac7974bd9b
+--- first bytes: b'unknown job: 987654'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/stages/987654 HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Wed, 30 Dec 2026 20:58:22 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/plain\r\n
+Content-Length: 21\r\n
+\r\n
+--- body: content-length, 21 bytes, sha256 5b844324ec44d9853791f89079a16ca7c5fad5eb3b92d47a5b5858d0a539cb07
+--- first bytes: b'unknown stage: 987654'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/no-such-app/jobs HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Wed, 30 Dec 2026 20:58:23 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/plain\r\n
+Content-Length: 24\r\n
+\r\n
+--- body: content-length, 24 bytes, sha256 46f57968dbadfd81b136b5030bf90b5bf07d9fcb70669630dbdd6049ed6495c1
+--- first bytes: b'no such app: no-such-app'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/executors/driver/threads HTTP/1.1
+HTTP/1.1 503 Service Unavailable\r\n
+Date: Wed, 30 Dec 2026 20:58:24 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/plain\r\n
+Content-Length: 54\r\n
+\r\n
+--- body: content-length, 54 bytes, sha256 aa1b6475d81cce4f41db797bb32b1a032aad2308e16dfa3ee286ce162f5aa34f
+--- first bytes: b'Thread dumps not available through the history server.'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/jobs?status=done HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Wed, 30 Dec 2026 20:58:25 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 454\r\n
+\r\n
+--- body: content-length, 454 bytes, sha256 8c3bf9ff2906dde81935476b2c05e0be4ae0f7b355c0eda4d731caa5778a4a04
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/applications/local-1798569272368/jobs</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/no-such-resource HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Wed, 30 Dec 2026 20:58:26 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 433\r\n
+\r\n
+--- body: content-length, 433 bytes, sha256 491facabc936893b025d6cabadcce2213f1f3634585f6b6d561d1692ca11f166
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/no-such-resource</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+=== HEAD /api/v1/applications/local-1798569272368/jobs/987654 HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Wed, 30 Dec 2026 20:58:27 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/plain\r\n
+Content-Length: 19\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/jobs?status=succeeded&status=failed HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:28 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+--- body: chunked (1 chunks), 22926 bytes, sha256 c3a74835ce19d0de783aa14a3f8c181f47e4f4fd62d10aaa6715dfbb40506f2d
+--- first bytes: b'[ {\n  "jobId" : 30,\n  "name" : "collect at /work/capture/job.py:139",\n  "description" : "bulk job 1",\n  "submissionTime" : "2026-12-29T18:35:10.515GMT",\n  "comp'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/jobs?status=SUCCEEDED HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:29 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+--- body: chunked (1 chunks), 22297 bytes, sha256 45a469910a2183077c2089ecf47a4ef7dff56c17f1b81e96032797c88cfa1543
+--- first bytes: b'[ {\n  "jobId" : 30,\n  "name" : "collect at /work/capture/job.py:139",\n  "description" : "bulk job 1",\n  "submissionTime" : "2026-12-29T18:35:10.515GMT",\n  "comp'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local%2D1798569272368/jobs/0 HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:30 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 750\r\n
+\r\n
+--- body: content-length, 750 bytes, sha256 f116607eec9c5e7bb10f9348ec304ae0491afbb46f6a40eb46e97c85df53506f
+--- first bytes: b'{\n  "jobId" : 0,\n  "name" : "collect at /work/capture/job.py:139",\n  "description" : "range, repartition and aggregate",\n  "submissionTime" : "2026-12-29T18:34:'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/jobs/%30 HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Wed, 30 Dec 2026 20:58:31 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/plain\r\n
+Content-Length: 49\r\n
+\r\n
+--- body: content-length, 49 bytes, sha256 a5816a7e78bded336536238c531b2c743719503c66952465bf62134cd668cfbf
+--- first bytes: b'/api/v1/applications/local-1798569272368/jobs/%30'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368%2Fjobs HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Wed, 30 Dec 2026 20:58:32 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: text/plain\r\n
+Content-Length: 37\r\n
+\r\n
+--- body: content-length, 37 bytes, sha256 1360997a013b39a171e3fb9087f8693ed294dd4fe70f813f03824667171449ff
+--- first bytes: b'unknown app: local-1798569272368/jobs'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/jobs/0% HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 54\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 54 bytes, sha256 7e9c997cf69dee0b52696ce09dabfa1828552136c328859bddbc5f31ea532a81
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Bad Request</pre>'
+--- after last response: closed by server
+
+=== GET /api/v1//applications HTTP/1.1
+HTTP/1.1 400 Bad Request\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 70\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 70 bytes, sha256 97cdaff69761e789ac400008eff0c6b6321c7372370e16628c7f72892b7fa655
+--- body: b'<h1>Bad Message 400</h1><pre>reason: Ambiguous URI empty segment</pre>'
+--- after last response: closed by server
+
+=== GET /api/v1/applications/ HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:33 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 910\r\n
+\r\n
+--- body: content-length, 910 bytes, sha256 b5dc3c2c90341e955ae8cb583e8ad219bfd475676038bfbcdfe2039dd2a05437
+--- first bytes: b'[ {\n  "id" : "local-1798569272368",\n  "name" : "bloodpipe-fixture",\n  "attempts" : [ {\n    "startTime" : "2026-12-29T18:34:31.014GMT",\n    "endTime" : "2026-12-'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/version/ HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:34 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications?limit=+1 HTTP/1.1
+HTTP/1.1 404 Not Found\r\n
+Date: Wed, 30 Dec 2026 20:58:35 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 429\r\n
+\r\n
+--- body: content-length, 429 bytes, sha256 8054f8b174304e118b55b671e219348f052e5d729433c33e68a125da10fcd342
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/applications</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Found</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications?limit=%31 HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:36 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 463\r\n
+\r\n
+--- body: content-length, 463 bytes, sha256 6fbb236246a3fc3edcce3364be22659b263709795b10003dda7f803e1a7c5319
+--- first bytes: b'[ {\n  "id" : "local-1798569272368",\n  "name" : "bloodpipe-fixture",\n  "attempts" : [ {\n    "startTime" : "2026-12-29T18:34:31.014GMT",\n    "endTime" : "2026-12-'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569500442/jobs HTTP/1.1
+HTTP/1.1 500 Server Error\r\n
+Date: Wed, 30 Dec 2026 20:58:37 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 472\r\n
+Connection: close\r\n
+\r\n
+--- body: content-length, 472 bytes, sha256 0099072a27de45112ca6adab3ed7cf9823fda5a0043cd753038dc3a76b46aeac
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 500 Request failed.</title>\n</head>\n<body><h2>HTTP ERROR 500 Request failed.</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/applications/local-1798569500442/jobs</td></tr>\n<tr><th>STATUS:</th><td>500</td></tr>\n<tr><th>MESSAGE:</th><td>Request failed.</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: closed by server
+
+=== GET /api/v1/applications/local-1798569272368/stages/0/0/taskList?length=100000 HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:37 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+--- body: chunked (1 chunks), 13541 bytes, sha256 4a747dbfd259d5ff2182a5e6cf81e27757015ed3e4d505515331378985f4c089
+--- first bytes: b'[ {\n  "taskId" : 0,\n  "index" : 0,\n  "attempt" : 0,\n  "partitionId" : 0,\n  "launchTime" : "2026-12-29T18:34:42.723GMT",\n  "duration" : 576,\n  "executorId" : "dr'
+--- after last response: still open after 1 s
+
+=== HEAD /api/v1/applications/local-1798569272368/stages/0/0/taskList?length=100000 HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:38 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/stages/0/0/taskList?length=100000 HTTP/1.0
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:39 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+\r\n
+--- body: close-delimited, 13541 bytes, sha256 4a747dbfd259d5ff2182a5e6cf81e27757015ed3e4d505515331378985f4c089
+--- first bytes: b'[ {\n  "taskId" : 0,\n  "index" : 0,\n  "attempt" : 0,\n  "partitionId" : 0,\n  "launchTime" : "2026-12-29T18:34:42.723GMT",\n  "duration" : 576,\n  "executorId" : "dr'
+--- after last response: closed by server
+
+=== GET /api/v1/applications/local-1798569272368/environment HTTP/1.1 [Accept-Encoding: gzip]
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:39 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Encoding: gzip\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+--- body: chunked (2 chunks), 17973 bytes, sha256 b9a43ef67c477c3ebef2da7fe844b344bf8a098189b7bfe76afc3c4a15edc941
+--- first bytes: b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x00\xed}\xe9s\xe38\x92\xef\xf7\xf9+\x1c\xbd\xb3/fzE\xda\x92\x8fr\xd5\x8b\x8a\x1d\xb5\xedj\xbb\xdb\xd7X\xae\xee\x99\x9d\x99\xe7\xa0DJ\xa2\xcd\xabx\xf8\xa8\x8e\xfa\xdf_f\x02 A\x12\xe0%\xf5\x8b\xf7a\xf6\xe8\x92\xa5\xcc\x1f@\x10H\xe4\x85\xc4o\x7f\xd8\xd9\xf9.\xce\x82\xd4\xf5\x9d\xefv>\xec\xfc\x06\x7f\xc37\x8f\xd6\xb3\xf5\x8b\x13'n\x18\xe0\xb7\xdfM\xc6\xe6\x9e9\x9e\x98\xe3\x9d?\x9d-<7J\x9c\x9d\xa9\x1dF\xa9\x9b\xf9\x7f\xfenT\xf0\x9c\x87\x0c\xe6\xbb]\xf8q\x17\xbf\x81\x0fN\xf0h"
+--- after last response: still open after 1 s
+
+=== GET /api/v1/version HTTP/1.1 [Accept-Encoding: gzip]
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:40 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/logs HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:41 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Disposition: attachment; filename=eventLogs-local-1798569272368.zip\r\n
+Content-Type: application/octet-stream\r\n
+Vary: Accept-Encoding\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+--- body: chunked (6 chunks), 186098 bytes, sha256 d66c4b3e5186ebb558f198a8ccca6d212b496f07cbbb02a64c416274ab4f4bf0
+--- after last response: still open after 1 s
+
+=== HEAD /api/v1/applications/local-1798569272368/logs HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:42 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Disposition: attachment; filename=eventLogs-local-1798569272368.zip\r\n
+Content-Type: application/octet-stream\r\n
+Content-Length: 0\r\n
+\r\n
+--- body: none, 0 bytes, sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+--- after last response: still open after 1 s
+
+=== GET /api/v1/applications/local-1798569272368/logs HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:43 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Disposition: attachment; filename=eventLogs-local-1798569272368.zip\r\n
+Content-Type: application/octet-stream\r\n
+Vary: Accept-Encoding\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+--- body: chunked (6 chunks), 186098 bytes, sha256 4df0f12e03d6170eda9380767d870a42d0d33fdf0775eadcc339d7366a6cecc9
+=== GET /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:43 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/json\r\n
+Vary: Accept-Encoding\r\n
+Content-Length: 23\r\n
+\r\n
+--- body: content-length, 23 bytes, sha256 65ade63d0c7521508ca37c9bbb53c54a7cd2bf93ca8bea95a21a431355143efc
+--- first bytes: b'{\n  "spark" : "4.1.4"\n}'
+--- after last response: still open after 1 s
+
+=== POST /api/v1/version HTTP/1.1
+HTTP/1.1 405 Method Not Allowed\r\n
+Date: Wed, 30 Dec 2026 20:58:44 GMT\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Allow: GET,OPTIONS\r\n
+Cache-Control: must-revalidate,no-cache,no-store\r\n
+Content-Type: text/html;charset=iso-8859-1\r\n
+Content-Length: 451\r\n
+\r\n
+--- body: content-length, 451 bytes, sha256 a70435c376c9fae3ebabe5639e8070a63e483c124dfd65c95674cc0b4adeafb7
+--- body: b'<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>\n<title>Error 405 Method Not Allowed</title>\n</head>\n<body><h2>HTTP ERROR 405 Method Not Allowed</h2>\n<table>\n<tr><th>URI:</th><td>/api/v1/version</td></tr>\n<tr><th>STATUS:</th><td>405</td></tr>\n<tr><th>MESSAGE:</th><td>Method Not Allowed</td></tr>\n<tr><th>SERVLET:</th><td>org.glassfish.jersey.servlet.ServletContainer-74fe5966</td></tr>\n</table>\n\n</body>\n</html>\n'
+--- after last response: still open after 1 s
+
+=== OPTIONS /api/v1/version HTTP/1.1
+HTTP/1.1 200 OK\r\n
+Date: Wed, 30 Dec 2026 20:58:45 GMT\r\n
+Cache-Control: no-cache, no-store, must-revalidate\r\n
+X-Frame-Options: SAMEORIGIN\r\n
+X-XSS-Protection: 1; mode=block\r\n
+X-Content-Type-Options: nosniff\r\n
+Content-Type: application/vnd.sun.wadl+xml\r\n
+Allow: HEAD,GET,OPTIONS\r\n
+Last-Modified: Wed, 30 Dec 2026 20:58:45 UTC\r\n
+Content-Length: 549\r\n
+\r\n
+--- body: content-length, 549 bytes, sha256 ed914562eb5ad3b74ab93128a2aac6f33ca8db5a20afa354fb4d5882e04494aa
+--- after last response: still open after 1 s
+

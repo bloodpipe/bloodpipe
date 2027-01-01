@@ -72,7 +72,15 @@ pub fn rp_term(term: Option<std.sys.SignalWatcher>) -> bool needs { std.sys.Sign
 /// watcher, is polled here on the same budget, so each signal has exactly
 /// one reader and its kind survives on Linux, where a signal is dequeued by
 /// the first `signalfd` read (001c, PR #4's first Linux run).
-pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option<std.sys.SignalWatcher>, term: Option<std.sys.SignalWatcher>, mut w: ShsWriter) -> PathLoad needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { PathFault } {
+/// `scope` is the load's (API-16): `Listing` parses only the listing's lines
+/// and builds no store. With `workers` > 0 and full scope, lines are parsed
+/// and decoded by the pipeline's workers (ADR 0012) through `todo` and
+/// `done`, and applied here in line order; nothing is in flight when this
+/// returns. `on_line` is a test hook, called with each line's number as the
+/// reader reads it.
+pub fn replay_path(path: str, index: u64, limits: ShsLimits, scope: LoadScope, mut watcher: Option<std.sys.SignalWatcher>, term: Option<std.sys.SignalWatcher>,
+    todo: std.sync.Channel<Batch>, done: std.sync.Channel<BatchOut>, stop: std.sync.Atomic<bool>, workers: u64, on_line: (u64) -> (),
+    mut w: ShsWriter) -> PathLoad needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { PathFault } {
     let input = reading_open(path, limits.base, std.mem.replace(mut watcher, .None)) catch { e =>
         fail pf(e.code)
     }
@@ -119,30 +127,39 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
         listing: ListingCollector.new(), stopped: false, pending_bad: .None, cannot_build: .None, fault: .None,
     }
     let line_bytes: u64 = 0
+    // The listing scope never uses the workers (ADR 0012 item 5).
+    let pr = PipeRun.new(if scope is .Listing { 0 } else { workers })
+    let listing_only = scope is .Listing
     let read = try input.read({ ev, bytes =>
         match ev {
             .SegmentStart { ordinal } => {
-                rp_file_end(mut st, in_progress)
-                st.file = ordinal
+                rp_marker(mut st, mut w, mut pr, todo, done, stop, in_progress, .FileStart { ordinal })
                 SegmentAnswer.Continue
             },
             .Line(item) => {
+                on_line(item.line)
                 line_bytes += bytes.len() + 1
                 if line_bytes >= READ_POLL_LINE_BYTES {
                     line_bytes = 0
                     if rp_term(term) {
-                        if st.fault.is_none() { st.fault = .Some(PathFault { code: .Interrupted, term: true }) }
+                        rp_marker(mut st, mut w, mut pr, todo, done, stop, in_progress, .Term)
                         return SegmentAnswer.DropAndStop
                     }
                 }
-                rp_line(mut st, mut w, item, bytes)
+                if listing_only {
+                    rp_listing_line(mut st, item, bytes)
+                } else if pr.workers == 0 {
+                    rp_line(mut st, mut w, item, bytes)
+                } else {
+                    rp_queue_line(mut st, mut w, mut pr, todo, done, stop, in_progress, item, bytes)
+                }
                 SegmentAnswer.Continue
             },
             // SHS-06: damage refuses the input; a truncation is read on, from
             // every decoded byte, and the next file follows.
             .SegmentEnd { boundary, .. } => {
                 if boundary.kind is .Corrupt {
-                    if st.fault.is_none() { st.fault = .Some(pf(.CorruptStream)) }
+                    rp_marker(mut st, mut w, mut pr, todo, done, stop, in_progress, .Corrupt)
                     SegmentAnswer.DropAndStop
                 } else {
                     SegmentAnswer.Continue
@@ -150,6 +167,15 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
             },
         }
     })
+    // Every batch still in flight is applied in order, or, after the reading
+    // layer's own refusal (a signal among them), which wins over any line's
+    // fault, discarded with the workers told to skip it.
+    if read.is_err() {
+        stop.store(true, .Release)
+        pl_discard(mut pr, done)
+    } else {
+        pl_drain(mut st, mut w, mut pr, todo, done, stop, in_progress)
+    }
     rp_file_end(mut st, in_progress)
     let old = std.mem.replace(mut watcher, input.take_watcher())
     close_watcher(move old)
@@ -165,6 +191,7 @@ pub fn replay_path(path: str, index: u64, limits: ShsLimits, mut watcher: Option
         .Err(field) => .Err(UnlistedCause.Missing { field }),
     }
     if listing.is_err() { return PathLoad { log, listing, build: .CannotBuild { explanation: .NotJson { line: 0 } } } }
+    if listing_only { return PathLoad { log, listing, build: .NotReplayed } }
     if st.cannot_build is .Some(line) {
         return PathLoad { log, listing, build: .CannotBuild { explanation: .NotJson { line } } }
     }
@@ -232,8 +259,59 @@ priv fn api_unlisted(report: InventoryReport, segs: Vec<Segment>, folder: Option
     .None
 }
 
-/// One line of the pass.
+/// One line's outcome, computed from its bytes alone (ADR 0012 item 2): by a
+/// worker, or on the calling thread. It decides nothing; `rp_apply` does.
+pub struct LineOut {
+    /// RP_OK, RP_NOT_JSON, RP_TOO_DEEP, RP_STOP, RP_OVERFLOW, or RP_SKIPPED
+    /// for a line that was not parsed (blank, oversized, or after a fault).
+    pub code: u8
+    /// The decoded event, for RP_OK.
+    pub ev: Option<ShsEvent>
+    /// What the listing records, for a listing line that was parsed.
+    pub note: Option<ListingNote>
+}
+
+pub fn LineOut.skipped() -> LineOut { LineOut { code: RP_SKIPPED, ev: .None, note: .None } }
+
+/// Parses and decodes one line into `doc` (reused): its outcome, event and
+/// listing note. Pure: no state, no service.
+pub fn rp_outcome(mut doc: JDoc, bytes: [u8], listing: bool, offset: u64) -> LineOut {
+    let parsed = rp_parse(mut doc, bytes)
+    if parsed == RP_TOO_DEEP { return LineOut { code: RP_TOO_DEEP, ev: .None, note: .None } }
+    if parsed == RP_NOT_JSON {
+        let note: Option<ListingNote> = if listing { .Some(listing_note(offset, doc, RP_NOT_JSON, .None)) } else { .None }
+        return LineOut { code: RP_NOT_JSON, ev: .None, note }
+    }
+    let decoded = rp_decode(doc)
+    if decoded.kind == RP_OVERFLOW { return LineOut { code: RP_OVERFLOW, ev: .None, note: .None } }
+    if decoded.kind == RP_STOP {
+        let note: Option<ListingNote> = if listing { .Some(listing_note(offset, doc, RP_STOP, .None)) } else { .None }
+        return LineOut { code: RP_STOP, ev: .None, note }
+    }
+    let note: Option<ListingNote> = if listing { .Some(listing_note(offset, doc, RP_OK, decoded.ev)) } else { .None }
+    LineOut { code: RP_OK, ev: decoded.ev, note }
+}
+
+/// One line of the pass on the calling thread alone: its outcome, then its
+/// application. A long line's document is not kept for the rest of the
+/// replay: the memory ceilings were measured with each line's document freed.
 priv fn rp_line(mut st: ReplayState, mut w: ShsWriter, item: LineItem, bytes: [u8]) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    if st.fault.is_some() { return }
+    let listing = listing_line(bytes)
+    let parse = !(item.kind is .Blank) && !(item.kind is .Oversized { .. })
+    let out = if parse {
+        if st.doc_long { st.doc = JDoc.new() }
+        st.doc_long = bytes.len() > RP_KEEP_DOC_BYTES
+        rp_outcome(mut st.doc, bytes, listing, item.start_offset)
+    } else {
+        LineOut.skipped()
+    }
+    rp_apply(mut st, mut w, item, move out)
+}
+
+/// Applies one line's outcome, in line order, on the calling thread: the one
+/// place every rule of the pass is decided (RPL-02).
+priv fn rp_apply(mut st: ReplayState, mut w: ShsWriter, item: LineItem, move out: LineOut) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
     if st.fault.is_some() { return }
     if item.kind is .Oversized { .. } {
         st.fault = .Some(pf(.ResourceLimit))
@@ -244,47 +322,180 @@ priv fn rp_line(mut st: ReplayState, mut w: ShsWriter, item: LineItem, bytes: [u
         if st.cannot_build.is_none() { st.cannot_build = .Some(line) }
         st.pending_bad = .None
     }
-    let listing = listing_line(bytes)
     if item.kind is .Blank {
         // An empty line has no Event: the replay stops there (the listing never sees it).
         st.stopped = true
         return
     }
-    // A long line's buffers are not kept for the rest of the replay: the
-    // memory ceilings were measured with each line's document freed.
-    if st.doc_long { st.doc = JDoc.new() }
-    st.doc_long = bytes.len() > RP_KEEP_DOC_BYTES
-    let parsed = rp_parse(mut st.doc, bytes)
-    if parsed == RP_TOO_DEEP {
+    let LineOut { code, ev, note } = out
+    if code == RP_TOO_DEEP {
         st.fault = .Some(pf(.ResourceLimit))
         return
     }
-    if parsed == RP_NOT_JSON {
-        if listing { st.listing.offer(st.file, item.start_offset, .None, .None, false) }
-        if !st.stopped && st.cannot_build.is_none() { st.pending_bad = .Some(item.line) }
-        return
-    }
-    let decoded = rp_decode(st.doc)
-    if decoded.kind == RP_OVERFLOW {
+    if code == RP_OVERFLOW {
         st.fault = .Some(pf(.ArithmeticOverflow))
         return
     }
-    if decoded.kind == RP_STOP {
-        if listing { st.listing.offer(st.file, item.start_offset, .Some(st.doc.clone()), .None, true) }
+    match move note {
+        .Some(n) => st.listing.apply(move n, st.file),
+        .None => {},
+    }
+    if code == RP_NOT_JSON {
+        if !st.stopped && st.cannot_build.is_none() { st.pending_bad = .Some(item.line) }
+        return
+    }
+    if code == RP_STOP {
         st.stopped = true
         return
     }
-    match decoded.ev {
-        ev => {
-            if listing { st.listing.offer(st.file, item.start_offset, .Some(st.doc.clone()), ev.clone(), false) }
-            if st.stopped || st.cannot_build.is_some() { return }
-            let .Some(e) = ev else { return }
-            let r = try {
-                st.status.on_event(mut w, e)?
-                st.sql.on_event(mut w, e)?
-            }
-            if r is .Err(f) { st.fault = .Some(pf_load(f)) }
+    if st.stopped || st.cannot_build.is_some() { return }
+    let .Some(e) = ev else { return }
+    let r = try {
+        st.status.on_event(mut w, e)?
+        st.sql.on_event(mut w, e)?
+    }
+    if r is .Err(f) { st.fault = .Some(pf_load(f)) }
+}
+
+/// One line of a listing-scope pass (API-16, "Session 2027-01-01"): only the
+/// listing's lines are parsed and decoded, and only the listing sees them.
+priv fn rp_listing_line(mut st: ReplayState, item: LineItem, bytes: [u8]) {
+    if st.fault.is_some() { return }
+    if item.kind is .Oversized { .. } {
+        st.fault = .Some(pf(.ResourceLimit))
+        return
+    }
+    if item.kind is .Blank || !listing_line(bytes) { return }
+    if st.doc_long { st.doc = JDoc.new() }
+    st.doc_long = bytes.len() > RP_KEEP_DOC_BYTES
+    let out = rp_outcome(mut st.doc, bytes, true, item.start_offset)
+    let LineOut { code, note, .. } = out
+    if code == RP_TOO_DEEP {
+        st.fault = .Some(pf(.ResourceLimit))
+        return
+    }
+    if code == RP_OVERFLOW {
+        st.fault = .Some(pf(.ArithmeticOverflow))
+        return
+    }
+    match move note {
+        .Some(n) => st.listing.apply(move n, st.file),
+        .None => {},
+    }
+}
+
+/// A file start, a corrupt boundary or a SIGTERM: on the calling thread
+/// alone it takes effect at once; through the pipeline it travels in the
+/// batch stream, so it takes effect in line order and an earlier line's
+/// fault still wins (ADR 0012 item 2).
+priv fn rp_marker(mut st: ReplayState, mut w: ShsWriter, mut pr: PipeRun, todo: std.sync.Channel<Batch>, done: std.sync.Channel<BatchOut>,
+    stop: std.sync.Atomic<bool>, in_progress: bool, move m: BatchEntry) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    if pr.workers == 0 {
+        rp_mark(mut st, in_progress, m)
+        return
+    }
+    if !pr.filling.fits(0) { pl_send(mut st, mut w, mut pr, todo, done, stop, in_progress) }
+    pr.filling.entries.push(move m)
+}
+
+priv fn rp_mark(mut st: ReplayState, in_progress: bool, m: BatchEntry) {
+    match m {
+        .FileStart { ordinal } => {
+            rp_file_end(mut st, in_progress)
+            st.file = ordinal
         },
+        .Corrupt => { if st.fault.is_none() { st.fault = .Some(pf(.CorruptStream)) } },
+        .Term => { if st.fault.is_none() { st.fault = .Some(PathFault { code: .Interrupted, term: true }) } },
+        .Line { .. } => {},
+    }
+}
+
+/// A line read with workers: into the batch being filled, or, above
+/// PL_BATCH_BYTES, on this thread once every earlier batch is applied, so a
+/// long line is never held twice (RPL-05). After a fault nothing is sent:
+/// no later result can change the outcome (RPL-06).
+priv fn rp_queue_line(mut st: ReplayState, mut w: ShsWriter, mut pr: PipeRun, todo: std.sync.Channel<Batch>, done: std.sync.Channel<BatchOut>,
+    stop: std.sync.Atomic<bool>, in_progress: bool, item: LineItem, bytes: [u8]) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    if st.fault.is_some() { return }
+    if bytes.len() > PL_BATCH_BYTES {
+        pl_drain(mut st, mut w, mut pr, todo, done, stop, in_progress)
+        rp_line(mut st, mut w, item, bytes)
+        return
+    }
+    if !pr.filling.fits(bytes.len()) { pl_send(mut st, mut w, mut pr, todo, done, stop, in_progress) }
+    pr.filling.bytes.push_bytes(bytes)
+    let end = pr.filling.bytes.len()
+    pr.filling.entries.push(.Line { item, end, listing: listing_line(bytes) })
+}
+
+/// Sends the batch being filled, first applying results while 2 × workers
+/// batches are in flight (RPL-04).
+priv fn pl_send(mut st: ReplayState, mut w: ShsWriter, mut pr: PipeRun, todo: std.sync.Channel<Batch>, done: std.sync.Channel<BatchOut>,
+    stop: std.sync.Atomic<bool>, in_progress: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    if pr.filling.entries.is_empty() { return }
+    while pr.in_flight >= 2 * pr.workers { pl_take(mut st, mut w, mut pr, done, stop, in_progress) }
+    let b = std.mem.replace(mut pr.filling, Batch.new(pr.next_seq))
+    pr.next_seq += 1
+    let _ = todo.send(move b)
+    pr.in_flight += 1
+}
+
+/// Receives one result, then applies every result whose turn has come.
+priv fn pl_take(mut st: ReplayState, mut w: ShsWriter, mut pr: PipeRun, done: std.sync.Channel<BatchOut>, stop: std.sync.Atomic<bool>,
+    in_progress: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let got = try done.recv()
+    match move got {
+        .Ok(r) => pr.early.insert(r.seq, move r),
+        // The result channel is never closed while a PATH replays.
+        .Err(_) => {
+            pr.in_flight = 0
+            if st.fault.is_none() { st.fault = .Some(pf(.InternalError)) }
+            return
+        },
+    }
+    // MEM-04: what the pipeline holds never grows with the input. Checked
+    // on every batch, so every test and every golden proves the bound.
+    if pr.in_flight > 2 * pr.workers || pr.early.len() > 2 * pr.workers {
+        if st.fault.is_none() { st.fault = .Some(pf(.InternalError)) }
+    }
+    loop {
+        let .Some(r) = pr.early.remove(pr.next_apply) else { break }
+        pl_apply(mut st, mut w, move r, in_progress)
+        pr.next_apply += 1
+        pr.in_flight -= 1
+    }
+    if st.fault.is_some() { stop.store(true, .Release) }
+}
+
+/// Sends the batch being filled and applies every batch in flight.
+priv fn pl_drain(mut st: ReplayState, mut w: ShsWriter, mut pr: PipeRun, todo: std.sync.Channel<Batch>, done: std.sync.Channel<BatchOut>,
+    stop: std.sync.Atomic<bool>, in_progress: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    pl_send(mut st, mut w, mut pr, todo, done, stop, in_progress)
+    while pr.in_flight > 0 { pl_take(mut st, mut w, mut pr, done, stop, in_progress) }
+}
+
+/// Receives every batch in flight and drops it unapplied.
+priv fn pl_discard(mut pr: PipeRun, done: std.sync.Channel<BatchOut>) {
+    pr.filling = Batch.new(pr.next_seq)
+    let left = pr.in_flight - pr.early.len()
+    pr.early = Map.new()
+    for _ in 0..left {
+        let got = try done.recv()
+        if got.is_err() { break }
+    }
+    pr.in_flight = 0
+}
+
+/// Applies one batch's results in order.
+priv fn pl_apply(mut st: ReplayState, mut w: ShsWriter, move r: BatchOut, in_progress: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let BatchOut { entries, .. } = r
+    for e in move entries {
+        match move e {
+            .Line { item, out, .. } => rp_apply(mut st, mut w, item, move out),
+            .FileStart { ordinal } => rp_mark(mut st, in_progress, .FileStart { ordinal }),
+            .Corrupt => rp_mark(mut st, in_progress, .Corrupt),
+            .Term => rp_mark(mut st, in_progress, .Term),
+        }
     }
 }
 
@@ -385,11 +596,12 @@ priv fn finish_store(mut l: StatusListener, mut q: SqlListener, mut w: ShsWriter
     s
 }
 
-priv const RP_OK: u8 = 0
-priv const RP_NOT_JSON: u8 = 1
-priv const RP_TOO_DEEP: u8 = 2
-priv const RP_STOP: u8 = 3
-priv const RP_OVERFLOW: u8 = 4
+pub const RP_OK: u8 = 0
+pub const RP_NOT_JSON: u8 = 1
+pub const RP_TOO_DEEP: u8 = 2
+pub const RP_STOP: u8 = 3
+pub const RP_OVERFLOW: u8 = 4
+pub const RP_SKIPPED: u8 = 5
 
 /// Lines longer than this get a fresh document after use.
 priv const RP_KEEP_DOC_BYTES: u64 = 1_048_576

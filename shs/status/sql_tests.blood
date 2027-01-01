@@ -9,7 +9,7 @@ namespace bloodpipe
 priv const SQ_FX1: str = "fixtures/spark/4.1.4/plain/events/local-1798569272368"
 priv const SQ_APP: str = "/applications/local-1798569272368"
 
-priv fn sq_bodies(limits: ShsLimits, targets: [str]) -> Vec<Vec<u8>> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+priv fn sq_bodies(limits: ShsLimits, targets: [str]) -> Vec<Vec<u8>> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
     let r = try shs_load([SQ_FX1], LoadOptions { limits, watcher: .None })
     let .Ok(x) = r else { return [] }
     let LoadResult { catalogue, .. } = x
@@ -29,18 +29,20 @@ priv fn sq_bodies(limits: ShsLimits, targets: [str]) -> Vec<Vec<u8>> needs { std
 }
 
 test "metric values spilled at 4 records give the same SQL answers" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("sql")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
-            let targets: Vec<str> = ["${SQ_APP}/sql", "${SQ_APP}/sql?details=false", "${SQ_APP}/sql/0", "${SQ_APP}/sql/3"]
-            let wide = sq_bodies(ShsLimits.defaults(), targets.view_of())
-            let small = ShsLimits { base: Limits { spill_buffer_records: 4, ..Limits.brief() }, ..ShsLimits.defaults() }
-            let narrow = sq_bodies(small, targets.view_of())
-            assert wide.len() == 4
-            assert narrow == wide
-            assert wide[0].len() > 1_000
-            assert scratch_dirs(t.path())? == 0
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("sql")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+                let targets: Vec<str> = ["${SQ_APP}/sql", "${SQ_APP}/sql?details=false", "${SQ_APP}/sql/0", "${SQ_APP}/sql/3"]
+                let wide = sq_bodies(ShsLimits.defaults(), targets.view_of())
+                let small = ShsLimits { base: Limits { spill_buffer_records: 4, ..Limits.brief() }, ..ShsLimits.defaults() }
+                let narrow = sq_bodies(small, targets.view_of())
+                assert wide.len() == 4
+                assert narrow == wide
+                assert wide[0].len() > 1_000
+                assert scratch_dirs(t.path())? == 0
+            }
         }
     }
 }

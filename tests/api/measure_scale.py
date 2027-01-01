@@ -4,7 +4,9 @@
 For each ceiling, a gen_large.py log at the ceiling and one past it:
 
 - at the ceiling: one cold run and WARM warm runs of
-  `bloodpipe api LOG /applications`, which forces the whole load; peak
+  `bloodpipe api LOG /applications/APP/environment`, which forces the whole
+  load (since slice 014, `/applications` loads in listing scope and replays
+  only the listing's lines; APP is read from the log's first line); peak
   resident memory (the child's getrusage), peak physical footprint, the
   scratch directory's high-water mark (sampled every 50 ms) and wall time,
   as median and range;
@@ -217,12 +219,24 @@ def footprint_available():
     return sys.platform == "darwin" and os.access(TIME, os.X_OK)
 
 
+def full_route(log):
+    """A route that loads in full scope (contracts/engine.md `load_scope`)
+    and answers little: the log's application's environment. gen_large.py
+    logs are plain and start with the application start."""
+    try:
+        with open(log, "rb") as f:
+            app = json.loads(f.readline()).get("App ID")
+    except (OSError, ValueError, AttributeError):
+        app = None
+    return "/applications/%s/environment" % (app or "_")
+
+
 def run_once(log, tmp, binary=None):
     high = [0]
     low_free = [free_bytes(tmp)]
     killed = [False]
     done = threading.Event()
-    cmd = [binary or lib.binary(), "api", log, "/applications"]
+    cmd = [binary or lib.binary(), "api", log, full_route(log)]
     tfile = None
     if footprint_available():
         # Next to the run's TMPDIR, so it never counts as scratch.

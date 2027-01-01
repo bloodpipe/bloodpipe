@@ -2,8 +2,18 @@ namespace bloodpipe.testhooks
 
 // The test-only program of 001c research R11. It is never built for a
 // release: the release job builds only the package's `entry`,
-// `bloodpipe.main`. It provides fault layers inside the same guards
-// `bloodpipe.main` provides.
+// `bloodpipe.main`. Its layers sit inside the same guards `bloodpipe.main`
+// provides (tests/policy/test_serve_policy.py checks this).
+//
+// Usage:
+//   bloodpipe-hooks [HOOK...] serve ARGS...
+//   bloodpipe-hooks fuzz-wire            heads on stdin, outcomes on stdout
+//
+// Hooks: --no-ipv6 (every ::1 listen fails EADDRNOTAVAIL), --fail-after N
+// (producers fail after N body bytes), --report-queue (print the largest
+// send queue at exit), --pause-after-load MS, --poll-fails, --max-paths N,
+// --max-connections N, --max-large N, --slot-wait-ms N, --idle-ms N,
+// --drain-ms N, --send-queue N.
 
 /// A `std.sys.Net` layer that fails every `listen` on `::1`, as a host
 /// without an IPv6 loopback does.
@@ -16,18 +26,110 @@ pub layer bloodpipe.testhooks.NoIpv6Loopback: std.sys.Net needs { std.sys.Net } 
     ..
 }
 
+priv struct Hooks {
+    no_ipv6: bool = false
+    limits: bloodpipe.ShsLimits = bloodpipe.ShsLimits.defaults()
+    ceilings: bloodpipe.Ceilings = bloodpipe.Ceilings.defaults()
+    faults: bloodpipe.Faults = bloodpipe.Faults.none()
+    rest: Vec<str> = []
+    fuzz: bool = false
+    bad: bool = false
+}
+
+priv fn th_num(s: str) -> u64 { std.num.parse_u64(s) ?? 0 }
+
+priv fn th_parse(args: Vec<str>) -> Hooks {
+    let h = Hooks {}
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        let v = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        if a == "serve" {
+            for k in i + 1..args.len() { h.rest.push(args[k].clone()) }
+            return h
+        }
+        if a == "fuzz-wire" {
+            h.fuzz = true
+            return h
+        }
+        if a == "--no-ipv6" {
+            h.no_ipv6 = true
+        } else if a == "--report-queue" {
+            h.faults.report_max_queue = true
+        } else if a == "--poll-fails" {
+            h.faults.poll_fails = true
+        } else {
+            i += 1
+            let n = th_num(v)
+            if a == "--fail-after" {
+                h.faults.fail_after_bytes = .Some(n)
+            } else if a == "--pause-after-load" {
+                h.faults.pause_after_load_ns = n * 1_000_000
+            } else if a == "--max-paths" {
+                h.limits.max_paths = n
+            } else if a == "--max-connections" {
+                h.ceilings.max_connections = n
+            } else if a == "--max-large" {
+                h.ceilings.max_large_answers = n
+            } else if a == "--slot-wait-ms" {
+                h.ceilings.slot_wait_ns = n * 1_000_000
+            } else if a == "--idle-ms" {
+                h.ceilings.idle_ns = n * 1_000_000
+            } else if a == "--drain-ms" {
+                h.ceilings.drain_ns = n * 1_000_000
+            } else if a == "--send-queue" {
+                h.ceilings.send_queue_bytes = n
+            } else {
+                h.bad = true
+            }
+        }
+        i += 1
+    }
+    h.bad = true
+    h
+}
+
+/// `fuzz-wire`: each record on stdin is a decimal length, LF, then that many
+/// bytes; each gives one line on stdout: `incomplete`, `done LEN` or
+/// `bad STATUS`.
+priv fn th_fuzz() -> u8 needs { std.sys.Stdio } {
+    let input = std.sys.Stdio.read_all_bytes(std.u64.MAX) ?? std.bytes.Bytes.new()
+    let b = input.view_of()
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() {
+        let lf = i
+        while lf < b.len() && b[lf] != '\n' { lf += 1 }
+        let n: u64 = 0
+        for k in i..lf { n = n * 10 + (b[k] - '0').to_u64() }
+        let start = lf + 1
+        let end = std.num.min(start + n, b.len())
+        match bloodpipe.parse_head(b[start..end], 8192) {
+            .Incomplete => out.push_str("incomplete\n"),
+            .Done { len, .. } => out.push_str("done $len\n"),
+            .Bad { status, .. } => out.push_str("bad $status\n"),
+        }
+        i = end
+    }
+    let _ = try std.sys.Stdio.write_out(out.view_of())
+    0
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         provide { bloodpipe.InboundOnly, bloodpipe.NoSpawn } {
-            provide { NoIpv6Loopback } {
-                let opened = try std.sys.Net.listen(std.sys.SocketAddr.localhost_v6(0), std.sys.ListenOptions {})
-                match move opened {
-                    .Ok(fd) => {
-                        std.sys.Net.close_quiet(move fd)
-                        1
-                    },
-                    .Err(_) => 0,
+            let h = th_parse(std.os.args())
+            if h.fuzz { return th_fuzz() }
+            if h.bad {
+                std.sys.Stdio.eprintln("bloodpipe-hooks: usage: bloodpipe-hooks [HOOK...] serve ARGS...")
+                return 2
+            }
+            if h.no_ipv6 {
+                provide { NoIpv6Loopback } {
+                    bloodpipe.serve_main(h.rest.view_of(), h.limits, h.ceilings, h.faults)
                 }
+            } else {
+                bloodpipe.serve_main(h.rest.view_of(), h.limits, h.ceilings, h.faults)
             }
         }
     }

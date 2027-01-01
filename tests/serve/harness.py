@@ -63,10 +63,23 @@ def hooks():
     return HOOKS
 
 
+def private_tmp():
+    """A TMPDIR of this test process's own, so scratch checks never look at a
+    shared directory; created on first use, removed by `cleanup_tmp`."""
+    d = os.path.join(OUT, "serve-tmp", str(os.getpid()))
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def cleanup_tmp():
+    import shutil
+    d = os.path.join(OUT, "serve-tmp", str(os.getpid()))
+    if os.path.isdir(d):
+        shutil.rmtree(d)
+
+
 def base_env(extra=None):
-    env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC"}
-    if "TMPDIR" in os.environ:
-        env["TMPDIR"] = os.environ["TMPDIR"]
+    env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC", "TMPDIR": private_tmp()}
     if extra:
         env.update(extra)
     return env
@@ -213,8 +226,8 @@ def status_of(head):
 
 
 def scratch_dirs():
-    """Bloodpipe's scratch directories in $TMPDIR (names only)."""
-    d = os.environ.get("TMPDIR", "/tmp")
+    """Bloodpipe's scratch directories in this process's private TMPDIR."""
+    d = private_tmp()
     try:
         return {n for n in os.listdir(d) if n.startswith("bloodpipe-")}
     except OSError:
@@ -338,3 +351,38 @@ def parity(input_id, root=COMMITTED, program=None, jobs=8, zip_hook=None, env=No
     if code != 143:
         problems.append(("(exit)", ["serve exited %s after SIGTERM, want 143: %r" % (code, srv.err[-500:])]))
     return counts, problems
+
+
+def run(args, env=None, timeout=120, program=None):
+    """Runs the binary to completion: (exit, stdout, stderr)."""
+    p = subprocess.run([program or binary()] + list(args), stdin=subprocess.DEVNULL, capture_output=True,
+                       env=env or base_env(), timeout=timeout, cwd=ROOT)
+    return p.returncode, p.stdout, p.stderr
+
+
+def refused(port, host="127.0.0.1"):
+    """Whether a connection to host:port is refused (nothing listens)."""
+    fam = socket.AF_INET6 if ":" in host else socket.AF_INET
+    s = socket.socket(fam, socket.SOCK_STREAM)
+    s.settimeout(2)
+    try:
+        s.connect((host, port))
+        return False
+    except (ConnectionRefusedError, OSError):
+        return True
+    finally:
+        s.close()
+
+
+FX1_PLAIN = os.path.join(ROOT, "fixtures", "spark", "4.1.4", "plain", "events", "local-1798569272368")
+FX1_APP = "local-1798569272368"
+
+
+def stage_dir(name):
+    """A fresh directory of this test's own under tests/.out/serve-stage/."""
+    import shutil
+    d = os.path.join(OUT, "serve-stage", name)
+    if os.path.exists(d):
+        shutil.rmtree(d)
+    os.makedirs(d)
+    return d

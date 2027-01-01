@@ -351,6 +351,9 @@ priv fn sv_pump(mut s: Server, cat: Catalogue, fd: i32, mut c: Connection, now: 
         if c.outbox.len() > s.max_queue { s.max_queue = c.outbox.len() }
         if !c.outbox.is_empty() {
             match sv_write(fd, c.outbox) {
+                // A full socket may report zero bytes sent: that is no
+                // progress, and must not restart the idle timer.
+                .Moved { n } if n == 0 => return .Write,
                 .Moved { n } => {
                     c.outbox.consume(n)
                     c.touch(now, s.ceilings)

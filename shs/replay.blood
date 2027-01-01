@@ -331,7 +331,10 @@ priv fn finish_store(mut l: StatusListener, mut q: SqlListener, mut w: ShsWriter
     w.flush_cache(mut s)?
     for id in ids {
         let r = s.lookup(StoreKey.ints(SK_SQL, id, 0)) ?? RecordRef { offset: 0, length: 0 }
-        s.sqls.push(Ordered { key: StoreKey.ints(SK_SQL, id, 0), rec: r, m1: 0, m2: 0, flag: 0 })
+        // flag 1: no plan graph, which SqlResource's planGraph lookup cannot
+        // find (shs/resources/sql.blood).
+        let graphless: u8 = if q.graphs.get_view(id) is .Some(_) { 0 } else { 1 }
+        s.sqls.push(Ordered { key: StoreKey.ints(SK_SQL, id, 0), rec: r, m1: 0, m2: 0, flag: graphless })
     }
     // No answer may meet a record that was never written.
     for r in s.processes {

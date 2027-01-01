@@ -507,9 +507,22 @@ def main():
     ap.add_argument("--wire", action="store_true")
     ap.add_argument("--attempts", action="store_true")
     ap.add_argument("--limits", action="store_true")
+    ap.add_argument("--goldens", nargs="+", metavar="ID",
+                    help="capture these golden inputs (goldens/golden_inputs.py) with goldens/capture.py's own "
+                         "capture, under this script's container name; local goldens stay in goldens/.local/")
     ap.add_argument("--input")
     ap.add_argument("--out")
     a = ap.parse_args()
+    if a.goldens:
+        import golden_inputs as GI
+        items, _ = GI.all_inputs()
+        want = [i for i in items if i["id"] in a.goldens]
+        missing = set(a.goldens) - {i["id"] for i in want}
+        if missing:
+            sys.exit("not golden inputs: %s" % sorted(missing))
+        for it in want:
+            C.capture(it)
+        return
     if a.input:
         if not a.out:
             sys.exit("--input needs --out")

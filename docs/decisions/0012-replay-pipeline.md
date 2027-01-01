@@ -1,8 +1,9 @@
 # 0012: Parse and decode replay lines on worker threads
 
-- **Status:** proposed (owner decision of 1 January 2027: build the replay
-  pipeline; gate 2's criterion 6 is decided in the final session and is not
-  changed). Implementation waits for slice 001c's PR #4 to merge.
+- **Status:** accepted as written by the owner on 1 January 2027 (decision of
+  that day: build the replay pipeline; gate 2's criterion 6 is decided in the
+  final session and is not changed). Implementation waits for slice 001c's
+  PR #4 to merge.
 - **Date:** 2027-01-01.
 - **Constitution:** principle V (memory stays within the ceilings' budget),
   principle VI (byte-identical output for the same input, flags and build).

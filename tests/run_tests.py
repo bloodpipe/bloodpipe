@@ -32,19 +32,33 @@ def cli(*args):
 
 class ShardLists(unittest.TestCase):
     def test_ci_splits_exist(self):
-        # ci.yml runs three shards on macOS and two on Linux.
+        # ci.yml runs five shards on macOS and two on Linux.
         self.assertIn(2, run.SHARDS)
-        self.assertIn(3, run.SHARDS)
+        self.assertIn(5, run.SHARDS)
 
     def test_every_suite_in_exactly_one_shard(self):
         paths = [p for p, _ in run.SUITES]
         for n, shards in run.SHARDS.items():
             self.assertEqual(len(shards), n, "split %d" % n)
-            listed = [p for shard in shards for p in shard]
-            self.assertEqual(sorted(listed), sorted(paths), "split %d" % n)
+            listed = [e for shard in shards for e in shard]
             self.assertEqual(len(listed), len(set(listed)), "split %d" % n)
+            self.assertEqual(sorted(set(e.split()[0] for e in listed)), sorted(paths), "split %d" % n)
+            for e in listed:
+                if " " in e:
+                    path, part = e.split()
+                    self.assertIn(path, run.SPLITTABLE)
+                    m = int(part.split("/")[1])
+                    self.assertEqual(sorted(x for x in listed if x.split()[0] == path),
+                                     sorted("%s %d/%d" % (path, j, m) for j in range(1, m + 1)))
             for shard in shards:
                 self.assertTrue(shard, "split %d has an empty shard" % n)
+
+    def test_macos_split_cuts_test_cases(self):
+        # api/test_cases.py alone took 73 minutes on macOS, so the macOS split
+        # runs it in parts.
+        listed = [e for shard in run.SHARDS[max(run.SHARDS)] for e in shard]
+        self.assertNotIn("api/test_cases.py", listed)
+        self.assertTrue(any(e.startswith("api/test_cases.py ") for e in listed))
 
     def test_committed_lists_have_no_drift(self):
         self.assertEqual(run.shard_errors(run.SUITES, run.SHARDS), [])
@@ -63,21 +77,35 @@ class ShardLists(unittest.TestCase):
         empty = run.shard_errors(suites, {2: [[], ["a.py", "b.py", "c.py"]]})
         self.assertTrue(any("empty" in e for e in empty), empty)
 
+    def test_part_drift_is_reported(self):
+        suites = [("a.py", "python"), ("b.py", "python")]
+        cut = {"a.py"}
+        ok = {2: [["a.py 1/2", "b.py"], ["a.py 2/2"]]}
+        self.assertEqual(run.shard_errors(suites, ok, cut), [])
+        missing = run.shard_errors(suites, {2: [["a.py 1/3", "b.py"], ["a.py 2/3"]]}, cut)
+        self.assertTrue(any("a.py" in e and "parts" in e for e in missing), missing)
+        mixed = run.shard_errors(suites, {2: [["a.py", "b.py"], ["a.py 2/2"]]}, cut)
+        self.assertTrue(any("a.py" in e for e in mixed), mixed)
+        uncut = run.shard_errors(suites, {2: [["a.py", "b.py 1/2"], ["b.py 2/2"]]}, cut)
+        self.assertTrue(any("b.py" in e and "cannot" in e for e in uncut), uncut)
+        bad = run.shard_errors(suites, {2: [["a.py 0/2", "b.py"], ["a.py 2/2"]]}, cut)
+        self.assertTrue(bad, bad)
+
 
 class ShardSelection(unittest.TestCase):
     def test_shard_keeps_suites_order(self):
         order = [p for p, _ in run.SUITES]
         for n in run.SHARDS:
             for k in range(1, n + 1):
-                got = [p for p, _ in run.select(k, n)]
-                self.assertEqual(got, [p for p in order if p in got])
+                got = [p for p, _, _ in run.select(k, n)]
+                self.assertEqual(list(dict.fromkeys(got)), [p for p in order if p in got])
 
     def test_shards_together_are_suites(self):
         for n in run.SHARDS:
             got = []
             for k in range(1, n + 1):
-                got += [p for p, _ in run.select(k, n)]
-            self.assertEqual(sorted(got), sorted(p for p, _ in run.SUITES))
+                got += [p for p, _, _ in run.select(k, n)]
+            self.assertEqual(sorted(set(got)), sorted(p for p, _ in run.SUITES))
 
 
 class CommandLine(unittest.TestCase):
@@ -87,9 +115,10 @@ class CommandLine(unittest.TestCase):
             for k in range(1, n + 1):
                 code, out, err = cli("--shard", "%d/%d" % (k, n), "--list")
                 self.assertEqual(code, 0, err)
-                self.assertEqual(out.split(), [p for p, _ in run.select(k, n)])
-                seen += out.split()
-            self.assertEqual(sorted(seen), sorted(p for p, _ in run.SUITES))
+                want = [p + (" " + part if part else "") for p, _, part in run.select(k, n)]
+                self.assertEqual(out.splitlines(), want)
+                seen += out.splitlines()
+            self.assertEqual(sorted(seen), sorted(e for shard in run.SHARDS[n] for e in shard))
 
     def test_list_all_unchanged(self):
         code, out, err = cli("--list")

@@ -53,6 +53,12 @@ env:
   BLOOD_INSTALLER_URL: https://raw.githubusercontent.com/anomalyco/blood/5e39bf1df33b6f948a10ad29dc8060682bf0233d/tools/install/install.sh
   BLOOD_INSTALLER_SHA256: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
   BLOOD_TOOLCHAIN_AUTO: "0"
+  # Release builds use full link-time optimisation (ADR 0001). On Linux Blood
+  # needs ld.lld for it, from the same LLVM as the image's default clang:
+  # lld 18.1.3 from ubuntu-24.04's lld-18 package, a recorded build input that
+  # the build job asserts, so an image change fails loudly.
+  LINUX_LLVM_BIN: /usr/lib/llvm-18/bin
+  LINUX_LLD_VERSION: "18.1.3"
   SIGNER_WORKFLOW: ${{ github.repository }}/.github/workflows/release.yml
   TAP_REMOTE_URL: git@github.com:haemodynamics/homebrew-tap.git
   # github.com's Ed25519 host key and fingerprint, as GitHub publishes them in
@@ -204,6 +210,18 @@ jobs:
           uname -sm
           blood --version
           clang --version | head -n 1
+          if [ "$RUNNER_OS" = Linux ]; then
+            lld=$("$LINUX_LLVM_BIN/ld.lld" --version)
+            echo "$lld"
+            case "$lld" in
+              "LLD $LINUX_LLD_VERSION "*) ;;
+              *) echo "::error::expected LLD $LINUX_LLD_VERSION in $LINUX_LLVM_BIN, found: $lld"; exit 1 ;;
+            esac
+            case "$(clang --version | head -n 1)" in
+              *" $LINUX_LLD_VERSION"*) ;;
+              *) echo "::error::the default clang is not LLVM $LINUX_LLD_VERSION, so its bitcode may not match lld"; exit 1 ;;
+            esac
+          fi
 
       - name: Fetch locked dependencies
         run: blood pkg fetch
@@ -217,14 +235,29 @@ jobs:
       # On Linux, Blood links with -z pack-relative-relocs by default, which
       # makes the binary need GLIBC_ABI_DT_RELR, that is glibc 2.36 or later.
       # BLOOD_NO_RELR keeps plain relocations, so the 2.34 floor holds.
+      # BLOOD_LLVM_BIN points Blood at the recorded lld for --lto full.
       - name: Build in release mode
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then export BLOOD_NO_RELR=1; fi
+          if [ "$RUNNER_OS" = Linux ]; then export BLOOD_NO_RELR=1 BLOOD_LLVM_BIN="$LINUX_LLVM_BIN"; fi
           rm -f bloodpipe
-          blood --frozen build --release
+          blood --frozen build --release --lto full
           got=$(./bloodpipe --version)
           [ "$got" = "bloodpipe $VERSION" ] || { echo "::error::--version says '$got', expected 'bloodpipe $VERSION'"; exit 1; }
           ls -l bloodpipe
+
+      # ADR 0001: the same inputs give the same bytes. A second build from a
+      # fresh store, to a separate directory under the same file name (the
+      # macOS ad-hoc signature embeds the name), must match ./bloodpipe.
+      - name: Check the build is reproducible
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then export BLOOD_NO_RELR=1 BLOOD_LLVM_BIN="$LINUX_LLVM_BIN"; fi
+          mkdir -p "$RUNNER_TEMP/rebuild"
+          blood --db "$RUNNER_TEMP/rebuild-store" --frozen build --release --lto full -o "$RUNNER_TEMP/rebuild/bloodpipe"
+          if cmp bloodpipe "$RUNNER_TEMP/rebuild/bloodpipe"; then
+            echo "Reproducible: $(shasum -a 256 bloodpipe | cut -d' ' -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::a second build from a fresh store differs from ./bloodpipe"; exit 1
+          fi
 
       # ADR 0001: only the system C library, macOS 15 or later, glibc 2.34
       # or later.

@@ -122,6 +122,16 @@ def build_hooks():
         sys.stdout.write(proc.stdout.decode("utf-8", "replace")[-4000:])
     return proc.returncode == 0
 
+# Slice 004's V07 gap tests (task T027; tests/privacy/v07-coverage.md).
+V07_SUITES = [
+    ("privacy/test_v07_forms.py", "python"),
+    ("inputs/test_v07_changes.py", "python"),
+    ("limits/test_v07_disk_full.py", "python"),
+    ("inputs/test_v07_interrupt.py", "python"),
+]
+SUITES = SUITES + V07_SUITES
+V07_PATHS = [p for p, _ in V07_SUITES]
+
 # Slice 004's harness self-tests (bench/, eval/, fixtures/, tools/). They
 # need no binary and run offline on small inputs. Paths are relative to the
 # repository root; each is added by the task that writes it.
@@ -233,7 +243,8 @@ SHARDS = {
             "policy/test_api_policy.py",
             "policy/test_exception_boundary.py",
             "api/test_oracle_sensitivity.py",
-        ],
+            # Slice 004's V07 gap tests: about 3 minutes on the macOS reference host.
+        ] + V07_PATHS,
     ],
     2: [
         # Estimated Linux seconds per shard in the comments.
@@ -252,7 +263,7 @@ SHARDS = {
             "policy/test_api_policy.py",
             "policy/test_exception_boundary.py",
             # The serve suites (slice 001c): about 360 s in PR #4's CI runs.
-        ] + SERVE_PATHS,
+        ] + SERVE_PATHS + V07_PATHS,
         # About 1,530 s, with blood test (ci.yml runs it in this shard).
         [
             "inputs/test_damaged.py",

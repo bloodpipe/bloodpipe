@@ -1,16 +1,15 @@
 # V07 coverage review
 
-Task T026 (spec SEC-01; brief section 18, V07: "Fake secrets and ANSI controls in every untrusted text field, disk full, symlink change, interrupt"; expected result "No leaks, safe termination and cleanup"). Reviewed on 1 January 2027, on branch `004-evaluation` with slices 001b, 001c and 002 merged (`c13376d`).
+Task T026 (spec SEC-01; brief section 18, V07: "Fake secrets and ANSI controls in every untrusted text field, disk full, symlink change, interrupt"; expected result "No leaks, safe termination and cleanup"). Reviewed on 1 January 2027, on branch `004-evaluation` with slices 001b, 001c and 002 merged (`c13376d`). Tasks T027 and T028 added tests V1 to V4 and named them in every cell.
 
-For each command and input form, each cell names the test that covers the threat, or marks the cell:
+For each command and input form, each cell names the tests that run that command on that form and check that threat, by the keys under [Tests cited](#tests-cited). Two other marks remain:
 
 | Mark | Meaning |
 | --- | --- |
-| **Direct** | A named test runs that command on that form and checks that threat. |
-| **Shared** | No test runs that combination. The cell rests on a code path shared with a tested combination, named in [Shared paths](#shared-paths). It is a gap for SEC-02. |
-| **Gap** | Nothing covers it. |
+| **Shared** | No test runs that combination; the cell rests on a code path shared with tested combinations, named under [Shared paths](#shared-paths). Only LZ4's disk-full, change and interrupt cells, for the reason given under the tables. |
+| **Not applicable** | The command refuses the form by its name, before reading or writing anything: `api` and `serve` on gzip, which the History Server has no codec for. |
 
-Tasks T027 and T028 close every Shared and Gap cell with a test that fails first where behaviour is missing ([Gaps and their tests](#gaps-and-their-tests)); T028 then replaces each mark with the test's name.
+The first review (commit `2a44246`) found 14 of the 200 cells covered directly, and no test that retargets a link during a run, fills the disk through a command, reports a change through `analyse` or `diff`, or interrupts a ZIP. Task T027 added tests V1 to V4 to close those gaps; the [results](#results-of-tasks-t027-and-t028) say what they found.
 
 "Symlink change" covers a PATH or set entry that is a symbolic link retargeted while a run reads it, and an input that is appended to or replaced during the run. Symbolic links present before the run starts are a separate, covered case (S1).
 
@@ -49,6 +48,15 @@ Tasks T027 and T028 close every Shared and Gap cell with a test that fails first
 | N6 | `shs/engine_tests.blood` | The engine's load on a plain log, interrupted between PATHs and during replay. Shared by `api` and `serve`. |
 | N7 | `tests/serve/test_signals.py`, `tests/serve/test_startup.py` | `serve` on plain logs, signalled during load and while serving. |
 
+### The T027 tests
+
+| Key | Test | What it covers |
+| --- | --- | --- |
+| V1 | `tests/privacy/test_v07_forms.py` | C1's and C5's planted logs, with Stage Name and Details, job properties and Databricks metadata added, written as plain, Zstandard, LZ4, Snappy, LZF, gzip, rolling, Databricks, EMR and ZIP, with the canary and ESC in every file and directory name. `analyse` and `diff` (as baseline and candidate, text and JSON): no canary or control byte on stdout or stderr. `api`: the planted text reaches the answers (so a clean stderr means something), stderr is clean for a sample of the FX1 golden requests, `/environment` redacts as Spark's default regex, and a terminal refuses controls. `serve`: stderr holds no canary, control or PATH, and `/environment` redacts as `api` does. |
+| V2 | `tests/inputs/test_v07_changes.py` | Each command on a symbolic link retargeted, mid-run, to a byte-identical copy, in every form of `tests/lib/v07_inputs.py`; `analyse` and `diff` on a plain file and a rolling set's last segment appended mid-run. `analyse` and `diff`: exit 4, `INPUT_CHANGED`. `api` and `serve`: exit 3, the load-phase `INPUT_CHANGED` line, no answer. No scratch left. |
+| V3 | `tests/limits/test_v07_disk_full.py` | Each command with TMPDIR on a 4 MiB file system (a RAM disk on macOS, tmpfs on Linux), in every form: exit 6, `RESOURCE_LIMIT`, no stdout beyond `analyse --json`'s error envelope, nothing left on the disk. Control runs with room to spare succeed. |
+| V4 | `tests/inputs/test_v07_interrupt.py` | Each command interrupted with SIGINT at 40 per cent of its measured run, in every form (for `serve`, during its load): exit 130, `INTERRUPTED`, no stdout, no scratch left. |
+
 ### Shared paths
 
 | Key | Path |
@@ -66,50 +74,57 @@ Tasks T027 and T028 close every Shared and Gap cell with a test that fails first
 
 | Form | Secrets | Controls | Disk full | Symlink change | Interrupt |
 | --- | --- | --- | --- | --- | --- |
-| Plain | Direct: C1. | Direct: C1. | Shared: D1, P5. | Shared: I3, P7. Gap: retarget. | Direct: N1, N4. |
-| Zstandard | Shared: names C2, content P1. | Shared: names C2. | Shared. | Gap. | Direct: N2 (smoke), N4 (layer). |
-| LZ4 | Shared: names C2. | Shared: names C2. | Shared. | Gap. | Shared: P8. |
-| Snappy | Shared: names C2. | Shared: names C2. | Shared. | Gap. | Shared: P8. |
-| LZF | Shared: names C2. | Shared: names C2. | Shared. | Gap. | Shared: P8. |
-| gzip | Shared: names C2. | Shared: names C2. | Shared. | Gap. | Shared: P8. |
-| Rolling | Direct: C1. | Direct: C1. | Shared. | Shared: I4. Gap: retarget. | Direct: N2 (smoke), N4 (layer). |
-| Databricks | Shared: names C2; metadata only in a unit test (`spark/project_tests.blood`). | Shared: names C2. | Shared. | Gap. | Shared: P8. |
-| EMR | Shared: names C2. | Shared: names C2. | Shared. | Gap. | Shared: P8. |
-| ZIP | Direct: C1. | Direct: C1. | Shared. | Shared: I4. Gap: retarget. | Gap: P8's ZIP poll is never reached. |
+| Plain | C1, V1. | C1, V1. | V3. | V2 (retarget, append). | N1, N4, V4. |
+| Zstandard | V1; names C2. | V1; names C2. | V3. | V2. | N2, N4, V4. |
+| LZ4 | V1; names C2. | V1; names C2. | Shared: P5 (see LZ4 below). | Shared: P7. | Shared: P8. |
+| Snappy | V1; names C2. | V1; names C2. | V3. | V2. | V4. |
+| LZF | V1; names C2. | V1; names C2. | V3. | V2. | V4. |
+| gzip | V1; names C2. | V1; names C2. | V3. | V2. | V4. |
+| Rolling | C1, V1. | C1, V1. | V3. | V2 (retarget, append). | N2, N4, V4. |
+| Databricks | V1 (metadata included); names C2. | V1; names C2. | V3. | V2. | V4. |
+| EMR | V1; names C2. | V1; names C2. | V3. | V2. | V4. |
+| ZIP | C1, V1. | C1, V1. | V3. | V2. | V4. |
 
 ## `diff`
 
+Every `diff` cell of V1 to V4 runs the form as the baseline; V1 also runs it as the candidate.
+
 | Form | Secrets | Controls | Disk full | Symlink change | Interrupt |
 | --- | --- | --- | --- | --- | --- |
-| Plain | Direct: C3. | Direct: C3. | Shared: D1, P5. | Shared: I3, P7. Gap: retarget. | Direct: N3 (smoke), N4. |
-| Zstandard, LZ4, Snappy, LZF, gzip | Shared: P1, C2. | Shared: P1, C2. | Shared. | Gap. | Shared: P8. |
-| Rolling | Shared: P1, C1. | Shared: P1, C1. | Shared. | Shared: I4. Gap: retarget. | Shared: N4 (layer). |
-| Databricks, EMR | Shared: P1, C2. | Shared: P1, C2. | Shared. | Gap. | Shared: P8. |
-| ZIP | Direct: C3. | Direct: C3. | Shared. | Shared: I4. Gap: retarget. | Gap. |
+| Plain | C3, V1. | C3, V1. | V3. | V2 (retarget, append). | N3, N4, V4. |
+| Zstandard, Snappy, LZF, gzip | V1. | V1. | V3. | V2. | V4. |
+| LZ4 | V1. | V1. | Shared: P5. | Shared: P7. | Shared: P8. |
+| Rolling | V1. | V1. | V3. | V2 (retarget, append). | N4, V4. |
+| Databricks, EMR | V1. | V1. | V3. | V2. | V4. |
+| ZIP | C3, V1. | C3, V1. | V3. | V2. | V4. |
 
 ## `api`
 
 | Form | Secrets | Controls | Disk full | Symlink change | Interrupt |
 | --- | --- | --- | --- | --- | --- |
-| Plain | Direct: C5, C8. | Direct: C5, C6. | Shared: D2, P5. | Direct: I1. Gap: retarget. | Direct: N5, N6. |
-| Zstandard | Shared: C8, C4 (damaged, names). | Shared: P3, C4. | Shared. | Gap. | Shared: N6, P8. |
-| LZ4, Snappy, LZF | Shared: C8. | Shared: P3. | Shared. | Gap. | Shared: N6, P8. |
-| gzip | Direct: C4 (refused with `HISTORY_SERVER_CANNOT_LOAD`). | Direct: C4. | Shared: refused before replay. | Gap. | Shared. |
-| Rolling | Shared: C4 on refusals, C8 on answers. | Shared: C4, P3. | Shared. | Shared: I5. Gap: retarget. | Shared: N6. |
-| Databricks | Shared: C4 (names only). | Shared: C4. | Shared. | Gap. | Shared. |
-| EMR | Shared: P1, P4. | Shared: P3. | Shared. | Gap. | Shared. |
-| ZIP | Shared: C5 (member name, canary only), C8. | Shared: P3; controls planted, never asserted. | Shared. | Shared: I5. Gap: retarget. | Gap. |
+| Plain | C5, C8, V1. | C5, C6, V1. | V3. | I1, V2. | N5, N6, V4. |
+| Zstandard, Snappy, LZF | V1, C8. | V1. | V3. | V2. | V4. |
+| LZ4 | V1, C8. | V1. | Shared: P5. | Shared: P7. | Shared: P8. |
+| gzip | C4, V1: refused by name, before reading, with a clean stderr. | C4, V1. | Not applicable: refused before any scratch. | Not applicable: refused by name. | Not applicable: refused before reading. |
+| Rolling | V1, C4, C8. | V1, C4. | V3. | I5, V2. | V4. |
+| Databricks | V1. | V1. | V3. | V2. | V4. |
+| EMR | V1. | V1. | V3. | V2. | V4. |
+| ZIP | V1, C5, C8. | V1. | V3. | I5, V2. | V4. |
 
 ## `serve`
 
 | Form | Secrets | Controls | Disk full | Symlink change | Interrupt |
 | --- | --- | --- | --- | --- | --- |
-| Plain | Direct: C7, C8. | Direct: C7. | Shared: D2, P5. | Direct: I2. Gap: retarget. | Direct: N7. |
-| Zstandard, LZ4, Snappy, LZF | Shared: C8. | Shared: P2. | Shared. | Gap. | Shared: N6. |
-| gzip, Databricks (left unlisted with a note) | Shared: P2. | Shared: P2. | Shared. | Gap. | Shared. |
-| Rolling | Shared: C7 (a refused directory), C8. | Shared: P2. | Shared. | Shared: I5. Gap: retarget. | Shared: N6. |
-| EMR | Shared: P1, P4. | Shared: P2. | Shared. | Gap. | Shared. |
-| ZIP | Shared: C8. | Shared: P2. | Shared. | Shared: I5. Gap: retarget. | Gap. |
+| Plain | C7, C8, V1. | C7, V1. | V3. | I2, V2. | N7, V4. |
+| Zstandard, Snappy, LZF | V1, C8. | V1. | V3. | V2. | V4. |
+| LZ4 | V1, C8. | V1. | Shared: P5. | Shared: P7. | Shared: P8. |
+| gzip | V1: left unlisted by name, with a clean note. | V1. | Not applicable: unlisted before any scratch. | Not applicable: unlisted by name. | Not applicable: unlisted before reading. |
+| Rolling | V1, C7, C8. | V1, C7. | V3. | I5, V2. | V4. |
+| Databricks | V1. | V1. | V3. | V2. | V4. |
+| EMR | V1. | V1. | V3. | V2. | V4. |
+| ZIP | V1, C8. | V1. | V3. | I5, V2. | V4. |
+
+**LZ4 at scale.** LZ4's disk-full, change and interrupt cells stay shared. Those tests need a log of about 95 MB or more, so that a run lasts long enough to change or interrupt, or spills. lz4-java's block format carries an xxHash32 checksum per block, and the only encoder here is `tests/codec/make_vectors.py`'s pure-Python one, too slow at that size. The paths LZ4 shares are the same ones V2 to V4 exercise for every other codec: scratch writes happen after decoding (P5), change detection is by file identity (P7), and the signal poll is in the line loop after any decoder (P8). V1 covers LZ4 directly for secrets and controls.
 
 ## Fields
 
@@ -119,16 +134,17 @@ The canary tests plant into these untrusted text fields:
 - **`api` (C5):** App Name, User, executor ID, host, log URLs and attributes, executor removal reason, SQL description, details and physical plan, Spark, system and Hadoop properties (as keys and as values), exception class, description, stack trace (class, method and file), Kill Reason, Stage Failure Reason, accumulable name, update and value, the file name and a ZIP member name.
 - **`serve` (C7):** App Name, App ID, User, the file name, a rolling directory name, and request targets.
 
-Not planted anywhere, and added by T027: Databricks metadata (`Spark Version`, `SparkContext Id`) end to end, an EMR version with a canary suffix, and, for `api` and `serve`, Stage Name and Details, App ID, App Attempt ID and job properties.
+V1 (task T027) adds Databricks metadata (`Spark Version` and `SparkContext Id`) end to end, and, for `api` and `serve`, Stage Name and Details and job properties (`spark.job.description`, `callSite.short`). Two fields stay unplanted for `api` and `serve`, deliberately:
 
-## Gaps and their tests
+- **App Attempt ID:** a value moves every request under an attempt, so the fixed request sample would test only `no such app` answers; C1 covers it for `analyse` and `diff`.
+- **App ID:** `api`'s answers are addressed by it; C7 covers it for `serve`'s stderr.
 
-Task T027 writes these tests, registers them in `tests/run.py`, and records which fail before any fix:
+## Results of tasks T027 and T028
 
-| Gap | Test | What it asserts |
-| --- | --- | --- |
-| Secrets and controls across every form, every command | `tests/privacy/test_v07_forms.py` | C1's and C5's planted logs, with the fields above added, written as plain, Zstandard, LZ4, Snappy, LZF, gzip, rolling, Databricks, EMR and ZIP inputs. `analyse` and `diff` (text and JSON): no canary and no control byte on stdout or stderr. `api` and `serve`: stderr holds no canary, control or PATH; properties are redacted as Spark's default regex; `api` on a terminal refuses an answer holding a control. |
-| Symlink retargeted during a run | `tests/inputs/test_v07_changes.py` | Each command on a PATH that is a symbolic link, and on a set whose segment is one, retargeted while it reads: `analyse` and `diff` report `INPUT_CHANGED`; `api` and `serve` do not answer from a mix of the two targets; no scratch is left. |
-| Input changed during an `analyse` or `diff` run | `tests/inputs/test_v07_changes.py` | A plain, Zstandard and rolling input appended to while `analyse` and `diff` read it: the `INPUT_CHANGED` warning and a partial result. |
-| Disk full at command level | `tests/limits/test_v07_disk_full.py` | Each command with its scratch directory on a small file system: exit 6, `RESOURCE_LIMIT`, nothing on stdout, no scratch left, for a plain, a Zstandard, a rolling and a ZIP input. |
-| Interrupt on ZIP | `tests/inputs/test_v07_zip_interrupt.py` | Each command on a ZIP holding a large stored member, interrupted while it reads: exit 130 (`serve`: its signal exit), `INTERRUPTED`, no stdout, no scratch left. |
+On 1 January 2027, V1 to V4 ran against a release build of branch `004-evaluation` at `055e7b4` (main at `2649283`, slices 001b, 001c and 002 merged), on the macOS reference host. All four pass: no cell showed missing behaviour, so task T028 needed no fix. The checks that keep them from passing vacuously:
+
+- **V1:** every form's `/applications` answer and `analyse` exit status is printed; all forms but gzip are listed by `api`, and the planted text reaches `api`'s answers in every listed form. A ZIP whose member name holds a control is refused with `UNSAFE_ARCHIVE_MEMBER` before its content is read, so V1's ZIP member names carry the canary alone (C1 and C5 cover that refusal).
+- **V2 and V4:** each case first runs unchanged or uninterrupted, must succeed, and is timed; the change or signal comes at 40 per cent of that time, and a run that finishes first fails the test.
+- **V3:** control runs with room for scratch succeed on the same inputs.
+
+V1 to V4 are registered in `tests/run.py` (`V07_SUITES`: macOS shard 5, Linux shard 1). T028's full `tests/run.py` run is CI's.

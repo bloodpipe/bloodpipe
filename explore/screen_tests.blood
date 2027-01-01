@@ -1,0 +1,272 @@
+namespace bloodpipe
+
+// The explorer's screens (specs/006-tui tasks.md T014; contracts/screens.md;
+// TUI-03, TUI-04, TUI-08, TUI-10, TUI-12, TUI-13, TRM-08, TSF-01, TSF-04).
+// Expected lines are contracts/screens.md's worked examples and rules applied
+// by hand to the section 12 vectors (oracle/vectors/*/expected.json), with the
+// finding sentences of specs/003-findings-and-diff/contracts/text-output.md.
+
+priv fn pad_to(s: str, w: u64) -> str {
+    let out = s.clone()
+    while out.len() < w { out.push(" ") }
+    out
+}
+
+priv fn dashes(w: u64) -> str {
+    let out = ""
+    for _ in 0..w { out.push("-") }
+    out
+}
+
+/// Every line is exactly `w` characters of printable ASCII.
+priv fn well_formed(lines: Vec<Line>, w: u64, h: u64) -> bool {
+    if lines.len() != h { return false }
+    for l in lines {
+        if l.text.len() != w { return false }
+        for c in std.bytes.of_str(l.text) {
+            if c < 0x20 || c >= 0x7F { return false }
+        }
+    }
+    true
+}
+
+priv fn at(a: Analysis, d: ExploreData, s: ViewState) -> Vec<Line> fails { ArithOverflow, std.DivByZero } {
+    let st = s
+    screen(a, d, mut st)?
+}
+
+priv const B_LIST_HEADER: str = "  STAGE ATT  OUTCOME     DURATION  OK FAILED  SHUFFLE READ  DISK SPILL  FINDINGS"
+priv const MAIN_FOOTER: str = "Enter open  s sort  f filter  w warnings  ? help  q quit"
+priv const TEXT_FOOTER: str = "Up/Down scroll  Esc back  q quit"
+
+/// The detail lines of B's stage 7 attempt 0 at 80 columns.
+priv fn b_detail() -> Vec<str> {
+    [
+        "Stage 7 attempt 0: succeeded, 9.00 s",
+        "Tasks: 8 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics",
+        "Durations: median 1.00 s, p95 8.00 s, max 8.00 s (8 samples)",
+        "",
+        "Metrics:",
+        "  executor run time                    15.00 s  8 samples",
+        "  JVM GC time                             0 ms  8 samples",
+        "  input                                    0 B  8 samples",
+        "  shuffle read                           800 B  8 samples",
+        "  shuffle write                            0 B  8 samples",
+        "  disk spill                          4.00 KiB  8 samples",
+        "  memory spill                             0 B  8 samples",
+        "  max task peak execution memory           0 B  8 samples",
+        "",
+        "Task time: GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler",
+        "    delay 0 ms",
+        "",
+        "Findings: 2",
+        "  DISK_SPILL: disk spill 4.00 KiB (4096 B) across 8 measured attempts; largest",
+        "    per attempt 4.00 KiB, median 0 B; memory spill 0 B, largest 0 B, median 0 B",
+        "  LONG_TASK_TAIL: slowest task 7 took 8.00 s, 8.00 times the median 1.00 s,",
+        "    across 8 samples; 7.00 s above the median, p95 8.00 s; it read 100 B against",
+        "    a median of 100 B (ratio 1.00)",
+        "",
+        "Slowest retained tasks: 5",
+        "  TASK  INDEX  ATTEMPT  DURATION  SPECULATIVE",
+        "     7      7        0    8.00 s           no",
+        "     0      0        0    1.00 s           no",
+        "     1      1        0    1.00 s           no",
+        "     2      2        0    1.00 s           no",
+        "     3      3        0    1.00 s           no",
+    ]
+}
+
+test "baseline B at 80 x 24: the header, the list and the footer" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let d = ExploreData.of(a)?
+        let lines = at(a, d, ViewState.new(d))?
+        assert well_formed(lines, 80, 24)
+        assert lines[0].text == pad_to("Coverage: complete, 22 records, 0 ignored, 0 invalid, 0 unknown", 80) && lines[0].style == .Bold
+        assert lines[1].text == pad_to("Wall time: 12.00 s   Jobs: 1 succeeded, 0 failed, 0 unresolved", 80)
+        assert lines[2].text == pad_to("Warnings: 0 occurrences of 0 codes (w)   Spark version n/a", 80)
+        assert lines[3].text == pad_to("Sort: duration (s)   Filter: all stage attempts (f)   Row 1 of 1", 80)
+        assert lines[4].text == dashes(80)
+        assert lines[5].text == B_LIST_HEADER && lines[5].style == .Bold
+        assert lines[6].text == ">     7   0  succeeded     9.00 s   8      0         800 B    4.00 KiB  DS LTT  "
+        assert lines[6].style == .Reverse
+        for i in 7..23 { assert lines[i].text == pad_to("", 80) && lines[i].style == .Plain }
+        assert lines[23].text == pad_to(MAIN_FOOTER, 80)
+    }
+}
+
+test "baseline B's detail lines at 80 columns" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        assert detail_lines(a, 0, 80)? == b_detail()
+    }
+}
+
+test "the detail view shows the lines from its offset, clamped to the last screenful" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let d = ExploreData.of(a)?
+        let s = ViewState.new(d)
+        s.apply(d, .Complete, .Enter)
+        let lines = screen(a, d, mut s)?
+        assert well_formed(lines, 80, 24)
+        let want = b_detail()
+        for i in 0..18 { assert lines[5 + i].text == pad_to(want[i], 80) }
+        assert lines[23].text == pad_to(TEXT_FOOTER, 80)
+        s.offset = std.u64.MAX
+        let end = screen(a, d, mut s)?
+        // 31 detail lines, 18 on screen: the offset stops at 13.
+        assert s.offset == 13
+        assert end[5].text == pad_to(want[13], 80) && end[22].text == pad_to(want[30], 80)
+    }
+}
+
+test "candidate C's wall time, and variant R's killed speculative attempt" {
+    provide { std.sys.Host } {
+        let c = vector_analysis("candidate-c")?
+        let dc = ExploreData.of(c)?
+        assert at(c, dc, ViewState.new(dc))?[1].text.starts_with("Wall time: 15.00 s   Jobs: 1 succeeded")
+        let r = vector_analysis("variant-r")?
+        let dr = ExploreData.of(r)?
+        assert at(r, dr, ViewState.new(dr))?[6].text == ">     7   0  succeeded     9.00 s   8      0         900 B    4.00 KiB  DS LTT  "
+        let lines = detail_lines(r, 0, 80)?
+        assert lines[1] == "Tasks: 8 success, 0 failed, 1 killed, 0 other; 1 speculative; 0 without metrics"
+        assert lines[8] == "  shuffle read                           900 B  9 samples"
+    }
+}
+
+test "variant M: a null shuffle read shows n/a with its sample count" {
+    provide { std.sys.Host } {
+        let m = vector_analysis("variant-m")?
+        let d = ExploreData.of(m)?
+        assert at(m, d, ViewState.new(d))?[6].text == ">     7   0  succeeded     9.00 s   8      0           n/a    4.00 KiB  DS LTT  "
+        assert detail_lines(m, 0, 80)?[8] == "  shuffle read                             n/a  7 samples"
+    }
+}
+
+test "a partial report: the header says so, and the warning view lists the groups" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("malformed-middle")?
+        let d = ExploreData.of(a)?
+        let s = ViewState.new(d)
+        let lines = screen(a, d, mut s)?
+        assert lines[0].text == pad_to("Coverage: partial, 23 records, 0 ignored, 1 invalid, 0 unknown", 80)
+        assert lines[2].text == pad_to("Warnings: 1 occurrence of 1 code (w)   Spark version n/a", 80)
+        s.apply(d, .Partial, Key.Char { c: 'w' })
+        let w = screen(a, d, mut s)?
+        assert w[0].text == lines[0].text
+        assert w[5].text == pad_to("Warnings: 1 code, 1 occurrence", 80)
+        assert w[6].text == pad_to("  INVALID_RECORD: 1 occurrence (first at line 12)", 80)
+        assert w[7].text == pad_to("", 80)
+        assert w[23].text == pad_to(TEXT_FOOTER, 80)
+        let none = warning_lines(vector_analysis("baseline-b")?, ExploreData.of(vector_analysis("baseline-b")?)?)
+        assert none.len() == 1 && none[0] == "Warnings: none"
+    }
+}
+
+test "sort and filter are named in the header, with the row position" {
+    let rows: Vec<StageRow> = []
+    for i in 0..3 {
+        rows.push(StageRow {
+            stage_id: i, attempt_id: 0, outcome: if i == 1 { .Failed } else { .Succeeded }, duration: .Some(100 - i),
+            tasks: TaskCounts { success: 1 }, metrics: Metrics {}, duration_samples: 0, median_twice: .None, max: .None, slowest: [],
+        })
+    }
+    let a = analysis_of(move rows, [], [])
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    s.apply(d, .Complete, .Down)
+    s.apply(d, .Complete, Key.Char { c: 's' })
+    assert screen(a, d, mut s)?[3].text == pad_to("Sort: shuffle read (s)   Filter: all stage attempts (f)   Row 2 of 3", 80)
+    s.apply(d, .Complete, Key.Char { c: 's' })
+    s.apply(d, .Complete, Key.Char { c: 'f' })
+    let lines = screen(a, d, mut s)?
+    assert lines[3].text == pad_to("Sort: disk spill (s)   Filter: with failures (f)   Row 1 of 1", 80)
+    assert lines[6].text.starts_with(">     1   0  FAILED  ")
+}
+
+test "an empty list and a filter that keeps nothing say so" {
+    let a = analysis_of([], [], [])
+    let d = ExploreData.of(a)?
+    let lines = at(a, d, ViewState.new(d))?
+    assert lines[3].text == pad_to("Sort: duration (s)   Filter: all stage attempts (f)   Row 0 of 0", 80)
+    assert lines[6].text == pad_to("No stage attempts.", 80)
+    let rows: Vec<StageRow> = [StageRow {
+        stage_id: 1, attempt_id: 0, outcome: .Succeeded, duration: .None, tasks: TaskCounts {},
+        metrics: Metrics {}, duration_samples: 0, median_twice: .None, max: .None, slowest: [],
+    }]
+    let b = analysis_of(move rows, [], [])
+    let db = ExploreData.of(b)?
+    let s = ViewState.new(db)
+    // An untimed row shows n/a.
+    assert screen(b, db, mut s)?[6].text == pad_to(">     1   0  succeeded        n/a   0      0           n/a         n/a", 80)
+    s.apply(db, .Complete, Key.Char { c: 'f' })
+    let f = screen(b, db, mut s)?
+    assert f[6].text == pad_to("No stage attempts match the filter \"with failures\". Press f to show all.", 80)
+    assert f[6].style == .Plain
+    // A stage attempt with no retained task says so.
+    let dl = detail_lines(b, 0, 80)?
+    assert dl[dl.len() - 1] == "Slowest retained tasks: none"
+    assert dl.contains("Findings: none")
+}
+
+test "the help view lists every key" {
+    let a = analysis_of([], [], [])
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    s.apply(d, .Complete, Key.Char { c: '?' })
+    let lines = screen(a, d, mut s)?
+    assert lines[5].text == pad_to("Keys", 80)
+    assert lines[6].text == pad_to("  Up, k          previous stage attempt (in a text view: scroll up)", 80)
+    let h = help_lines()
+    assert h.contains("  q              quit (exit 0 for a complete report, 4 for a partial one)")
+    assert h.contains("  LTT  LONG_TASK_TAIL      DS   DISK_SPILL")
+}
+
+test "below 80 x 24 only the size message is drawn, at the terminal's size" {
+    let a = analysis_of([], [], [])
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    s.resize(d, 79, 24)
+    let lines = screen(a, d, mut s)?
+    assert well_formed(lines, 79, 24)
+    assert lines[0].text == pad_to("Terminal too small: 79 x 24; bloodpipe tui needs at least 80 x 24.", 79) && lines[0].style == .Bold
+    assert lines[1].text == pad_to("Enlarge the window, or press q to quit.", 79)
+    s.resize(d, 30, 5)
+    let small = screen(a, d, mut s)?
+    assert well_formed(small, 30, 5)
+    assert small[0].text == "Terminal too small: 30 x 5; bl"
+}
+
+test "a wider terminal pads every line to its width and shows more rows" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let d = ExploreData.of(a)?
+        let s = ViewState.new(d)
+        s.resize(d, 120, 40)
+        let lines = screen(a, d, mut s)?
+        assert well_formed(lines, 120, 40)
+        assert lines[6].text == pad_to(">     7   0  succeeded     9.00 s   8      0         800 B    4.00 KiB  DS LTT", 120)
+        assert lines[39].text == pad_to(MAIN_FOOTER, 120)
+    }
+}
+
+test "wrapping breaks at the last space that fits, indents continuations by four, and cuts a word too long" {
+    let w = wrap_line("aaaa bbbb cccc", 9)
+    let want: Vec<str> = ["aaaa bbbb", "    cccc"]
+    assert w == want
+    let long = wrap_line("x yyyyyyyyyyyyy", 8)
+    let cut: Vec<str> = ["x", "    yyyy", "    yyyy", "    yyyy", "    y"]
+    assert long == cut
+    let fits: Vec<str> = ["exactly"]
+    assert wrap_line("exactly", 7) == fits
+}
+
+test "nothing from the log but a validated version reaches a line, and a control byte never does" {
+    let a = analysis_of([], [], [])
+    a.spark_version = .Some("4.1.4\u{1b}[31m\u{7}")
+    let d = ExploreData.of(a)?
+    let lines = at(a, d, ViewState.new(d))?
+    assert well_formed(lines, 80, 24)
+    assert lines[2].text.contains("Spark version 4.1.4?[31m?")
+}

@@ -33,7 +33,7 @@ The last line, H-1, is the footer (plain):
 
 Line 5 is the column header (bold); lines 6 to H-2 are rows; B = H - 7 rows are visible.
 
-Columns, separated by two spaces, after a two-character marker (`> ` on the selected row, two spaces otherwise):
+Columns after a two-character marker (`> ` on the selected row, two spaces otherwise), separated by two spaces, except one space between STAGE and ATT and between OK and FAILED, the pairs that read together; B's column header is then exactly 80 characters:
 
 | Column | Header | Align | Value |
 | --- | --- | --- | --- |
@@ -57,13 +57,14 @@ The first visible row `top` keeps the selected position `p` (zero-based) within 
 
 ### Worked example: section 12's B at 80 × 24
 
-Widths: STAGE 5, ATT 3, OUTCOME 10, DURATION 8, OK 2, FAILED 6, SHUFFLE READ 12, DISK SPILL 10, FINDINGS 8. Line 6, selected (reverse):
+Widths: STAGE 5, ATT 3, OUTCOME 10, DURATION 8, OK 2, FAILED 6, SHUFFLE READ 12, DISK SPILL 10, FINDINGS 8. Line 5 (bold) and line 6 (selected, reverse):
 
 ```text
->     7    0  succeeded     9.00 s   8       0         800 B    4.00 KiB  DS LTT
+  STAGE ATT  OUTCOME     DURATION  OK FAILED  SHUFFLE READ  DISK SPILL  FINDINGS
+>     7   0  succeeded     9.00 s   8      0         800 B    4.00 KiB  DS LTT
 ```
 
-This is 80 characters: the marker (2), `    7` (5), two spaces, `  0` (3), two spaces, `succeeded ` (10), two spaces, `  9.00 s` (8), two spaces, ` 8` (2), two spaces, `     0` (6), two spaces, `       800 B` (12), two spaces, `  4.00 KiB` (10), two spaces, `DS LTT` cut at the width (the column is 8 wide, `DS LTT  `, of which the last two characters fall past column 80).
+Each is 80 characters: the marker (2), `    7` (5), one space, `  0` (3), two spaces, `succeeded ` (10), two spaces, `  9.00 s` (8), two spaces, ` 8` (2), one space, `     0` (6), two spaces, `       800 B` (12), two spaces, `  4.00 KiB` (10), two spaces, `DS LTT  ` (8). A stage attempt with three or four findings needs more than 8 characters, so at exactly 80 columns its FINDINGS cell is cut with the line; the detail view names every finding.
 
 The findings appear in `Analysis.findings` order: `DISK_SPILL` sorts before `LONG_TASK_TAIL` for the same stage attempt (`report/rank.blood` `code_rank`), as in `analyse`'s text.
 

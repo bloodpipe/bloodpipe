@@ -1,0 +1,301 @@
+namespace bloodpipe
+
+// The explorer's screens as lines of text (specs/006-tui
+// contracts/screens.md; research R2; TUI-03, TUI-04, TUI-08, TUI-10, TUI-12,
+// TUI-13, TRM-08, TSF-01, TSF-02, TSF-04). Pure: a frame is computed from the
+// frozen report, the orderings and the view state, and every value uses
+// `analyse`'s text forms (render/text.blood). Each line is printable ASCII of
+// exactly the terminal's width: any other byte becomes `?` before a line
+// leaves this module, so nothing a log holds can reach the terminal.
+
+@derive(Copy, Eq, std.Show)
+pub enum LineStyle {
+    Plain
+    Bold
+    Reverse
+}
+
+@derive(Eq, std.Show)
+pub struct Line {
+    pub text: str
+    pub style: LineStyle
+}
+
+/// `s` as printable ASCII, every other byte `?`, cut or padded to `w`.
+pub fn fit_line(s: str, w: u64) -> str {
+    let out = ""
+    let n = if s.len() < w { s.len() } else { w }
+    for i in 0..n {
+        let c = s.byte(i)
+        if c >= 0x20 && c < 0x7F { out.push(s[i..i + 1].clone()) } else { out.push("?") }
+    }
+    while out.len() < w { out.push(" ") }
+    out
+}
+
+priv fn line(s: str, w: u64, style: LineStyle) -> Line { Line { text: fit_line(s, w), style } }
+
+/// `s` right-aligned in `w` columns.
+priv fn right(s: str, w: u64) -> str {
+    let out = ""
+    let k = s.len()
+    while k < w {
+        out.push(" ")
+        k += 1
+    }
+    out.push(s)
+    out
+}
+
+/// `s` left-aligned in `w` columns.
+priv fn left(s: str, w: u64) -> str {
+    let out = s.clone()
+    while out.len() < w { out.push(" ") }
+    out
+}
+
+priv fn leading_spaces(s: str) -> u64 {
+    let k: u64 = 0
+    while k < s.len() && s.byte(k) == ' ' { k += 1 }
+    k
+}
+
+priv fn trim_right(s: str) -> str {
+    let e = s.len()
+    while e > 0 && s.byte(e - 1) == ' ' { e -= 1 }
+    s[0..e].clone()
+}
+
+priv fn skip_spaces(s: str, from: u64) -> str {
+    let b = from
+    while b < s.len() && s.byte(b) == ' ' { b += 1 }
+    s[b..s.len()].clone()
+}
+
+/// Wraps one line at `w` columns (contracts/screens.md, the detail view): a
+/// break at the last space at or before column `w` that is past the line's
+/// own indent, continuation lines indented by four, and a word longer than
+/// the room cut at the width. `s` is printable ASCII.
+pub fn wrap_line(s: str, w: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let rest = s.clone()
+    while rest.len() > w && w > 4 {
+        let lead = leading_spaces(rest)
+        let j = w
+        while j > lead && rest.byte(j) != ' ' { j -= 1 }
+        if j > lead {
+            out.push(trim_right(rest[0..j].clone()))
+            rest = "    ${skip_spaces(rest, j + 1)}"
+        } else {
+            out.push(rest[0..w].clone())
+            rest = "    ${skip_spaces(rest, w)}"
+        }
+    }
+    out.push(rest)
+    out
+}
+
+/// The count of a `Sum` with its noun: `1 occurrence`, `7 occurrences`.
+priv fn plural_sum(n: Sum, word: str) -> str {
+    if n == Sum.of(1) { "1 $word" } else { "${n.to_dec()} ${word}s" }
+}
+
+priv fn opt_duration_u64(v: Option<u64>) -> str fails { ArithOverflow, std.DivByZero } {
+    match v {
+        .Some(ms) => duration_text_u64(ms)?,
+        .None => "n/a",
+    }
+}
+
+priv fn opt_u64(v: Option<u64>) -> str {
+    match v {
+        .Some(x) => "$x",
+        .None => "n/a",
+    }
+}
+
+/// The five header lines of every view but the too-small one.
+priv fn header(a: Analysis, d: ExploreData, s: ViewState, w: u64) -> Vec<Line> fails { ArithOverflow, std.DivByZero } {
+    let cov = coverage_line(a)
+    let version = a.spark_version.clone() ?? "n/a"
+    let filter = if s.failures_only { "with failures" } else { "all stage attempts" }
+    let position = match selected_position(d, s) {
+        .Some(p) => p + 1,
+        .None => 0,
+    }
+    let dashes = ""
+    for _ in 0..w { dashes.push("-") }
+    [
+        line(cov[0..cov.len() - 1].clone(), w, .Bold),
+        line("Wall time: ${opt_duration_u64(a.runtime)?}   Jobs: ${a.jobs.succeeded} succeeded, ${a.jobs.failed} failed, ${a.jobs.unresolved} unresolved", w, .Plain),
+        line("Warnings: ${plural_sum(d.occurrences, "occurrence")} of ${plural(a.warnings.len(), "code")} (w)   Spark version $version", w, .Plain),
+        line("Sort: ${SORT_NAMES[s.sort]} (s)   Filter: $filter (f)   Row $position of ${list_len(d, s)}", w, .Plain),
+        line(dashes, w, .Plain),
+    ]
+}
+
+/// The main view's column header (contracts/screens.md).
+priv fn column_header(x: Widths) -> str {
+    "  ${right("STAGE", x.stage)} ${right("ATT", x.attempt)}  ${left("OUTCOME", OUTCOME_WIDTH)}  ${right("DURATION", x.duration)}  ${right("OK", x.ok)} ${right("FAILED", x.failed)}  ${right("SHUFFLE READ", x.shuffle)}  ${right("DISK SPILL", x.spill)}  ${left("FINDINGS", x.findings)}"
+}
+
+/// One row of the main view.
+pub fn stage_row_line(a: Analysis, x: Widths, i: u64, selected: bool) -> str fails { ArithOverflow, std.DivByZero } {
+    let r = a.stages[i]
+    let mark = if selected { "> " } else { "  " }
+    "$mark${right("${r.stage_id}", x.stage)} ${right("${r.attempt_id}", x.attempt)}  ${left(outcome_label(r.outcome), OUTCOME_WIDTH)}  ${right(opt_duration_u64(r.duration)?, x.duration)}  ${right("${r.tasks.success}", x.ok)} ${right("${r.tasks.failed}", x.failed)}  ${right(metric_text(r.metrics, K_SHUFFLE_READ)?, x.shuffle)}  ${right(metric_text(r.metrics, K_DISK_SPILL)?, x.spill)}  ${left(finding_codes(a, r.stage_id, r.attempt_id), x.findings)}"
+}
+
+priv const MAIN_FOOTER_TEXT: str = "Enter open  s sort  f filter  w warnings  ? help  q quit"
+priv const TEXT_FOOTER_TEXT: str = "Up/Down scroll  Esc back  q quit"
+
+/// The detail lines of stage row `i`, wrapped at `w` (contracts/screens.md).
+pub fn detail_lines(a: Analysis, i: u64, w: u64) -> Vec<str> fails { ArithOverflow, std.DivByZero } {
+    let r = a.stages[i]
+    let raw: Vec<str> = []
+    raw.push("Stage ${r.stage_id} attempt ${r.attempt_id}: ${outcome_label(r.outcome)}, ${opt_duration_u64(r.duration)?}")
+    raw.push("Tasks: ${tasks_line(r.tasks, r.metrics.unmeasured)}")
+    let median = match r.median_twice {
+        .Some(t) => duration_text_twice(t)?,
+        .None => "n/a",
+    }
+    raw.push("Durations: median $median, p95 ${opt_duration_u64(r.extra.p95)?}, max ${opt_duration_u64(r.max)?} (${plural(r.duration_samples, "sample")})")
+    raw.push("")
+    raw.push("Metrics:")
+    for k in 0..N_METRICS {
+        raw.push("  ${left(METRIC_LABELS[k], 32)}${right(metric_text(r.metrics, k)?, 12)}  ${plural(r.metrics.samples[k], "sample")}")
+    }
+    raw.push("")
+    raw.push("Task time: ${task_time_text(r.extra.task_time)?}")
+    raw.push("")
+    let (lo, hi) = finding_range(a, r.stage_id, r.attempt_id)
+    if lo == hi { raw.push("Findings: none") } else { raw.push("Findings: ${hi - lo}") }
+    for f in lo..hi {
+        let finding = a.findings[f]
+        raw.push("  ${finding.code.name()}: ${finding_sentence(finding)?}")
+    }
+    raw.push("")
+    if r.slowest.is_empty() {
+        raw.push("Slowest retained tasks: none")
+    } else {
+        raw.push("Slowest retained tasks: ${r.slowest.len()}")
+        let cells: Vec<[str; 5]> = []
+        cells.push(["TASK", "INDEX", "ATTEMPT", "DURATION", "SPECULATIVE"])
+        for t in r.slowest {
+            let spec = match t.speculative {
+                .Some(true) => "yes",
+                .Some(false) => "no",
+                .None => "n/a",
+            }
+            cells.push(["${t.task_id}", opt_u64(t.index), opt_u64(t.attempt), duration_text_u64(t.duration)?, spec])
+        }
+        let widths: [u64; 5] = [0; 5]
+        for c in cells {
+            for k in 0..5 {
+                if c[k].len() > widths[k] { widths[k] = c[k].len() }
+            }
+        }
+        for c in cells {
+            let l = ""
+            for k in 0..5 { l.push("  ${right(c[k], widths[k])}") }
+            raw.push(l)
+        }
+    }
+    let out: Vec<str> = []
+    for l in raw {
+        for piece in move wrap_line(l, w) { out.push(piece) }
+    }
+    out
+}
+
+/// The warning view's lines (contracts/screens.md).
+pub fn warning_lines(a: Analysis, d: ExploreData) -> Vec<str> {
+    if a.warnings.is_empty() { return ["Warnings: none"] }
+    let out: Vec<str> = ["Warnings: ${plural(a.warnings.len(), "code")}, ${plural_sum(d.occurrences, "occurrence")}"]
+    for g in a.warnings { out.push("  ${g.code.name()}: ${plural(g.count, "occurrence")}${warning_where(g.line)}") }
+    out
+}
+
+/// The help view's lines (contracts/screens.md).
+pub fn help_lines() -> Vec<str> {
+    [
+        "Keys",
+        "  Up, k          previous stage attempt (in a text view: scroll up)",
+        "  Down, j        next stage attempt (in a text view: scroll down)",
+        "  Page Up/Down   one screen",
+        "  Home, g        first",
+        "  End, G         last",
+        "  Enter          open the selected stage attempt",
+        "  Esc            back to the stage attempts",
+        "  s              sort by duration, shuffle read or disk spill, longest or largest first",
+        "  f              show all stage attempts, or only those with failures",
+        "  w              warnings",
+        "  ?              this help",
+        "  q              quit (exit 0 for a complete report, 4 for a partial one)",
+        "  Ctrl-C         quit (exit 130)",
+        "",
+        "Findings in the list",
+        "  LTT  LONG_TASK_TAIL      DS   DISK_SPILL",
+        "  FA   FAILED_ATTEMPTS     SRT  SHUFFLE_READ_TAIL",
+        "",
+        "Values that are missing show n/a and sort last. Findings are observations,",
+        "not causes.",
+    ]
+}
+
+/// One frame (contracts/screens.md). Clamps the text views' scroll offset to
+/// the last screenful, so `s` may change; drawing the same state twice gives
+/// the same lines.
+pub fn screen(a: Analysis, d: ExploreData, mut s: ViewState) -> Vec<Line> fails { ArithOverflow, std.DivByZero } {
+    let w = s.cols.to_u64()
+    let h = s.rows.to_u64()
+    let out: Vec<Line> = []
+    if s.too_small() {
+        out.push(line("Terminal too small: ${s.cols} x ${s.rows}; bloodpipe tui needs at least $MIN_COLS x $MIN_ROWS.", w, .Bold))
+        out.push(line("Enlarge the window, or press q to quit.", w, .Plain))
+        while out.len() < h { out.push(line("", w, .Plain)) }
+        out.truncate(h)
+        return out
+    }
+    for l in move header(a, d, s, w)? { out.push(l) }
+    if s.view is .Main {
+        out.push(line(column_header(d.widths), w, .Bold))
+        let n = list_len(d, s)
+        let b = s.list_rows()
+        let sel = selected_position(d, s)
+        if a.stages.is_empty() {
+            out.push(line("No stage attempts.", w, .Plain))
+        } else if n == 0 {
+            out.push(line("No stage attempts match the filter \"with failures\". Press f to show all.", w, .Plain))
+        } else {
+            let p = s.top
+            while p < n && p < s.top + b {
+                let chosen = sel == .Some(p)
+                out.push(line(stage_row_line(a, d.widths, list_at(d, s, p).to_u64(), chosen)?, w, if chosen { .Reverse } else { .Plain }))
+                p += 1
+            }
+        }
+        while out.len() < h - 1 { out.push(line("", w, .Plain)) }
+        out.push(line(MAIN_FOOTER_TEXT, w, .Plain))
+        return out
+    }
+    let text: Vec<str> = match s.view {
+        .Detail => match s.selected {
+            .Some(i) => detail_lines(a, i.to_u64(), w)?,
+            .None => [],
+        },
+        .Warnings => warning_lines(a, d),
+        _ => help_lines(),
+    }
+    let b = s.text_rows()
+    let max_offset = if text.len() > b { text.len() - b } else { 0 }
+    if s.offset > max_offset { s.offset = max_offset }
+    let k = s.offset
+    while k < text.len() && k < s.offset + b {
+        out.push(line(text[k], w, .Plain))
+        k += 1
+    }
+    while out.len() < h - 1 { out.push(line("", w, .Plain)) }
+    out.push(line(TEXT_FOOTER_TEXT, w, .Plain))
+    out
+}

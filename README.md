@@ -21,8 +21,8 @@ It runs offline, as one small binary with no JVM and no server. It reads local
 files only, with no network access and no telemetry, so your logs never leave
 your machine.
 
-> **Release 0.1.1** has `analyse`, `diff`, `api` and `serve`. `check` and `tui`
-> are on `main` and are first included in the release after 0.1.1.
+> **Release 0.2.0** has all six commands: `diff`, `analyse`, `check`, `tui`,
+> `api` and `serve`. `check` and `tui` are new in 0.2.0.
 
 ## See what changed
 
@@ -81,7 +81,7 @@ evidence and slowest tasks.
     <img src="docs/brand/tui-failures-light.svg" alt="bloodpipe tui with the failures filter on: only stage 46 is listed and selected, its outcome FAILED with 3 successful and 2 failed tasks and the finding code FA, and the header reads Filter: with failures, Row 1 of 1." width="32%">
   </picture></a>
 </p>
-<p align="center"><sub><code>bloodpipe tui</code> on a Spark 4.1.4 run: the stage attempts, one stage attempt's evidence, and only the failures. <code>tui</code> is first included in the release after 0.1.1.</sub></p>
+<p align="center"><sub><code>bloodpipe tui</code> on a Spark 4.1.4 run: the stage attempts, one stage attempt's evidence, and only the failures.</sub></p>
 
 ## What has been measured
 
@@ -131,8 +131,8 @@ Bloodpipe has these commands, comparison and analysis first:
 | --- | --- |
 | `diff` | Compares two runs: directional deltas with both values, the change in work per unit of input, and the reasons the runs might not be comparable, such as a change in input bytes. Stage IDs are never matched across runs. |
 | `analyse` | Reports where one run spent its time: wall time split into stage-covered, busy, idle and outside-stage time, job and task outcomes, resource totals, work per unit of input read, the longest stage attempts, and findings with the counters behind them. |
-| `check` | Compares two runs as `diff` does, then gives a CI verdict against limits you set. Not in 0.1.1. |
-| `tui` | Explores one run in the terminal, read-only: the same report as `analyse`, sortable by duration, shuffle read or disk spill. Not in 0.1.1. |
+| `check` | Compares two runs as `diff` does, then gives a CI verdict against limits you set. New in 0.2.0. |
+| `tui` | Explores one run in the terminal, read-only: the same report as `analyse`, sortable by duration, shuffle read or disk spill. New in 0.2.0. |
 | `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same bytes as the pinned Spark History Server 4.1.4, with no server and no Java. |
 | `serve` | Answers the same endpoints over HTTP on loopback, so existing History Server clients work unchanged. It loads each PATH once, listens on `127.0.0.1` and `::1` by default (port 18080), and refuses any non-loopback address. Stop it with Ctrl-C (exit 130) or SIGTERM (exit 143). |
 
@@ -280,18 +280,19 @@ These results do not depend on the machine or its load:
 
 Apart from the one preliminary comparison below, this release publishes no
 performance figures. They follow from the idle-machine measurement session
-under brief section 14's protocol, in the next release, with the method and
+under brief section 14's protocol, in a later release, with the method and
 raw data.
 
 ### Preliminary comparison (preliminary, measured on a busy machine)
 
 This is one early comparison, **preliminary, measured on a busy machine**. It
 makes no general speed claim and passes no verdict on the project's budgets.
-The idle-session figures in the next release replace it.
+The idle-session figures in a later release replace it.
 
-- **Build:** `main` at `b4f7d3f`, a release build with `--lto full`, SHA-256
-  prefix `99c2041ab23a`. This build predates 0.1.1's `serve` and merge
-  changes, so it is not byte-identical to the 0.1.1 release binary.
+- **Build:** `main` at `b4f7d3f`, a pre-0.1.1 release build with
+  `--lto full`, SHA-256 prefix `99c2041ab23a`. It predates 0.1.1's `serve`
+  and merge changes and 0.2.0's multi-threaded replay, so its `api` figures
+  are single-threaded, and it is byte-identical to neither release's binary.
 - **Host:** the macOS reference host, a Mac14,2 with an Apple M2 (4
   performance and 4 efficiency cores) and 24 GiB of memory, on macOS 27.2.1
   with an internal SSD (APFS), on AC power with Low Power Mode off, measured
@@ -336,11 +337,10 @@ once.
 
 This release has these known limitations:
 
-- **Several questions with `api`.** Each `api` call replays the whole log, so
-  several separate queries of a large log take longer in total than the
-  History Server's single load. To ask several questions, use `serve`, which
-  loads the log once. A planned multi-threaded replay shortens each replay; it
-  is not in this release.
+- **Several questions with `api`.** Each `api` call replays the whole log, on
+  up to four worker threads, so several separate queries of a large log each
+  repeat that work. To ask several questions, use `serve`, which loads the log
+  once.
 - **Memory for high-window Zstandard.** A log whose Zstandard frames declare a
   window above 8 MiB, as Zstandard levels 20 and 21 write, needs extra memory
   for the decoder: up to twice the window plus 128 KiB, at most 128.1 MiB at

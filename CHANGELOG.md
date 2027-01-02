@@ -7,6 +7,11 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
+<!-- Release preparation renames this section to "## [X.Y.Z] - YYYY-MM-DD" on
+the release day and opens a new, empty [Unreleased] section above it. -->
+
+## [0.2.1] - 2027-01-02
+
 ### Added
 
 - `bloodpipe demo` runs `diff` and `check` with no input on two example Spark
@@ -17,6 +22,10 @@ release's notes on GitHub are its section here.
   with stage-covered time unchanged at 9 s and all 3 extra seconds outside
   every stage. The simulated `check` exits 5; `demo` itself exits 0. Its
   temporary files are private and removed on every exit.
+- The README embeds a reproducible 17-second terminal recording of `diff
+  --summary` and `tui` on those vectors, at `docs/brand/demo.gif` and
+  `docs/brand/demo.mp4`; `docs/brand/demo.tape` and
+  `docs/brand/record-demo.sh` rebuild it with VHS and ffmpeg.
 
 ## [0.2.0] - 2027-01-02
 
@@ -189,6 +198,7 @@ The release workflow refuses a `v0.1.0` tag.
   128.1 MiB more memory for its decoder; such logs are still read.
 - `serve` loads at most 1,000,000 files across its PATHs.
 
-[Unreleased]: https://github.com/haemodynamics/bloodpipe/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/haemodynamics/bloodpipe/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/haemodynamics/bloodpipe/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/haemodynamics/bloodpipe/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/haemodynamics/bloodpipe/releases/tag/v0.1.1

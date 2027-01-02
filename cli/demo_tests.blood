@@ -1,0 +1,76 @@
+namespace bloodpipe
+
+// `bloodpipe demo` (DEMO1).
+
+priv const DEMO_USAGE: str = "bloodpipe: USAGE: The command line is not valid. Run 'bloodpipe demo --help' for usage.\n"
+
+test "the root help lists demo as available" {
+    let h = root_help()
+    assert h.contains("  $DEMO_SYNOPSIS\n")
+    assert !h.contains("bloodpipe demo  (not available in this build)")
+}
+
+test "demo help and usage errors end before any I/O" {
+    provide { std.sys.Host } {
+        let h = run_watched(["demo", "--help"], Limits.brief(), open_signals())
+        assert h.code == 0 && h.err == "" && h.out == demo_help()
+        let short = run_watched(["demo", "-h"], Limits.brief(), open_signals())
+        assert short.out == h.out
+        let u1 = run_watched(["demo", "--json"], Limits.brief(), open_signals())
+        assert u1.code == 2 && u1.out == "" && u1.err == DEMO_USAGE
+        let u2 = run_watched(["demo", "x"], Limits.brief(), open_signals())
+        assert u2.code == 2 && u2.out == "" && u2.err == DEMO_USAGE
+        let u3 = run_watched(["demo", "--help", "x"], Limits.brief(), open_signals())
+        assert u3.code == 2 && u3.out == "" && u3.err == DEMO_USAGE
+    }
+}
+
+test "demo prints diff and check from the bundled logs and leaves no temporary files" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("demo")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            let r = run_watched(["demo"], Limits.brief(), open_signals())
+            assert r.code == 0 && r.err == ""
+            assert r.out.starts_with("Bloodpipe demo\n")
+            assert r.out.contains("wall time: 12.00 s -> 15.00 s, +3.00 s (+25.00%)")
+            assert r.out.contains("Stage-covered time: 9.00 s -> 9.00 s, 0 ms (0.00%)")
+            assert r.out.contains("Outside all stages: 3.00 s -> 6.00 s, +3.00 s (+100.00%)")
+            assert r.out.contains("Check: breach\n")
+            assert r.out.contains("limit 10.00%: breach\n")
+            assert r.out.contains("The check exits 5:")
+            assert r.out.contains("bloodpipe demo itself exits 0.")
+            assert !r.out.contains(t.path())
+            assert std.sys.Fs.list(t.path())?.len() == 0
+        }
+    }
+}
+
+test "the bundled demo logs are the repository's hand-checked vectors byte for byte" {
+    provide { std.sys.Host } {
+        let baseline = std.sys.Fs.read_text("oracle/vectors/baseline-b/events.jsonl")?
+        let candidate = std.sys.Fs.read_text("oracle/vectors/candidate-c/events.jsonl")?
+        assert baseline == demo_baseline()
+        assert candidate == demo_candidate()
+        assert demo_baseline().len() == 20271
+        assert demo_candidate().len() == 20271
+    }
+}
+
+test "an interrupted demo exits 130 and leaves no temporary files" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("demo")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            provide { std.sys.Signals.Test } {
+                let opened = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                let w: Option<std.sys.SignalWatcher> = .Some(opened)
+                std.sys.Signals.Test.inject(.Int)
+                let r = demo_watched(Limits.brief(), w)
+                assert r.code == 130 && r.out == ""
+                assert r.err == "bloodpipe: INTERRUPTED: Interrupted; no report was written.\n"
+                assert std.sys.Fs.list(t.path())?.len() == 0
+            }
+        }
+    }
+}

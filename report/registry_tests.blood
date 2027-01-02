@@ -143,6 +143,7 @@ test "the USAGE message names the command whose line was invalid" {
     assert usage_message("diff") == "The command line is not valid. Run 'bloodpipe diff --help' for usage."
     assert usage_message("api") == "The command line is not valid. Run 'bloodpipe api --help' for usage."
     assert usage_message("tui") == "The command line is not valid. Run 'bloodpipe tui --help' for usage."
+    assert usage_message("demo") == "The command line is not valid. Run 'bloodpipe demo --help' for usage."
     assert usage_message("analyse") == Code.Usage.message()
     // One home: no command row repeats a USAGE message.
     assert command_row(.Usage, "api", "load").is_none()

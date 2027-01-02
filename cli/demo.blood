@@ -1,0 +1,161 @@
+namespace bloodpipe
+
+// `bloodpipe demo` (DEMO1; brief's accepted priority list, 2 January 2027):
+// run diff and check with no input on two example Spark event logs built into
+// the binary. The logs are the project's own hand-written, hand-checked test
+// vectors (oracle/vectors/baseline-b and candidate-c) under the MIT licence.
+// They are written to a private temporary directory for the two pipelines,
+// which read them through the same reading layer as any PATH, and the
+// directory is removed before every return.
+
+pub const DEMO_SYNOPSIS: str = "bloodpipe demo"
+
+/// The `demo --help` text.
+pub fn demo_help() -> str {
+    let s = "Usage: $DEMO_SYNOPSIS\n\n"
+    s.push("Run diff and check with no input, on two example Spark event logs built\n")
+    s.push("into this binary under the MIT licence.\n\n")
+    s.push("The logs are the project's synthetic, hand-checked test vectors: one job,\n")
+    s.push("22 events each, where the candidate run took 15 s against the baseline's\n")
+    s.push("12 s. The command prints diff's summary, then check's summary with\n")
+    s.push("--comparable and a 10% wall-time limit. That check is a breach and exits\n")
+    s.push("5; bloodpipe demo exits 0.\n\n")
+    s.push("Options:\n")
+    s.push("  -h, --help        Show this help.\n")
+    s
+}
+
+/// The outcome of a `demo` command line that ends before any I/O.
+pub fn demo_outcome(d: DemoArgs) -> Outcome {
+    match d {
+        .Help => Outcome { code: 0, out: demo_help(), err: "" },
+        .Usage => Outcome { code: 2, out: "", err: "bloodpipe: ${Code.Usage.name()}: ${usage_message("demo")}\n" },
+        // A runnable command line is demo_watched's: nothing ends before I/O.
+        .Run => error_outcome(.InternalError, false),
+    }
+}
+
+/// The two files and their private directory for one `demo` run.
+priv struct DemoFiles {
+    dir: str
+    baseline: str
+    candidate: str
+}
+
+/// `bloodpipe-demo-` plus 16 random bytes in hex, as `store/scratch.blood`
+/// names its directories.
+priv fn demo_hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let s = "bloodpipe-demo-"
+    for b in bytes {
+        let hi = (b >> 4).to_u64()
+        let lo = (b & 15).to_u64()
+        s.push(digits[hi..hi + 1])
+        s.push(digits[lo..lo + 1])
+    }
+    s
+}
+
+/// Writes both logs to a new private directory under the scratch parent
+/// (TMPDIR when it is an absolute existing directory, else /tmp). Any partial
+/// directory is removed before a failure answer.
+priv fn make_demo_files() -> Option<DemoFiles> needs { std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let parent = scratch_parent()
+    for _ in 0..4 {
+        let rnd = std.sys.Random.bytes(16) catch { std.os.Errno => return .None }
+        let dir = std.path.join(parent, demo_hex(rnd.view_of()))
+        let created: Result<(), std.sys.IoError> = try { std.sys.Fs.create_dir_mode(dir, 0o700)? }
+        match created {
+            .Ok(_) => {},
+            .Err(e) => {
+                if !(e.kind is .Exists) { return .None }
+                continue
+            },
+        }
+        let baseline = std.path.join(dir, "baseline.jsonl")
+        let candidate = std.path.join(dir, "candidate.jsonl")
+        let wrote_b: Result<(), std.sys.IoError> = try { std.sys.write_text(baseline, demo_baseline())? }
+        if wrote_b.is_err() {
+            let _ = try std.sys.Fs.remove(dir)
+            return .None
+        }
+        let wrote_c: Result<(), std.sys.IoError> = try { std.sys.write_text(candidate, demo_candidate())? }
+        if wrote_c.is_err() {
+            let _ = try std.sys.Fs.remove(baseline)
+            let _ = try std.sys.Fs.remove(dir)
+            return .None
+        }
+        return .Some(DemoFiles { dir, baseline, candidate })
+    }
+    .None
+}
+
+/// Removes the two logs and their directory; never fails.
+priv fn remove_demo_files(f: DemoFiles) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(f.baseline)
+    let _ = try std.sys.Fs.remove(f.candidate)
+    let _ = try std.sys.Fs.remove(f.dir)
+}
+
+/// The complete text `bloodpipe demo` prints: the explanation, diff's report,
+/// check's report and what to run next.
+pub fn demo_text(diff_out: str, check_out: str, check_code: u8) -> str {
+    let s = "Bloodpipe demo\n"
+    s.push("==============\n\n")
+    s.push("Two bundled Spark event logs, built into this binary under the MIT licence.\n")
+    s.push("They are synthetic logs from the project's hand-checked test examples:\n")
+    s.push("one job, 22 events each. The candidate run took 15 s against the\n")
+    s.push("baseline's 12 s.\n\n")
+    s.push("In the commands below, before.jsonl and after.jsonl stand for the two\n")
+    s.push("bundled logs.\n\n")
+    s.push("1. Compare the two runs with diff's summary:\n\n")
+    s.push("   $ bloodpipe diff --summary before.jsonl after.jsonl\n\n")
+    s.push(diff_out)
+    s.push("\n2. Gate the candidate with check's summary and a 10% wall-time limit:\n\n")
+    s.push("   $ bloodpipe check --summary --comparable --max-runtime-increase-pct 10 before.jsonl after.jsonl\n\n")
+    s.push(check_out)
+    s.push("\n")
+    if check_code == 5 {
+        s.push("The check exits 5: the 25.00% wall-time increase breaches the 10% limit.\n")
+    } else {
+        s.push("The check exits $check_code.\n")
+    }
+    s.push("bloodpipe demo itself exits 0. The same logs are in the repository at\n")
+    s.push("oracle/vectors/baseline-b/events.jsonl and oracle/vectors/candidate-c/events.jsonl.\n\n")
+    s.push("Drop --summary for every delta and the work-per-input ratios. With your\n")
+    s.push("own Spark event logs:\n")
+    s.push("  bloodpipe diff BASELINE CANDIDATE\n")
+    s.push("  bloodpipe check --comparable --max-runtime-increase-pct 10 BASELINE CANDIDATE\n")
+    s.push("  bloodpipe tui PATH\n")
+    s
+}
+
+/// Runs `demo`: writes the two bundled logs, runs the real diff and check
+/// pipelines on them, removes the files, and returns the combined report.
+/// Takes and closes the caller's signal watcher.
+pub fn demo_watched(limits: Limits, move w: Option<std.sys.SignalWatcher>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+    let made = make_demo_files()
+    let .Some(files) = made else {
+        close_watcher(move w)
+        return error_outcome(.InternalError, false)
+    }
+    let diff_cl = CommandLine { command: .Diff, path: files.baseline.clone(), path2: files.candidate.clone(), view: .Summary }
+    let (d, _) = diff_sides(diff_cl, limits, mut w, { => })
+    if d.code != 0 {
+        remove_demo_files(files)
+        close_watcher(move w)
+        return d
+    }
+    let check_cl = CommandLine {
+        command: .Check,
+        path: files.baseline.clone(),
+        path2: files.candidate.clone(),
+        view: .Summary,
+        policy: PolicyArgs { comparable: true, limits: [.Some(1000), .None, .None, .None, .None] },
+    }
+    let (c, _) = check_sides(check_cl, limits, mut w, { => })
+    remove_demo_files(files)
+    close_watcher(move w)
+    if c.out.is_empty() { return c }
+    Outcome { code: 0, out: demo_text(d.out, c.out, c.code), err: "" }
+}

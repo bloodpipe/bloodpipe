@@ -4,13 +4,20 @@
 Started by tests/tui/ptysession.py with the PTY slave as stdin, stdout and stderr,
 a control pipe descriptor as argv[1] and a command pipe descriptor as
 argv[2]. It makes the PTY its controlling
-terminal, starts argv[2:] as the foreground process group, and writes JSON
+terminal, reads the program's environment as one JSON line from the command
+pipe, starts argv[3:] with exactly that environment as the foreground process
+group, and writes JSON
 lines to the control pipe: {"pid": N} once started; {"stopped": true,
 "restored": B} when the child stops (with the termios state compared while
 it is stopped), after which it waits for a "cont" line on the command pipe
 before giving the terminal back and sending SIGCONT; {"exit": N} or {"signal": N}, with "restored" and "diff",
 when it ends. On macOS the slave is revoked when the session leader exits,
 so the test process itself cannot be the leader and still read termios.
+
+The environment comes over the pipe rather than from this process's own,
+because CPython can change its own at startup: on Linux, C-locale coercion
+(PEP 538) sets LC_CTYPE=C.UTF-8 when LANG names a locale that is not
+installed, and the program would inherit a locale the test never set.
 
 Termios is compared with PENDIN masked: the BSD tty driver sets it itself
 whenever ICANON is switched back on (research R1).
@@ -50,6 +57,7 @@ def main():
     ctl = int(sys.argv[1])
     cmd = os.fdopen(int(sys.argv[2]))
     argv = sys.argv[3:]
+    environment = json.loads(cmd.readline())
 
     def say(obj):
         os.write(ctl, (json.dumps(obj) + "\n").encode())
@@ -65,7 +73,7 @@ def main():
         os.close(ctl)
         cmd.close()
         try:
-            os.execv(argv[0], argv)
+            os.execve(argv[0], argv, environment)
         finally:
             os._exit(127)
     try:

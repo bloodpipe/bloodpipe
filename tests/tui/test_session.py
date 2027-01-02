@@ -214,6 +214,19 @@ def resize(suite):
     quit_ok(suite, "resize, q while too small", s)
 
 
+def exact_environment(suite):
+    """The program under the PTY gets exactly the session's environment. On
+    Linux, CPython's C-locale coercion (PEP 538) sets LC_CTYPE=C.UTF-8 in
+    the leader's own environment when LANG names a locale that is not
+    installed; a program that inherited it would see a locale the test never
+    set, and LC_CTYPE outranks LANG."""
+    want = {"PATH": "/usr/bin:/bin", "LANG": "ja_JP.UTF-8", "TZ": "UTC"}
+    s = tuilib.ptysession.Session(["/usr/bin/env"], 200, 24, env=dict(want))
+    r = s.finish()
+    got = dict(l.split("=", 1) for l in s.raw.decode("utf-8", "replace").split("\r\n") if "=" in l)
+    suite.equal("the program's environment is exactly the session's", (r.get("exit"), got), (0, want))
+
+
 def colours(suite):
     """16 colours, no colour (NO_COLOR and --no-color), and the CJK fallback."""
     s = tuilib.session(tuilib.B, environment=tuilib.env(TERM="xterm", COLORTERM=None))
@@ -275,6 +288,7 @@ def main():
     signals(suite)
     resize(suite)
     stop_continue(suite)
+    exact_environment(suite)
     colours(suite)
     interrupt_reading(suite)
     return suite.finish()

@@ -55,6 +55,10 @@ class Session:
         os.close(cmd_r)
         self.ctl = os.fdopen(ctl_r)
         self.cmd = os.fdopen(cmd_w, "w")
+        # The program's exact environment (leader.py says why it is not
+        # simply inherited from the leader).
+        self.cmd.write(json.dumps(dict(os.environ) if env is None else dict(env)) + "\n")
+        self.cmd.flush()
         self.pid = json.loads(self.ctl.readline())["pid"]
         self.events = []
         self.result = None

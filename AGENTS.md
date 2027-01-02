@@ -65,6 +65,11 @@ from memory:
 - CI skips a push or pull request that changes only `docs/`,
   `eval/results/` or Markdown outside `specs/`. A file a check reads must be
   listed in `ci.yml`'s `paths`, as `eval/results/002-v09.md` is.
+- For a pull request, GitHub applies `paths` to the pull request's whole diff
+  against `main`, not to the latest push. So a docs-only push to a pull
+  request that also changes code starts a full run and cancels the running
+  one. Put docs in the same push as the code, or push them after the run you
+  need has finished.
 - Pushes and pull requests run the macOS jobs on `macos-26`; scheduled and
   dispatched runs use `macos-15`, and `release.yml` proves the macOS 15.0
   minimum.

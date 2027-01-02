@@ -445,3 +445,332 @@ test "every member of a ZIP set is verified before the first line" {
         if r is .Err(e) { assert e.code == Code.CorruptArchive }
     }
 }
+
+/// As GrowSegmentTwoOnOpenFs, for segment 1.
+layer GrowSegmentOneOnOpenFs: std.sys.Fs needs { std.sys.Fs } {
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        let named = try path.clone().to_str()
+        if named is .Ok(p) && p.ends_with("/events_1_app-synthetic-0001") {
+            let data = std.sys.Fs.read(p)?
+            let n = data.len()
+            let grown = n >= 3 && data.view_of()[n - 3..n] == std.bytes.of_str("{}\n").view_of()
+            if !grown {
+                let more = std.bytes.Bytes.new()
+                more.push_bytes(data.view_of())
+                more.push_str("{}\n")
+                std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move more))?
+            }
+        }
+        std.sys.Fs.open_mode_os(path, how, mode)?
+    }
+    ..
+}
+
+/// A file system that appends a line to segment 2 of rolling-b3 just before
+/// it is opened, once: the change lands after the inventory recorded the
+/// segment and before `select` opens it to choose its codec.
+layer GrowSegmentTwoOnOpenFs: std.sys.Fs needs { std.sys.Fs } {
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        let named = try path.clone().to_str()
+        if named is .Ok(p) && p.ends_with("/events_2_app-synthetic-0001") {
+            let data = std.sys.Fs.read(p)?
+            let n = data.len()
+            let grown = n >= 3 && data.view_of()[n - 3..n] == std.bytes.of_str("{}\n").view_of()
+            if !grown {
+                let more = std.bytes.Bytes.new()
+                more.push_bytes(data.view_of())
+                more.push_str("{}\n")
+                std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move more))?
+            }
+        }
+        std.sys.Fs.open_mode_os(path, how, mode)?
+    }
+    ..
+}
+
+// Found by slice 004's V07 review (task T027, tests/inputs/test_v07_changes.py
+// on a CI runner): a segment that changes between the inventory and
+// `select`'s codec check was refused with INPUT_CHANGED as a fatal error
+// (exit 3, no report), where INV-09 and IN-03 make it a partial report, and
+// the contract's `select` lists no such refusal. As during replay, the
+// changed segment is not read, the segments before it are, and `finish`
+// reports `changed`.
+test "a segment changed between the inventory and select is not read, and select does not refuse" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = std.path.join(t.path(), "set")
+        copy_set("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", d)?
+        let i = reading_open(d, Limits.brief(), .None)?
+        let s = provide { GrowSegmentTwoOnOpenFs } { try i.select() }
+        if s.is_err() {
+            i.close()
+            assert false
+        }
+        let starts: u64 = 0
+        let r = try i.read({ ev, _ =>
+            if ev is .SegmentStart { .. } { starts += 1 }
+            SegmentAnswer.Continue
+        })
+        let end = i.finish()
+        assert r.is_ok()
+        assert starts == 1
+        assert end.changed
+    }
+}
+
+test "the first segment changed between the inventory and select leaves nothing to read: select refuses with INPUT_CHANGED" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = std.path.join(t.path(), "set")
+        copy_set("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", d)?
+        let i = reading_open(d, Limits.brief(), .None)?
+        let s = provide { GrowSegmentOneOnOpenFs } { try i.select() }
+        i.close()
+        match s {
+            .Ok(_) => assert false,
+            .Err(e) => assert e == OpenError { code: .InputChanged },
+        }
+    }
+}
+
+/// A five-segment rolling set of baseline-b's 22 lines (5, 5, 4, 4 and 4),
+/// for the stop-not-skip tests.
+priv fn five_segments(d: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.create_dir(d)?
+    let data = std.sys.Fs.read("oracle/vectors/baseline-b/events.jsonl")?
+    let v = data.view_of()
+    let cuts: Vec<u64> = [5, 10, 14, 18, 22]
+    let at: u64 = 0
+    let line: u64 = 0
+    for k in 0..5 {
+        let part = std.bytes.Bytes.new()
+        while line < cuts[k] {
+            let j = std.bytes.find_byte(v, at, v.len(), '\n')
+            let end = if j < v.len() { j + 1 } else { v.len() }
+            part.push_bytes(v[at..end])
+            at = end
+            line += 1
+        }
+        std.sys.Fs.write(std.path.join(d, "events_${k + 1}_app-synthetic-0001"), std.bytes.Bytes.into_vec(move part))?
+    }
+    std.sys.Fs.write(std.path.join(d, "appstatus_app-synthetic-0001"), [])?
+}
+
+/// Grows segment 3 as `select` opens it, once.
+layer GrowSegmentThreeOnOpenFs: std.sys.Fs needs { std.sys.Fs } {
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        let named = try path.clone().to_str()
+        if named is .Ok(p) && p.ends_with("/events_3_app-synthetic-0001") {
+            let data = std.sys.Fs.read(p)?
+            let n = data.len()
+            let grown = n >= 3 && data.view_of()[n - 3..n] == std.bytes.of_str("{}\n").view_of()
+            if !grown {
+                let more = std.bytes.Bytes.new()
+                more.push_bytes(data.view_of())
+                more.push_str("{}\n")
+                std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move more))?
+            }
+        }
+        std.sys.Fs.open_mode_os(path, how, mode)?
+    }
+    ..
+}
+
+/// Reads a selected input: (segments started, lines read, the largest
+/// segment ordinal a line came from, whether `finish` reports a change).
+priv fn stop_trace(move i: Input) -> (u64, u64, u64, bool) needs { std.sys.Fs, std.sys.Signals } fails { OpenError } {
+    let starts: u64 = 0
+    let lines: u64 = 0
+    let last: u64 = 0
+    let r = try i.read({ ev, _ =>
+        match ev {
+            .SegmentStart { .. } => starts += 1,
+            .Line(item) => {
+                lines += 1
+                if item.segment > last { last = item.segment }
+            },
+            _ => {},
+        }
+        SegmentAnswer.Continue
+    })
+    let end = i.finish()
+    r?
+    (starts, lines, last, end.changed)
+}
+
+// A changed segment stops the read: segments after it are never read, so the
+// report covers 1 to k - 1 with no silent gap (INV-09), whether the change is
+// found by `select` or during replay.
+test "segment 3 of 5 changed before select: only segments 1 and 2 are read, then the change" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = std.path.join(t.path(), "set")
+        five_segments(d)?
+        let i = reading_open(d, Limits.brief(), .None)?
+        let s = provide { GrowSegmentThreeOnOpenFs } { try i.select() }
+        if s.is_err() {
+            i.close()
+            assert false
+        }
+        let (starts, lines, last, changed) = stop_trace(move i)?
+        assert starts == 2 && lines == 10 && last == 2 && changed
+    }
+}
+
+test "segment 3 of 5 changed after select: replay reads segments 1 and 2, then stops" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = std.path.join(t.path(), "set")
+        five_segments(d)?
+        let i = reading_open(d, Limits.brief(), .None)?
+        let s = try i.select()
+        if s.is_err() {
+            i.close()
+            assert false
+        }
+        let p = std.path.join(d, "events_3_app-synthetic-0001")
+        let grown = try {
+            let data = std.sys.Fs.read(p)?
+            let more = std.bytes.Bytes.new()
+            more.push_bytes(data.view_of())
+            more.push_str("{}\n")
+            std.sys.Fs.write(p, std.bytes.Bytes.into_vec(move more))?
+        }
+        if grown.is_err() {
+            i.close()
+            assert false
+        }
+        let (starts, lines, last, changed) = stop_trace(move i)?
+        assert starts == 3 && lines == 10 && last == 2 && changed
+    }
+}
+
+test "the first segment changed after select leaves nothing to read: read refuses with INPUT_CHANGED" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = std.path.join(t.path(), "set")
+        five_segments(d)?
+        let i = reading_open(d, Limits.brief(), .None)?
+        let s = try i.select()
+        if s.is_err() {
+            i.close()
+            assert false
+        }
+        let p = std.path.join(d, "events_1_app-synthetic-0001")
+        let replaced = try { std.sys.Fs.remove(p)?; std.sys.write_text(p, "{}\n")? }
+        let r = try i.read({ _, _ => SegmentAnswer.Continue })
+        i.close()
+        assert replaced.is_ok()
+        match r {
+            .Ok(_) => assert false,
+            .Err(e) => assert e == OpenError { code: .InputChanged },
+        }
+    }
+}
+
+/// Two different sets under `t`: `a`, the five-segment set, and `b`, rolling-b3
+/// (three segments); and `link`, a symbolic link to `a`.
+priv fn two_sets(t: str) -> (str, str, str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let a = std.path.join(t, "a")
+    five_segments(a)?
+    let b = std.path.join(t, "b")
+    copy_set("oracle/vectors/rolling-b3/eventlog_v2_app-synthetic-0001", b)?
+    let link = std.path.join(t, "link")
+    std.sys.Fs.symlink(a, link)?
+    (a, b, link)
+}
+
+priv fn retarget(link: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.remove(link)?
+    std.sys.Fs.symlink(to, link)?
+}
+
+// Found by slice 004's V07 review (tests/inputs/test_v07_changes.py on an
+// ubuntu-24.04 runner): the layer listed a directory and opened its segments
+// through the PATH, so a PATH that is a symbolic link retargeted during the
+// run mixed two directories. `select` now resolves the PATH once and checks
+// it is the opened directory; a partial report may hold only bytes of the
+// input that was opened, so a retarget before the first replayed byte is the
+// INPUT_CHANGED refusal, and one during replay lets replay finish on the
+// opened directory, with the change reported at `finish` (research R2's
+// identity check, in place of descriptor-relative calls).
+test "a directory link retargeted between open and select: nothing is read, and select refuses with INPUT_CHANGED" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let (_, b, link) = two_sets(t.path())?
+        let i = reading_open(link, Limits.brief(), .None)?
+        let moved = try retarget(link, b)
+        let s = try i.select()
+        i.close()
+        assert moved.is_ok()
+        match s {
+            .Ok(_) => assert false,
+            .Err(e) => assert e == OpenError { code: .InputChanged },
+        }
+    }
+}
+
+test "a directory link retargeted after select, before replay: nothing is read, and read refuses with INPUT_CHANGED" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let (_, b, link) = two_sets(t.path())?
+        let i = reading_open(link, Limits.brief(), .None)?
+        let s = try i.select()
+        let moved = try retarget(link, b)
+        let lines: u64 = 0
+        let r = try i.read({ ev, _ =>
+            if ev is .Line(_) { lines += 1 }
+            SegmentAnswer.Continue
+        })
+        i.close()
+        assert s.is_ok() && moved.is_ok() && lines == 0
+        match r {
+            .Ok(_) => assert false,
+            .Err(e) => assert e == OpenError { code: .InputChanged },
+        }
+    }
+}
+
+test "a directory link retargeted during replay: replay reads the opened directory to its end, and the change is reported" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("reading")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let (_, b, link) = two_sets(t.path())?
+        let i = reading_open(link, Limits.brief(), .None)?
+        let s = try i.select()
+        if s.is_err() {
+            i.close()
+            assert false
+        }
+        let starts: u64 = 0
+        let lines: u64 = 0
+        let last: u64 = 0
+        let moved = false
+        let r = try i.read({ ev, _ =>
+            match ev {
+                .SegmentStart { .. } => starts += 1,
+                .Line(item) => {
+                    lines += 1
+                    if item.segment > last { last = item.segment }
+                    if !moved {
+                        // Retarget the PATH once the first line of the opened directory is replayed.
+                        let done = try retarget(link, b)
+                        moved = done.is_ok()
+                    }
+                },
+                _ => {},
+            }
+            SegmentAnswer.Continue
+        })
+        let end = i.finish()
+        assert r.is_ok() && moved
+        assert starts == 5 && lines == 22 && last == 5 && end.changed
+    }
+}

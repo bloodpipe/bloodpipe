@@ -49,15 +49,18 @@ def ac08(suite):
     s = tuilib.session(tuilib.B)
     suite.check("B: drawn", tuilib.drawn(s), s.screen.text())
     sc = s.screen
-    suite.equal("B: header 0", sc.row(0), "Coverage: complete, 22 records, 0 ignored, 0 invalid, 0 unknown")
-    suite.equal("B: header 1", sc.row(1), "Wall time: 12.00 s   Jobs: 1 succeeded, 0 failed, 0 unresolved")
-    suite.equal("B: header 2", sc.row(2), "Warnings: 0 occurrences of 0 codes (w)   Spark version n/a")
-    suite.equal("B: header 3", sc.row(3), "Sort: duration (s)   Filter: all stage attempts (f)   Row 1 of 1")
+    suite.equal("B: header bar", sc.row(0), " bloodpipe   stage attempts")
+    suite.equal("B: header bar in the list's accent", sc.bg_at(0, 60), ("rgb", 208, 20, 44))
+    suite.equal("B: header 1", sc.row(1), "Coverage: complete, 22 records, 0 ignored, 0 invalid, 0 unknown")
+    suite.equal("B: complete in the good green", sc.fg_at(1, 10), ("rgb", 39, 135, 67))
+    suite.equal("B: header 2", sc.row(2), "Wall time: 12.00 s   Jobs: 1 succeeded, 0 failed, 0 unresolved")
+    suite.equal("B: header 3", sc.row(3), "Warnings: 0 occurrences of 0 codes (w)   Spark version n/a")
+    suite.equal("B: header 4", sc.row(4), "Sort: duration (s)   Filter: all stage attempts (f)   Row 1 of 1")
     suite.equal("B: row", sc.row(6), ">     7   0  succeeded     9.00 s   8      0         800 B    4.00 KiB  DS LTT")
     suite.check("B: the row is selected in reverse video", sc.reverse_at(6), "")
     suite.equal("B: footer", sc.row(23), MAIN_FOOTER)
-    suite.check("B: the reading notice came before the screen",
-                s.raw.startswith(b"bloodpipe: reading the input...\r\n\x1b["), s.raw[:80])
+    suite.check("B: the loading screen came first, on the alternate screen",
+                s.raw.startswith(b"\x1b[?1049h") and b"Reading the input..." in s.raw, s.raw[:80])
     s.press("enter")
     suite.check("B: detail", s.wait_text("Stage 7 attempt 0: succeeded, 9.00 s"), s.screen.text())
     s.press("end")
@@ -67,6 +70,7 @@ def ac08(suite):
     s.press("esc")
     suite.check("B: back with the row selected", s.wait_for(lambda x: x.row(6).startswith(">     7") and x.reverse_at(6)), s.screen.text())
     quit_ok(suite, "B, q", s)
+    suite.equal("B: nothing is left on the terminal after exit", s.screen.text().strip(), "")
 
 
 def keys(suite, log):
@@ -82,10 +86,10 @@ def keys(suite, log):
     ids, sel = tuilib.listed(s.screen)
     suite.equal("300: Page Down selects row 18", sel, orders[0][17])
     suite.equal("300: and scrolls by one", ids, orders[0][1:18])
-    suite.check("300: position in the header", s.screen.row(3).endswith("Row 18 of 300"), s.screen.row(3))
+    suite.check("300: position in the header", s.screen.row(4).endswith("Row 18 of 300"), s.screen.row(4))
     s.press("s")
     s.settle()
-    suite.check("300: sort named", s.screen.row(3).startswith("Sort: shuffle read (s)   Filter: all stage attempts (f)"), s.screen.row(3))
+    suite.check("300: sort named", s.screen.row(4).startswith("Sort: shuffle read (s)   Filter: all stage attempts (f)"), s.screen.row(4))
     ids, sel = tuilib.listed(s.screen)
     suite.equal("300: the selection is kept across the sort", sel, orders[0][17])
     start = orders[1].index(ids[0]) if ids else 0
@@ -105,15 +109,18 @@ def keys(suite, log):
     s.settle()
     failing = [x for x in orders[0] if x in want["failing"]]
     ids, sel = tuilib.listed(s.screen)
-    suite.check("300: filter named", "Filter: with failures (f)" in s.screen.row(3) and s.screen.row(3).endswith("of %d" % len(failing)), s.screen.row(3))
+    suite.check("300: filter named", "Filter: with failures (f)" in s.screen.row(4) and s.screen.row(4).endswith("of %d" % len(failing)), s.screen.row(4))
     suite.equal("300: only stage attempts with failures, in duration order", ids, failing[:17])
     s.press("f")
     s.settle()
-    suite.check("300: every row again", s.screen.row(3).endswith("of 300"), s.screen.row(3))
+    suite.check("300: every row again", s.screen.row(4).endswith("of 300"), s.screen.row(4))
     s.press("w")
     suite.check("300: warnings view", s.wait_text("Warnings: none"), s.screen.text())
+    suite.equal("300: warnings bar in its accent", s.screen.bg_at(0, 60), ("rgb", 154, 103, 0))
     s.press("?")
-    suite.check("300: help view", s.wait_text("  Ctrl-C         quit (exit 130)"), s.screen.text())
+    suite.check("300: help view, with the logo", s.wait_text("  Up, k          previous stage attempt") and "\u2588" in s.screen.row(5),
+                s.screen.text())
+    suite.equal("300: help bar in its accent", s.screen.bg_at(0, 60), ("rgb", 31, 122, 108))
     s.press("esc")
     suite.check("300: back to the list", s.wait_text(MAIN_FOOTER), s.screen.text())
     quit_ok(suite, "300, q", s)
@@ -122,7 +129,8 @@ def keys(suite, log):
 def exits(suite):
     s = tuilib.session(os.path.join(harness.VECTORS, "malformed-middle", "events.jsonl"))
     suite.check("partial: drawn", tuilib.drawn(s), "")
-    suite.equal("partial: header", s.screen.row(0), "Coverage: partial, 23 records, 0 ignored, 1 invalid, 0 unknown")
+    suite.equal("partial: header", s.screen.row(1), "Coverage: partial, 23 records, 0 ignored, 1 invalid, 0 unknown")
+    suite.equal("partial: partial in amber", s.screen.fg_at(1, 10), ("rgb", 164, 105, 0))
     quit_ok(suite, "partial, q", s, 4)
     s = tuilib.session(tuilib.B)
     tuilib.drawn(s)
@@ -170,14 +178,20 @@ def interrupt_reading(suite):
         for l in tail:
             f.write(l + "\n")
     s = tuilib.session(big, environment=tuilib.env(TMPDIR=tmp))
-    suite.check("reading: notice", s.wait_for(lambda x: x.find("bloodpipe: reading the input...") is not None, 20), s.raw[:100])
-    s.signal(signal.SIGINT)
-    r = s.finish(120)
-    suite.equal("SIGINT while reading: exit 130", r.get("exit"), 130)
-    suite.check("SIGINT while reading: INTERRUPTED", b"bloodpipe: INTERRUPTED: " in s.raw, s.raw[-200:])
-    suite.check("SIGINT while reading: the screen never opened", b"\x1b[?1049h" not in s.raw, s.raw[-200:])
-    suite.check("SIGINT while reading: termios untouched", r.get("restored") is True, r)
-    suite.equal("SIGINT while reading: no scratch left", [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])
+    suite.check("reading: the loading screen", s.wait_text("Reading the input...", 20), s.raw[:100])
+    for sig, name in ((signal.SIGINT, "SIGINT"), (signal.SIGHUP, "SIGHUP")):
+        if name == "SIGHUP":
+            s = tuilib.session(big, environment=tuilib.env(TMPDIR=tmp))
+            s.wait_text("Reading the input...", 20)
+        s.signal(sig)
+        r = s.finish(120)
+        suite.equal("%s while reading: exit 130" % name, r.get("exit"), 130)
+        suite.check("%s while reading: the explorer never opened" % name, s.raw.count(b"\x1b[?1049h") == 1, s.raw[-200:])
+        suite.check("%s while reading: the loading screen left" % name, not s.screen.on_alt, s.raw[-200:])
+        suite.check("%s while reading: INTERRUPTED left on the terminal" % name,
+                    s.screen.text().strip().startswith("bloodpipe: INTERRUPTED: "), s.screen.text())
+        suite.check("%s while reading: termios untouched" % name, r.get("restored") is True, r)
+        suite.equal("%s while reading: no scratch left" % name, [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])
     shutil.rmtree(out, ignore_errors=True)
 
 
@@ -198,6 +212,43 @@ def resize(suite):
     s.resize(60, 20)
     s.wait_text("Terminal too small: 60 x 20.")
     quit_ok(suite, "resize, q while too small", s)
+
+
+def colours(suite):
+    """16 colours, no colour (NO_COLOR and --no-color), and the CJK fallback."""
+    s = tuilib.session(tuilib.B, environment=tuilib.env(TERM="xterm", COLORTERM=None))
+    tuilib.drawn(s)
+    s.press("enter")
+    s.settle(0.3)
+    suite.equal("16 colours: the bar uses an ANSI background", s.screen.bg_at(0, 60)[0], "16")
+    s.press("esc")
+    s.settle(0.3)
+    quit_ok_depth(suite, "16 colours", s, "16")
+    for label, environment, args in (("NO_COLOR", tuilib.env(NO_COLOR="1"), None),
+                                     ("--no-color", tuilib.env(), ["--no-color", "--", tuilib.B])):
+        s = tuilib.session(tuilib.B, environment=environment, args=args)
+        tuilib.drawn(s)
+        s.press("enter")
+        s.settle(0.3)
+        s.press("esc")
+        s.settle(0.3)
+        suite.check("%s: the bar in reverse video" % label, s.screen.grid[0][1][2], s.screen.grid[0][:4])
+        quit_ok_depth(suite, label, s, "none")
+    # LC_ALL outranks LANG, so the harness's LC_ALL=C is removed for this run.
+    s = tuilib.session(tuilib.B, environment=tuilib.env(LANG="ja_JP.UTF-8", LC_ALL=None))
+    tuilib.drawn(s)
+    s.press("?")
+    suite.check("CJK locale: the one-line wordmark on the help screen", s.wait_text("  bloodpipe") and s.screen.row(5) == "  bloodpipe",
+                s.screen.text())
+    quit_ok(suite, "CJK locale", s)
+    suite.check("CJK locale: no block character was drawn", not any(c in s.raw.decode("utf-8", "replace") for c in "\u2580\u2584\u2588"), "")
+
+
+def quit_ok_depth(suite, label, s, depth):
+    s.press("q")
+    r = s.finish()
+    suite.equal("%s: exit" % label, r.get("exit"), 0)
+    tuilib.check_restored(suite, label, s, r, depth)
 
 
 def stop_continue(suite):
@@ -224,6 +275,7 @@ def main():
     signals(suite)
     resize(suite)
     stop_continue(suite)
+    colours(suite)
     interrupt_reading(suite)
     return suite.finish()
 

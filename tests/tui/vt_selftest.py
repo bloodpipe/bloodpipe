@@ -60,6 +60,12 @@ def main():
     suite.check("kitty push and pop", s4.kitty_depth == 0 and s4.kitty_pushes == 1)
     suite.equal("queries counted", s4.queries, 3)
     suite.equal("mode log", s4.mode_log, [(1000, True), (1000, False)])
+    s10 = vt.Screen(10, 3)
+    s10.feed(b"ab\x1b[?1049h\x1b[3;7Hzz\x1b[?1049lc")
+    suite.equal("1049 restores the cursor it saved", s10.row(0), "abc")
+    s9 = vt.Screen(4, 1)
+    s9.feed("\u2588\u2580\u2584x".encode())
+    suite.equal("the logo's three characters, one cell each", s9.row(0), "\u2588\u2580\u2584x")
     s6 = vt.Screen(10, 2)
     s6.feed(b"\x1b]8;")
     s6.feed(b";\x1b\\x")
@@ -86,7 +92,9 @@ def main():
                         ("unknown final", b"\x1b[1z"), ("italic", b"\x1b[3m"), ("underline", b"\x1b[4m"),
                         ("blink", b"\x1b[5m"), ("strike", b"\x1b[9m"), ("underline colour", b"\x1b[58;2;1;2;3m"),
                         ("a colon SGR", b"\x1b[38:2:1:2:3m"), ("a short 24-bit colour", b"\x1b[38;2;1;2m"),
-                        ("a colour above 255", b"\x1b[38;5;256m")]:
+                        ("a colour above 255", b"\x1b[38;5;256m"), ("e acute", "\u00e9".encode()),
+                        ("a right half block", "\u2590".encode()), ("a box-drawing arc", "\u256d".encode()),
+                        ("a wide character", "\u4e2d".encode())]:
         suite.check("rejects %s" % label, rejects(data), data)
     return suite.finish()
 

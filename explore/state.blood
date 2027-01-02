@@ -55,6 +55,8 @@ pub struct ViewState {
     pub rows: u16 = MIN_ROWS
     /// Set by a key that quits: the exit status.
     pub exit: Option<u8> = .None
+    /// Show the one-line wordmark instead of the logo (a CJK locale).
+    pub plain_logo: bool = false
 }
 
 /// The current list: the ordering of the sort, filtered or not.

@@ -9,8 +9,9 @@
   computed here in Python from the log's own events (brief sections 8 and
   11; contracts/screens.md), never from Bloodpipe.
 - `listed(screen)`: the stage IDs on screen and which one is selected.
-- `check_restored(suite, label, s, result)`: every exit path leaves the
-  terminal as it was (TRM-05, TRM-06).
+- `check_restored(suite, label, s, result, depth)`: every exit path leaves
+  the terminal as it was (TRM-05, TRM-06), and only the palette's colours
+  for the terminal's depth were drawn (TUI-13; explore/palette.blood).
 """
 
 import json
@@ -30,10 +31,18 @@ OUT = os.path.join(harness.OUT, "tui")
 B = os.path.join(harness.VECTORS, "baseline-b", "events.jsonl")
 TERM = "xterm-256color"
 
+# The palette (explore/palette.blood): text colours, the four views' bars and
+# the bar's white text, in true colour; and their 16-colour stand-ins.
+PALETTE_RGB = {("rgb",) + tuple(bytes.fromhex(h)) for h in (
+    "e81631", "278743", "a46900", "8a5cd6", "1a8474",
+    "d0142c", "6b3fb8", "9a6700", "1f7a6c", "ffffff")}
+PALETTE_16 = {("16", n) for n in (0, 1, 2, 3, 5, 6, 15)}
+
 
 def env(**extra):
     e = harness.base_env()
     e["TERM"] = TERM
+    e["COLORTERM"] = "truecolor"
     for k, v in extra.items():
         if v is None:
             e.pop(k, None)
@@ -152,10 +161,11 @@ def listed(screen):
     return ids, sel
 
 
-def check_restored(suite, label, s, result):
+def check_restored(suite, label, s, result, depth="rich"):
     """The terminal after the run: termios as before (PENDIN masked), the
     alternate screen left, the cursor shown, every private mode set also
-    reset, no mouse mode ever set, no sequence outside vt.py's allowlist."""
+    reset, no mouse mode ever set, no sequence outside vt.py's allowlist, and
+    only the palette's colours for `depth` ("rich", "16" or "none")."""
     suite.check("%s: every byte within the allowlist" % label, s.rejected is None, s.rejected)
     suite.check("%s: termios restored" % label, result.get("restored") is True, result)
     suite.check("%s: alternate screen left" % label, not s.screen.on_alt, s.raw[-200:])
@@ -163,4 +173,6 @@ def check_restored(suite, label, s, result):
     suite.check("%s: no private mode left set" % label, s.screen.open_private_modes() == [], s.screen.open_private_modes())
     mouse = [m for m, on in s.screen.mode_log if on and m in vt.MOUSE_MODES]
     suite.check("%s: no mouse reporting" % label, not mouse, mouse)
-    suite.check("%s: no colour" % label, not s.screen.colour, "")
+    allowed = {"rich": PALETTE_RGB, "16": PALETTE_16, "none": set()}[depth]
+    suite.check("%s: only the palette's colours" % label, s.screen.colours_used <= allowed,
+                sorted(map(str, s.screen.colours_used - allowed)))

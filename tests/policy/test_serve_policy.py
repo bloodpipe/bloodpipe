@@ -62,7 +62,10 @@ FFI_DEPS = ["terminal", "tui"]
 TUI_LIBC = [
     ("main.blood", "return provide { std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {"),
     ("cli/tui.blood", "pub fn tui_main_watched("),
+    # The terminal's size for the loading screen, read before the host opens.
+    ("cli/tui.blood", "pub fn tui_prepare("),
     ("explore/host.blood", "pub fn explore_run("),
+    ("explore/host.blood", "pub fn explore_size("),
 ]
 TUI_FILES = {"explore/host.blood"}
 

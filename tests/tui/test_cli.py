@@ -11,9 +11,10 @@ contracts/registry.md).
   missing PATH would otherwise give INPUT_NOT_FOUND): stdout to a pipe,
   stdin from /dev/null, stdin only on a terminal, stdout only on a
   terminal, and on a PTY with TERM unset, empty or dumb.
-- On a terminal: the reading notice, then analyse's error line and exit for
-  a missing input, a nested archive and two applications, and RESOURCE_LIMIT
-  at 100,001 stage attempts with no scratch left; the screen never opens.
+- On a terminal: the loading screen, left again before analyse's error line
+  and exit for a missing input, a nested archive and two applications, and
+  RESOURCE_LIMIT at 100,001 stage attempts with no scratch left; the
+  explorer never opens and only the error line is left on the terminal.
 - An input marked in progress opens partial, lists IN_PROGRESS_INPUT in the
   warning view, and q exits 4.
 
@@ -39,7 +40,7 @@ from tuilib import harness  # noqa: E402
 NOT_A_TERMINAL = (b"bloodpipe: NOT_A_TERMINAL: tui needs an interactive terminal; "
                   b"use 'bloodpipe analyse PATH' for text or JSON.\n")
 USAGE = b"bloodpipe: USAGE: The command line is not valid. Run 'bloodpipe tui --help' for usage.\n"
-READING = b"bloodpipe: reading the input...\r\n"
+READING = b"Reading the input..."
 ALT = b"\x1b[?1049h"
 
 
@@ -76,13 +77,20 @@ def split_streams(args, stdin_tty, stdout_tty):
     return p.returncode, out, p.stderr
 
 
-def on_pty(suite, label, path, environment, want_exit, want_line):
+def on_pty(suite, label, path, environment, want_exit, want_line, loading=True):
+    """A run that ends before the explorer: `loading` says whether the
+    loading screen was shown (only once the terminal check passed)."""
     s = tuilib.session(path, environment=environment)
     r = s.finish(120)
     suite.equal("%s: exit" % label, r.get("exit"), want_exit)
     suite.check("%s: stderr line" % label, want_line in s.raw, s.raw[-300:])
-    suite.check("%s: the screen never opened" % label, ALT not in s.raw, s.raw[-300:])
+    suite.equal("%s: the loading screen %s" % (label, "shown once" if loading else "never shown"), s.raw.count(ALT), 1 if loading else 0)
+    suite.check("%s: back on the primary screen" % label, not s.screen.on_alt, s.raw[-300:])
+    left = "".join(l for l in s.screen.text().split("\n") if l.strip())
+    suite.check("%s: only the error line left on the terminal" % label,
+                left.startswith(want_line.split(b"\r")[0].decode()) and left.count("bloodpipe:") == 1, left)
     suite.check("%s: termios untouched" % label, r.get("restored") is True, r)
+    suite.check("%s: every byte within the allowlist" % label, s.rejected is None, s.rejected)
     return s
 
 
@@ -111,11 +119,11 @@ def main():
         suite.equal("%s: NOT_A_TERMINAL" % label, (code, e), (2, NOT_A_TERMINAL))
         suite.equal("%s: nothing on stdout" % label, o, b"")
     for label, value in (("TERM unset", None), ("TERM empty", ""), ("TERM=dumb", "dumb")):
-        s = on_pty(suite, label, missing, tuilib.env(TERM=value), 2, NOT_A_TERMINAL.replace(b"\n", b"\r\n"))
+        s = on_pty(suite, label, missing, tuilib.env(TERM=value), 2, NOT_A_TERMINAL.replace(b"\n", b"\r\n"), loading=False)
         suite.check("%s: not read" % label, b"INPUT_NOT_FOUND" not in s.raw and READING not in s.raw, s.raw)
 
     s = on_pty(suite, "missing input", missing, None, 3, b"bloodpipe: INPUT_NOT_FOUND: ")
-    suite.check("missing input: the reading notice first", s.raw.startswith(READING), s.raw[:100])
+    suite.check("missing input: the loading screen first", s.raw.startswith(ALT) and READING in s.raw, s.raw[:100])
     nested = os.path.join(out, "nested.zip")
     inner = io.BytesIO()
     with zipfile.ZipFile(inner, "w") as z:
@@ -144,7 +152,7 @@ def main():
     shutil.copy(tuilib.B, marked)
     s = tuilib.session(marked)
     suite.check("in progress: drawn", tuilib.drawn(s), s.raw[-200:])
-    suite.equal("in progress: partial", s.screen.row(0), "Coverage: partial, 22 records, 0 ignored, 0 invalid, 0 unknown")
+    suite.equal("in progress: partial", s.screen.row(1), "Coverage: partial, 22 records, 0 ignored, 0 invalid, 0 unknown")
     s.press("w")
     suite.check("in progress: the warning", s.wait_text("  IN_PROGRESS_INPUT: 1 occurrence"), s.screen.text())
     s.press("q")

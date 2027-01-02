@@ -167,6 +167,11 @@ def main():
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(tmp)
     env = tuilib.env(TMPDIR=tmp)
+    # A control run with macOS libmalloc's large-block cache off (ADR 0014,
+    # the 10,000,000 re-check): `MallocLargeCache=0 tests/tui/test_memory.py`.
+    if os.environ.get("MallocLargeCache") is not None:
+        env["MallocLargeCache"] = os.environ["MallocLargeCache"]
+    print("tui/test_memory: MallocLargeCache=%s" % env.get("MallocLargeCache", "(unset)"))
     load = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
     print("tui/test_memory: host %s %s, %s, load %s, %s" % (platform.system(), platform.machine(), platform.platform(),
                                                              load, time.strftime("%Y-%m-%d %H:%M:%S")))

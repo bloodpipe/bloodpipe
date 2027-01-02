@@ -6,8 +6,8 @@ the screen oracle and a safety check. `Screen.feed(data)` applies bytes to a
 grid of cells; `text()`, `row(i)` and `reverse(i)` read it back. Only an
 allowlist of sequences is accepted, and anything else raises `Rejected`:
 
-- printable ASCII and UTF-8 text other than the C1 controls (U+0080 to
-  U+009F), each character one cell;
+- printable ASCII, and beyond it only the logo's three block characters
+  (U+2580, U+2584 and U+2588), each one cell;
 - CR, LF, BS and HT;
 - ESC 7, ESC 8, ESC =, ESC >, ESC M, ESC ( B;
 - exactly `ESC ] 8 ; ; ESC \\`, the empty OSC 8 that closes any open
@@ -42,6 +42,9 @@ class Rejected(Exception):
 # None (the terminal's default), ("rgb", r, g, b), ("256", n) or ("16", n),
 # n the ANSI index 0 to 15.
 BLANK = (" ", False, False, None, None, False)
+
+# The only characters beyond printable ASCII the explorer draws: the logo's.
+LOGO_CHARS = "\u2580\u2584\u2588"
 
 
 MOUSE_MODES = {9, 1000, 1001, 1002, 1003, 1005, 1006, 1015, 1016}
@@ -137,6 +140,8 @@ class Screen:
                 ch = data[i:i + need].decode("utf-8", "strict")
                 if 0x80 <= ord(ch) <= 0x9F:
                     raise Rejected("C1 control U+%04X" % ord(ch))
+                if ch not in LOGO_CHARS:
+                    raise Rejected("character U+%04X outside the allowlist" % ord(ch))
                 self._put(ch)
                 i += need
                 continue
@@ -275,8 +280,12 @@ class Screen:
                 key = m if private == "?" else -m
                 self.modes[key] = on
                 self.mode_log.append((key, on))
+                if private == "?" and m == 1049 and on:
+                    self.alt_saved = (self.x, self.y)
                 if private == "?" and m in (47, 1047, 1049):
                     self._alt(on)
+                if private == "?" and m == 1049 and not on and getattr(self, "alt_saved", None):
+                    self.x, self.y = self.alt_saved
                 if private == "?" and m == 25:
                     pass
             return

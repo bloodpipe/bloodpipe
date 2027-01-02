@@ -37,6 +37,11 @@ pub fn explore_caps(no_color: bool) -> terminal.Caps needs { std.sys.Env } {
 /// The same for given values: TERM, COLORTERM and whether colour is off.
 pub fn explore_caps_for(term: str, colorterm: str, no_color: bool) -> terminal.Caps { terminal.caps_for_env(term, colorterm, .None, .None, no_color) }
 
+/// Whether the environment's locale calls for the one-line wordmark.
+pub fn plain_logo_from_env() -> bool needs { std.sys.Env } {
+    locale_is_cjk(std.sys.Env.var("LC_ALL"), std.sys.Env.var("LC_CTYPE"), std.sys.Env.var("LANG"))
+}
+
 /// The palette's depth for the terminal's colour depth.
 pub fn depth_of(c: terminal.Caps) -> Depth {
     match c.color {
@@ -171,6 +176,7 @@ pub fn explore_run(move a: Analysis, move d: ExploreData, no_color: bool) -> u8 
     let wake = terminal.WakeChannel.open()
     let inbox = std.sync.Channel.new<ExploreMsg>(1)
     let s = ViewState.new(d)
+    s.plain_logo = plain_logo_from_env()
     let x = ExploreSession { a, d, s, depth }
     let status = tui.run(
         mut rt, mut x, explore_config(), wake, inbox,
@@ -204,10 +210,10 @@ pub fn explore_size() -> (u16, u16) needs { std.os.Libc } {
 /// terminal is still in cooked mode, whose output processing turns a line
 /// feed into CR LF, so each line feed the encoder writes (meaning "down one
 /// row, same column", as in raw mode) is written as cursor down, ESC [ B.
-pub fn loading_enter(cols: u16, rows: u16, caps: terminal.Caps) -> str {
+pub fn loading_enter(cols: u16, rows: u16, caps: terminal.Caps, plain_logo: bool) -> str {
     let depth = depth_of(caps)
     let t = tui.TestApp<ExploreMsg> { rt: explore_runtime(cols, rows, caps), now_ns: 0 }
-    let lines = loading_lines(cols, rows)
+    let lines = loading_lines(cols, rows, plain_logo)
     let _ = t.draw { mut v => draw_lines(mut v, lines, depth, .Main) }
     "\u{1b}[?1049h\u{1b}[?25l\u{1b}[H\u{1b}[2J${t.ansi_str().replace("\n", "\u{1b}[B")}"
 }

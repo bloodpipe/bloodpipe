@@ -10,13 +10,20 @@ traces, SQL text, hosts and executor IDs). It is opened, under canary
 file and directory names, as a plain file, a Zstandard file, a rolling set
 and a ZIP, every view is visited, and then the whole terminal stream
 (stdout and stderr share the PTY) must pass tests/tui/vt.py's allowlist
-and hold no canary. A refused input with a canary name gives a clean
-stderr line too.
+and hold no canary, and every colour drawn must be the palette's. A refused
+input with a canary name gives a clean stderr line too.
+
+Styling: the planted log is also run with every planted string replaced by
+plain letters, through the same views; every cell's character, colours,
+bold, dim and reverse must be the same in both runs (the Spark version's
+own cells aside, as the planted version is refused and the plain one may
+not be). So no text in a log can inject a style or change one.
 
 Usage:
     python3 -I tests/tui/test_privacy.py
 """
 
+import json
 import os
 import shutil
 import sys
@@ -36,12 +43,17 @@ except ImportError:  # Python before 3.14
     zstd = None
 
 
-def visit(suite, label, path, want_exit):
+STEPS = (["enter"], ["end"], ["esc"], ["w"], ["end"], ["esc"], ["?"], ["end"], ["esc"], ["s"], ["s"], ["f"], ["f"], ["pgdn"], ["end"])
+
+
+def visit(suite, label, path, want_exit, shots=None):
     s = tuilib.session(path)
     suite.check("%s: drawn" % label, tuilib.drawn(s), s.raw[-300:])
-    for keys in (["enter"], ["end"], ["esc"], ["w"], ["end"], ["esc"], ["?"], ["end"], ["esc"], ["s"], ["s"], ["f"], ["f"], ["pgdn"], ["end"]):
+    for keys in STEPS:
         s.press(*keys)
-        s.settle(0.1)
+        s.settle(0.2)
+        if shots is not None:
+            shots.append([list(row) for row in s.screen.grid])
     s.press("q")
     r = s.finish()
     suite.equal("%s: exit" % label, r.get("exit"), want_exit)
@@ -60,7 +72,20 @@ def main():
     plain = os.path.join(out, "log" + tag + ".jsonl")
     with open(plain, "wb") as f:
         f.write(body)
-    visit(suite, "plain", plain, 0)
+    planted_shots, clean_shots = [], []
+    visit(suite, "plain", plain, 0, planted_shots)
+    clean = os.path.join(out, "clean.jsonl")
+    with open(clean, "wb") as f:
+        f.write(body.replace(json.dumps(tc.NASTY, ensure_ascii=False)[1:-1].encode(), b"plaintext"))
+    visit(suite, "plain, planted text replaced", clean, 0, clean_shots)
+    version_row = 3
+    for k, (a, b) in enumerate(zip(planted_shots, clean_shots)):
+        rows = [y for y in range(len(a)) if y != version_row]
+        same = all(a[y] == b[y] for y in rows)
+        cut = "".join(c[0] for c in a[version_row]).find("Spark version")
+        same = same and a[version_row][:max(cut, 0)] == b[version_row][:max(cut, 0)]
+        suite.check("styling: view after %r is the same, text and style, with or without planted text" % (STEPS[k],), same, k)
+    suite.equal("styling: every view compared", len(planted_shots), len(STEPS))
 
     suite.check("Zstandard is available to build the input", zstd is not None, "python3 >= 3.14 needed")
     if zstd is not None:

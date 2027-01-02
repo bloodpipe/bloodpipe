@@ -6,7 +6,7 @@ namespace bloodpipe
 // frame is computed from the frozen report, the orderings and the view state,
 // and every value uses `analyse`'s text forms (render/text.blood). Each line
 // is exactly the terminal's width in columns, and holds only printable ASCII
-// and the logo's block glyph: any other character becomes `?` before a line
+// and the logo's three block characters: any other character becomes `?` before a line
 // leaves this module, so nothing a log holds can reach the terminal. A line's
 // spans give Bloodpipe's own labels a role (explore/palette.blood); a role is
 // chosen by this module from what the text means, never by the text itself.
@@ -35,9 +35,11 @@ pub struct Line {
     pub spans: Vec<Span> = []
 }
 
-/// The one character beyond printable ASCII a line may hold: the logo's full
-/// block, U+2588.
+/// The characters beyond printable ASCII a line may hold: the logo's full,
+/// upper half and lower half blocks, U+2588, U+2580 and U+2584.
 pub const LOGO_BLOCK: str = "\u{2588}"
+pub const LOGO_UPPER: str = "\u{2580}"
+pub const LOGO_LOWER: str = "\u{2584}"
 
 /// The byte length of the UTF-8 sequence that starts with `lead`.
 priv fn utf8_len(lead: u8) -> u64 {
@@ -55,8 +57,8 @@ pub fn columns(s: str) -> u64 {
     n
 }
 
-/// `s` as printable ASCII and the logo block, every other character `?`,
-/// cut or padded to `w` columns.
+/// `s` as printable ASCII and the logo's three blocks, every other character
+/// `?`, cut or padded to `w` columns.
 pub fn fit_line(s: str, w: u64) -> str {
     let out = ""
     let cols: u64 = 0
@@ -66,8 +68,8 @@ pub fn fit_line(s: str, w: u64) -> str {
         let n = utf8_len(c)
         if n == 1 {
             if c >= 0x20 && c < 0x7F { out.push(s[i..i + 1].clone()) } else { out.push("?") }
-        } else if s[i..i + n] == LOGO_BLOCK {
-            out.push(LOGO_BLOCK)
+        } else if s[i..i + n] == LOGO_BLOCK || s[i..i + n] == LOGO_UPPER || s[i..i + n] == LOGO_LOWER {
+            out.push(s[i..i + n].clone())
         } else {
             out.push("?")
         }
@@ -536,27 +538,53 @@ pub fn warning_lines(a: Analysis, d: ExploreData) -> Vec<str> {
     out
 }
 
-/// The block-letter logo (contracts/screens.md "Logo"), five rows of 51
-/// columns.
-pub const LOGO: [str; 5] = [
-    "\u{2588}\u{2588}\u{2588}\u{2588}  \u{2588}      \u{2588}\u{2588}\u{2588}   \u{2588}\u{2588}\u{2588}  \u{2588}\u{2588}\u{2588}\u{2588}  \u{2588}\u{2588}\u{2588}\u{2588}  \u{2588}\u{2588}\u{2588} \u{2588}\u{2588}\u{2588}\u{2588}  \u{2588}\u{2588}\u{2588}\u{2588}\u{2588}",
-    "\u{2588}   \u{2588} \u{2588}     \u{2588}   \u{2588} \u{2588}   \u{2588} \u{2588}   \u{2588} \u{2588}   \u{2588}  \u{2588}  \u{2588}   \u{2588} \u{2588}    ",
-    "\u{2588}\u{2588}\u{2588}\u{2588}  \u{2588}     \u{2588}   \u{2588} \u{2588}   \u{2588} \u{2588}   \u{2588} \u{2588}\u{2588}\u{2588}\u{2588}   \u{2588}  \u{2588}\u{2588}\u{2588}\u{2588}  \u{2588}\u{2588}\u{2588}\u{2588} ",
-    "\u{2588}   \u{2588} \u{2588}     \u{2588}   \u{2588} \u{2588}   \u{2588} \u{2588}   \u{2588} \u{2588}      \u{2588}  \u{2588}     \u{2588}    ",
-    "\u{2588}\u{2588}\u{2588}\u{2588}  \u{2588}\u{2588}\u{2588}\u{2588}\u{2588}  \u{2588}\u{2588}\u{2588}   \u{2588}\u{2588}\u{2588}  \u{2588}\u{2588}\u{2588}\u{2588}  \u{2588}     \u{2588}\u{2588}\u{2588} \u{2588}     \u{2588}\u{2588}\u{2588}\u{2588}\u{2588}",
+/// The logo (contracts/screens.md "Logo"; brief accepted change of 2 January
+/// 2027): the banner's wordmark, heavy lowercase `bloodpipe` like Inter 800,
+/// with the blood drop as the dot of the i, in half blocks: six rows of 54
+/// columns, drawn with U+2580, U+2584 and U+2588 only.
+pub const LOGO: [str; 6] = [
+    "\u{2588}\u{2588}     \u{2588}\u{2588}                   \u{2588}\u{2588}        \u{2584}\u{2588}              ",
+    "\u{2588}\u{2588}\u{2584}\u{2584}\u{2584}  \u{2588}\u{2588}  \u{2584}\u{2584}\u{2584}\u{2584}   \u{2584}\u{2584}\u{2584}\u{2584}   \u{2584}\u{2584}\u{2584}\u{2588}\u{2588} \u{2584}\u{2584}\u{2584}\u{2584}\u{2584}  \u{2584}\u{2584} \u{2584}\u{2584}\u{2584}\u{2584}\u{2584}   \u{2584}\u{2584}\u{2584}\u{2584} ",
+    "\u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}\u{2584}\u{2584}\u{2588}\u{2588}",
+    "\u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}    ",
+    "\u{2580}\u{2580}\u{2580}\u{2580}\u{2580}  \u{2580}\u{2580}  \u{2580}\u{2580}\u{2580}\u{2580}   \u{2580}\u{2580}\u{2580}\u{2580}   \u{2580}\u{2580}\u{2580}\u{2580}\u{2580} \u{2588}\u{2588}\u{2580}\u{2580}\u{2580}  \u{2580}\u{2580} \u{2588}\u{2588}\u{2580}\u{2580}\u{2580}   \u{2580}\u{2580}\u{2580}\u{2580}\u{2580}",
+    "                               \u{2588}\u{2588}        \u{2588}\u{2588}           ",
 ]
+
+/// Whether the locale's language is Chinese, Japanese or Korean, whose
+/// terminals commonly draw the logo's ambiguous-width block characters two
+/// columns wide (research R14): the first non-empty of LC_ALL, LC_CTYPE and
+/// LANG, as POSIX orders them, and its language before any `_`, `.` or `@`.
+pub fn locale_is_cjk(lc_all: Option<str>, lc_ctype: Option<str>, lang: Option<str>) -> bool {
+    let chosen = ""
+    for v in [lc_all.clone(), lc_ctype.clone(), lang.clone()] {
+        if v is .Some(x) && !x.is_empty() && chosen.is_empty() { chosen = x.clone() }
+    }
+    let end: u64 = 0
+    while end < chosen.len() && chosen.byte(end) != '_' && chosen.byte(end) != '.' && chosen.byte(end) != '@' { end += 1 }
+    let language = chosen[0..end].clone()
+    language == "zh" || language == "ja" || language == "ko"
+}
 
 /// The brand's tagline (docs/brand/README.md).
 pub const TAGLINE: str = "where your Spark run spent its time"
 
-/// The help view's lines, with their roles (contracts/screens.md).
-pub fn help_builds() -> Vec<Build> {
+/// The help view's lines, with their roles (contracts/screens.md); with
+/// `plain_logo`, the one-line wordmark instead of the logo.
+pub fn help_builds(plain_logo: bool) -> Vec<Build> {
     let out: Vec<Build> = []
-    for row in LOGO {
+    if plain_logo {
         let b = Build {}
         b.add("  ", .Plain)
-        b.add(row, .Brand)
+        b.add("bloodpipe", .Brand)
         out.push(b)
+    } else {
+        for row in LOGO {
+            let b = Build {}
+            b.add("  ", .Plain)
+            b.add(row, .Brand)
+            out.push(b)
+        }
     }
     let tag = Build {}
     tag.add("  $TAGLINE", .Dim)
@@ -613,19 +641,19 @@ pub fn help_builds() -> Vec<Build> {
 
 pub fn help_lines() -> Vec<str> {
     let out: Vec<str> = []
-    for b in help_builds() { out.push(b.text.clone()) }
+    for b in help_builds(false) { out.push(b.text.clone()) }
     out
 }
 
 /// The loading screen (contracts/screens.md "Loading"): the logo, the
-/// tagline and a notice, centred; the wordmark alone when the logo does not
-/// fit.
-pub fn loading_lines(cols: u16, rows: u16) -> Vec<Line> {
+/// tagline and a notice, centred; the one-line wordmark instead when the logo
+/// does not fit or `plain_logo`.
+pub fn loading_lines(cols: u16, rows: u16, plain_logo: bool) -> Vec<Line> {
     let w = cols.to_u64()
     let h = rows.to_u64()
     let body: Vec<Build> = []
     let logo_w = columns(LOGO[0])
-    if w >= logo_w + 2 && h >= 9 {
+    if !plain_logo && w >= logo_w + 2 && h >= LOGO.len() + 4 {
         for row in LOGO {
             let b = Build {}
             b.add(spaces((w - logo_w) / 2), .Plain)
@@ -698,7 +726,7 @@ pub fn screen(a: Analysis, d: ExploreData, mut s: ViewState) -> Vec<Line> fails 
             .None => [],
         },
         .Warnings => warning_builds(a, d),
-        _ => help_builds(),
+        _ => help_builds(s.plain_logo),
     }
     let b = s.text_rows()
     let max_offset = if text.len() > b { text.len() - b } else { 0 }

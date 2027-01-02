@@ -103,7 +103,7 @@ test "the colour depth follows the terminal" {
 }
 
 test "the loading screen enters the alternate screen and draws the logo and notice" {
-    let s = loading_enter(80, 24, explore_caps_for("xterm-256color", "truecolor", false))
+    let s = loading_enter(80, 24, explore_caps_for("xterm-256color", "truecolor", false), false)
     assert s.starts_with("\u{1b}[?1049h\u{1b}[?25l")
     assert s.contains("Reading the input...") && s.contains(LOGO_BLOCK) && s.contains(TAGLINE)
     assert !s.contains("\u{1b}[?1049l")

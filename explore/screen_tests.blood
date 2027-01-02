@@ -252,14 +252,20 @@ test "the help view lists every key" {
     let lines = screen(a, d, mut s)?
     assert lines[0].text == pad_to(" bloodpipe   help", 80)
     // The logo, the tagline and a blank line come before the keys.
-    for r in 0..5 {
+    for r in 0..6 {
         assert lines[5 + r].text == pad_to("  ${LOGO[r]}", 80)
         assert role_at(lines[5 + r], 2) == .Brand
     }
-    assert lines[10].text == pad_to("  $TAGLINE", 80)
-    assert lines[12].text == pad_to("Keys", 80)
-    assert lines[13].text == pad_to("  Up, k          previous stage attempt (in a text view: scroll up)", 80)
-    assert role_of(lines[13], "Up, k") == .Key && role_of(lines[13], "previous") == .Plain
+    assert lines[11].text == pad_to("  $TAGLINE", 80)
+    assert lines[13].text == pad_to("Keys", 80)
+    assert lines[14].text == pad_to("  Up, k          previous stage attempt (in a text view: scroll up)", 80)
+    assert role_of(lines[14], "Up, k") == .Key && role_of(lines[14], "previous") == .Plain
+    // A CJK locale: the one-line wordmark instead, so no ambiguous-width character is drawn.
+    s.plain_logo = true
+    let plain = screen(a, d, mut s)?
+    assert plain[5].text == pad_to("  bloodpipe", 80) && role_at(plain[5], 2) == .Brand
+    assert plain[6].text == pad_to("  $TAGLINE", 80)
+    for l in plain { assert !l.text.contains(LOGO_BLOCK) && !l.text.contains(LOGO_UPPER) && !l.text.contains(LOGO_LOWER) }
     let h = help_lines()
     assert h.contains("  q              quit (exit 0 for a complete report, 4 for a partial one)")
     assert h.contains("  LTT  LONG_TASK_TAIL      DS   DISK_SPILL")
@@ -363,21 +369,52 @@ test "a span follows its text across a wrap" {
     assert w[1].spans == [Span { from: 4, to: 8, role: .Finding }]
 }
 
-test "the logo is five rows of 51 columns of the block glyph, and the fit keeps only it" {
-    for row in LOGO { assert columns(row) == 51 }
-    assert fit_line("${LOGO_BLOCK}\u{2580}\u{e9}x", 5) == "${LOGO_BLOCK}??x "
+test "the logo is six rows of 54 columns of three block characters, and the fit keeps only those" {
+    for row in LOGO {
+        assert columns(row) == 54
+        let i: u64 = 0
+        while i < row.len() {
+            let b = row.byte(i)
+            if b < 0x80 {
+                assert b == ' '
+                i += 1
+            } else {
+                let c = row[i..i + 3].clone()
+                assert c == LOGO_BLOCK || c == LOGO_UPPER || c == LOGO_LOWER
+                i += 3
+            }
+        }
+    }
+    assert fit_line("${LOGO_BLOCK}${LOGO_UPPER}${LOGO_LOWER}\u{258c}\u{2590}\u{e9}x", 8) == "${LOGO_BLOCK}${LOGO_UPPER}${LOGO_LOWER}???x "
+}
+
+test "a CJK locale is recognised from LC_ALL, then LC_CTYPE, then LANG" {
+    assert locale_is_cjk(.Some("ja_JP.UTF-8"), .None, .None)
+    assert locale_is_cjk(.None, .Some("zh_CN.GB18030"), .Some("en_GB.UTF-8"))
+    assert locale_is_cjk(.Some(""), .Some(""), .Some("ko_KR.UTF-8"))
+    assert locale_is_cjk(.Some("zh"), .None, .None)
+    assert locale_is_cjk(.Some("ja@euro"), .None, .None)
+    assert !locale_is_cjk(.Some("en_GB.UTF-8"), .Some("ja_JP.UTF-8"), .None)
+    assert !locale_is_cjk(.Some("C"), .None, .Some("ja_JP.UTF-8"))
+    assert !locale_is_cjk(.None, .None, .None)
+    assert !locale_is_cjk(.Some("jav_ID"), .None, .None)
+    assert !locale_is_cjk(.Some("kok_IN"), .None, .None)
 }
 
 test "the loading screen centres the logo, the tagline and the notice" {
-    let l = loading_lines(80, 24)
+    let l = loading_lines(80, 24, false)
     assert l.len() == 24 && well_formed(l, 80, 24)
-    let top = (24 - 8) / 2
-    assert l[top].text == pad_to("${spaces(14)}${LOGO[0]}", 80)
-    assert role_at(l[top], 14) == .Brand
-    assert l[top + 6].text.trim() == TAGLINE && role_at(l[top + 6], 30) == .Dim
-    assert l[top + 7].text.trim() == "Reading the input..."
-    // Too small for the logo: the wordmark alone.
-    let small = loading_lines(40, 10)
+    // Six logo rows, a blank line, the tagline and the notice: nine rows.
+    let top = (24 - 9) / 2
+    assert l[top].text == pad_to("${spaces(13)}${LOGO[0]}", 80)
+    assert role_at(l[top], 13) == .Brand
+    assert l[top + 7].text.trim() == TAGLINE && role_at(l[top + 7], 30) == .Dim
+    assert l[top + 8].text.trim() == "Reading the input..."
+    // Too small for the logo, or a CJK locale: the wordmark alone.
+    let small = loading_lines(40, 10, false)
     assert well_formed(small, 40, 10)
     assert small[3].text.trim() == "bloodpipe"
+    let plain = loading_lines(80, 24, true)
+    assert plain[10].text.trim() == "bloodpipe"
+    for x in plain { assert !x.text.contains(LOGO_BLOCK) }
 }

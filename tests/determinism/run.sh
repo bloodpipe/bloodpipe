@@ -4,7 +4,8 @@
 # available of de_DE.UTF-8 and en_US.UTF-8; TZ=UTC and TZ=Asia/Kolkata;
 # COLUMNS=40 and COLUMNS=200; redirected and under a pseudo-terminal;
 # and fails unless every output for one vector and mode is byte-identical.
-# Slice 003 adds every oracle diff pair in JSON, text and summary views.
+# Slice 003 adds every oracle diff pair in JSON, text and summary views;
+# slice 005 adds three check pairs in the same views.
 # Slice 002 (T069) adds every directory vector (rolling and Databricks sets),
 # each in two copies whose files were created in name order and in reverse
 # name order; both copies must give the one reference output.
@@ -149,6 +150,49 @@ while read -r name base cand; do
     done
   done
 done < "$pairs"
+
+# Slice 005 (T026; CHK-10, SC-03): check pairs (a breach, an unasserted check
+# and a partial side) in JSON, text and summary views under the same matrix.
+checks="$out/checks"
+python3 -I - "$root" > "$checks" <<'PY'
+import sys, os
+root = sys.argv[1]
+sys.path.insert(0, os.path.join(root, "oracle")); sys.path.insert(0, os.path.join(root, "oracle", "vectors"))
+import check
+for name in ("b-vs-c-10", "b-vs-c-not-asserted", "b-vs-truncated"):
+    args = check.check_runs(name)[0]["args"]
+    cut = args.index("--")
+    print(name, args[cut + 1], args[cut + 2], " ".join(args[1:cut]))
+PY
+while read -r name base cand policy; do
+  for mode in json text summary; do
+    case "$mode" in json) flags="--json";; text) flags="";; summary) flags="--json --summary";; esac
+    ref="$out/check-$name.$mode.ref"
+    first=1
+    for loc in $locales; do
+      for tz in UTC Asia/Kolkata; do
+        for cols in 40 200; do
+          for tty in no yes; do
+            got="$out/check-$name.$mode.got"
+            if [ "$tty" = no ]; then
+              env -i PATH=/usr/bin:/bin LC_ALL="$loc" TZ="$tz" COLUMNS="$cols" "$bin" check $flags $policy -- "$base" "$cand" > "$got" 2>/dev/null
+            else
+              under_pty env -i PATH=/usr/bin:/bin LC_ALL="$loc" TZ="$tz" COLUMNS="$cols" TERM=xterm \
+                "$bin" check $flags $policy -- "$base" "$cand" > "$got"
+            fi
+            runs=$((runs + 1))
+            if [ "$first" = 1 ]; then
+              mv "$got" "$ref"
+              first=0
+            elif ! cmp -s "$ref" "$got"; then
+              differs "check $name $mode differs under LC_ALL=$loc TZ=$tz COLUMNS=$cols tty=$tty" "$ref" "$got"
+            fi
+          done
+        done
+      done
+    done
+  done
+done < "$checks"
 [ "$fail" = 0 ] && rm -rf "$out"
-echo "determinism: $runs runs (vectors and diff pairs) under locales [$locales], 2 time zones, 2 widths, redirected and under a pty"
+echo "determinism: $runs runs (vectors, diff pairs and check pairs) under locales [$locales], 2 time zones, 2 widths, redirected and under a pty"
 exit $fail

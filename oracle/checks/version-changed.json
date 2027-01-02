@@ -1,0 +1,40 @@
+{
+ "name": "version-changed",
+ "diff": "version-changed",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Section 7: --comparable may cover unknown metadata but cannot override detected changes."
+ ],
+ "hand_derived": [
+  "result.reasons holds VERSION_CHANGED, a changing reason: policy.reasons [VERSION_CHANGED]; runtime 12000 to 12000, 0, 0.00, inconclusive."
+ ],
+ "expect": {
+  "status": "inconclusive",
+  "policy": {
+   "comparable": true,
+   "verdict": "inconclusive",
+   "reasons": [
+    "VERSION_CHANGED"
+   ],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "12000",
+     "after": "12000",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "inconclusive",
+     "reason": null
+    }
+   ]
+  }
+ }
+}

@@ -14,11 +14,12 @@
     "Slice 003 FND-03: the failed set is the TaskResultLost task: failed_duration 1500 - 1000 = 500, failed_executor_run 100; no killed attempt, so killed_count 0 and both killed figures null.",
     "Slice 003 TT-03: each of the four measured tasks lasts 500 ms with run 100, deserialize 0, serialization 0 and Getting Result Time 0 (g = 0): max(0, 500 - 100) = 400 each, 1600 in all, at both scopes. The ratios are 0 over 400: 0.00.",
     "Slice 003 wall time: W = [1000, 3000]; stage [1000, 2000] 1000, outside 1000; all tasks [1000, 1500], busy 500, idle 1500; job [1000, 2000] union tasks = 1000, job_without_task 500, no_job 1000.",
-    "Counters all 0 with 4 samples."
+    "Counters all 0 with 4 samples.",
+    "Slice 011 (spec US1 scenario 2; data-model.md EfficiencyEntry rule 3): input_bytes is a measured 0 with every measured attempt sampled, so all six efficiency values are null with ZERO_INPUT."
   ],
   "expect": {
-    "schema_version": "1.2",
-    "tool_version": "0.1.0",
+    "schema_version": "1.4",
+    "tool_version": "0.1.1",
     "command": "analyse",
     "status": "complete",
     "result": {
@@ -222,7 +223,8 @@
         "input_records_read": 4,
         "output_bytes_written": 4,
         "output_records_written": 4
-      }
+      },
+      "efficiency": {"wall_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_run_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_cpu_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_read_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_write_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "disk_spill_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}}
     },
     "warnings": [],
     "warnings_omitted": 0,

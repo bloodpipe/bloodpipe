@@ -1,0 +1,90 @@
+# An example GitHub Actions workflow that gates a pull request on a Bloodpipe
+# regression policy (slice 005 spec REC-03). Copy it to .github/workflows/ in
+# your own repository and adapt the marked steps; it is not run here.
+#
+# Copy recipes/check-gate.sh from the same Bloodpipe release into your
+# repository at the same path, so the step below can run it.
+#
+# What it assumes:
+# - Two earlier jobs of this workflow run the same pipeline, on the base
+#   branch and on the pull request, with the same data, cluster shape, Spark
+#   version and settings, and each uploads its Spark event log as an artefact
+#   (`spark-events-baseline` and `spark-events-candidate`). The logs never
+#   leave the workflow's own artefact store.
+# - `--comparable` is the maintainer's assertion that the two runs are
+#   equivalent in workload, data, environment, warm-up and correctness checks.
+#   Bloodpipe never infers it, and it cannot override a change Bloodpipe
+#   detects (different input bytes, Spark version, source or settings): that
+#   check is inconclusive, exit 4. Keep the flag only for a pipeline you have
+#   made repeatable.
+# - Limits are fixed before any candidate is seen. Never raise one after a
+#   breach to make a build pass.
+#
+# The gate runs in advisory mode: a breach or an inconclusive check is written
+# to the job summary without failing the job, because a single pair of runs
+# measures one observed difference (brief section 7). Errors always fail it.
+# Once you have measured run-to-run variance, change BLOODPIPE_GATE_MODE to
+# enforce (the commented line below) to fail the job on a breach or an
+# inconclusive check.
+
+name: performance-gate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # baseline-run and candidate-run are your own jobs that run the pipeline and
+  # upload the event logs; they are not shown here.
+  check:
+    needs: [baseline-run, candidate-run]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spark-events-baseline
+          path: logs/baseline
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spark-events-candidate
+          path: logs/candidate
+
+      # Install the release you tested, from the install script of that
+      # release's tag: it verifies the SHA-256 checksum and, with
+      # --require-attestation, the build attestation. This downloads only.
+      # Set BLOODPIPE_VERSION to the release you tested; it must include
+      # `check` (release 0.1.1 does not).
+      - name: Install Bloodpipe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLOODPIPE_VERSION: X.Y.Z
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/haemodynamics/bloodpipe/v${BLOODPIPE_VERSION}/install.sh" \
+            | sh -s -- --version "$BLOODPIPE_VERSION" --prefix "$HOME/.local/bin" --require-attestation
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Check the regression policy
+        env:
+          BLOODPIPE_GATE_MODE: advisory
+          # BLOODPIPE_GATE_MODE: enforce
+        run: |
+          recipes/check-gate.sh check.json -- \
+            bloodpipe check --json --comparable \
+              --max-runtime-increase-pct 10 \
+              --max-stage-covered-increase-pct 10 \
+              --max-disk-spill-increase-bytes 0 \
+              --max-failed-attempts-increase 0 \
+              -- logs/baseline logs/candidate
+
+      # The whole document, for review: every limit with its figures, and the
+      # reasons when no verdict could be given.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloodpipe-check
+          path: check.json

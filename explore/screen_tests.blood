@@ -1,0 +1,446 @@
+namespace bloodpipe
+
+// The explorer's screens (specs/006-tui tasks.md T014; contracts/screens.md;
+// TUI-03, TUI-04, TUI-08, TUI-10, TUI-12, TUI-13, TRM-08, TSF-01, TSF-04).
+// Expected lines are contracts/screens.md's worked examples and rules applied
+// by hand to the section 12 vectors (oracle/vectors/*/expected.json), with the
+// finding sentences of specs/003-findings-and-diff/contracts/text-output.md.
+
+/// Wraps one line at `w` columns (contracts/screens.md).
+priv fn wrap_line(s: str, w: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in wrap_pieces(s, w) { out.push("${spaces(p.indent)}${s[p.from..p.to].clone()}") }
+    out
+}
+
+/// The detail lines of stage row `i`, wrapped at `w` (contracts/screens.md).
+priv fn detail_lines(a: Analysis, i: u64, w: u64) -> Vec<str> fails { ArithOverflow, std.DivByZero } {
+    let out: Vec<str> = []
+    for b in detail_builds(a, i, w)? { out.push(b.text.clone()) }
+    out
+}
+
+priv fn warning_lines(a: Analysis, d: ExploreData) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in warning_builds(a, d) { out.push(b.text.clone()) }
+    out
+}
+
+priv fn help_lines() -> Vec<str> {
+    let out: Vec<str> = []
+    for b in help_builds(false) { out.push(b.text.clone()) }
+    out
+}
+
+priv fn pad_to(s: str, w: u64) -> str {
+    let out = s.clone()
+    let n = columns(s)
+    while n < w {
+        out.push(" ")
+        n += 1
+    }
+    out
+}
+
+/// The role of the first column of `needle` in a built line.
+priv fn build_role(b: Build, needle: str) -> Role {
+    let at = b.text.find(needle) ?? return .Plain
+    for sp in b.spans {
+        if sp.from <= at && at < sp.to { return sp.role }
+    }
+    .Plain
+}
+
+priv fn dashes(w: u64) -> str {
+    let out = ""
+    for _ in 0..w { out.push("-") }
+    out
+}
+
+/// Every line is exactly `w` columns of printable ASCII or the logo block,
+/// and every span lies within it.
+priv fn well_formed(lines: Vec<Line>, w: u64, h: u64) -> bool {
+    if lines.len() != h { return false }
+    for l in lines {
+        if columns(l.text) != w { return false }
+        if fit_line(l.text, w) != l.text { return false }
+        for sp in l.spans {
+            if sp.from >= sp.to || sp.to > w { return false }
+        }
+    }
+    true
+}
+
+/// The role of column `col` in `l`: its span's, or Plain.
+priv fn role_at(l: Line, col: u64) -> Role {
+    for sp in l.spans {
+        if sp.from <= col && col < sp.to { return sp.role }
+    }
+    .Plain
+}
+
+/// The role of the first column of `needle` in `l`.
+priv fn role_of(l: Line, needle: str) -> Role {
+    let at = l.text.find(needle) ?? return .Plain
+    role_at(l, at)
+}
+
+priv fn at(a: Analysis, d: ExploreData, s: ViewState) -> Vec<Line> fails { ArithOverflow, std.DivByZero } {
+    let st = s
+    screen(a, d, mut st)?
+}
+
+priv const B_LIST_HEADER: str = "  STAGE ATT  OUTCOME     DURATION  OK FAILED  SHUFFLE READ  DISK SPILL  FINDINGS"
+priv const MAIN_FOOTER: str = "Enter open  s sort  f filter  w warnings  ? help  q quit"
+priv const TEXT_FOOTER: str = "Up/Down scroll  Esc back  q quit"
+
+/// The detail lines of B's stage 7 attempt 0 at 80 columns.
+priv fn b_detail() -> Vec<str> {
+    [
+        "Stage 7 attempt 0: succeeded, 9.00 s",
+        "Tasks: 8 success, 0 failed, 0 killed, 0 other; 0 speculative; 0 without metrics",
+        "Durations: median 1.00 s, p95 8.00 s, max 8.00 s (8 samples)",
+        "",
+        "Metrics:",
+        "  executor run time                    15.00 s  8 samples",
+        "  JVM GC time                             0 ms  8 samples",
+        "  input                                    0 B  8 samples",
+        "  shuffle read                           800 B  8 samples",
+        "  shuffle write                            0 B  8 samples",
+        "  disk spill                          4.00 KiB  8 samples",
+        "  memory spill                             0 B  8 samples",
+        "  max task peak execution memory           0 B  8 samples",
+        "",
+        "Task time: GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler",
+        "    delay 0 ms",
+        "",
+        "Findings: 2",
+        "  DISK_SPILL: disk spill 4.00 KiB (4096 B) across 8 measured attempts; largest",
+        "    per attempt 4.00 KiB, median 0 B; memory spill 0 B, largest 0 B, median 0 B",
+        "  LONG_TASK_TAIL: slowest task 7 took 8.00 s, 8.00 times the median 1.00 s,",
+        "    across 8 samples; 7.00 s above the median, p95 8.00 s; it read 100 B against",
+        "    a median of 100 B (ratio 1.00)",
+        "",
+        "Slowest retained tasks: 5",
+        "  TASK  INDEX  ATTEMPT  DURATION  SPECULATIVE",
+        "     7      7        0    8.00 s           no",
+        "     0      0        0    1.00 s           no",
+        "     1      1        0    1.00 s           no",
+        "     2      2        0    1.00 s           no",
+        "     3      3        0    1.00 s           no",
+    ]
+}
+
+test "baseline B at 80 x 24: the header, the list and the footer" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let d = ExploreData.of(a)?
+        let lines = at(a, d, ViewState.new(d))?
+        assert well_formed(lines, 80, 24)
+        assert lines[0].text == pad_to(" bloodpipe   stage attempts", 80) && lines[0].style == .Bar
+        assert lines[1].text == pad_to("Coverage: complete, 22 records, 0 ignored, 0 invalid, 0 unknown", 80) && lines[1].style == .Bold
+        assert lines[2].text == pad_to("Wall time: 12.00 s   Jobs: 1 succeeded, 0 failed, 0 unresolved", 80)
+        assert lines[3].text == pad_to("Warnings: 0 occurrences of 0 codes (w)   Spark version n/a", 80)
+        assert lines[4].text == pad_to("Sort: duration (s)   Filter: all stage attempts (f)   Row 1 of 1", 80)
+        assert lines[5].text == B_LIST_HEADER && lines[5].style == .Bold
+        assert lines[6].text == ">     7   0  succeeded     9.00 s   8      0         800 B    4.00 KiB  DS LTT  "
+        assert lines[6].style == .Reverse
+        for i in 7..23 { assert lines[i].text == pad_to("", 80) && lines[i].style == .Plain }
+        assert lines[23].text == pad_to(MAIN_FOOTER, 80)
+    }
+}
+
+test "baseline B's detail lines at 80 columns" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        assert detail_lines(a, 0, 80)? == b_detail()
+    }
+}
+
+test "the detail view shows the lines from its offset, clamped to the last screenful" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let d = ExploreData.of(a)?
+        let s = ViewState.new(d)
+        s.apply(d, .Complete, .Enter)
+        let lines = screen(a, d, mut s)?
+        assert well_formed(lines, 80, 24)
+        let want = b_detail()
+        for i in 0..18 { assert lines[5 + i].text == pad_to(want[i], 80) }
+        assert lines[23].text == pad_to(TEXT_FOOTER, 80)
+        s.offset = std.u64.MAX
+        let end = screen(a, d, mut s)?
+        // 31 detail lines, 18 on screen: the offset stops at 13.
+        assert s.offset == 13
+        assert end[5].text == pad_to(want[13], 80) && end[22].text == pad_to(want[30], 80)
+    }
+}
+
+test "candidate C's wall time, and variant R's killed speculative attempt" {
+    provide { std.sys.Host } {
+        let c = vector_analysis("candidate-c")?
+        let dc = ExploreData.of(c)?
+        assert at(c, dc, ViewState.new(dc))?[2].text.starts_with("Wall time: 15.00 s   Jobs: 1 succeeded")
+        let r = vector_analysis("variant-r")?
+        let dr = ExploreData.of(r)?
+        assert at(r, dr, ViewState.new(dr))?[6].text == ">     7   0  succeeded     9.00 s   8      0         900 B    4.00 KiB  DS LTT  "
+        let lines = detail_lines(r, 0, 80)?
+        assert lines[1] == "Tasks: 8 success, 0 failed, 1 killed, 0 other; 1 speculative; 0 without metrics"
+        assert lines[8] == "  shuffle read                           900 B  9 samples"
+    }
+}
+
+test "variant M: a null shuffle read shows n/a with its sample count" {
+    provide { std.sys.Host } {
+        let m = vector_analysis("variant-m")?
+        let d = ExploreData.of(m)?
+        assert at(m, d, ViewState.new(d))?[6].text == ">     7   0  succeeded     9.00 s   8      0           n/a    4.00 KiB  DS LTT  "
+        assert detail_lines(m, 0, 80)?[8] == "  shuffle read                             n/a  7 samples"
+    }
+}
+
+test "a partial report: the header says so, and the warning view lists the groups" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("malformed-middle")?
+        let d = ExploreData.of(a)?
+        let s = ViewState.new(d)
+        let lines = screen(a, d, mut s)?
+        assert lines[1].text == pad_to("Coverage: partial, 23 records, 0 ignored, 1 invalid, 0 unknown", 80)
+        assert role_of(lines[1], "partial") == .Warn && role_of(lines[1], "1 invalid") == .Warn
+        assert lines[3].text == pad_to("Warnings: 1 occurrence of 1 code (w)   Spark version n/a", 80)
+        assert role_of(lines[3], "1 occurrence") == .Warn
+        s.apply(d, .Partial, Key.Char { c: 'w' })
+        let w = screen(a, d, mut s)?
+        assert w[0].text == pad_to(" bloodpipe   warnings", 80)
+        assert w[1].text == lines[1].text
+        assert role_of(w[6], "INVALID_RECORD") == .Warn
+        assert w[5].text == pad_to("Warnings: 1 code, 1 occurrence", 80)
+        assert w[6].text == pad_to("  INVALID_RECORD: 1 occurrence (first at line 12)", 80)
+        assert w[7].text == pad_to("", 80)
+        assert w[23].text == pad_to(TEXT_FOOTER, 80)
+        let none = warning_lines(vector_analysis("baseline-b")?, ExploreData.of(vector_analysis("baseline-b")?)?)
+        assert none.len() == 1 && none[0] == "Warnings: none"
+    }
+}
+
+test "sort and filter are named in the header, with the row position" {
+    let rows: Vec<StageRow> = []
+    for i in 0..3 {
+        rows.push(StageRow {
+            stage_id: i, attempt_id: 0, outcome: if i == 1 { .Failed } else { .Succeeded }, duration: .Some(100 - i),
+            tasks: TaskCounts { success: 1 }, metrics: Metrics {}, duration_samples: 0, median_twice: .None, max: .None, slowest: [],
+        })
+    }
+    let a = analysis_of(move rows, [], [])
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    s.apply(d, .Complete, .Down)
+    s.apply(d, .Complete, Key.Char { c: 's' })
+    assert screen(a, d, mut s)?[4].text == pad_to("Sort: shuffle read (s)   Filter: all stage attempts (f)   Row 2 of 3", 80)
+    s.apply(d, .Complete, Key.Char { c: 's' })
+    s.apply(d, .Complete, Key.Char { c: 'f' })
+    let lines = screen(a, d, mut s)?
+    assert lines[4].text == pad_to("Sort: disk spill (s)   Filter: with failures (f)   Row 1 of 1", 80)
+    assert role_of(lines[4], "s)") == .Key && role_of(lines[4], "f)") == .Key
+    assert lines[6].text.starts_with(">     1   0  FAILED  ")
+}
+
+test "an empty list and a filter that keeps nothing say so" {
+    let a = analysis_of([], [], [])
+    let d = ExploreData.of(a)?
+    let lines = at(a, d, ViewState.new(d))?
+    assert lines[4].text == pad_to("Sort: duration (s)   Filter: all stage attempts (f)   Row 0 of 0", 80)
+    assert lines[6].text == pad_to("No stage attempts.", 80)
+    let rows: Vec<StageRow> = [StageRow {
+        stage_id: 1, attempt_id: 0, outcome: .Succeeded, duration: .None, tasks: TaskCounts {},
+        metrics: Metrics {}, duration_samples: 0, median_twice: .None, max: .None, slowest: [],
+    }]
+    let b = analysis_of(move rows, [], [])
+    let db = ExploreData.of(b)?
+    let s = ViewState.new(db)
+    // An untimed row shows n/a.
+    assert screen(b, db, mut s)?[6].text == pad_to(">     1   0  succeeded        n/a   0      0           n/a         n/a", 80)
+    s.apply(db, .Complete, Key.Char { c: 'f' })
+    let f = screen(b, db, mut s)?
+    assert f[6].text == pad_to("No stage attempts match the filter \"with failures\". Press f to show all.", 80)
+    assert f[6].style == .Plain
+    // A stage attempt with no retained task says so.
+    let dl = detail_lines(b, 0, 80)?
+    assert dl[dl.len() - 1] == "Slowest retained tasks: none"
+    assert dl.contains("Findings: none")
+}
+
+test "the help view lists every key" {
+    let a = analysis_of([], [], [])
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    s.apply(d, .Complete, Key.Char { c: '?' })
+    let lines = screen(a, d, mut s)?
+    assert lines[0].text == pad_to(" bloodpipe   help", 80)
+    // The logo, the tagline and a blank line come before the keys.
+    for r in 0..6 {
+        assert lines[5 + r].text == pad_to("  ${LOGO[r]}", 80)
+        assert role_at(lines[5 + r], 2) == .Brand
+    }
+    assert lines[11].text == pad_to("  $TAGLINE", 80)
+    assert lines[13].text == pad_to("Keys", 80)
+    assert lines[14].text == pad_to("  Up, k          previous stage attempt (in a text view: scroll up)", 80)
+    assert role_of(lines[14], "Up, k") == .Key && role_of(lines[14], "previous") == .Plain
+    // A CJK locale: the one-line wordmark instead, so no ambiguous-width character is drawn.
+    s.plain_logo = true
+    let plain = screen(a, d, mut s)?
+    assert plain[5].text == pad_to("  bloodpipe", 80) && role_at(plain[5], 2) == .Brand
+    assert plain[6].text == pad_to("  $TAGLINE", 80)
+    for l in plain { assert !l.text.contains(LOGO_BLOCK) && !l.text.contains(LOGO_UPPER) && !l.text.contains(LOGO_LOWER) }
+    let h = help_lines()
+    assert h.contains("  q              quit (exit 0 for a complete report, 4 for a partial one)")
+    assert h.contains("  LTT  LONG_TASK_TAIL      DS   DISK_SPILL")
+}
+
+test "below 80 x 24 only the size message is drawn, at the terminal's size" {
+    let a = analysis_of([], [], [])
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    s.resize(d, 79, 24)
+    let lines = screen(a, d, mut s)?
+    assert well_formed(lines, 79, 24)
+    assert lines[0].text == pad_to("Terminal too small: 79 x 24.", 79) && lines[0].style == .Bold && role_at(lines[0], 0) == .Warn
+    assert lines[1].text == pad_to("bloodpipe tui needs at least 80 x 24.", 79)
+    assert lines[2].text == pad_to("Enlarge the window, or press q to quit.", 79)
+    s.resize(d, 30, 5)
+    let small = screen(a, d, mut s)?
+    assert well_formed(small, 30, 5)
+    assert small[0].text == pad_to("Terminal too small: 30 x 5.", 30)
+    assert small[2].text == "Enlarge the window, or press q"
+}
+
+test "a wider terminal pads every line to its width and shows more rows" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let d = ExploreData.of(a)?
+        let s = ViewState.new(d)
+        s.resize(d, 120, 40)
+        let lines = screen(a, d, mut s)?
+        assert well_formed(lines, 120, 40)
+        assert lines[6].text == pad_to(">     7   0  succeeded     9.00 s   8      0         800 B    4.00 KiB  DS LTT", 120)
+        assert lines[39].text == pad_to(MAIN_FOOTER, 120)
+    }
+}
+
+test "wrapping breaks at the last space that fits, indents continuations by four, and cuts a word too long" {
+    let w = wrap_line("aaaa bbbb cccc", 9)
+    let want: Vec<str> = ["aaaa bbbb", "    cccc"]
+    assert w == want
+    let long = wrap_line("x yyyyyyyyyyyyy", 8)
+    let cut: Vec<str> = ["x", "    yyyy", "    yyyy", "    yyyy", "    y"]
+    assert long == cut
+    let fits: Vec<str> = ["exactly"]
+    assert wrap_line("exactly", 7) == fits
+}
+
+test "nothing from the log but a validated version reaches a line, and a control byte never does" {
+    let a = analysis_of([], [], [])
+    a.spark_version = .Some("4.1.4\u{1b}[31m\u{7}")
+    let d = ExploreData.of(a)?
+    let lines = at(a, d, ViewState.new(d))?
+    assert well_formed(lines, 80, 24)
+    assert lines[3].text.contains("Spark version 4.1.4?[31m?")
+    // The version's characters take no role: text from a log never chooses a style.
+    let at = lines[3].text.find("4.1.4") ?? 0
+    for k in at..at + 10 { assert role_at(lines[3], k) == .Plain }
+}
+
+test "the list's roles: outcome by status, zeros and units dimmed, finding codes in the accent" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let d = ExploreData.of(a)?
+        let s = ViewState.new(d)
+        s.apply(d, .Complete, .Down)
+        let lines = at(a, d, s)?
+        // One row, selected: reverse video; its spans stay for the role of each column.
+        let row = lines[6]
+        assert row.style == .Reverse
+        assert role_of(row, "succeeded") == .Good
+        assert role_at(row, row.text.find("9.00") ?? 0) == .Plain
+        assert role_at(row, (row.text.find("9.00") ?? 0) + 4) == .Dim
+        assert role_of(row, "DS LTT") == .Finding
+        assert role_of(lines[1], "complete") == .Good
+        assert role_of(lines[1], "0 ignored") == .Dim
+        assert role_of(lines[2], "1 succeeded") == .Good && role_of(lines[2], "0 failed") == .Dim
+        assert role_of(lines[23], "Enter") == .Key && role_of(lines[23], "open") == .Plain
+    }
+}
+
+test "the detail's roles: the outcome, dimmed counts, finding codes and their key figures" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let b = detail_builds(a, 0, 80)?
+        assert build_role(b[0], "succeeded") == .Good
+        assert build_role(b[1], "8 success") == .Good && build_role(b[1], "0 failed") == .Dim
+        assert build_role(b[2], "(8 samples)") == .Dim
+        assert build_role(b[5], "15.00") == .Plain && build_role(b[5], "8 samples") == .Dim
+        assert build_role(b[18], "DISK_SPILL") == .Finding && build_role(b[18], "4.00 KiB") == .Finding
+        assert build_role(b[20], "LONG_TASK_TAIL") == .Finding && build_role(b[20], "8.00 times") == .Finding
+        assert build_role(b[26], "no") == .Dim
+    }
+}
+
+test "a span follows its text across a wrap" {
+    let b = Build {}
+    b.add("aaaa ", .Plain)
+    b.add("bbbb cccc", .Finding)
+    let w = wrap_build(b, 9)
+    assert w.len() == 2 && w[0].text == "aaaa bbbb" && w[1].text == "    cccc"
+    assert w[0].spans == [Span { from: 5, to: 9, role: .Finding }]
+    assert w[1].spans == [Span { from: 4, to: 8, role: .Finding }]
+}
+
+test "the logo is six rows of 54 columns of three block characters, and the fit keeps only those" {
+    for row in LOGO {
+        assert columns(row) == 54
+        let i: u64 = 0
+        while i < row.len() {
+            let b = row.byte(i)
+            if b < 0x80 {
+                assert b == ' '
+                i += 1
+            } else {
+                let c = row[i..i + 3].clone()
+                assert c == LOGO_BLOCK || c == LOGO_UPPER || c == LOGO_LOWER
+                i += 3
+            }
+        }
+    }
+    assert fit_line("${LOGO_BLOCK}${LOGO_UPPER}${LOGO_LOWER}\u{258c}\u{2590}\u{e9}x", 8) == "${LOGO_BLOCK}${LOGO_UPPER}${LOGO_LOWER}???x "
+}
+
+test "a CJK locale is recognised from LC_ALL, then LC_CTYPE, then LANG" {
+    assert locale_is_cjk(.Some("ja_JP.UTF-8"), .None, .None)
+    assert locale_is_cjk(.None, .Some("zh_CN.GB18030"), .Some("en_GB.UTF-8"))
+    assert locale_is_cjk(.Some(""), .Some(""), .Some("ko_KR.UTF-8"))
+    assert locale_is_cjk(.Some("zh"), .None, .None)
+    assert locale_is_cjk(.Some("ja@euro"), .None, .None)
+    assert !locale_is_cjk(.Some("en_GB.UTF-8"), .Some("ja_JP.UTF-8"), .None)
+    assert !locale_is_cjk(.Some("C"), .None, .Some("ja_JP.UTF-8"))
+    assert !locale_is_cjk(.None, .None, .None)
+    assert !locale_is_cjk(.Some("jav_ID"), .None, .None)
+    assert !locale_is_cjk(.Some("kok_IN"), .None, .None)
+}
+
+test "the loading screen centres the logo, the tagline and the notice" {
+    let l = loading_lines(80, 24, false)
+    assert l.len() == 24 && well_formed(l, 80, 24)
+    // Six logo rows, a blank line, the tagline and the notice: nine rows.
+    let top = (24 - 9) / 2
+    assert l[top].text == pad_to("${spaces(13)}${LOGO[0]}", 80)
+    assert role_at(l[top], 13) == .Brand
+    assert l[top + 7].text.trim() == TAGLINE && role_at(l[top + 7], 30) == .Dim
+    assert l[top + 8].text.trim() == "Reading the input..."
+    // Too small for the logo, or a CJK locale: the wordmark alone.
+    let small = loading_lines(40, 10, false)
+    assert well_formed(small, 40, 10)
+    assert small[3].text.trim() == "bloodpipe"
+    let plain = loading_lines(80, 24, true)
+    assert plain[10].text.trim() == "bloodpipe"
+    for x in plain { assert !x.text.contains(LOGO_BLOCK) }
+}

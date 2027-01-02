@@ -1,0 +1,58 @@
+namespace bloodpipe
+
+// Slice 011 (tasks.md T022; data-model.md EfficiencyDelta). Expected values
+// are hand computed in oracle/diffs/efficiency-*.json.
+
+priv fn ratio_entry(num: u64, den: u64) -> EfficiencyEntry {
+    EfficiencyEntry { fraction: .Some(Fraction { num: Sum.of(num), den: Sum.of(den) }) }
+}
+
+priv fn undefined_ratio(c: Code) -> EfficiencyEntry { EfficiencyEntry { reason: .Some(c) } }
+
+test "doubled input halves every ratio, computed from exact fractions" {
+    // Wall 12000 ms x 10^9 over 2 GB, then over 4 GB.
+    let d = efficiency_delta_of(ratio_entry(12_000_000_000_000, 2_000_000_000), ratio_entry(12_000_000_000_000, 4_000_000_000), false)?
+    assert d == EfficiencyDelta { before: .Some("6000.00"), after: .Some("3000.00"), absolute: .Some("-3000.00"), percent: .Some("-50.00"), reason: .None }
+    // Disk spill 4096 bytes: both print 0.00, the percentage is still -50.00.
+    let s = efficiency_delta_of(ratio_entry(4096, 2_000_000_000), ratio_entry(4096, 4_000_000_000), false)?
+    assert s == EfficiencyDelta { before: .Some("0.00"), after: .Some("0.00"), absolute: .Some("0.00"), percent: .Some("-50.00"), reason: .None }
+}
+
+test "a zero baseline ratio keeps the absolute delta and has no percentage" {
+    let d = efficiency_delta_of(ratio_entry(0, 2_000_000_000), ratio_entry(4096, 2_000_000_000), false)?
+    assert d == EfficiencyDelta { before: .Some("0.00"), after: .Some("0.00"), absolute: .Some("0.00"), percent: .None, reason: .Some(.ZeroBaseline) }
+    let up = efficiency_delta_of(ratio_entry(0, 5), ratio_entry(3, 5), false)?
+    assert up.absolute == .Some("0.60")
+    assert up.percent == .None
+}
+
+test "PARTIAL_INPUT comes first and keeps both operands" {
+    let d = efficiency_delta_of(ratio_entry(3, 5), undefined_ratio(.MissingMetric), true)?
+    assert d == EfficiencyDelta { before: .Some("0.60"), after: .None, absolute: .None, percent: .None, reason: .Some(.PartialInput) }
+}
+
+test "a ratio undefined on either side gives MISSING_METRIC with the other operand kept" {
+    let d = efficiency_delta_of(ratio_entry(3, 5), undefined_ratio(.ZeroInput), false)?
+    assert d == EfficiencyDelta { before: .Some("0.60"), after: .None, absolute: .None, percent: .None, reason: .Some(.MissingMetric) }
+    let e = efficiency_delta_of(undefined_ratio(.ZeroInput), undefined_ratio(.ZeroInput), false)?
+    assert e == EfficiencyDelta { before: .None, after: .None, absolute: .None, percent: .None, reason: .Some(.MissingMetric) }
+}
+
+test "equal positive ratios give 0.00 and 0.00 per cent; increases carry no sign in JSON" {
+    let d = efficiency_delta_of(ratio_entry(3, 5), ratio_entry(3, 5), false)?
+    assert d.absolute == .Some("0.00")
+    assert d.percent == .Some("0.00")
+    let up = efficiency_delta_of(ratio_entry(3, 5), ratio_entry(6, 5), false)?
+    assert up.absolute == .Some("0.60")
+    assert up.percent == .Some("100.00")
+}
+
+test "six deltas in key order" {
+    let b: [EfficiencyEntry; 6] = [ratio_entry(3, 5); 6]
+    let c: [EfficiencyEntry; 6] = [ratio_entry(6, 5); 6]
+    c[E_DISK_SPILL] = undefined_ratio(.MissingMetric)
+    let ds = efficiency_deltas(b, c, false)?
+    assert ds.len() == 6
+    assert ds[E_WALL].percent == .Some("100.00")
+    assert ds[E_DISK_SPILL].reason == .Some(.MissingMetric)
+}

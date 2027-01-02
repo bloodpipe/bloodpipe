@@ -10,11 +10,12 @@
     "Each side's result is its vector's hand-written analyse result, whose single stage row is within slice 003's five (Limits.diff_rows).",
     "input_bytes 0 against 8000: INPUT_BYTES_CHANGED; the delta is 8000 with a null percent and ZERO_BASELINE (baseline 0).",
     "Reasons in byte order: INPUT_BYTES_CHANGED, VERSION_UNKNOWN, WORKLOAD_UNVERIFIED.",
-    "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides. input_bytes is listed."
+    "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides. input_bytes is listed.",
+    "Slice 011 EFF-09: B's ratios are null (ZERO_INPUT) and input-bytes-b's are defined, so every efficiency delta has MISSING_METRIC with before null and after input-bytes-b's value: 1500000000.00, 1875000000.00, 0.00, 0.10, 0.00, 0.51."
   ],
   "expect": {
-    "schema_version": "1.2",
-    "tool_version": "0.1.0",
+    "schema_version": "1.4",
+    "tool_version": "0.1.1",
     "command": "diff",
     "status": "complete",
     "result": {
@@ -137,7 +138,8 @@
           "percent": "0.00",
           "reason": null
         }
-      }
+      },
+      "efficiency_deltas": {"wall_ms_per_input_gb": {"before": null, "after": "1500000000.00", "absolute": null, "percent": null, "reason": "MISSING_METRIC"}, "executor_run_ms_per_input_gb": {"before": null, "after": "1875000000.00", "absolute": null, "percent": null, "reason": "MISSING_METRIC"}, "executor_cpu_ms_per_input_gb": {"before": null, "after": "0.00", "absolute": null, "percent": null, "reason": "MISSING_METRIC"}, "shuffle_read_bytes_per_input_byte": {"before": null, "after": "0.10", "absolute": null, "percent": null, "reason": "MISSING_METRIC"}, "shuffle_write_bytes_per_input_byte": {"before": null, "after": "0.00", "absolute": null, "percent": null, "reason": "MISSING_METRIC"}, "disk_spill_bytes_per_input_byte": {"before": null, "after": "0.51", "absolute": null, "percent": null, "reason": "MISSING_METRIC"}}
     },
     "warnings": [],
     "warnings_omitted": 0,
@@ -150,8 +152,8 @@
         "--summary"
       ],
       "expect": {
-        "schema_version": "1.2",
-        "tool_version": "0.1.0",
+        "schema_version": "1.4",
+        "tool_version": "0.1.1",
         "command": "diff",
         "status": "complete",
         "result": {

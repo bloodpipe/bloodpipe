@@ -17,6 +17,14 @@ Resource metrics:
 
 Task time (each over executor run time, overlapping): GC 0.00, fetch wait 0.00, shuffle write 0.00, CPU 0.00; scheduler delay n/a
 
+Work per unit of input (input is bytes read, retries included, not dataset size; GB is 10^9 bytes):
+  wall time: n/a (ZERO_INPUT)
+  executor run time: n/a (ZERO_INPUT)
+  executor CPU time: n/a (ZERO_INPUT)
+  shuffle read: n/a (ZERO_INPUT)
+  shuffle write: n/a (ZERO_INPUT)
+  disk spill: n/a (ZERO_INPUT)
+
 Settings:
   spark.memory.fraction: n/a
   spark.memory.storageFraction: n/a

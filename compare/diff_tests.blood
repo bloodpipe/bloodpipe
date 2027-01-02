@@ -128,7 +128,7 @@ priv fn worst(partial: bool, codes: [Code]) -> str fails { ArithOverflow } {
             changed: true, changes: [],
             reasons: [Code.InputBytesChanged, Code.SettingsChanged, Code.SourceChanged, Code.VersionChanged, Code.WorkloadUnverified],
         },
-        deltas, warnings: [],
+        deltas, efficiency_deltas: [], warnings: [],
     }
     diff_summary_json(d)
 }
@@ -149,4 +149,45 @@ test "constructed worst cases of diff --summary stay within 6,144 bytes" {
     // Every metric delta is listed in the complete case and none under PARTIAL_INPUT.
     assert complete.contains("\"max_task_peak_execution_bytes\":{")
     assert inconclusive.contains("\"deltas\":{},")
+}
+
+// Slice 011 (tasks.md T023; EFF-10): the ratios change no comparability
+// reason, no status and no existing delta.
+
+priv fn side_with_input(input: u64, partial: bool) -> Analysis {
+    let a = side_analysis(1, 0, [])
+    if partial { a.status = .Partial }
+    a.metrics.measured = 8
+    for k in 0..N_METRICS { a.metrics.samples[k] = 8 }
+    a.metrics.totals[K_RUN] = Sum.of(15000)
+    a.metrics.totals[K_INPUT] = Sum.of(input)
+    a.counters.measured = 8
+    for i in 0..N_COUNTERS_EXTRA { a.counters.samples[i] = 8 }
+    a
+}
+
+test "doubled input keeps INPUT_BYTES_CHANGED and computes the ratio deltas" {
+    let d = compare_sides(freeze(side_with_input(2_000_000_000, false), .Baseline, Limits.brief()),
+                          freeze(side_with_input(4_000_000_000, false), .Candidate, Limits.brief()))?
+    assert d.status == Status.Complete
+    assert d.comparability.changed
+    assert d.comparability.reasons.contains(Code.InputBytesChanged)
+    assert d.efficiency_deltas.len() == 6
+    // Wall 1000 ms over 2 GB then 4 GB: 500.00 to 250.00.
+    assert d.efficiency_deltas[E_WALL] == EfficiencyDelta { before: .Some("500.00"), after: .Some("250.00"), absolute: .Some("-250.00"), percent: .Some("-50.00"), reason: .None }
+    let j = diff_json(d, ALL_DIFF_KEYS, Limits.brief())?
+    let deltas_at: u64 = j.find("\"deltas\":")?
+    let eff_at: u64 = j.find("\"efficiency_deltas\":")?
+    assert deltas_at < eff_at
+}
+
+test "a partial side keeps the diff inconclusive with PARTIAL_INPUT on every ratio" {
+    let d = compare_sides(freeze(side_with_input(2_000_000_000, false), .Baseline, Limits.brief()),
+                          freeze(side_with_input(2_000_000_000, true), .Candidate, Limits.brief()))?
+    assert d.status == Status.Inconclusive
+    assert !d.comparability.reasons.contains(Code.PartialInput)
+    for e in d.efficiency_deltas {
+        assert e.reason == .Some(.PartialInput)
+        assert e.absolute == .None && e.percent == .None
+    }
 }

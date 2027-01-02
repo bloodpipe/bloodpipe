@@ -12,11 +12,12 @@
     "coverage.records 10.",
     "Slice 003 wall time: W = [1000, 5000]; stage [1000, 3000] gives 2000 and outside 4000 - 2000 = 2000; tasks [1000, 2000] and [1000, 2500] union to 1500, idle 2500; job [1000, 3000] union tasks = 2000, job_without_task 2000 - 1500 = 500, no_job 4000 - 2000 = 2000.",
     "Task time: GC, fetch wait, shuffle write and CPU are 0 over executor run 36893488147419103230: 0.00 each. Scheduler delay per task is max(0, 1000 - (2^64 - 1) - 0 - 0 - 0) = 0 and max(0, 1500 - (2^64 - 1)) = 0: 0. Same in the stage row.",
-    "Counters: the generator writes every further counter 0 and no shuffle bytes, so every block count is 0; 2 samples each."
+    "Counters: the generator writes every further counter 0 and no shuffle bytes, so every block count is 0; 2 samples each.",
+    "Slice 011 (spec US1 scenario 2; data-model.md EfficiencyEntry rule 3): input_bytes is a measured 0 with every measured attempt sampled, so all six efficiency values are null with ZERO_INPUT."
   ],
   "expect": {
-    "schema_version": "1.2",
-    "tool_version": "0.1.0",
+    "schema_version": "1.4",
+    "tool_version": "0.1.1",
     "command": "analyse",
     "status": "complete",
     "result": {
@@ -220,7 +221,8 @@
         "input_records_read": 2,
         "output_bytes_written": 2,
         "output_records_written": 2
-      }
+      },
+      "efficiency": {"wall_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_run_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_cpu_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_read_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_write_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "disk_spill_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}}
     },
     "warnings": [],
     "warnings_omitted": 0,

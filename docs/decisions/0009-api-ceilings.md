@@ -15,6 +15,15 @@
 - **Feature:** `specs/001b-api/` (research R8 and R9, `data-model.md`
   `ShsLimits`, spec API-09).
 
+> **Amendment, 1 January 2027: one hot stage's scratch.** Slice 004 found
+> `api` refusing its hot10m case (10,000,000 task attempts in one stage,
+> Zstandard) with `RESOURCE_LIMIT` at the full 4,096 MiB scratch budget, on
+> release 0.1.1, while n10m (the same total over 1,000 stages) peaked at
+> 1,986 MiB. The owner's target above is the full 10 million within 4 GiB,
+> so this was a defect, not a limitation. "Hot-stage scratch (amendment of
+> 1 January 2027)" below records the diagnosis, the two changes, the tests
+> and the measurements. No ceiling changes.
+
 ## Context
 
 `api` and `serve` rebuild the History Server's store from a log. Section 13's
@@ -146,6 +155,40 @@ and Linux changes, pushed together to PR #4; 10,001 PATHs ended with
 1,273.9 MiB. The source is `tests/.out/scale.md` and `scale.json`; the
 concurrent run's first text figure is in `scale-run1.json`.
 
+### Slice 014: the replay pipeline (1 January 2027)
+
+Every ceiling measured again after slice 014 (ADR 0012) made the full-scope
+load parse and decode on worker threads, as ADR 0012 item 4 requires. Host:
+Apple M2 (Darwin arm64), macOS 27.2.1, on AC power (`pmset -g batt` at the
+start and end), load average 4 to 6, no other measurement running. Binary:
+the release build of `d7e04f9` (256 KiB batches, two per worker), at the
+host's default of four workers. Request `/applications/APP/environment`
+(full scope: since slice 014, `/applications` loads in listing scope and
+would not replay the log); one first run and two warm runs with
+`tests/api/measure_scale.py --warm 2 --jobs 1`; `serve`'s two ceilings with
+`tests/serve/measure_paths.py --warm 2`. Peak physical footprint in MiB,
+the median with the range over every run; every run at a ceiling exited 0
+(143 for `serve`) and every run past one was refused with exit 6 and no
+scratch left.
+
+| Ceiling | Input at the ceiling | Peak footprint | Before (table above) | Budget verdict (largest, margin) |
+| --- | --- | --- | --- | --- |
+| `max_executors` | 99,999 executors and the driver | 195.0 (194.9 to 195.6) | 193.6 | pass (195.6; 1,340.4) |
+| `max_jobs` | 100,000 jobs | 218.5 (218.3 to 219.7) | 216.5 | pass (219.7; 1,316.3) |
+| `max_stage_attempts` | 100,000 stages | 419.8 (419.6 to 420.2) | 389.1 | pass (420.2; 1,115.8) |
+| `max_task_starts` | 10,000,000 task starts, none ended | 620.7 (620.6 to 820.5) | 816.2 | pass (820.5; 715.5) |
+| `max_task_ends` | 10,000,000 task ends | 21.6 (19.3 to 22.5) | 27.4 | pass (22.5; 1,513.5) |
+| `max_entities` | 9,999,990 processes | 1,050.5 (1,047.8 to 1,052.3) | 1,045.6 | pass (1,052.3; 483.7) |
+| `max_resident_text_bytes` | 1,073,000 processes with 1,000-byte IDs | 1,181.9 (1,176.6 to 1,187.1) | 1,166.1 | pass (1,187.1; 348.9) |
+| `max_record_bytes` | one RDD of 417,187 partitions (the largest that loads, to within 781) | 216.0 (215.4 to 216.6) | 212.2 | pass (216.6; 1,319.4) |
+| `max_paths` (through `serve`) | 10,000 one-application logs, one per PATH | 229.5 (229.5 to 229.5) | 229.0 | pass (229.5; 1,306.5) |
+| `max_loaded_files` (through `serve`) | 100 rolling sets of 9,999 segments and a status file: 1,000,000 files | 217.5 (217.5 to 218.1) | 217.7 | pass (218.1; 1,317.9) |
+
+The smallest margin is still `max_resident_text_bytes`, 348.9 MiB, above
+the 307.2 MiB (20% of the budget) at which ADR 0012 item 4 would shrink the
+batches in flight; the pipeline added at most about 31 MiB at any ceiling
+(`max_stage_attempts`). No ceiling changes.
+
 ### What changed to meet the budget
 
 The first measurements (31 December 2026, peak RSS only, which understates
@@ -208,6 +251,94 @@ figures above are within a small factor of them:
 | Running task | about 56 bytes | Its record's location by task ID until its end or the final flush, then its index entry. |
 | Entity | about 70 bytes, and its key's text once | The latest record per key, for lookups and for the fixed orders of the lists. |
 | RDD partition | about 40 bytes | Sizes and executors per partition, which the RDD answer lists. |
+
+### Hot-stage scratch (amendment of 1 January 2027)
+
+**Diagnosis.** Scratch peaks, sampled every 20 ms, `api … /jobs`, on AC;
+release 0.1.1 and `main` at `1fb780c` behave alike (`main` a constant 7 to
+10 MiB higher), so the replay pipeline of ADR 0012 did not cause it:
+
+| Case | Attempts | Record log | SQL sorter runs | Peak |
+| --- | --- | --- | --- | --- |
+| n100k (11 stage attempts) | 100,000 | 19.1 MiB | 10.0 MiB | 29.1 MiB |
+| hot100k (one stage) | 100,000 | 19.0 MiB | 38.9 MiB | 57.9 MiB |
+| n1m (102 stage attempts) | 1,000,000 | 196.8 MiB | 10.0 MiB | 206.8 MiB |
+| hot1m (one stage) | 1,000,000 | 191.3 MiB | 518.0 MiB | 709.3 MiB |
+
+The record log is about 200 bytes per attempt whatever the stages, about
+1.9 GiB at 10 million. The SQL listener's sorter runs were about 530 bytes
+per attempt in one stage: each task end carries about 5.8 SQL metric updates
+(adaptive execution adds metrics), each a 40-byte record kept until its
+execution ends, and one hot stage is one execution, so nothing is
+aggregated and dropped along the way (spread stages end an execution every
+two stages). At that end the scratch held the update runs, a second full
+copy of them (`kept`: the aggregation copied every generation still in
+`stage_metrics`, and ran before `removeStaleMetricsData` dropped the ended
+execution's own stages, so it copied exactly the records about to be
+orphaned), and the value runs at 16 bytes each. Extrapolated to hot10m:
+about 2.2 + 2.2 + 0.9 GiB of runs beside the 1.9 GiB record log.
+
+**Changes.**
+
+1. **No copy of what is about to be orphaned.** `sq_survivors(q, eid)` is
+   the set of generations still live once execution `eid` has ended;
+   `sq_remove_stale` uses the same rule (`sq_active_stages`), and the
+   aggregation at an execution's end keeps the records of these alone. The
+   final flush keeps every generation, as before. Every later aggregation
+   reads only generations still in `stage_metrics`, so the answers cannot
+   change; `shs/status/sql_tests.blood` checks that the survivors are
+   exactly what `sq_remove_stale` leaves (shared, unshared and unrelated
+   stages), and fails if every live generation or none is kept.
+2. **Compact runs.** `FixedSorter` runs are written in blocks of delta- and
+   varint-encoded records (`fx_encode_block`: a tag byte of sign bits, then
+   each 8-byte word's difference from the previous record's as an LEB128
+   varint), and the merge decodes each block into the same raw records as
+   before, so nothing above the store changes. Runs are charged at their
+   encoded size. `store/spill_tests.blood` round-trips every width up to
+   eight words with differences of nearly 2^64 both ways, and requires
+   `StoreError.Io` for a short, long, truncated, over-wide, overlong or
+   underflowing block. The in-memory buffers and their capacities are
+   unchanged (slice 005's `store-fixed-buffers` owns those).
+3. **The arrival number stays.** The merge breaks ties by run order, but
+   compaction appends its merged (oldest) group after the newer runs, so
+   equal keys would leave in the wrong order without the arrival number in
+   the comparator. Dropping it would need compaction proven stable first;
+   this amendment does not change compaction.
+
+Running sums for "sum" metrics were considered and left out: they touch
+Spark's aggregation semantics, and the two changes above clear the margin.
+
+**Tests.** The unit tests above; `tests/serve/test_hot_stage.py` (in every CI
+split) loads bench/gen/generate.py's `hot100k` case through the hook
+program's `--max-scratch-bytes`: at 40 MiB it loads and answers as at the
+full budget, at 20 MiB (below its record log) it ends with exit 6 and no
+scratch. The store's charge decides it, not a sampler; the unfixed engine
+fails it at 40 MiB. Every golden through `serve` (182,600 responses over
+the evaluation, FX1 and synthetic inputs) answers as before, and `hot1m`'s
+ten queries equal slice 004's History Server reference answers.
+
+**Measurements** (on AC; scratch sampled every 20 ms; footprint from
+`/usr/bin/time -l`):
+
+| Case | Peak scratch before | Peak scratch after | SQL runs after | Peak footprint before / after |
+| --- | --- | --- | --- | --- |
+| hot100k | 60.7 MiB | 24.2 MiB | 5.2 MiB | 63.5 / 53.9 MiB |
+| hot1m | 719.3 MiB | 253.3 MiB | 62.0 MiB | 140.2 / 133.3 MiB |
+| n1m | 206.8 MiB | 198.9 MiB | 0.0 MiB | 127.9 / 109.8 MiB |
+
+**hot10m confirmed** (2 January 2027, on AC, alone, `nice -n 10`): slice
+004's case, generated with its generator (`hot10m --one-variant --variants
+zstd`), file SHA-256 `27ef801a…c6b3ac32` as recorded, 2,199,571,267 bytes
+(45,434.6 MiB decoded); slice 004's command, `api … /applications/
+app-20261223061320-0006/jobs`. Release 0.1.1 ended with `RESOURCE_LIMIT` at
+4,096 MiB; with this amendment it exits 0 in 88.7 s with a peak scratch of
+2,600.4 MiB (record log 1,950.8 MiB, SQL runs 649.6 MiB), a margin of
+1,495.6 MiB (36.5%, above the 20% line), a peak footprint of 1,071.8 MiB
+(within the 1.5 GiB budget), and no scratch left. The answer agrees with the
+generator's counts (one job, `SUCCEEDED`, 9,708,394 completed, 194,582
+failed and 97,024 killed tasks); no History Server reference exists at this
+size. This ADR's figures at every ceiling are measured again once this and
+slice 005's buffer change have both merged.
 
 ## Rejected alternatives
 

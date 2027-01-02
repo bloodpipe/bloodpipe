@@ -51,7 +51,7 @@ THEMES = {
 }
 
 WORDMARK = "bloodpipe"
-TAGLINE = "Where your Spark run spent its time."
+TAGLINE = "Debug Spark jobs without standing up a History Server."
 COMMAND = "bloodpipe analyse ./run"
 SEED = 1729
 
@@ -246,17 +246,35 @@ def svg(c, w, h, body):
 """
 
 
-def text_block(c, bold, mono, x, width, base, tag_size, cmd_size, tag_gap, cmd_gap):
+def wrap(face, text, size, max_width):
+    """Words of `text` in lines no wider than `max_width` at `size`, greedily."""
+    lines = []
+    for word in text.split():
+        if lines and face.width(lines[-1] + " " + word, size) <= max_width:
+            lines[-1] += " " + word
+        else:
+            lines.append(word)
+    return lines
+
+
+def text_block(c, bold, mono, x, width, base, tag_size, cmd_size, tag_gap, cmd_gap, tag_max):
+    """The wordmark, the tagline (wrapped to `tag_max` pixels at its own size,
+    so it never shrinks below the command), and the command under it."""
     word_size = fit_size(bold, WORDMARK, width, -0.035)
     word_d, drop_d = wordmark(bold, word_size, x, base)
-    tag_d, _ = mono.path(TAGLINE, tag_size, x + 4, base + tag_gap)
-    prompt_d, _ = mono.path("$", cmd_size, x + 4, base + tag_gap + cmd_gap)
-    cmd_d, _ = mono.path(COMMAND, cmd_size, x + 4 + mono.width("$ ", cmd_size), base + tag_gap + cmd_gap)
-    print(f"wordmark {word_size:.1f}px", file=sys.stderr)
+    lines = wrap(mono, TAGLINE, tag_size, tag_max)
+    step = round(tag_size * 1.35)
+    tag_ds = [mono.path(line, tag_size, x + 4, base + tag_gap + k * step)[0] for k, line in enumerate(lines)]
+    widest = max(mono.width(line, tag_size) for line in lines)
+    extra = (len(lines) - 1) * step
+    prompt_d, _ = mono.path("$", cmd_size, x + 4, base + tag_gap + extra + cmd_gap)
+    cmd_d, _ = mono.path(COMMAND, cmd_size, x + 4 + mono.width("$ ", cmd_size), base + tag_gap + extra + cmd_gap)
+    print(f"wordmark {word_size:.1f}px; tagline {len(lines)} line(s) at {tag_size}px, widest {widest:.1f}px of {tag_max}px",
+          file=sys.stderr)
     return "\n".join([
         f'<path fill="{c["ink"]}" d="{word_d}"/>',
         f'<path fill="{CRIMSON}" d="{drop_d}"/>',
-        f'<path fill="{c["soft"]}" d="{tag_d}"/>',
+        *[f'<path fill="{c["soft"]}" d="{d}"/>' for d in tag_ds],
         f'<path fill="{CRIMSON}" d="{prompt_d}"/>',
         f'<path fill="{c["soft"]}" d="{cmd_d}"/>',
     ])
@@ -277,7 +295,8 @@ def build(sans_path, mono_path):
         body = "\n".join([
             defs(c, 1),
             f'<rect width="1280" height="400" fill="{c["ground"]}"/>',
-            text_block(c, bold, mono, 84, 520, 214, 23, 17, 50, 46),
+            # The tagline wraps within the text column, clear of the panel at 700.
+            text_block(c, bold, mono, 84, 520, 214, 23, 17, 50, 46, 520),
             panel(c, 700, 1196, 92, 140, 9, 12, 8, 1, mono),
         ])
         write(f"bloodpipe-{name}.svg", svg(c, 1280, 400, body))
@@ -287,7 +306,8 @@ def build(sans_path, mono_path):
     body = "\n".join([
         defs(c, 1.4),
         f'<rect width="1280" height="640" fill="{c["ground"]}"/>',
-        text_block(c, bold, mono, 92, 600, 196, 30, 22, 58, 50),
+        # The panel sits below the text here, so the tagline may run to its right edge.
+        text_block(c, bold, mono, 92, 600, 196, 30, 22, 58, 50, 1184 - 96),
         panel(c, 96, 1184, 384, 424, 6, 14, 9, 1.25, mono),
     ])
     write("social-preview.svg", svg(c, 1280, 640, body))

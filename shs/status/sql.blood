@@ -56,6 +56,12 @@ pub fn sq_update_cmp(a: [u8], b: [u8]) -> Ordering {
     tk_read_i64(a, 24).to_u64().cmp(tk_read_i64(b, 24).to_u64())
 }
 
+/// `sq_update_cmp` as a radix key: generation and arrival unsigned,
+/// accumulator and task index signed.
+pub const SQ_UPDATE_KEY: FixedKey = FixedKey { words: 4, signed: 0b0110 }
+/// `sq_value_cmp` as a radix key: both signed.
+pub const SQ_VALUE_KEY: FixedKey = FixedKey { words: 2, signed: 0b11 }
+
 /// Accumulator, then value.
 pub fn sq_value_cmp(a: [u8], b: [u8]) -> Ordering {
     let c = sq_i64(a, 0).cmp(sq_i64(b, 0))
@@ -113,7 +119,7 @@ pub struct SqlListener {
 
 pub fn SqlListener.new(retained: u64, max_resident: u64, spill_cap: u64) -> SqlListener {
     SqlListener { live: Map.new(), stage_metrics: Map.new(), type_maps: [], written: Map.new(), graphs: Map.new(),
-        retained, resident: 0, max_resident, updates: FixedSorter.new(SQ_UPDATE_BYTES, spill_cap), seq: 0, generations: 0,
+        retained, resident: 0, max_resident, updates: FixedSorter.new(SQ_UPDATE_BYTES, spill_cap, SQ_UPDATE_KEY), seq: 0, generations: 0,
         spill_cap }
 }
 
@@ -186,13 +192,44 @@ priv fn sq_write(mut q: SqlListener, ex: LiveExecution) {
     }
 }
 
-priv fn sq_remove_stale(mut q: SqlListener, eid: i64) {
+/// The stages of every live execution other than `eid`: the stages whose
+/// metrics `removeStaleMetricsData` keeps once `eid` has ended.
+priv fn sq_active_stages(q: SqlListener, eid: i64) -> Set<i64> {
     let active: Set<i64> = Set.new()
     for ex in q.live.values_view() {
         if ex.snap.id != eid {
             for s in ex.snap.stages { let _ = active.insert(s) }
         }
     }
+    active
+}
+
+/// The generations still live once execution `eid` has ended and
+/// `sq_remove_stale(q, eid)` has run: the only ones any later aggregation
+/// can read. The aggregation at `eid`'s end keeps the update records of
+/// these alone (ADR 0009, amendment of 1 January 2027: it used to copy every
+/// live generation's records, `eid`'s own included, just before they were
+/// orphaned).
+priv fn sq_survivors(q: SqlListener, eid: i64) -> Set<u64> {
+    let active = sq_active_stages(q, eid)
+    let out: Set<u64> = Set.new()
+    for k in q.stage_metrics.keys_view() {
+        if !active.contains(k) { continue }
+        if q.stage_metrics.get_view(k) is .Some(sm) { let _ = out.insert(sm.generation) }
+    }
+    out
+}
+
+/// Every generation with metrics now: what the final flush keeps, since no
+/// execution ends after it.
+priv fn sq_all_generations(q: SqlListener) -> Set<u64> {
+    let out: Set<u64> = Set.new()
+    for sm in q.stage_metrics.values_view() { let _ = out.insert(sm.generation) }
+    out
+}
+
+priv fn sq_remove_stale(mut q: SqlListener, eid: i64) {
+    let active = sq_active_stages(q, eid)
     let keys: Vec<i64> = []
     for k in q.stage_metrics.keys_view() { keys.push(k) }
     for k in keys {
@@ -225,7 +262,8 @@ priv fn sq_take_or_new(mut q: SqlListener, eid: i64) -> LiveExecution {
 /// back into a new sorter; the rest are dropped. Each accumulator's values,
 /// with a zero for every task index that never reported (Spark's array of
 /// `numTasks` longs), are then collected one accumulator at a time.
-priv fn sq_aggregate(mut q: SqlListener, mut sc: Scratch, ex: LiveExecution) -> Vec<(i64, JText)> needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { ShsOverflow, StoreError } {
+/// `live`: the generations whose records are kept for a later aggregation.
+priv fn sq_aggregate(mut q: SqlListener, mut sc: Scratch, ex: LiveExecution, live: Set<u64>) -> Vec<(i64, JText)> needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { ShsOverflow, StoreError } {
     if ex.snap.metric_values is .Some(v) { return v.clone() }
     let ids: Set<i64> = Set.new()
     let methods: Map<i64, u8> = Map.new()
@@ -255,13 +293,11 @@ priv fn sq_aggregate(mut q: SqlListener, mut sc: Scratch, ex: LiveExecution) -> 
             if !found { maxes.push((e.0, (e.1, sm.sid, sm.att, e.2))) }
         }
     }
-    let live: Set<u64> = Set.new()
-    for sm in q.stage_metrics.values_view() { let _ = live.insert(sm.generation) }
     // Pass 1: the last value per task index.
-    let kept = FixedSorter.new(SQ_UPDATE_BYTES, q.spill_cap)
-    let values = FixedSorter.new(SQ_VALUE_BYTES, q.spill_cap)
+    let kept = FixedSorter.new(SQ_UPDATE_BYTES, q.spill_cap, SQ_UPDATE_KEY)
+    let values = FixedSorter.new(SQ_VALUE_BYTES, q.spill_cap, SQ_VALUE_KEY)
     let reported: Map<(u64, i64), i64> = Map.new()
-    let old = std.mem.replace(mut q.updates, FixedSorter.new(SQ_UPDATE_BYTES, q.spill_cap))
+    let old = std.mem.replace(mut q.updates, FixedSorter.new(SQ_UPDATE_BYTES, q.spill_cap, SQ_UPDATE_KEY))
     old.compact(sq_update_cmp, SQ_FAN_IN, mut sc)?
     let m = old.merge(sq_update_cmp, SQ_FAN_IN, mut sc)?
     let r = try {
@@ -282,11 +318,11 @@ priv fn sq_aggregate(mut q: SqlListener, mut sc: Scratch, ex: LiveExecution) -> 
                     let v = std.bytes.Bytes.new()
                     tk_push_i64(mut v, acc)
                     tk_push_i64(mut v, sq_i64(c, 32))
-                    values.push(v.view_of(), sq_value_cmp, mut sc)?
+                    values.push(v.view_of(), mut sc)?
                     let n = reported.get_view((generation, acc)) ?? 0
                     reported.insert((generation, acc), n + 1)
                 }
-                if live.contains(generation) { kept.push(c, sq_update_cmp, mut sc)? }
+                if live.contains(generation) { kept.push(c, mut sc)? }
             }
             cur = std.mem.replace(mut next, std.bytes.Bytes.new())
             have = more
@@ -498,7 +534,8 @@ pub fn SqlListener.on_event(mut q: SqlListener, mut w: ShsWriter, ev: ShsEvent) 
             ex.snap.completion = .Some(time)
             ex.snap.error = error.clone()
             sq_write(mut q, ex)
-            let mv = sq_aggregate_lf(mut q, mut w.sc, ex)?
+            let keep = sq_survivors(q, eid)
+            let mv = sq_aggregate_lf(mut q, mut w.sc, ex, keep)?
             ex.snap.metric_values = .Some(mv)
             sq_remove_stale(mut q, eid)
             ex.end_events += 1
@@ -513,8 +550,8 @@ pub fn SqlListener.on_event(mut q: SqlListener, mut w: ShsWriter, ev: ShsEvent) 
     }
 }
 
-priv fn sq_aggregate_lf(mut q: SqlListener, mut sc: Scratch, ex: LiveExecution) -> Vec<(i64, JText)> needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { LoadFault } {
-    sq_aggregate(mut q, mut sc, ex) catch {
+priv fn sq_aggregate_lf(mut q: SqlListener, mut sc: Scratch, ex: LiveExecution, live: Set<u64>) -> Vec<(i64, JText)> needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { LoadFault } {
+    sq_aggregate(mut q, mut sc, ex, live) catch {
         ShsOverflow { .. } => fail LoadFault.Overflow,
         StoreError.Limit => fail LoadFault.Limit,
         StoreError.Io => fail LoadFault.Io,
@@ -556,7 +593,7 @@ priv fn sq_stage_update(mut q: SqlListener, mut sc: Scratch, sid: i64, att: i64,
             if idx < 0 || idx >= sm.num_tasks { continue }
             q.seq += 1
             let rec = sq_update_rec(sm.generation, a.id, idx, q.seq, value)
-            q.updates.push(rec.view_of(), sq_update_cmp, mut sc)?
+            q.updates.push(rec.view_of(), mut sc)?
             if !sm.accs.contains(a.id) { sm.accs.push(a.id) }
             if metric_needs_max(t) {
                 let have = false
@@ -581,7 +618,8 @@ pub fn SqlListener.flush(mut q: SqlListener, mut sc: Scratch) needs { std.sys.En
     for k in q.live.keys_view() { keys.push(k) }
     for k in keys {
         let .Some(ex) = q.live.remove(k) else { continue }
-        let mv = sq_aggregate_lf(mut q, mut sc, ex)?
+        let keep = sq_all_generations(q)
+        let mv = sq_aggregate_lf(mut q, mut sc, ex, keep)?
         ex.snap.metric_values = .Some(mv)
         sq_write(mut q, ex)
         q.live.insert(k, ex)

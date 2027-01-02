@@ -764,18 +764,32 @@ pub fn IdentityPass.close(move ip: IdentityPass, mut sc: Scratch) needs { std.sy
 // Server engine's SQL metric values use this one. Runs beyond a fan-in are
 // merged in passes, so a merge never holds more descriptors than the fan-in.
 
+/// How a `FixedSorter`'s records order in memory: lexicographically over
+/// their first `words` little-endian 8-byte fields, field j compared as a
+/// signed integer when bit j of `signed` is set and as an unsigned one
+/// otherwise, then by position. It must give the order of the comparator
+/// the caller passes to `merge` and `compact` (tested with each), which
+/// orders the merge of runs (slice 014, story 4: a comparison sort of the
+/// SQL listener's buffers was about a fifth of `api`'s calling thread).
+@derive(Copy, Eq, std.Show)
+pub struct FixedKey {
+    pub words: u64
+    pub signed: u64
+}
+
 /// A sorter of records `width` bytes wide: an in-memory buffer of at most
 /// `cap` records, and sorted runs on disk.
 pub struct FixedSorter {
     priv width: u64
     priv cap: u64
+    priv key: FixedKey
     priv buf: std.bytes.Bytes
     priv run_files: Vec<RunFile>
     priv total: u64
 }
 
-pub fn FixedSorter.new(width: u64, cap: u64) -> FixedSorter {
-    FixedSorter { width, cap: std.num.max(cap, 1), buf: std.bytes.Bytes.new(), run_files: [], total: 0 }
+pub fn FixedSorter.new(width: u64, cap: u64, key: FixedKey) -> FixedSorter {
+    FixedSorter { width, cap: std.num.max(cap, 1), key, buf: std.bytes.Bytes.new(), run_files: [], total: 0 }
 }
 
 pub fn FixedSorter.width(s: FixedSorter) -> u64 { s.width }
@@ -786,22 +800,152 @@ pub fn FixedSorter.total(s: FixedSorter) -> u64 { s.total }
 /// Run files written and not yet merged.
 pub fn FixedSorter.runs(s: FixedSorter) -> u64 { s.run_files.len() }
 
-/// The buffer's records in `cmp` order, as record positions.
-priv fn fx_order(buf: [u8], width: u64, cmp: ([u8], [u8]) -> Ordering) -> Vec<u64> {
+/// The buffer's records in `key` order, as record positions: a stable
+/// least-significant-byte radix sort over order-preserving keys, so records
+/// whose keys are equal keep their positions, as a comparison sort that
+/// breaks ties by position does. One scan finds the bytes that differ
+/// between records, and only those get a pass. Keys are read from the
+/// buffer in each pass rather than copied out, so the sort holds two
+/// position arrays and no more (slice 014: a copy of the keys was about
+/// 16 MiB at 262,144 records, kept for good by the allocator).
+priv fn fx_order(buf: [u8], width: u64, key: FixedKey) -> Vec<u64> {
     let n = buf.len() / width
+    let k = key.words
     let order: Vec<u64> = Vec.with_capacity(n)
     for i in 0..n { order.push(i) }
-    order.sort_by { a, b =>
-        let c = cmp(buf[a * width..(a + 1) * width], buf[b * width..(b + 1) * width])
-        if c == .Equal { a.cmp(b) } else { c }
+    if n < 2 { return order }
+    // The bits that differ from the first record, per field.
+    let differ: Vec<u64> = Vec.filled(k, 0)
+    for i in 1..n {
+        for j in 0..k { differ[j] = differ[j] | (std.bytes.load_u64_le(buf, i * width + j * 8) ^ std.bytes.load_u64_le(buf, j * 8)) }
+    }
+    let order2: Vec<u64> = Vec.filled(n, 0)
+    let counts: Vec<u64> = Vec.filled(256, 0)
+    let j = k
+    while j > 0 {
+        j -= 1
+        // Flipping the sign bit orders two's complement as unsigned.
+        let flip: u64 = if (key.signed >> j) % 2 == 1 { 0x8000_0000_0000_0000 } else { 0 }
+        for byte in 0u64..8 {
+            let shift = byte * 8
+            if (differ[j] >> shift) % 256 == 0 { continue }
+            for c in 0u64..256 { counts[c] = 0 }
+            for idx in order { counts[((std.bytes.load_u64_le(buf, idx * width + j * 8) ^ flip) >> shift) % 256] += 1 }
+            let sum: u64 = 0
+            for c in 0u64..256 {
+                let t = counts[c]
+                counts[c] = sum
+                sum += t
+            }
+            for idx in order {
+                let b = ((std.bytes.load_u64_le(buf, idx * width + j * 8) ^ flip) >> shift) % 256
+                order2[counts[b]] = idx
+                counts[b] += 1
+            }
+            let o = std.mem.replace(mut order, std.mem.take(mut order2))
+            order2 = o
+        }
     }
     order
 }
 
 /// Sorts the buffer and writes it as one run.
-priv fn FixedSorter.spill(mut s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+/// The most words a `FixedSorter` record may have: its tag byte holds one
+/// sign bit per word.
+pub const FX_MAX_WORDS: u64 = 8
+
+/// One block of a `FixedSorter` run, encoded (ADR 0009, amendment of
+/// 1 January 2027: a hot stage's SQL metric updates in 40-byte records were
+/// most of `api`'s scratch): the record count and the payload length (u32
+/// little-endian each), then every record as a tag byte and, for each of its
+/// 8-byte little-endian words, the magnitude of its difference from the
+/// previous record's word as an LEB128 varint; bit j of the tag says word j
+/// went down. The first record is taken against zeros. Sorted runs make the
+/// differences small, and decoding restores every record exactly.
+pub fn fx_encode_block(raw: [u8], width: u64, mut out: std.bytes.Bytes) {
+    let words = width / 8
+    let n = raw.len() / width
+    let payload = std.bytes.Bytes.with_capacity(n * 4)
+    let prev: Vec<u64> = Vec.filled(words, 0)
+    let mags: Vec<u64> = Vec.filled(words, 0)
+    for i in 0..n {
+        let tag: u64 = 0
+        for j in 0..words {
+            let cur = std.bytes.load_u64_le(raw, i * width + j * 8)
+            let p = prev[j]
+            mags[j] = if cur >= p { cur - p } else { p - cur }
+            if cur < p { tag = tag + (1 << j) }
+            prev[j] = cur
+        }
+        payload.push_byte(tag.to_u8())
+        for j in 0..words { fx_push_varint(mut payload, mags[j]) }
+    }
+    out.push_u32_le(n.to_u32())
+    out.push_u32_le(payload.len().to_u32())
+    out.push_bytes(payload.view_of())
+}
+
+priv fn fx_push_varint(mut out: std.bytes.Bytes, v: u64) {
+    let x = v
+    while x >= 128 {
+        out.push_byte((x % 128 + 128).to_u8())
+        x = x / 128
+    }
+    out.push_byte(x.to_u8())
+}
+
+/// Decodes one block's payload of `count` records into `out` (cleared
+/// first). Anything but exactly `count` well-formed records is
+/// `StoreError.Io`, never a wrong record.
+pub fn fx_decode_block(payload: [u8], count: u64, width: u64, mut out: std.bytes.Bytes) fails { StoreError } {
+    let words = width / 8
+    out.clear()
+    let prev: Vec<u64> = Vec.filled(words, 0)
+    let at: u64 = 0
+    for _ in 0..count {
+        if at >= payload.len() { fail StoreError.Io }
+        let tag = payload[at].to_u64()
+        at += 1
+        if tag >> words != 0 { fail StoreError.Io }
+        for j in 0..words {
+            // LEB128: at most ten bytes, and the tenth holds one bit.
+            let mag: u64 = 0
+            let shift: u64 = 0
+            loop {
+                if at >= payload.len() || shift > 63 { fail StoreError.Io }
+                let b = payload[at].to_u64()
+                at += 1
+                let part = b % 128
+                if shift == 63 && part > 1 { fail StoreError.Io }
+                mag = mag + (part << shift)
+                if b < 128 { break }
+                shift += 7
+            }
+            let p = prev[j]
+            let cur = if (tag >> j) % 2 == 1 {
+                if mag > p { fail StoreError.Io }
+                p - mag
+            } else {
+                if mag > std.u64.MAX - p { fail StoreError.Io }
+                p + mag
+            }
+            out.push_u64_le(cur)
+            prev[j] = cur
+        }
+    }
+    if at != payload.len() { fail StoreError.Io }
+}
+
+/// Writes raw records as one encoded block.
+priv fn fx_write_block(mut w: RunWriter, raw: [u8], width: u64, mut sc: Scratch) needs { std.sys.Fs } fails { StoreError } {
+    let enc = std.bytes.Bytes.new()
+    fx_encode_block(raw, width, mut enc)
+    w.write(enc.view_of(), mut sc)?
+}
+
+priv fn FixedSorter.spill(mut s: FixedSorter, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
     if s.buf.is_empty() { return }
-    let order = fx_order(s.buf.view_of(), s.width, cmp)
+    let order = fx_order(s.buf.view_of(), s.width, s.key)
     let bytes = s.buf.len()
     sc.charge(bytes)?
     sc.release(bytes)
@@ -811,11 +955,11 @@ priv fn FixedSorter.spill(mut s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, mut
         for i in order {
             blk.push_bytes(s.buf.view_of()[i * s.width..(i + 1) * s.width])
             if blk.len() >= BLOCK_RECORDS * s.width {
-                w.write(blk.view_of(), mut sc)?
+                fx_write_block(mut w, blk.view_of(), s.width, mut sc)?
                 blk.clear()
             }
         }
-        if !blk.is_empty() { w.write(blk.view_of(), mut sc)? }
+        if !blk.is_empty() { fx_write_block(mut w, blk.view_of(), s.width, mut sc)? }
     }
     if r is .Err(e) {
         sc.abandon_run(move w)
@@ -827,9 +971,9 @@ priv fn FixedSorter.spill(mut s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, mut
 }
 
 /// Adds one record of the sorter's width; a full buffer becomes a run first.
-pub fn FixedSorter.push(mut s: FixedSorter, rec: [u8], cmp: ([u8], [u8]) -> Ordering, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+pub fn FixedSorter.push(mut s: FixedSorter, rec: [u8], mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
     if rec.len() != s.width { fail StoreError.Io }
-    if s.buf.len() / s.width >= s.cap { s.spill(cmp, mut sc)? }
+    if s.buf.len() / s.width >= s.cap { s.spill(mut sc)? }
     s.buf.push_bytes(rec)
     s.total += 1
 }
@@ -855,6 +999,8 @@ priv struct FixedSource {
     fd_index: u64 = 0
     off: u64 = 0
     blk: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// The encoded block being decoded into `blk`.
+    enc: std.bytes.Bytes = std.bytes.Bytes.new()
     pos: u64 = 0
     head: Vec<u8> = []
     live: bool = false
@@ -880,7 +1026,7 @@ pub fn FixedSorter.compact(mut s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, fa
         for i in 0..s.run_files.len() {
             if i < k { group.push(s.run_files[i].clone()) } else { rest.push(s.run_files[i].clone()) }
         }
-        let part = FixedSorter { width: s.width, cap: s.cap, buf: std.bytes.Bytes.new(), run_files: group, total: 0 }
+        let part = FixedSorter { width: s.width, cap: s.cap, key: s.key, buf: std.bytes.Bytes.new(), run_files: group, total: 0 }
         let m = part.merge(cmp, k, mut sc)?
         let opened = try sc.new_run()
         let w = match move opened {
@@ -894,11 +1040,11 @@ pub fn FixedSorter.compact(mut s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, fa
             let blk = std.bytes.Bytes.new()
             while m.next(cmp, mut blk)? {
                 if blk.len() >= BLOCK_RECORDS * s.width {
-                    w.write(blk.view_of(), mut sc)?
+                    fx_write_block(mut w, blk.view_of(), s.width, mut sc)?
                     blk.clear()
                 }
             }
-            if !blk.is_empty() { w.write(blk.view_of(), mut sc)? }
+            if !blk.is_empty() { fx_write_block(mut w, blk.view_of(), s.width, mut sc)? }
         }
         m.close(mut sc)
         if r is .Err(e) {
@@ -914,7 +1060,7 @@ pub fn FixedSorter.compact(mut s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, fa
 /// Opens a merge over every run and the buffer; refuses with Limit before
 /// opening more than `max_open` runs (compact first).
 pub fn FixedSorter.merge(move s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, max_open: u64, mut sc: Scratch) -> FixedMerger needs { std.sys.Fs } fails { StoreError } {
-    let FixedSorter { width, buf, run_files, .. } = s
+    let FixedSorter { width, buf, run_files, key, .. } = s
     if run_files.len() > max_open { fail StoreError.Limit }
     let srcs: Vec<FixedSource> = []
     let fds = Vec.new_linear<std.os.Fd>()
@@ -931,7 +1077,7 @@ pub fn FixedSorter.merge(move s: FixedSorter, cmp: ([u8], [u8]) -> Ordering, max
             }
         }
     }
-    let order = fx_order(buf.view_of(), width, cmp)
+    let order = fx_order(buf.view_of(), width, key)
     srcs.push(FixedSource { is_mem: true, mem: std.bytes.Bytes.into_vec(move buf), mem_order: order })
     sc.note_open(fds.len(), 0)
     let m = FixedMerger { width, fds, srcs, heap: [], blocks: 0 }
@@ -970,14 +1116,26 @@ priv fn FixedMerger.fx_load(mut m: FixedMerger, i: u64) needs { std.sys.Fs } fai
             m.srcs[i].live = false
             return
         }
-        let want = std.num.min(BLOCK_RECORDS * w, len - off)
+        // One encoded block: its header, then its payload (fx_encode_block).
+        if len - off < 8 { fail StoreError.Io }
+        let enc = std.mem.replace(mut m.srcs[i].enc, std.bytes.Bytes.new())
+        enc.clear()
+        let hres = try std.sys.Fs.read_at(m.fds[m.srcs[i].fd_index], off, 8, mut enc)
+        let .Ok(hgot) = hres else { fail StoreError.Io }
+        if hgot != 8 { fail StoreError.Io }
+        let count = std.bytes.load_u32_le(enc.view_of(), 0).to_u64()
+        let plen = std.bytes.load_u32_le(enc.view_of(), 4).to_u64()
+        if count == 0 || count > BLOCK_RECORDS || plen > len - off - 8 { fail StoreError.Io }
+        enc.clear()
+        let pres = try std.sys.Fs.read_at(m.fds[m.srcs[i].fd_index], off + 8, plen, mut enc)
+        let .Ok(pgot) = pres else { fail StoreError.Io }
+        if pgot != plen { fail StoreError.Io }
         let blk = std.mem.replace(mut m.srcs[i].blk, std.bytes.Bytes.new())
-        blk.clear()
-        let res = try std.sys.Fs.read_at(m.fds[m.srcs[i].fd_index], off, want, mut blk)
+        let dec = try fx_decode_block(enc.view_of(), count, w, mut blk)
         m.srcs[i].blk = blk
-        let .Ok(got) = res else { fail StoreError.Io }
-        if got != want { fail StoreError.Io }
-        m.srcs[i].off = off + got
+        m.srcs[i].enc = enc
+        if dec.is_err() { fail StoreError.Io }
+        m.srcs[i].off = off + 8 + plen
         m.srcs[i].pos = 0
         m.blocks += 1
     }

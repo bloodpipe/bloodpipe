@@ -13,6 +13,9 @@ pub enum CommandKind {
     Version
     Diff
     DiffHelp
+    /// Slice 005.
+    Check
+    CheckHelp
 }
 
 @derive(Copy, Eq, std.Show)
@@ -32,8 +35,11 @@ pub struct CommandLine {
     pub top: u64 = 5
     pub strict: bool = false
     pub view: View = .Full
-    /// For `Fields`: bit i set selects RESULT_KEYS[i] (analyse) or DIFF_KEYS[i] (diff).
+    /// For `Fields`: bit i set selects RESULT_KEYS[i] (analyse) or DIFF_KEYS[i]
+    /// (diff and check); for `check`, bit DIFF_KEYS.len() selects `policy`.
     pub fields: u64 = 0
+    /// `check`'s assertion and limits (slice 005 data-model.md).
+    pub policy: PolicyArgs = PolicyArgs {}
 }
 
 /// What the parser decided.
@@ -43,15 +49,51 @@ pub enum Parsed {
     /// No arguments: the root help goes to stderr, exit 2.
     NoArguments
     /// A usage error; `json` says whether JSON mode was recognised, and
-    /// `diff` whether the line was a `diff` one (its USAGE message names it).
-    Usage { reason: str, json: bool, diff: bool = false }
+    /// `diff` or `check` whether the line was for that command (its USAGE
+    /// message names it).
+    Usage { reason: str, json: bool, diff: bool = false, check: bool = false }
     /// A command this build lacks (CLI-04).
     Unavailable { name: str }
     /// `bloodpipe api ...` (specs/001b-api/contracts/cli.md).
     Api(ApiArgs)
+    /// `bloodpipe tui ...` (specs/006-tui/contracts/cli.md).
+    Tui(TuiArgs)
 }
 
-pub const UNAVAILABLE_COMMANDS: [str; 2] = ["check", "tui"]
+pub const UNAVAILABLE_COMMANDS: [str; 0] = []
+
+/// `tui`'s command line, decided before the terminal check and any I/O
+/// (specs/006-tui/contracts/cli.md).
+@derive(Eq, std.Show)
+pub enum TuiArgs {
+    Help
+    Usage
+    Run { path: str, no_color: bool = false }
+}
+
+/// Parses the arguments after `tui`: `--help` or `-h` alone, else one PATH
+/// and at most one `--no-color`, with `--` once before the PATH.
+pub fn parse_tui_args(args: [str]) -> TuiArgs {
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") { return .Help }
+    let paths: Vec<str> = []
+    let options = true
+    let no_color = false
+    for a in args {
+        if options && a == "--" {
+            options = false
+            continue
+        }
+        if options && a == "--no-color" {
+            if no_color { return .Usage }
+            no_color = true
+            continue
+        }
+        if options && a.starts_with("-") && a.len() > 1 { return .Usage }
+        paths.push(a.clone())
+    }
+    if paths.len() != 1 { return .Usage }
+    .Run { path: paths[0].clone(), no_color }
+}
 
 /// The `serve` synopsis (specs/001c-serve/contracts/cli.md).
 pub const SERVE_SYNOPSIS: str = "bloodpipe serve [--port N] [--bind ADDR]... [--] PATH..."
@@ -200,6 +242,19 @@ priv fn usage(reason: str, json: bool) -> Parsed { .Usage { reason: reason.clone
 
 priv fn diff_usage(reason: str, json: bool) -> Parsed { .Usage { reason: reason.clone(), json, diff: true } }
 
+priv fn check_usage(reason: str, json: bool) -> Parsed { .Usage { reason: reason.clone(), json, check: true } }
+
+/// The usage outcome for `diff` or, when `check`, for `check`.
+priv fn pair_usage(check: bool, reason: str, json: bool) -> Parsed { if check { check_usage(reason, json) } else { diff_usage(reason, json) } }
+
+/// `check`'s `--fields` mask: `diff`'s keys, then `policy` at bit DIFF_KEYS.len().
+priv fn parse_check_fields(s: str) -> Option<u64> {
+    let keys: Vec<str> = []
+    for k in DIFF_KEYS { keys.push(k.clone()) }
+    keys.push("policy")
+    parse_fields(s, keys.view_of())
+}
+
 /// `[1-9][0-9]*` with a value from 1 to 100.
 priv fn parse_top(s: str) -> Option<u64> {
     let n = s.len()
@@ -260,7 +315,13 @@ pub fn parse_args(args: Vec<str>) -> Parsed {
         for i in 1..args.len() { rest.push(args[i].clone()) }
         return .Api(parse_api_args(rest.view_of()))
     }
-    if first == "diff" { return parse_diff(args) }
+    if first == "diff" { return parse_pair(args, false) }
+    if first == "check" { return parse_pair(args, true) }
+    if first == "tui" {
+        let rest: Vec<str> = []
+        for i in 1..args.len() { rest.push(args[i].clone()) }
+        return .Tui(parse_tui_args(rest.view_of()))
+    }
     if first != "analyse" {
         if first.starts_with("-") { return usage("unknown option", false) }
         return usage("unknown command", false)
@@ -326,16 +387,19 @@ pub fn parse_args(args: Vec<str>) -> Parsed {
     .Run(cl)
 }
 
-/// Parses `diff` (contracts/cli.md "Parsing rules for diff").
-priv fn parse_diff(args: Vec<str>) -> Parsed {
+/// Parses `diff` (slice 003 contracts/cli.md "Parsing rules for diff") or,
+/// when `check`, `check` (slice 005 contracts/cli.md "Parsing rules for
+/// check"), which takes diff's options plus the assertion and the limits.
+priv fn parse_pair(args: Vec<str>, check: bool) -> Parsed {
     let rest: Vec<str> = []
     for i in 1..args.len() { rest.push(args[i].clone()) }
     let json = json_requested(rest.view_of())
     if rest.len() >= 1 && (rest[0] == "--help" || rest[0] == "-h") {
-        if rest.len() > 1 { return diff_usage("'${rest[0]}' takes no further arguments", false) }
-        return .Run(CommandLine { command: .DiffHelp })
+        if rest.len() > 1 { return pair_usage(check, "'${rest[0]}' takes no further arguments", false) }
+        return .Run(CommandLine { command: if check { CommandKind.CheckHelp } else { CommandKind.DiffHelp } })
     }
-    let cl = CommandLine { command: .Diff }
+    let cl = CommandLine { command: if check { CommandKind.Check } else { CommandKind.Diff } }
+    let name = if check { "check" } else { "diff" }
     let seen_json = false
     let seen_summary = false
     let seen_fields = false
@@ -348,37 +412,59 @@ priv fn parse_diff(args: Vec<str>) -> Parsed {
             options_done = true
         } else if !options_done && a.starts_with("-") && a != "-" {
             if a == "--json" {
-                if seen_json { return diff_usage("'--json' is repeated", json) }
+                if seen_json { return pair_usage(check, "'--json' is repeated", json) }
                 seen_json = true
                 cl.json = true
             } else if a == "--strict" {
-                if cl.strict { return diff_usage("'--strict' is repeated", json) }
+                if cl.strict { return pair_usage(check, "'--strict' is repeated", json) }
                 cl.strict = true
             } else if a == "--summary" {
-                if seen_summary { return diff_usage("'--summary' is repeated", json) }
+                if seen_summary { return pair_usage(check, "'--summary' is repeated", json) }
                 seen_summary = true
                 cl.view = .Summary
             } else if a == "--top" {
-                return diff_usage("'--top' is not accepted by diff; each side shows five stage attempts", json)
+                return pair_usage(check, "'--top' is not accepted by $name; each side shows five stage attempts", json)
+            } else if check && a == "--comparable" {
+                if cl.policy.comparable { return check_usage("'--comparable' is repeated", json) }
+                cl.policy.comparable = true
+            } else if check && limit_row(a) is .Some(k) {
+                if cl.policy.limits[k].is_some() { return check_usage("'$a' is repeated", json) }
+                i += 1
+                let reason = if LIMIT_DEFS[k].kind is .Percent { "'$a' needs a percentage from 0 to 10000 with at most two decimals" } else { "'$a' needs a whole number from 0 to 18446744073709551615" }
+                if i >= rest.len() { return check_usage(reason, json) }
+                let .Some(v) = parse_limit(k, rest[i]) else { return check_usage(reason, json) }
+                cl.policy.limits[k] = .Some(v)
             } else if a == "--fields" {
-                if seen_fields { return diff_usage("'--fields' is repeated", json) }
+                if seen_fields { return pair_usage(check, "'--fields' is repeated", json) }
                 seen_fields = true
                 i += 1
-                if i >= rest.len() { return diff_usage("'--fields' needs a list of result keys", json) }
-                let .Some(mask) = parse_fields(rest[i].clone(), DIFF_KEYS) else { return diff_usage("'--fields' names an unknown, repeated or empty result key", json) }
+                if i >= rest.len() { return pair_usage(check, "'--fields' needs a list of result keys", json) }
+                let parsed_mask = if check { parse_check_fields(rest[i].clone()) } else { parse_fields(rest[i].clone(), DIFF_KEYS) }
+                let .Some(mask) = parsed_mask else { return pair_usage(check, "'--fields' names an unknown, repeated or empty result key", json) }
                 cl.view = .Fields
                 cl.fields = mask
             } else {
-                return diff_usage("unknown option", json)
+                return pair_usage(check, "unknown option", json)
             }
         } else {
-            if paths == 0 { cl.path = a } else if paths == 1 { cl.path2 = a } else { return diff_usage("diff takes exactly two paths, BASELINE and CANDIDATE", json) }
+            if paths == 0 { cl.path = a } else if paths == 1 { cl.path2 = a } else { return pair_usage(check, "$name takes exactly two paths, BASELINE and CANDIDATE", json) }
             paths += 1
         }
         i += 1
     }
-    if paths < 2 { return diff_usage("diff needs BASELINE and CANDIDATE", json) }
-    if seen_summary && seen_fields { return diff_usage("'--summary' cannot be combined with '--fields'", json) }
-    if seen_fields && !seen_json { return diff_usage("'--fields' requires '--json'", json) }
+    if paths < 2 { return pair_usage(check, "$name needs BASELINE and CANDIDATE", json) }
+    if seen_summary && seen_fields { return pair_usage(check, "'--summary' cannot be combined with '--fields'", json) }
+    if seen_fields && !seen_json { return pair_usage(check, "'--fields' requires '--json'", json) }
+    // Escalation E1 (owner, 1 January 2027): the runtime limit stays required, as
+    // brief section 5's synopsis shows it. Slice 013 lifts it by removing this line.
+    if check && cl.policy.limits[RUNTIME_LIMIT].is_none() { return check_usage("'--max-runtime-increase-pct' is required", json) }
     .Run(cl)
+}
+
+/// The LIMIT_DEFS row whose flag is `a`.
+priv fn limit_row(a: str) -> Option<u64> {
+    for k in 0..LIMIT_DEFS.len() {
+        if LIMIT_DEFS[k].flag == a { return .Some(k) }
+    }
+    .None
 }

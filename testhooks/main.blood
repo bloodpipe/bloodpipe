@@ -13,7 +13,7 @@ namespace bloodpipe.testhooks
 // (producers fail after N body bytes), --report-queue (print the largest
 // send queue at exit), --pause-after-load MS, --poll-fails, --max-paths N,
 // --max-connections N, --max-large N, --slot-wait-ms N, --idle-ms N,
-// --drain-ms N, --send-queue N.
+// --drain-ms N, --send-queue N, --max-scratch-bytes N.
 
 /// A `std.sys.Net` layer that fails every `listen` on `::1`, as a host
 /// without an IPv6 loopback does.
@@ -67,6 +67,8 @@ priv fn th_parse(args: Vec<str>) -> Hooks {
                 h.faults.pause_after_load_ns = n * 1_000_000
             } else if a == "--max-paths" {
                 h.limits.max_paths = n
+            } else if a == "--max-scratch-bytes" {
+                h.limits.base.max_scratch_bytes = n
             } else if a == "--max-connections" {
                 h.ceilings.max_connections = n
             } else if a == "--max-large" {
@@ -117,7 +119,7 @@ priv fn th_fuzz() -> u8 needs { std.sys.Stdio } {
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        provide { bloodpipe.InboundOnly, bloodpipe.NoSpawn } {
+        provide { bloodpipe.InboundOnly, bloodpipe.NoSpawn, std.tasks.PoolTasks } {
             // As in bloodpipe's main: the watchers before anything else.
             let serve_w = bloodpipe.open_signals()
             let load_w = bloodpipe.open_signals()

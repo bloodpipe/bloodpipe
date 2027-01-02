@@ -170,6 +170,30 @@ def main():
                 clean("%s, %s, %s" % (label, mode, canary_label), data, suite, mode == "text" or canary_label == "stderr")
                 suite.check("%s, %s, %s: no second canary" % (label, mode, canary_label), CANARY_B.encode() not in data, data[:300])
             suite.check("%s, %s: some output" % (label, mode), run.out or run.err, run)
+    # Slice 005 (T027; PRV-05): check, with canaries in both inputs and their
+    # names, for a pass, a breach, an inconclusive check, errors and usage
+    # errors, the last with a canary in an argument that is not a limit.
+    lim = ["--comparable", "--max-runtime-increase-pct", "0", "--max-disk-spill-increase-bytes", "0",
+           "--max-failed-attempts-increase", "0"]
+    check_cases = [
+        ("check pass", lim + [name, name]),
+        ("check breach or pass", lim + [name, cand]),
+        ("check inconclusive", lim + [name, truncated]),
+        ("check unasserted", ["--max-runtime-increase-pct", "10", name, cand]),
+        ("check strict rejection", ["--strict"] + lim + [name, truncated]),
+        ("check baseline error", lim + [empty, cand]),
+        ("check candidate error", lim + [name, os.path.join(out, "missing-" + CANARY_B)]),
+        ("check usage error, unknown option", ["--" + CANARY] + lim + [name, cand]),
+        ("check usage error, limit value", ["--comparable", "--max-runtime-increase-pct", CANARY, name, cand]),
+    ]
+    for label, args in check_cases:
+        for mode in ("text", "json", "summary"):
+            extra = {"text": [], "json": ["--json"], "summary": ["--json", "--summary"]}[mode]
+            run = harness.check(extra + args)
+            for canary_label, data in (("stdout", run.out), ("stderr", run.err)):
+                clean("%s, %s, %s" % (label, mode, canary_label), data, suite, mode == "text" or canary_label == "stderr")
+                suite.check("%s, %s, %s: no second canary" % (label, mode, canary_label), CANARY_B.encode() not in data, data[:300])
+            suite.check("%s, %s: some output" % (label, mode), run.out or run.err, run)
     api_refusals(suite, out, rolling, tag)
     analyse_sweep(suite, out, tag)
     shutil.rmtree(out, ignore_errors=True)

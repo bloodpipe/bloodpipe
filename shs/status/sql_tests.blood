@@ -9,7 +9,7 @@ namespace bloodpipe
 priv const SQ_FX1: str = "fixtures/spark/4.1.4/plain/events/local-1798569272368"
 priv const SQ_APP: str = "/applications/local-1798569272368"
 
-priv fn sq_bodies(limits: ShsLimits, targets: [str]) -> Vec<Vec<u8>> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+priv fn sq_bodies(limits: ShsLimits, targets: [str]) -> Vec<Vec<u8>> needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
     let r = try shs_load([SQ_FX1], LoadOptions { limits, watcher: .None })
     let .Ok(x) = r else { return [] }
     let LoadResult { catalogue, .. } = x
@@ -29,18 +29,116 @@ priv fn sq_bodies(limits: ShsLimits, targets: [str]) -> Vec<Vec<u8>> needs { std
 }
 
 test "metric values spilled at 4 records give the same SQL answers" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("sql")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
-            let targets: Vec<str> = ["${SQ_APP}/sql", "${SQ_APP}/sql?details=false", "${SQ_APP}/sql/0", "${SQ_APP}/sql/3"]
-            let wide = sq_bodies(ShsLimits.defaults(), targets.view_of())
-            let small = ShsLimits { base: Limits { spill_buffer_records: 4, ..Limits.brief() }, ..ShsLimits.defaults() }
-            let narrow = sq_bodies(small, targets.view_of())
-            assert wide.len() == 4
-            assert narrow == wide
-            assert wide[0].len() > 1_000
-            assert scratch_dirs(t.path())? == 0
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("sql")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+                let targets: Vec<str> = ["${SQ_APP}/sql", "${SQ_APP}/sql?details=false", "${SQ_APP}/sql/0", "${SQ_APP}/sql/3"]
+                let wide = sq_bodies(ShsLimits.defaults(), targets.view_of())
+                let small = ShsLimits { base: Limits { spill_buffer_records: 4, ..Limits.brief() }, ..ShsLimits.defaults() }
+                let narrow = sq_bodies(small, targets.view_of())
+                assert wide.len() == 4
+                assert narrow == wide
+                assert wide[0].len() > 1_000
+                assert scratch_dirs(t.path())? == 0
+            }
         }
     }
+}
+
+// Slice 014, story 4: each SQL sorter's radix key gives its comparator's
+// order, ties in push order (store/spill.blood FixedKey).
+priv fn sqt_keyed_order(width: u64, key: FixedKey, cmp: ([u8], [u8]) -> Ordering, recs: [Vec<u8>]) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let sc = Scratch.new(1 << 30)
+    let s = FixedSorter.new(width, 1_000_000, key)
+    for r in recs { s.push(r.view_of(), mut sc)? }
+    let want: Vec<u64> = []
+    for i in 0..recs.len() { want.push(i) }
+    want.sort_by { a, b =>
+        let c = cmp(recs[a].view_of(), recs[b].view_of())
+        if c == .Equal { a.cmp(b) } else { c }
+    }
+    let m = s.merge(cmp, SQ_FAN_IN, mut sc)?
+    let got: std.bytes.Bytes = std.bytes.Bytes.new()
+    let read = try {
+        let out = std.bytes.Bytes.new()
+        while m.next(cmp, mut out)? {
+            got.push_bytes(out.view_of())
+            out.clear()
+        }
+    }
+    m.close(mut sc)
+    read?
+    sc.cleanup()
+    let expect = std.bytes.Bytes.new()
+    for i in want { expect.push_bytes(recs[i].view_of()) }
+    got.view_of() == expect.view_of()
+}
+
+test "the SQL sorters' radix keys give sq_update_cmp's and sq_value_cmp's orders" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("sqkey")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            let vals: Vec<i64> = [std.i64.MIN, -3, -1, 0, 1, 9, std.i64.MAX]
+            let ups: Vec<Vec<u8>> = []
+            let vs: Vec<Vec<u8>> = []
+            for i in 0u64..1_200 {
+                let p = (i * 97) % 343
+                let b = std.bytes.Bytes.new()
+                b.push_u64_le(p % 3)
+                tk_push_i64(mut b, vals[p % 7])
+                tk_push_i64(mut b, vals[(p / 7) % 7])
+                b.push_u64_le((p / 49) % 4)
+                tk_push_i64(mut b, i.to_i64())
+                ups.push(std.bytes.Bytes.into_vec(move b))
+                let v = std.bytes.Bytes.new()
+                tk_push_i64(mut v, vals[p % 7])
+                tk_push_i64(mut v, vals[(p / 7) % 7])
+                vs.push(std.bytes.Bytes.into_vec(move v))
+            }
+            assert sqt_keyed_order(SQ_UPDATE_BYTES, SQ_UPDATE_KEY, sq_update_cmp, ups)?
+            assert sqt_keyed_order(SQ_VALUE_BYTES, SQ_VALUE_KEY, sq_value_cmp, vs)?
+        }
+    }
+}
+
+// ADR 0009, amendment of 1 January 2027 (hot-stage scratch): the aggregation
+// at an execution's end keeps the update records of `sq_survivors` alone.
+// That is output-equivalent to keeping every live generation exactly when
+// the survivors are the generations `sq_remove_stale` leaves in
+// `stage_metrics`, since every later aggregation reads only generations
+// still there. Cases: a stage of the ended execution alone, one shared with
+// a live execution, one of another live execution only, and an execution
+// that is not live any more.
+test "the aggregation keeps exactly the generations removeStaleMetricsData leaves" {
+    let q = SqlListener.new(1_000, 1 << 30, 16)
+    let a = sq_new_exec(mut q, 1)
+    a.snap.stages = [10, 11]
+    let b = sq_new_exec(mut q, 2)
+    b.snap.stages = [11, 12]
+    let c = sq_new_exec(mut q, 3)
+    c.snap.stages = [13]
+    // Execution 1 has ended: it is no longer in `live` (SqlEnd removes it
+    // first); 2 and 3 are live.
+    q.live.insert(2, b)
+    q.live.insert(3, c)
+    let _ = a
+    for sid in [10i64, 11, 12, 13, 14] {
+        let sm = sq_stage(mut q, sid, 0, 4, 0)
+        q.stage_metrics.insert(sid, sm)
+    }
+    let keep = sq_survivors(q, 1)
+    sq_remove_stale(mut q, 1)
+    let left: Set<u64> = Set.new()
+    for sm in q.stage_metrics.values_view() { let _ = left.insert(sm.generation) }
+    assert keep.len() == left.len()
+    for g in left.items_view() { assert keep.contains(g) }
+    // Stages 11 (shared), 12 and 13 survive; 10 (ended execution's alone) and
+    // 14 (no execution) do not.
+    let sids: Vec<i64> = []
+    for k in q.stage_metrics.keys_view() { sids.push(k) }
+    sids.sort()
+    assert sids == [11, 12, 13]
 }

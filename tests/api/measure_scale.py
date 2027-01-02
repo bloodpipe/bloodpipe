@@ -4,7 +4,9 @@
 For each ceiling, a gen_large.py log at the ceiling and one past it:
 
 - at the ceiling: one cold run and WARM warm runs of
-  `bloodpipe api LOG /applications`, which forces the whole load; peak
+  `bloodpipe api LOG /applications/APP/environment`, which forces the whole
+  load (since slice 014, `/applications` loads in listing scope and replays
+  only the listing's lines; APP is read from the log's first line); peak
   resident memory (the child's getrusage), peak physical footprint, the
   scratch directory's high-water mark (sampled every 50 ms) and wall time,
   as median and range;
@@ -217,12 +219,32 @@ def footprint_available():
     return sys.platform == "darwin" and os.access(TIME, os.X_OK)
 
 
+def full_route(log):
+    """A route that loads in full scope (contracts/engine.md `load_scope`)
+    and answers little: the log's application's environment. gen_large.py
+    logs are plain; their application start follows a log start, an
+    executor and an environment update, so the first lines are searched."""
+    app = None
+    try:
+        with open(log, "rb") as f:
+            for _ in range(64):
+                ln = f.readline()
+                if not ln:
+                    break
+                if ln.startswith(b'{"Event":"SparkListenerApplicationStart"'):
+                    app = json.loads(ln).get("App ID")
+                    break
+    except (OSError, ValueError, AttributeError):
+        app = None
+    return "/applications/%s/environment" % (app or "_")
+
+
 def run_once(log, tmp, binary=None):
     high = [0]
     low_free = [free_bytes(tmp)]
     killed = [False]
     done = threading.Event()
-    cmd = [binary or lib.binary(), "api", log, "/applications"]
+    cmd = [binary or lib.binary(), "api", log, full_route(log)]
     tfile = None
     if footprint_available():
         # Next to the run's TMPDIR, so it never counts as scratch.
@@ -518,7 +540,7 @@ def render(results, host):
     order = list(CEILINGS)
     results = sorted(results, key=lambda r: order.index(r["ceiling"]) if r["ceiling"] in order else len(order))
     js = {"host": host, "budget_bytes": BUDGET, "results": results}
-    md = ["Host: %s. Request: `/applications`. Figures are the median of the warm runs, with the range "
+    md = ["Host: %s. Request: `/applications/APP/environment` (full scope). Figures are the median of the warm runs, with the range "
           "over every run (the first is cold); memory and scratch in MiB, wall time in seconds. Peak "
           "footprint is the physical footprint from `/usr/bin/time -l`, which counts compressed memory; "
           "where marked (RSS), the platform has none and peak RSS stands in.\n\n" % host,

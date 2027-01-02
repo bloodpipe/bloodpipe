@@ -120,6 +120,12 @@ arithmetic in `hand_derived`:
 | `read-bytes-tail` | FND-01. | A `LONG_TASK_TAIL` whose slowest task read 6 times the median bytes. |
 | `memory-spill-b`, `input-bytes-b`, `input-bytes-missing` | For the diff pairs. | B with memory spill 512 on task 7; with 1,000 input bytes per task; with `Bytes Read` removed from task 3. |
 | `settings-b2`, `settings-same-meaning`, `settings-512mb`, `settings-512m`, `settings-malformed-size`, `settings-bare-number` | CMP-07; for the diff pairs. | `settings` with one override applied to both environment updates (`generate.py` `settings(overrides=...)`), so the side stays complete. |
+| `efficiency-e` | Slice 011 US1 scenario 1. | B with 250,000,000 input bytes, 90,000,000 local and 60,000,000 remote shuffle bytes and 50,000,000 shuffle bytes written per task, and 500,000 ns of CPU per ms of run time: every efficiency value defined, disk spill rounding to `0.00`. |
+| `efficiency-e2`, `efficiency-e3` | Slice 011 US2 scenarios 1 and 2. | E with twice the input; E with twice the shuffle read. |
+| `efficiency-no-cpu`, `efficiency-cpu-incomplete` | Slice 011 US1 scenario 5. | E without `Executor CPU Time` on every task (`MISSING_METRIC`), or on task 3 (`INCOMPLETE_METRIC`). |
+| `efficiency-no-end` | Slice 011 US1 scenario 6. | E without its application end: partial, wall time per GB `MISSING_METRIC`. |
+| `efficiency-no-spill` | Slice 011 US2 scenario 4. | E with no disk spill: a defined `0.00` from a zero numerator. |
+| `efficiency-extreme` | Slice 011 edge cases. | `huge-counters` with 1 input byte and CPU time 2^64 - 1 per task: the largest values, printed in full. |
 
 The diffs in `oracle/diffs/` (task T007) each name two vectors, or for
 `fx1-3.5-vs-4.1` two FX1 captures, and give the whole `diff` envelope by hand,
@@ -140,6 +146,11 @@ Most also give a `--summary` view:
 | `settings-changed`, `settings-same-meaning`, `settings-mb-vs-m`, `settings-malformed`, `settings-kind-differs`, `settings-null-one-side` | US4 scenario 14; CMP-07; OQ-26. | Settings compared by meaning. |
 | `untimed-intervals` | CMP-04; E3. | `UNTIMED_INTERVALS` on the six wall-time deltas. |
 | `fx1-3.5-vs-4.1` | V06; T007. | The FX1 plain captures: `VERSION_CHANGED` and `INPUT_BYTES_CHANGED`, hand-checked; the rest from the reducer. |
+| `efficiency-input-doubled` | Slice 011 US2 scenario 1. | Doubled input with the same work: every ratio -50.00%, `INPUT_BYTES_CHANGED` kept; a `--fields efficiency_deltas` view. |
+| `efficiency-more-shuffle` | Slice 011 US2 scenario 2. | Same input, twice the shuffle read: 0.60 to 1.20. |
+| `efficiency-partial` | Slice 011 US2 scenario 3; EFF-10. | A partial candidate: `PARTIAL_INPUT` on every ratio, inconclusive. |
+| `efficiency-zero-baseline` | Slice 011 US2 scenario 4. | A zero disk-spill ratio against a positive one: `ZERO_BASELINE`. |
+| `efficiency-missing`, `efficiency-input-vanishes` | Slice 011 EFF-09. | A ratio null on one side: `MISSING_METRIC`, the other operand kept. |
 
 ## Where the numbers come from
 

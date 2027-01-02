@@ -1,0 +1,41 @@
+{
+  "vector": "efficiency-no-end",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 011's spec.md and data-model.md, on brief section 12's baseline B.",
+  "brief_states": [
+    "Slice 011 spec US1 scenario 6: the report is partial, wall_ms_per_input_gb is null with MISSING_METRIC, and the other five are defined (EFF-06)."
+  ],
+  "hand_derived": [
+    "E without its last line (the application end), as missing-app-end is B without line 22: coverage.records 21, runtime_ms null, MISSING_APPLICATION_END, the six wall-time milliseconds null with no untimed counts.",
+    "runtime_ms is null, so wall is MISSING_METRIC (data-model.md rule 4); the five task totals are unchanged from E."
+  ],
+  "same_as": "efficiency-e",
+  "set": {
+    "status": "partial",
+    "result.coverage.records": 21,
+    "result.runtime_ms": null,
+    "warnings": [
+      {
+        "code": "MISSING_APPLICATION_END",
+        "side": "input",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ],
+    "result.wall_time": {
+      "stage_covered_ms": null,
+      "outside_stages_ms": null,
+      "busy_ms": null,
+      "idle_ms": null,
+      "job_without_task_ms": null,
+      "no_job_ms": null,
+      "untimed_stage_attempts": 0,
+      "untimed_task_attempts": 0,
+      "untimed_jobs": 0
+    },
+    "result.efficiency.wall_ms_per_input_gb.value": null,
+    "result.efficiency.wall_ms_per_input_gb.reason": "MISSING_METRIC"
+  },
+  "strict": "MISSING_APPLICATION_END"
+}

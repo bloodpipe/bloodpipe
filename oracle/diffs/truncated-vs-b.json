@@ -9,11 +9,12 @@
   "hand_derived": [
     "Tolerant: the baseline is partial, so the status is inconclusive with every delta PARTIAL_INPUT, and the baseline's TRUNCATED_RECORD group carries side baseline.",
     "--strict: TRUNCATED_RECORD with side baseline.",
-    "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides."
+    "Summary (data-model.md DiffSummaryResult): the runtime, stage-covered and outside-stages deltas, then only the metric deltas whose absolute is not 0 or whose reason is MISSING_METRIC; each side's status, longest stage attempts with finding codes, finding count and warning counts; envelope warnings empty, warnings_omitted counting every group of both sides.",
+    "Slice 011 EFF-09: a side is partial, so every efficiency delta has PARTIAL_INPUT; both sides read zero input bytes, so before and after are null (ZERO_INPUT on each side)."
   ],
   "expect": {
-    "schema_version": "1.2",
-    "tool_version": "0.1.0",
+    "schema_version": "1.4",
+    "tool_version": "0.1.1",
     "command": "diff",
     "status": "inconclusive",
     "result": {
@@ -135,7 +136,8 @@
           "percent": null,
           "reason": "PARTIAL_INPUT"
         }
-      }
+      },
+      "efficiency_deltas": {"wall_ms_per_input_gb": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "PARTIAL_INPUT"}, "executor_run_ms_per_input_gb": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "PARTIAL_INPUT"}, "executor_cpu_ms_per_input_gb": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "PARTIAL_INPUT"}, "shuffle_read_bytes_per_input_byte": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "PARTIAL_INPUT"}, "shuffle_write_bytes_per_input_byte": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "PARTIAL_INPUT"}, "disk_spill_bytes_per_input_byte": {"before": null, "after": null, "absolute": null, "percent": null, "reason": "PARTIAL_INPUT"}}
     },
     "warnings": [
       {
@@ -160,8 +162,8 @@
         "--summary"
       ],
       "expect": {
-        "schema_version": "1.2",
-        "tool_version": "0.1.0",
+        "schema_version": "1.4",
+        "tool_version": "0.1.1",
         "command": "diff",
         "status": "inconclusive",
         "result": {

@@ -7,6 +7,9 @@ pub const ANALYSE_SYNOPSIS: str = "bloodpipe analyse [--json] [--top N] [--summa
 
 priv const EXIT_SUMMARY: str = "Exit codes: 0 complete, 1 internal or output failure, 2 usage error or unavailable\ncommand, 3 input unavailable, unsupported, unsafe, ambiguous, corrupt, without usable\nevents or a strict rejection, 4 partial, 6 resource ceiling or overflow, 130 interrupted.\n"
 
+/// The root help's exit summary, for every command (slice 005 contracts/cli.md).
+priv const ROOT_EXIT_SUMMARY: str = "Exit codes: 0 complete or check passed, 1 internal or output failure, 2 usage error or\nunavailable command, 3 input unavailable, unsupported, unsafe, ambiguous, corrupt, without\nusable events or a strict rejection, 4 partial or inconclusive, 5 policy breach (check),\n6 resource ceiling or overflow, 130 interrupted.\n"
+
 /// The root `--help` text.
 pub fn root_help() -> str {
     let s = "bloodpipe $VERSION: analyse Spark event logs offline.\n\nUsage:\n"
@@ -14,13 +17,15 @@ pub fn root_help() -> str {
     s.push("  bloodpipe --help\n")
     s.push("  $ANALYSE_SYNOPSIS\n")
     s.push("  $DIFF_SYNOPSIS\n")
+    s.push("  $CHECK_SYNOPSIS\n")
     s.push("  $API_SYNOPSIS\n")
     s.push("  $SERVE_SYNOPSIS\n")
+    s.push("  $TUI_SYNOPSIS\n")
     for name in UNAVAILABLE_COMMANDS {
         s.push("  bloodpipe $name  (not available in this build)\n")
     }
     s.push("\n")
-    s.push(EXIT_SUMMARY)
+    s.push(ROOT_EXIT_SUMMARY)
     s
 }
 
@@ -49,7 +54,7 @@ pub fn analyse_help() -> str {
     let s = "Usage: $ANALYSE_SYNOPSIS\n\n"
     s.push("Reports where one Spark application attempt spent its time, from its event log.\n\n")
     s.push("Options:\n")
-    s.push("  --json            Write one compact JSON document (schema 1.1) instead of text.\n")
+    s.push("  --json            Write one compact JSON document (schema $SCHEMA_VERSION) instead of text.\n")
     s.push("  --top N           Return the N longest stage attempts, 1 to 100 (default 5).\n")
     s.push("  --summary         Write the short summary view; not with --top or --fields.\n")
     s.push("  --fields NAMES    Write only these top-level result keys, comma-separated; needs --json.\n")
@@ -106,7 +111,7 @@ pub fn diff_help() -> str {
     let s = "Usage: $DIFF_SYNOPSIS\n\n"
     s.push("Compares two Spark application attempts, BASELINE then CANDIDATE, from their event logs.\n\n")
     s.push("Options:\n")
-    s.push("  --json            Write one compact JSON document (schema 1.1) instead of text.\n")
+    s.push("  --json            Write one compact JSON document (schema $SCHEMA_VERSION) instead of text.\n")
     s.push("  --summary         Write the short summary view; not with --fields.\n")
     s.push("  --fields NAMES    Write only these top-level result keys, comma-separated; needs --json.\n")
     s.push("  --strict          Refuse an input at its first defect instead of reporting inconclusive.\n")
@@ -149,5 +154,73 @@ pub fn serve_help() -> str {
     s.push("Stop with Ctrl-C (exit 130) or SIGTERM (exit 143); open answers get 5 seconds.\n")
     s.push("Exit codes: 2 invalid command line or non-loopback address, 3 an input or port\n")
     s.push("that cannot be used, 6 a resource limit, 1 an internal error.\n")
+    s
+}
+
+/// The `check` synopsis (slice 005 contracts/cli.md).
+pub const CHECK_SYNOPSIS: str = "bloodpipe check [--json] [--summary | --fields NAME[,NAME...]] [--strict] [--comparable] --max-runtime-increase-pct P [LIMIT...] [--] BASELINE CANDIDATE"
+
+/// The `check --help` text (slice 005 contracts/cli.md "Help text").
+pub fn check_help() -> str {
+    let s = "Usage: $CHECK_SYNOPSIS\n\n"
+    s.push("Compares BASELINE and CANDIDATE as diff does, then applies an explicit regression policy.\n\n")
+    s.push("Options:\n")
+    s.push("  --json            Write one compact JSON document (schema $SCHEMA_VERSION) instead of text.\n")
+    s.push("  --summary         Write the short summary view; not with --fields.\n")
+    s.push("  --fields NAMES    Write only these top-level result keys (diff's and policy); needs --json.\n")
+    s.push("  --strict          Refuse an input at its first defect instead of reporting inconclusive.\n")
+    s.push("  --comparable      Assert that the two runs are equivalent: workload, data, environment,\n")
+    s.push("                    warm-up and correctness checks. Without it no verdict is given (exit 4).\n")
+    s.push("  --                End options; a path that starts with '-' may follow.\n")
+    s.push("  -h, --help        Show this help.\n\n")
+    s.push("Limits (strictly greater than a limit breaches; equality passes; a decrease never breaches):\n")
+    s.push("  --max-runtime-increase-pct P        Wall time, percent of the baseline. Required.\n")
+    s.push("  --max-stage-covered-increase-pct P  Stage-covered time, percent of the baseline.\n")
+    s.push("  --max-disk-spill-increase-pct P     Disk spill, percent of the baseline.\n")
+    s.push("  --max-disk-spill-increase-bytes N   Disk spill, increase in bytes.\n")
+    s.push("  --max-failed-attempts-increase N    Failed task attempts, increase in attempts.\n")
+    s.push("  P is 0 to 10000 with at most two decimals; N is a whole number. Metric limits have no default.\n\n")
+    s.push("Inputs: each of BASELINE and CANDIDATE is what analyse accepts for PATH. The baseline is\n")
+    s.push("analysed completely and its scratch files are removed before the candidate is opened.\n\n")
+    s.push("The check is inconclusive (exit 4) when either report is partial, --comparable is absent, the\n")
+    s.push("inputs, Spark versions, source families or settings differ, the baseline wall time is 0, a run\n")
+    s.push("has no successful job or a failed job, or a limit's figure is missing, inexact or, for a\n")
+    s.push("percentage, zero in the baseline. A breach on evidence that is present outranks that.\n\n")
+    s.push("$ADVISORY_NOTE\n\n")
+    s.push("Exit codes: 0 the policy passed, 1 internal or output failure, 2 usage error or invalid\n")
+    s.push("limit, 3 either input unavailable, unsupported, unsafe, ambiguous, corrupt, without usable\n")
+    s.push("events or a strict rejection, 4 inconclusive, 5 breach, 6 resource ceiling or overflow,\n")
+    s.push("130 interrupted.\n\n")
+    s.push("Policy reasons:\n")
+    for c in [Code.ComparableNotAsserted, Code.FailedJob, Code.InputBytesChanged, Code.NoSuccessfulJob, Code.PartialInput, Code.SettingsChanged, Code.SourceChanged, Code.VersionChanged, Code.ZeroBaseline] {
+        s.push("  ${c.name()}  ${c.message()}\n")
+    }
+    s.push("\nThe rest of the result is exactly diff's; 'bloodpipe diff --help' lists those fields.\n")
+    s.push(check_fields_help())
+    s
+}
+
+/// The `tui` synopsis (specs/006-tui/contracts/cli.md).
+pub const TUI_SYNOPSIS: str = "bloodpipe tui [--no-color] [--] PATH"
+
+/// The `tui --help` text (specs/006-tui/contracts/cli.md "Usage text").
+pub fn tui_help() -> str {
+    let s = "Usage: $TUI_SYNOPSIS\n"
+    s.push("\n")
+    s.push("Explore one Spark event log in the terminal: the run's coverage, wall time,\n")
+    s.push("jobs and warnings, then every stage attempt, sortable by duration, shuffle\n")
+    s.push("read or disk spill, with its evidence and its slowest tasks.\n")
+    s.push("\n")
+    s.push("Colour follows the terminal; --no-color or the NO_COLOR environment variable\n")
+    s.push("turns it off. Colour never carries meaning on its own.\n")
+    s.push("\n")
+    s.push("PATH is anything 'bloodpipe analyse' reads. Standard input and output must be\n")
+    s.push("a terminal of at least 80 x 24; otherwise use 'bloodpipe analyse PATH'.\n")
+    s.push("\n")
+    s.push("Keys: Up/Down or k/j move, Enter opens, Esc returns, s sorts, f shows only\n")
+    s.push("stage attempts with failures, w lists warnings, ? shows help, q quits.\n")
+    s.push("\n")
+    s.push("Exit status: 0 complete, 4 partial, 2 not a terminal or invalid command line,\n")
+    s.push("3 input refused, 6 resource ceiling, 130 interrupted.\n")
     s
 }

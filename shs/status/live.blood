@@ -238,7 +238,7 @@ pub fn metrics_of(v: i64) -> Vec<i64> {
 
 /// a + b × mult, checked.
 pub fn metrics_add(a: [i64], b: [i64], mult: i64) -> Vec<i64> fails { ShsOverflow } {
-    let out: Vec<i64> = []
+    let out: Vec<i64> = Vec.with_capacity(a.len())
     for i in 0..a.len() {
         let x = if mult == 1 { b[i] } else { ck_sub(0, b[i])? }
         out.push(ck_add(a[i], x)?)
@@ -365,14 +365,6 @@ pub fn LiveJob.toks(j: LiveJob) -> TokBuf {
 
 // ---------------------------------------------------------------- tasks
 
-pub struct LiveTask {
-    pub info: TaskInfo
-    pub sid: i64
-    pub att: i64
-    pub last_update: i64
-    pub metrics: Vec<i64>
-    pub error: Option<JText>
-}
 
 /// TaskInfo.status.
 pub fn task_info_status(i: TaskInfo) -> u8 {
@@ -566,14 +558,16 @@ pub fn scheduler_delay(launch: i64, fetch: i64, duration: i64, deser: i64, ser: 
 /// with `now` the log's modification time (N2). The derived values
 /// (schedulerDelay, gettingResultTime, a running task's duration) are
 /// computed here, at the write, with checked arithmetic (research R8).
-pub fn LiveTask.record(lt: LiveTask, now: i64, mut dict: TextDict, mut out: std.bytes.Bytes) -> TaskHeader fails { ShsOverflow } {
-    let i = lt.info
+/// AppStatusListener's LiveTask is the task info, its last update, its
+/// metrics and its error, all borrowed: the record is written from the event
+/// as it is, with nothing copied (slice 014, story 4).
+pub fn task_record(i: TaskInfo, last_update: i64, metrics: [i64], error: Option<JText>, now: i64, mut dict: TextDict, mut out: std.bytes.Bytes) -> TaskHeader fails { ShsOverflow } {
     let finished = i.finish_time != 0
-    let duration = if finished { ck_sub(i.finish_time, i.launch)? } else { ck_sub(lt.last_update, i.launch)? }
-    let has = lt.metrics[0] >= 0
+    let duration = if finished { ck_sub(i.finish_time, i.launch)? } else { ck_sub(last_update, i.launch)? }
+    let has = metrics[0] >= 0
     let ok = task_info_successful(i)
     let stored: Vec<i64> = []
-    for v in lt.metrics { stored.push(if has && !ok { ck_negate(v)? } else { v }) }
+    for v in metrics { stored.push(if has && !ok { ck_negate(v)? } else { v }) }
     let fetch = if i.getting_result_time != 0 { i.getting_result_time } else { -1 }
     let status = task_info_status(i)
     // TaskDataWrapper.toApi and AppStatusStore.constructTaskData.
@@ -593,7 +587,7 @@ pub fn LiveTask.record(lt: LiveTask, now: i64, mut dict: TextDict, mut out: std.
     h.encode(mut out)
     let t = TokBuf.new()
     accum_infos_toks(mut t, i.accumulables)
-    t.field_opt_text("errorMessage", lt.error.clone())
+    t.field_opt_text("errorMessage", error.clone())
     out.push_bytes(t.view())
     h
 }

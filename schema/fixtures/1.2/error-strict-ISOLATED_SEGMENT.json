@@ -1,1 +1,1 @@
-{"schema_version":"1.2","tool_version":"0.1.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"ISOLATED_SEGMENT","message":"The input is one segment of a rolling log, read without the rest of its directory."}}
+{"schema_version":"1.2","tool_version":"0.1.1","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"ISOLATED_SEGMENT","message":"The input is one segment of a rolling log, read without the rest of its directory."}}

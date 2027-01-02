@@ -1,0 +1,38 @@
+{
+ "name": "c-vs-b",
+ "diff": "c-vs-b",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "0"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Slice 005 spec POL-08: a decrease never breaches."
+ ],
+ "hand_derived": [
+  "runtime 15000 to 12000, -3000, -20.00: pass even at a limit of 0."
+ ],
+ "expect": {
+  "status": "complete",
+  "policy": {
+   "comparable": true,
+   "verdict": "pass",
+   "reasons": [],
+   "max_runtime_increase_pct": "0.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "0.00",
+     "before": "15000",
+     "after": "12000",
+     "absolute": "-3000",
+     "percent": "-20.00",
+     "verdict": "pass",
+     "reason": null
+    }
+   ]
+  }
+ }
+}

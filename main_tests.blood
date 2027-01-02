@@ -11,12 +11,12 @@ test "--version prints the name and version" {
     provide { std.sys.Host } {
         let r = call(["--version"])
         assert r.code == 0
-        assert r.out == "bloodpipe 0.1.0\n"
+        assert r.out == "bloodpipe 0.1.1\n"
         assert r.err == ""
     }
 }
 
-test "--help lists analyse and api and marks the four unavailable commands" {
+test "--help lists every command, check and tui included, and none as unavailable" {
     provide { std.sys.Host } {
         let r = call(["--help"])
         assert r.code == 0
@@ -28,9 +28,12 @@ test "--help lists analyse and api and marks the four unavailable commands" {
         assert !r.out.contains("bloodpipe api  (not available")
         assert r.out.contains("  bloodpipe serve [--port N] [--bind ADDR]... [--] PATH...\n")
         assert !r.out.contains("bloodpipe serve  (not available")
-        for name in ["check", "tui"] {
-            assert r.out.contains("  bloodpipe $name  (not available in this build)\n")
-        }
+        // Slices 005 and 006: check and tui are both available.
+        assert r.out.contains("  bloodpipe check [--json] [--summary | --fields NAME[,NAME...]] [--strict] [--comparable] --max-runtime-increase-pct P [LIMIT...] [--] BASELINE CANDIDATE\n")
+        assert !r.out.contains("bloodpipe check  (not available")
+        assert r.out.contains("  bloodpipe tui [--no-color] [--] PATH\n")
+        assert !r.out.contains("bloodpipe tui  (not available")
+        assert !r.out.contains("(not available in this build)")
         assert r.out.contains("Exit codes:")
         assert call(["-h"]).out == r.out
     }
@@ -75,12 +78,14 @@ test "unknown commands and options exit 2 without echoing the argument" {
 
 test "commands this build lacks exit 2 with the CLI-04 message" {
     provide { std.sys.Host } {
-        for name in ["check", "tui"] {
-            let r = call([name.clone(), "a"])
-            assert r.code == 2
-            assert r.out == ""
-            assert r.err == "bloodpipe: '$name' is not available in this build.\n"
-        }
+        // Slice 006: tui is available; its help ends before any I/O.
+        let t = call(["tui", "--help"])
+        assert t.code == 0 && t.err == "" && t.out == tui_help()
+        // Slice 005: check is available, so one path is an ordinary check usage error.
+        let c = call(["check", "a"])
+        assert c.code == 2
+        assert c.out == ""
+        assert c.err == "bloodpipe: check needs BASELINE and CANDIDATE\nRun 'bloodpipe check --help' for usage.\n"
     }
 }
 

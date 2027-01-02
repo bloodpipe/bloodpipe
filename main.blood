@@ -5,7 +5,7 @@ namespace bloodpipe
 // brief section 5 and contracts/cli.md.
 
 /// The version `bloodpipe --version` prints and JSON reports carry.
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.1.1"
 
 /// Exit status for an unexpected internal failure or an output failure.
 pub const EXIT_INTERNAL: u8 = 1
@@ -15,7 +15,7 @@ pub const EXIT_INTERNAL: u8 = 1
 // command does. tests/policy/test_serve_policy.py pins this nesting.
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        provide { InboundOnly, NoSpawn } {
+        provide { InboundOnly, NoSpawn, std.tasks.PoolTasks } {
             // The signal watchers come first, before the arguments are read or
             // any file is touched: until one exists, SIGINT and SIGTERM have
             // their default action and end the process with no exit status
@@ -25,6 +25,13 @@ pub fn main() -> u8 {
             let second = open_signals()
             let args = std.os.args()
             if !args.is_empty() && args[0] == "api" { return api_main_watched(args.view_of()[1..args.len()], ShsLimits.defaults(), first, second) }
+            if !args.is_empty() && args[0] == "tui" {
+                // The terminal host's services (specs/006-tui research R4;
+                // ADR 0014): raw mode, resizes and restoration on every exit.
+                return provide { std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+                    tui_main_watched(args.view_of()[1..args.len()], Limits.brief(), first, second)
+                }
+            }
             if !args.is_empty() && args[0] == "serve" { return serve_main_watched(args.view_of()[1..args.len()], ShsLimits.defaults(), Ceilings.defaults(), Faults.none(), first, second) }
             close_watcher(move second)
             write_outcome(run_watched(args, Limits.brief(), first))

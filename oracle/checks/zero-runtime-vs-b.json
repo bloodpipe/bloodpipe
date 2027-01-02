@@ -1,0 +1,42 @@
+{
+ "name": "zero-runtime-vs-b",
+ "diff": "zero-runtime-vs-b",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Section 7: require a positive baseline time and at least one successful job per run."
+ ],
+ "hand_derived": [
+  "Baseline runtime 0 (ZERO_BASELINE) and no job in the baseline (NO_SUCCESSFUL_JOB): reasons [NO_SUCCESSFUL_JOB, ZERO_BASELINE].",
+  "runtime 0 to 12000, +12000, percent null, ZERO_BASELINE: inconclusive."
+ ],
+ "expect": {
+  "status": "inconclusive",
+  "policy": {
+   "comparable": true,
+   "verdict": "inconclusive",
+   "reasons": [
+    "NO_SUCCESSFUL_JOB",
+    "ZERO_BASELINE"
+   ],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "0",
+     "after": "12000",
+     "absolute": "12000",
+     "percent": null,
+     "verdict": "inconclusive",
+     "reason": "ZERO_BASELINE"
+    }
+   ]
+  }
+ }
+}

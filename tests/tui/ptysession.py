@@ -38,7 +38,7 @@ def set_size(fd, cols, rows):
 
 
 class Session:
-    def __init__(self, argv, cols=80, rows=24, env=None, cwd=None):
+    def __init__(self, argv, cols=80, rows=24, env=None, cwd=None, signals="inherit"):
         self.master, self.slave = os.openpty()
         set_size(self.slave, cols, rows)
         attr = termios.tcgetattr(self.slave)
@@ -57,9 +57,12 @@ class Session:
         self.cmd = os.fdopen(cmd_w, "w")
         # The program's exact environment (leader.py says why it is not
         # simply inherited from the leader).
-        self.cmd.write(json.dumps(dict(os.environ) if env is None else dict(env)) + "\n")
+        self.cmd.write(json.dumps({"env": dict(os.environ) if env is None else dict(env), "signals": signals}) + "\n")
         self.cmd.flush()
-        self.pid = json.loads(self.ctl.readline())["pid"]
+        started = json.loads(self.ctl.readline())
+        self.pid = started["pid"]
+        # The signal dispositions and mask the program inherited (leader.py).
+        self.inherited = started.get("inherited")
         self.events = []
         self.result = None
         del attr

@@ -57,7 +57,10 @@ def main():
     ctl = int(sys.argv[1])
     cmd = os.fdopen(int(sys.argv[2]))
     argv = sys.argv[3:]
-    environment = json.loads(cmd.readline())
+    setup = json.loads(cmd.readline())
+    environment = setup["env"]
+    inherited = {name: repr(signal.getsignal(getattr(signal, name))) for name in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGPIPE")}
+    inherited["blocked"] = sorted(int(x) for x in signal.pthread_sigmask(signal.SIG_BLOCK, []))
 
     def say(obj):
         os.write(ctl, (json.dumps(obj) + "\n").encode())
@@ -72,6 +75,10 @@ def main():
         signal.signal(signal.SIGTTOU, signal.SIG_DFL)
         os.close(ctl)
         cmd.close()
+        if setup.get("signals") == "default":
+            for name in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGPIPE"):
+                signal.signal(getattr(signal, name), signal.SIG_DFL)
+            signal.pthread_sigmask(signal.SIG_SETMASK, [])
         try:
             os.execve(argv[0], argv, environment)
         finally:
@@ -81,7 +88,7 @@ def main():
     except OSError:
         pass
     os.tcsetpgrp(0, pid)
-    say({"pid": pid})
+    say({"pid": pid, "inherited": inherited})
     while True:
         _, st = os.waitpid(pid, os.WUNTRACED)
         if os.WIFSTOPPED(st):

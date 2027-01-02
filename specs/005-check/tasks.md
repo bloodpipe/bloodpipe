@@ -108,9 +108,9 @@ description: "Task list for slice 005: check, the regression policy"
 - [X] T035 Record the 100,000-attempt figures from T029 in [research.md](./research.md) R9 with host and commit.
 - [ ] T036 (follow-up PR, owner decision of 1 January 2027: not part of #15's push, so the slice does not wait for a quiet host) Measure the 1,000,000-attempt pair once on the macOS reference host with `--warm 2` and the memory test's method under `nice -n 10`, when no other heavy process runs; record raw output in R9 (SO-55). If the budget is missed, stop and report before the PR.
 - [X] T037 Walk through [quickstart.md](./quickstart.md) on macOS arm64.
-- [ ] T038 Finish gate: `blood check`, `blood --frozen lint` in every package CI lints, `nice -n 10 blood test`, `blood build`; `python3 -I tests/run.py --check-shards`.
+- [X] T038 Finish gate: `blood check`, `blood --frozen lint` in every package CI lints, `nice -n 10 blood test`, `blood build`; `python3 -I tests/run.py --check-shards`. Done: locally, `blood test .` (653 of 653), lint in all five CI packages and `--check-shards` on the merged tree `a14428e`; in CI, PR #15's run 53205792691 on `a14428e` (19 jobs passed, 1 skipped: the scheduled-only job), the commit merged as `1276b65`.
 - [X] T039 Review `git diff --cached` for public-repository hygiene before each commit; report S005's status in the PR description for the owner to carry into `docs/plan.md` (owner decision of 1 January 2027: agents do not edit its status rows).
-- [ ] T040 Open the pull request when the slice is ready for full CI; CI runs the full suite on macOS and Linux (SO-04). Re-run only failed jobs if a runner is dropped. Do not merge.
+- [X] T040 Open the pull request when the slice is ready for full CI; CI runs the full suite on macOS and Linux (SO-04). Re-run only failed jobs if a runner is dropped. Do not merge. Done: PR #15, merged by the coordinator on 2 January 2027 as `1276b65` after run 53205792691 passed on its final head `a14428e`.
 
 ---
 

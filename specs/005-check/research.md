@@ -78,7 +78,19 @@ Each decision gives what was chosen, why, and what was rejected. Slice 003's res
 
 The median `check` peak is 4,046,848 bytes (3.9 MiB) above the larger `analyse` median, within the 8 MiB allowance (limit 94,929,400), and well within section 14's 192 MiB. The verdict was inconclusive (`INPUT_BYTES_CHANGED`: the two generated logs read different input bytes), which does not change what is held.
 
-**1,000,000 attempts (task T036).** *A follow-up PR after #15: measured once when the host is free of slice 004's rehearsal and S014's ceiling re-measurement.*
+**1,000,000 attempts (task T036).** The first measurement, on #15's head `a14428e`, missed the relative limit: `analyse` A 206.3 MiB, `analyse` B 202.0 MiB, `diff` 219.8 MiB and `check` 220.7 MiB, against a limit of 214.3 MiB (the 256 MiB budget was met). The cause was the task store's sorter buffers. Each grew by doubling, and each side allocated its own, while macOS's allocator kept the baseline's freed buffers resident without reusing them for the candidate. The fix, in ADR 0004's amendment of 2 January 2027, makes each buffer once at full capacity and recycles it through a pool that `diff` and `check` pass from the baseline to the candidate. SO-55 is unchanged.
+
+Measured on the pooled build (`b3af39c`, binary SHA-256 `db87fd99d12c3621bba1b24d34b4c6808b151117b6cdc2a432681e914a4adf8b`), 2 January 2027, on the macOS reference host (Darwin 27.2.0, arm64), on AC power (`pmset -g batt` at start and end: "AC attached; not charging", 80%), under `nice -n 10`, with no other heavy process running (load average 5.0 at the start and 3.6 at the end, from interactive tools). `tests/limits/test_check_memory.py --tasks 1000000`, two runs per command (`--warm 2`; the median of two is the higher sample), seeds 1 and 2, 1,120,178,084 and 1,120,180,969 bytes. Peak physical footprint in bytes from `/usr/bin/time -l`:
+
+| Command | Samples | Median |
+| --- | --- | --- |
+| `analyse --json` A | 161,464,896; 160,367,144 | 161,464,896 (154.0 MiB) |
+| `analyse --json` B | 160,301,608; 160,350,760 | 160,350,760 (152.9 MiB) |
+| `check --json --comparable` with all five limits, A against B | 161,481,256; 161,497,640 | 161,497,640 (154.0 MiB) |
+
+The median `check` peak is 32,744 bytes above the larger `analyse` median, within the 8 MiB allowance (limit 169,853,504), and within section 14's 256 MiB. All 10 checks passed, no scratch directory was left, and the verdict was inconclusive (`INPUT_BYTES_CHANGED`), as at 100,000 attempts.
+
+Immediately before, on the same build and host, five interleaved pairs of `analyse --json` B then `diff --json` A B gave footprints of 160,317,992 to 160,383,528 bytes for `analyse` and 161,481,256 to 161,497,640 for `diff`: `diff` 1.1 MiB above `analyse` in every pair. As a control, the same five pairs with macOS's large-block cache disabled (`MallocLargeCache=0`) gave 155,107,808 to 155,156,960 for `analyse` and 155,156,960 to 155,173,344 for `diff`. All 20 runs exited 0.
 
 ## R10. CI script design
 

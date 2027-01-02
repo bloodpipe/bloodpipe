@@ -6,7 +6,7 @@ Writes into tests/.out/ the two synthetic logs of slice 003's memory test
 reuses), then measures, three times each, the peak memory of `analyse --json`
 on each log and of `check --json --comparable` with every limit on the pair,
 and takes each command's median. The figure is the peak physical footprint on
-macOS and the maximum resident set on Linux (slice 003's method; Blood's
+macOS and the maximum resident set on Linux (slice 003's method; the system
 allocator keeps freed memory, docs/blood-upstream.md, so the footprint is what
 the process holds). The median `check` peak must be at most the larger median
 `analyse` peak plus 8 MiB, and within brief section 14's budget for the size,

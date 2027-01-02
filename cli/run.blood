@@ -42,6 +42,7 @@ pub fn run_watched(args: Vec<str>, limits: Limits, move w: Option<std.sys.Signal
         if cl.command is .Check { return run_check_watched(cl, limits, w).0 }
         return run_diff_watched(cl, limits, w).0
     }
+    if parsed is .Demo(.Run) { return demo_watched(limits, w) }
     close_watcher(move w)
     match parsed {
         .NoArguments => Outcome { code: 2, out: "", err: root_help() },
@@ -52,6 +53,7 @@ pub fn run_watched(args: Vec<str>, limits: Limits, move w: Option<std.sys.Signal
         // `tui` runs on a terminal: main.blood runs it with tui_main_watched;
         // here only the outcomes that end before any I/O are given.
         .Tui(t) => tui_outcome(t),
+        .Demo(d) => demo_outcome(d),
         .Usage { reason, json, diff, check } => {
             if check {
                 if json { Outcome { code: 2, out: check_error_envelope(.Usage, .None), err: "" } } else {

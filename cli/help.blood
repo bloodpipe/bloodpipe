@@ -15,6 +15,7 @@ pub fn root_help() -> str {
     let s = "bloodpipe $VERSION: analyse Spark event logs offline.\n\nUsage:\n"
     s.push("  bloodpipe --version\n")
     s.push("  bloodpipe --help\n")
+    s.push("  $DEMO_SYNOPSIS\n")
     s.push("  $ANALYSE_SYNOPSIS\n")
     s.push("  $DIFF_SYNOPSIS\n")
     s.push("  $CHECK_SYNOPSIS\n")

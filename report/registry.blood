@@ -268,13 +268,14 @@ pub fn command_row(code: Code, command: str, phase: str) -> Option<CommandRow> {
 /// The `USAGE` message for each command (slice 003 contracts/registry.md,
 /// the one home of these messages; 001b's `api` row is there too): it names
 /// the command whose line was invalid. Keep each row on one line.
-pub const USAGE_MESSAGES: [(str, str); 6] = [
+pub const USAGE_MESSAGES: [(str, str); 7] = [
     ("analyse", "The command line is not valid. Run 'bloodpipe analyse --help' for usage."),
     ("diff", "The command line is not valid. Run 'bloodpipe diff --help' for usage."),
     ("api", "The command line is not valid. Run 'bloodpipe api --help' for usage."),
     ("serve", "The command line is not valid. Run 'bloodpipe serve --help' for usage."),
     ("check", "The command line is not valid. Run 'bloodpipe check --help' for usage."),
     ("tui", "The command line is not valid. Run 'bloodpipe tui --help' for usage."),
+    ("demo", "The command line is not valid. Run 'bloodpipe demo --help' for usage."),
 ]
 
 /// The `USAGE` message for `command`; `analyse`'s for a command not listed.

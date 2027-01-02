@@ -7,6 +7,17 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
+### Added
+
+- `bloodpipe demo` runs `diff` and `check` with no input on two example Spark
+  event logs built into the binary (the project's synthetic, hand-checked test
+  vectors, under the MIT licence). It prints `diff --summary`, then `check
+  --summary --comparable --max-runtime-increase-pct 10`: the candidate took
+  15 s against the baseline's 12 s (+25%), a breach where a 10% limit is set,
+  with stage-covered time unchanged at 9 s and all 3 extra seconds outside
+  every stage. The simulated `check` exits 5; `demo` itself exits 0. Its
+  temporary files are private and removed on every exit.
+
 ## [0.2.0] - 2027-01-02
 
 Release 0.2.0 adds `check` and `tui`, work per unit of input, and a

@@ -62,6 +62,11 @@ def main():
     # unavailable and CLI-04's "not available" message has no case here.
     r = run(["tui", "--help"])
     suite.check("tui --help exits 0 with its usage on stdout", r.code == 0 and r.out.startswith(b"Usage: bloodpipe tui ") and not r.err, r)
+    r = run(["demo", "--help"])
+    suite.check("demo --help exits 0 with its usage on stdout", r.code == 0 and r.out.startswith(b"Usage: bloodpipe demo\n") and not r.err, r)
+    r = run(["demo", "extra"])
+    suite.check("demo with an argument exits 2 with its usage message",
+                r.code == 2 and r.out == b"" and r.err.endswith(b"Run 'bloodpipe demo --help' for usage.\n"), r)
     r = run(["analyse", "--json", b])
     suite.equal("complete exits 0", r.code, 0)
     r = run(["analyse", "--json", harness.vector_input("malformed-middle")])
@@ -110,6 +115,17 @@ def main():
                     p.returncode)
     print("test_exit_codes: SIGINT smoke run exited %d" % p.returncode)
     suite.equal("no scratch directory left", [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])
+
+    # DEMO1: `demo` runs diff and check on the bundled example logs, with no
+    # input, and leaves no temporary files behind.
+    d = subprocess.run([harness.binary(), "demo"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    codes.append(d.returncode)
+    suite.check("demo exits 0 and prints diff and check on the bundled logs",
+                d.returncode == 0 and d.stderr == b""
+                and b"wall time: 12.00 s -> 15.00 s, +3.00 s (+25.00%)" in d.stdout
+                and b"Check: breach\n" in d.stdout and b"The check exits 5:" in d.stdout, (d.returncode, d.stderr))
+    suite.equal("no temporary directory left after demo", [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])
 
     # Slice 003 (T057; FR-08.9; AC-07): diff. Exit 6 for a lowered limit is
     # covered through the library entry point by cli/run_tests.blood (the

@@ -16,13 +16,14 @@ test "--version prints the name and version" {
     }
 }
 
-test "--help lists every command, check and tui included, and none as unavailable" {
+test "--help lists every command, demo, check and tui included, and none as unavailable" {
     provide { std.sys.Host } {
         let r = call(["--help"])
         assert r.code == 0
         assert r.err == ""
         assert r.out.contains("  bloodpipe --version\n")
         assert r.out.contains("  bloodpipe --help\n")
+        assert r.out.contains("  bloodpipe demo\n")
         assert r.out.contains("  bloodpipe analyse [--json] [--top N] [--summary | --fields NAME[,NAME...]] [--strict] [--] PATH\n")
         assert r.out.contains("  bloodpipe api [--] PATH ENDPOINT\n")
         assert !r.out.contains("bloodpipe api  (not available")

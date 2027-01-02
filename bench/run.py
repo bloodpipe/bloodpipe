@@ -1779,6 +1779,26 @@ def golden_requests(name):
     return None, False
 
 
+def api_answer_status(exit_code, golden_status):
+    """The HTTP status an `api` exit code stands for, as goldens/check.py's spec001 map gives it (0 is 2xx,
+    2 is 400 or 404, 3 is 500 or 503): the golden's status when the exit code stands for it, else "exit N"."""
+    sys.path.insert(0, os.path.join(REPO, "goldens"))
+    import check as golden_check  # noqa: E402
+    ok = golden_check.status_ok(exit_code, golden_status, golden_check.PRESETS["spec001"])
+    return golden_status if ok else "exit %s" % exit_code
+
+
+def reducer_status(log):
+    """The status oracle/reduce.py's `analyse` gives a capture: what its report must say (compacted and cut
+    captures are rightly partial)."""
+    p = subprocess.run([sys.executable, "-I", os.path.join(REPO, "oracle", "reduce.py"), "analyse", "--", log],
+                       capture_output=True, text=True)
+    try:
+        return json.loads(p.stdout).get("status")
+    except ValueError:
+        return None
+
+
 def run_capture(a):
     """analyse (or api, against the History Server golden) on one real capture, in format 2."""
     os.makedirs(os.path.join(OUT, "tmp"), exist_ok=True)
@@ -1803,6 +1823,8 @@ def run_capture(a):
                    "nice": a.nice, "log": {"case": a.name, "decoded_bytes": capture_decoded(a.path),
                                            "zstd_max_window_bytes": zstd_window.max_window(log),
                                            "path": os.path.relpath(log, REPO)}, "repetitions": []}
+        if a.mode == "analyse":
+            results["log"]["expected_status"] = reducer_status(log)
         run_dir = make_run_dir(arm, a.name, "capture")
         done = set()
     sys.path.insert(0, os.path.join(REPO, "eval", "parity"))
@@ -1821,10 +1843,13 @@ def run_capture(a):
         elif a.mode == "analyse":
             r, out = run_one([binary, "analyse", log, "--json"], a)
             rec = dict(r, output_sha256=digest(out))
-            errs = ["exit %s" % r["exit"]] if r["exit"] != 0 else []
+            want = results["log"].get("expected_status") or "complete"
+            want_exit = {"complete": 0, "partial": 4}.get(want)
+            errs = ["exit %s, expected %s" % (r["exit"], want_exit)] if r["exit"] != want_exit else []
             try:
-                if json.loads(out).get("status") != "complete":
-                    errs.append("status %s" % json.loads(out).get("status"))
+                got = json.loads(out).get("status")
+                if got != want:
+                    errs.append("status %s, the reference reducer's %s" % (got, want))
             except ValueError:
                 errs.append("output is not JSON")
             rec.update(validation_errors=errs, state="failed_validation" if errs else "validated")
@@ -1835,7 +1860,7 @@ def run_capture(a):
                 r, out = run_one([binary, "api", log, path], a)
                 outs.append(out)
                 got = out[:-1] if out.endswith(b"\n") else out
-                st = status if r["exit"] == 0 else "exit %s" % r["exit"]
+                st = api_answer_status(r["exit"], status)
                 _, ok, note = parity.compare((status, body), (st, got), incomplete)
                 if not ok:
                     errs.append("%s: %s" % (path, note))

@@ -12,7 +12,8 @@ Usage (from a test wrapper script):
 
 Modes: ok; wrong (analyse reports one task too few); flaky (the output differs
 on every call); limit (exit 6 with RESOURCE_LIMIT); limit-dirty (the same,
-leaving a file in TMPDIR); crash (exit 134).
+leaving a file in TMPDIR); crash (exit 134); partial (a partial
+report, exit 4, for any input).
 """
 
 import json
@@ -43,6 +44,9 @@ def main(argv):
         return 6
     if mode == "crash":
         return 134
+    if mode == "partial":
+        sys.stdout.write(json.dumps({"status": "partial", "result": {}}) + "\n")
+        return 4
     root = case_root(rest[0])
     exp = json.load(open(os.path.join(root, "expected.json")))
     if cmd == "analyse":

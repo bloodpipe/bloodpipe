@@ -74,8 +74,9 @@ class Env:
         case = os.path.join(self.out, "gen", name)
         os.makedirs(os.path.join(case, "plain"))
         log = os.path.join(case, "plain", EXP["app_id"])
-        with open(log, "w") as f:
-            f.write('{"Event":"SparkListenerLogStart","Spark Version":"4.1.4"}\n')
+        # A real, complete log (the oracle's baseline-b), so the reference reducer can judge a capture of it;
+        # the stubs answer from EXP, not from the content.
+        shutil.copy(os.path.join(REPO, "oracle", "vectors", "baseline-b", "events.jsonl"), log)
         data = open(log, "rb").read()
         self.exp_path = os.path.join(case, "expected.json")
         json.dump(EXP, open(self.exp_path, "w"))
@@ -234,6 +235,32 @@ def bloodpipe_arms(e):
           r.get("variant") == "capture" and [x.get("state") for x in r.get("repetitions") or []] == ["validated"] * 3,
           "a real capture through analyse: %d %s" % (p.returncode, p.stderr[-300:]))
     check((r.get("log") or {}).get("decoded_bytes") == os.path.getsize(log), "the capture's decoded size is recorded")
+
+    # A capture's analyse is checked against the status the reference reducer gives the same file
+    # (oracle/reduce.py), not against complete: a compacted or cut capture is rightly partial.
+    cut = os.path.join(e.out, "cut-capture", EXP["app_id"])
+    os.makedirs(os.path.dirname(cut), exist_ok=True)
+    data = open(log, "rb").read()
+    open(cut, "wb").write(data[:len(data) - 40])
+    pb, prec, _ = e.stub("partial")
+    p = subprocess.run([sys.executable, "-I", RUN, "capture", cut, "--name", "cut-capture", "--bin", pb,
+                        "--binary-record", prec, "--reps", "0", "--rehearsal"], capture_output=True, text=True, env=env)
+    r = last()
+    check([x.get("state") for x in r.get("repetitions") or []] == ["validated"] and
+          (r.get("log") or {}).get("expected_status") == "partial",
+          "a partial capture that the reducer also finds partial validates: %r %s" % (
+              [(x.get("state"), x.get("validation_errors")) for x in r.get("repetitions") or []], p.stderr[-300:]))
+    p = subprocess.run([sys.executable, "-I", RUN, "capture", cut, "--name", "cut-capture-complete", "--bin", b,
+                        "--binary-record", rec, "--reps", "0", "--rehearsal"], capture_output=True, text=True, env=env)
+    check([x.get("state") for x in last().get("repetitions") or []] == ["failed_validation"],
+          "a complete report of a capture the reducer finds partial fails validation")
+
+    # An api capture's exit code stands for an HTTP status as goldens/check.py's spec001 map says.
+    import run as R
+    check(R.api_answer_status(2, 404) == 404 and R.api_answer_status(2, 400) == 400, "exit 2 stands for 400 or 404")
+    check(R.api_answer_status(0, 200) == 200 and R.api_answer_status(3, 503) == 503, "exit 0 is 2xx, exit 3 is 500 or 503")
+    check(R.api_answer_status(0, 404) == "exit 0" and R.api_answer_status(2, 200) == "exit 2",
+          "an exit code that stands for another status is a difference")
 
     # The stopping rule (R53, as revised): a cell with no verdict, whose median is published, runs all 10;
     # a small capture well inside its 500 ms budget stops at 5 with the budget decided; each records why.

@@ -1,0 +1,51 @@
+{
+ "name": "untimed-intervals-stage-covered",
+ "diff": "untimed-intervals",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10",
+  "--max-stage-covered-increase-pct",
+  "0"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Slice 005 spec US5 scenario 10 and POL-13: with no breach, an inconclusive limit makes the check inconclusive."
+ ],
+ "hand_derived": [
+  "runtime -25.00: pass; stage_covered UNTIMED_INTERVALS: inconclusive; policy inconclusive with no global reason, exit 4."
+ ],
+ "expect": {
+  "status": "inconclusive",
+  "policy": {
+   "comparable": true,
+   "verdict": "inconclusive",
+   "reasons": [],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "12000",
+     "after": "9000",
+     "absolute": "-3000",
+     "percent": "-25.00",
+     "verdict": "pass",
+     "reason": null
+    },
+    {
+     "name": "max_stage_covered_increase_pct",
+     "figure": "wall_time.stage_covered_ms",
+     "limit": "0.00",
+     "before": "9000",
+     "after": "3000",
+     "absolute": "-6000",
+     "percent": "-66.67",
+     "verdict": "inconclusive",
+     "reason": "UNTIMED_INTERVALS"
+    }
+   ]
+  }
+ }
+}

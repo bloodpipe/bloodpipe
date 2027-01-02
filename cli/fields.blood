@@ -14,14 +14,14 @@ pub struct FieldRow {
 }
 
 pub const FIELD_ROWS: [FieldRow; 176] = [
-    FieldRow { path: r#"schema_version"#, kind: r#"string"#, unit: r#"text"#, meaning: r#"`1.3` in this build."# },
+    FieldRow { path: r#"schema_version"#, kind: r#"string"#, unit: r#"text"#, meaning: r#"`1.4` in this build."# },
     FieldRow { path: r#"tool_version"#, kind: r#"string"#, unit: r#"text"#, meaning: r#"The `bloodpipe --version` version."# },
-    FieldRow { path: r#"command"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`analyse` or `diff`."# },
-    FieldRow { path: r#"status"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`complete`, `partial` (analyse) or `inconclusive` (diff), or `error`."# },
+    FieldRow { path: r#"command"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`analyse`, `diff` or `check`."# },
+    FieldRow { path: r#"status"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`complete`, `partial` (analyse), `inconclusive` (diff and check), `breach` (check), or `error`."# },
     FieldRow { path: r#"result"#, kind: r#"object?"#, unit: r#"-"#, meaning: r#"The analysis; null on error. Its shape follows the view: full, `--summary` or `--fields`."# },
     FieldRow { path: r#"warnings"#, kind: r#"array"#, unit: r#"-"#, meaning: r#"Warning groups; empty in the summary view and on error."# },
     FieldRow { path: r#"warnings[].code"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"A registry warning code."# },
-    FieldRow { path: r#"warnings[].side"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`input` (analyse), or `baseline` or `candidate` (diff)."# },
+    FieldRow { path: r#"warnings[].side"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`input` (analyse), or `baseline` or `candidate` (diff and check)."# },
     FieldRow { path: r#"warnings[].segment"#, kind: r#"integer?"#, unit: r#"count"#, meaning: r#"One-based ordinal of the file in read order; null when found at end of input."# },
     FieldRow { path: r#"warnings[].line"#, kind: r#"integer?"#, unit: r#"count"#, meaning: r#"One-based line within that file; null for codes about a whole file and for conditions found at end of input."# },
     FieldRow { path: r#"warnings[].count"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Occurrences of the code."# },
@@ -205,14 +205,14 @@ pub fn analyse_fields_help() -> str {
 /// with `error.side`, then the `diff` full and summary rows of
 /// specs/003-findings-and-diff/contracts/fields.md, in that file's order.
 pub const DIFF_FIELD_ROWS: [FieldRow; 52] = [
-    FieldRow { path: r#"schema_version"#, kind: r#"string"#, unit: r#"text"#, meaning: r#"`1.3` in this build."# },
+    FieldRow { path: r#"schema_version"#, kind: r#"string"#, unit: r#"text"#, meaning: r#"`1.4` in this build."# },
     FieldRow { path: r#"tool_version"#, kind: r#"string"#, unit: r#"text"#, meaning: r#"The `bloodpipe --version` version."# },
-    FieldRow { path: r#"command"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`analyse` or `diff`."# },
-    FieldRow { path: r#"status"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`complete`, `partial` (analyse) or `inconclusive` (diff), or `error`."# },
+    FieldRow { path: r#"command"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`analyse`, `diff` or `check`."# },
+    FieldRow { path: r#"status"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`complete`, `partial` (analyse), `inconclusive` (diff and check), `breach` (check), or `error`."# },
     FieldRow { path: r#"result"#, kind: r#"object?"#, unit: r#"-"#, meaning: r#"The analysis; null on error. Its shape follows the view: full, `--summary` or `--fields`."# },
     FieldRow { path: r#"warnings"#, kind: r#"array"#, unit: r#"-"#, meaning: r#"Warning groups; empty in the summary view and on error."# },
     FieldRow { path: r#"warnings[].code"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"A registry warning code."# },
-    FieldRow { path: r#"warnings[].side"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`input` (analyse), or `baseline` or `candidate` (diff)."# },
+    FieldRow { path: r#"warnings[].side"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`input` (analyse), or `baseline` or `candidate` (diff and check)."# },
     FieldRow { path: r#"warnings[].segment"#, kind: r#"integer?"#, unit: r#"count"#, meaning: r#"One-based ordinal of the file in read order; null when found at end of input."# },
     FieldRow { path: r#"warnings[].line"#, kind: r#"integer?"#, unit: r#"count"#, meaning: r#"One-based line within that file; null for codes about a whole file and for conditions found at end of input."# },
     FieldRow { path: r#"warnings[].count"#, kind: r#"integer"#, unit: r#"count"#, meaning: r#"Occurrences of the code."# },
@@ -220,7 +220,7 @@ pub const DIFF_FIELD_ROWS: [FieldRow; 52] = [
     FieldRow { path: r#"error"#, kind: r#"object?"#, unit: r#"-"#, meaning: r#"Null unless `status` is `error`."# },
     FieldRow { path: r#"error.code"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"A registry error code, or a partial-marking warning code under `--strict`."# },
     FieldRow { path: r#"error.message"#, kind: r#"string"#, unit: r#"text"#, meaning: r#"The registry's fixed message."# },
-    FieldRow { path: r#"error.side"#, kind: r#"string?"#, unit: r#"enum"#, meaning: r#"Diff only: `baseline` or `candidate` for an error raised while reading that input; null for a usage error or an internal error outside either side."# },
+    FieldRow { path: r#"error.side"#, kind: r#"string?"#, unit: r#"enum"#, meaning: r#"Diff and check only: `baseline` or `candidate` for an error raised while reading that input; null for a usage error or an error outside either side."# },
     FieldRow { path: r#"result.baseline"#, kind: r#"object"#, unit: r#"-"#, meaning: r#"The baseline's full analyse result with at most five stage rows."# },
     FieldRow { path: r#"result.baseline.<analyse result path>"#, kind: r#"as in analyse"#, unit: r#"as in analyse"#, meaning: r#"Every field `bloodpipe analyse --help` lists under `result.`, for the baseline."# },
     FieldRow { path: r#"result.candidate"#, kind: r#"object"#, unit: r#"-"#, meaning: r#"The candidate's full analyse result with at most five stage rows."# },
@@ -263,6 +263,42 @@ pub const DIFF_FIELD_ROWS: [FieldRow; 52] = [
 pub fn diff_fields_help() -> str {
     let s = "\nJSON fields (path, type, unit, meaning):\n"
     for r in DIFF_FIELD_ROWS {
+        s.push("${r.path}  ${r.kind}  ${r.unit}  ${r.meaning}\n")
+    }
+    s
+}
+
+/// `check --help`'s own rows (specs/005-check/contracts/fields.md, the
+/// `check` sections, in order); the help prints `diff`'s envelope rows first.
+pub const CHECK_FIELD_ROWS: [FieldRow; 18] = [
+    FieldRow { path: r#"result.<diff result path>"#, kind: r#"as diff"#, unit: r#"as diff"#, meaning: r#"Exactly `diff`'s full result for the same pair, which `bloodpipe diff --help` lists."# },
+    FieldRow { path: r#"result.policy"#, kind: r#"object"#, unit: r#"-"#, meaning: r#"The regression policy and its verdict."# },
+    FieldRow { path: r#"result.policy.comparable"#, kind: r#"boolean"#, unit: r#"-"#, meaning: r#"True when `--comparable` was given: the user's assertion of equivalent workload, data, environment, warm-up and correctness checks."# },
+    FieldRow { path: r#"result.policy.verdict"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`pass`, `breach` or `inconclusive`; gives the status (`complete`, `breach`, `inconclusive`) and exit code (0, 5, 4)."# },
+    FieldRow { path: r#"result.policy.reasons"#, kind: r#"array"#, unit: r#"enum"#, meaning: r#"Unmet conditions that withhold the verdict, in code order; empty when the check is eligible."# },
+    FieldRow { path: r#"result.policy.max_runtime_increase_pct"#, kind: r#"string?"#, unit: r#"percent"#, meaning: r#"The runtime limit as given, with two decimals; null when not given."# },
+    FieldRow { path: r#"result.policy.limits"#, kind: r#"array"#, unit: r#"-"#, meaning: r#"One object per given limit, in the order of the flags in `check --help`."# },
+    FieldRow { path: r#"result.policy.limits[].name"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"The limit: its flag without `--`, with `-` written `_`."# },
+    FieldRow { path: r#"result.policy.limits[].figure"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"The measured figure, as its path within one side's result: `runtime_ms`, `wall_time.stage_covered_ms`, `metrics.disk_spill_bytes` or `tasks.failed`."# },
+    FieldRow { path: r#"result.policy.limits[].limit"#, kind: r#"string"#, unit: r#"percent or figure"#, meaning: r#"The limit as given: two decimals for a percentage, an exact integer otherwise."# },
+    FieldRow { path: r#"result.policy.limits[].before"#, kind: r#"string?"#, unit: r#"figure"#, meaning: r#"The baseline's figure; null when unavailable."# },
+    FieldRow { path: r#"result.policy.limits[].after"#, kind: r#"string?"#, unit: r#"figure"#, meaning: r#"The candidate's figure; null when unavailable."# },
+    FieldRow { path: r#"result.policy.limits[].absolute"#, kind: r#"string?"#, unit: r#"figure"#, meaning: r#"Candidate minus baseline; null under `PARTIAL_INPUT` or `MISSING_METRIC`."# },
+    FieldRow { path: r#"result.policy.limits[].percent"#, kind: r#"string?"#, unit: r#"percent"#, meaning: r#"100 times `absolute` over `before`, rounded for display only; null when `before` is 0 or `absolute` is null."# },
+    FieldRow { path: r#"result.policy.limits[].verdict"#, kind: r#"string"#, unit: r#"enum"#, meaning: r#"`pass`, `breach` (strictly greater than the limit) or `inconclusive`."# },
+    FieldRow { path: r#"result.policy.limits[].reason"#, kind: r#"string?"#, unit: r#"enum"#, meaning: r#"The figure's delta reason, or null."# },
+    FieldRow { path: r#"result.<diff summary result path>"#, kind: r#"as diff"#, unit: r#"as diff"#, meaning: r#"Exactly `diff --summary`'s result for the same pair, which `bloodpipe diff --help` lists."# },
+    FieldRow { path: r#"result.policy"#, kind: r#"object"#, unit: r#"-"#, meaning: r#"As in the full result, with every field above."# },
+]
+
+/// The `check --help` section listing every field as `PATH  TYPE  UNIT  MEANING`:
+/// `diff`'s envelope rows, then the `check` rows.
+pub fn check_fields_help() -> str {
+    let s = "\nJSON fields (path, type, unit, meaning):\n"
+    for r in DIFF_FIELD_ROWS {
+        if !r.path.starts_with("result.") { s.push("${r.path}  ${r.kind}  ${r.unit}  ${r.meaning}\n") }
+    }
+    for r in CHECK_FIELD_ROWS {
         s.push("${r.path}  ${r.kind}  ${r.unit}  ${r.meaning}\n")
     }
     s

@@ -14,7 +14,7 @@
     "Warnings: the candidate's MISSING_APPLICATION_END, side candidate, at end of input. --strict gives MISSING_APPLICATION_END with side candidate."
   ],
   "expect": {
-    "schema_version": "1.3",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "diff",
     "status": "inconclusive",

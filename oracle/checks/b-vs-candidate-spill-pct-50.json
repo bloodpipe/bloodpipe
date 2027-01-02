@@ -1,0 +1,51 @@
+{
+ "name": "b-vs-candidate-spill-pct-50",
+ "diff": "b-vs-candidate-spill",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10",
+  "--max-disk-spill-increase-pct",
+  "50"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Slice 005 spec US5 scenario 7: the disk-spill limit breaches while the runtime limit passes, and the check breaches."
+ ],
+ "hand_derived": [
+  "runtime unchanged: pass. disk spill 4096 to 8192, +4096, 100.00: 10000 x 4096 = 40,960,000 > 5000 x 4096 = 20,480,000: breach. POL-13: breach, exit 5."
+ ],
+ "expect": {
+  "status": "breach",
+  "policy": {
+   "comparable": true,
+   "verdict": "breach",
+   "reasons": [],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "12000",
+     "after": "12000",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "pass",
+     "reason": null
+    },
+    {
+     "name": "max_disk_spill_increase_pct",
+     "figure": "metrics.disk_spill_bytes",
+     "limit": "50.00",
+     "before": "4096",
+     "after": "8192",
+     "absolute": "4096",
+     "percent": "100.00",
+     "verdict": "breach",
+     "reason": null
+    }
+   ]
+  }
+ }
+}

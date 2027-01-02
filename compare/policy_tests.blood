@@ -1,0 +1,228 @@
+namespace bloodpipe
+
+// The check policy (slice 005 tasks.md T013; spec POL-01 to POL-15; AC-07;
+// V06; data-model.md LimitResult, Policy). Expected values are hand computed
+// from brief section 7 and the spec; none comes from Bloodpipe.
+
+priv fn some_sum(v: u64) -> Option<Sum> { .Some(Sum.of(v)) }
+
+priv fn facts() -> PolicyFacts {
+    PolicyFacts { partial: false, comparable: true, changing: [], baseline_runtime: .Some(12000), succeeded: (1, 1), failed: (0, 0) }
+}
+
+priv fn reason_names(f: PolicyFacts) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in eligibility(f) { out.push(r.code.name()) }
+    out
+}
+
+priv fn limit(def: u64, value: u64, before: u64, after: u64) -> LimitResult fails { ArithOverflow } {
+    evaluate_limit(def, value, delta_of(some_sum(before), some_sum(after), false, false)?, false)?
+}
+
+test "the limit table is in POL-02's order with POL-14's spelling" {
+    assert LIMIT_DEFS.len() == 5
+    let flags: Vec<str> = []
+    let names: Vec<str> = []
+    let figures: Vec<str> = []
+    for d in LIMIT_DEFS {
+        flags.push(d.flag.clone())
+        names.push(d.name.clone())
+        figures.push(d.figure.clone())
+        // The JSON name is the flag without `--`, with `-` written `_`.
+        let flag = d.flag.clone()
+        let rest: str = flag[2..].clone()
+        assert d.name == rest.replace("-", "_")
+    }
+    assert flags == ["--max-runtime-increase-pct", "--max-stage-covered-increase-pct", "--max-disk-spill-increase-pct", "--max-disk-spill-increase-bytes", "--max-failed-attempts-increase"]
+    assert figures == ["runtime_ms", "wall_time.stage_covered_ms", "metrics.disk_spill_bytes", "metrics.disk_spill_bytes", "tasks.failed"]
+    assert LIMIT_DEFS[0].kind is .Percent && LIMIT_DEFS[3].kind is .Absolute && LIMIT_DEFS[4].kind is .Absolute
+    assert LIMIT_DEFS[0].source is .DeltaKey(0)
+    assert LIMIT_DEFS[1].source is .DeltaKey(9)
+    assert LIMIT_DEFS[2].source is .DeltaKey(6)
+    assert LIMIT_DEFS[4].source is .FailedAttempts
+}
+
+test "a percentage limit is parsed into hundredths within 0 to 10000 with at most two decimals" {
+    assert parse_percent_limit("10") == .Some(1000)
+    assert parse_percent_limit("10.5") == .Some(1050)
+    assert parse_percent_limit("10.50") == .Some(1050)
+    assert parse_percent_limit("0") == .Some(0)
+    assert parse_percent_limit("0.01") == .Some(1)
+    assert parse_percent_limit("24.99") == .Some(2499)
+    assert parse_percent_limit("10000") == .Some(1000000)
+    assert parse_percent_limit("10000.00") == .Some(1000000)
+    for bad in ["10.001", "10001", "10000.01", "99999", "-1", "+1", "01", "00", "1e1", ".5", "10.", "", " 10", "10 ", "1,5", "0x10", "100000"] {
+        assert parse_percent_limit(bad).is_none()
+    }
+}
+
+test "an absolute limit is a non-negative u64 without sign or leading zero" {
+    assert parse_absolute_limit("0") == .Some(0)
+    assert parse_absolute_limit("4096") == .Some(4096)
+    assert parse_absolute_limit("18446744073709551615") == .Some(std.u64.MAX)
+    for bad in ["18446744073709551616", "99999999999999999999", "-0", "+1", "01", "1.0", "", "1e3", " 1"] {
+        assert parse_absolute_limit(bad).is_none()
+    }
+}
+
+test "the limit text has two decimals for a percentage and the exact integer otherwise" {
+    assert limit_text(0, 1000) == "10.00"
+    assert limit_text(0, 1) == "0.01"
+    assert limit_text(0, 0) == "0.00"
+    assert limit_text(0, 1000000) == "10000.00"
+    assert limit_text(3, 4096) == "4096"
+    assert limit_text(4, std.u64.MAX) == "18446744073709551615"
+}
+
+test "AC-07: 25 per cent breaches 10 and 24.99, and equality with 25 passes" {
+    assert limit(0, 1000, 12000, 15000)?.verdict is .Breach
+    assert limit(0, 2499, 12000, 15000)?.verdict is .Breach
+    assert limit(0, 2500, 12000, 15000)?.verdict is .Pass
+    let r = limit(0, 1000, 12000, 15000)?
+    assert r.delta.percent == .Some("25.00")
+    assert r.reason.is_none()
+}
+
+test "a comparison uses the exact operands, never the rounded percentage" {
+    // 100,000 to 110,001 is +10.001%, shown as 10.00, which still breaches
+    // a 10.00 limit: 10000 x 10001 = 100,010,000 > 1000 x 100000.
+    let r = limit(0, 1000, 100000, 110001)?
+    assert r.delta.percent == .Some("10.00")
+    assert r.verdict is .Breach
+    // Exactly 10 per cent passes.
+    assert limit(0, 1000, 100000, 110000)?.verdict is .Pass
+}
+
+test "equality and one above at the last place, at small values and at the u64 maximum" {
+    // Percentage: before 1, a limit of 10000.00 per cent allows after 101.
+    assert limit(0, 1000000, 1, 101)?.verdict is .Pass
+    assert limit(0, 1000000, 1, 102)?.verdict is .Breach
+    // Percentage at the top: before 2^64 - 1 doubles exactly at 100.00.
+    let m = std.u64.MAX
+    assert limit(0, 10000, m / 2, m - 1)?.verdict is .Pass
+    assert limit(0, 10000, m / 2, m)?.verdict is .Breach
+    assert limit(0, 1000000, 1, m)?.verdict is .Breach
+    // Absolute: an increase equal to the limit passes, one more breaches.
+    assert limit(3, 4096, 4096, 8192)?.verdict is .Pass
+    assert limit(3, 4095, 4096, 8192)?.verdict is .Breach
+    assert limit(3, m - 1, 0, m)?.verdict is .Breach
+    assert limit(3, m, 0, m)?.verdict is .Pass
+}
+
+test "a decrease or no change never breaches, even at a limit of 0" {
+    assert limit(0, 0, 15000, 12000)?.verdict is .Pass
+    assert limit(0, 0, 12000, 12000)?.verdict is .Pass
+    assert limit(3, 0, 8192, 4096)?.verdict is .Pass
+    assert limit(4, 0, 3, 3)?.verdict is .Pass
+}
+
+test "a zero baseline makes a percentage limit inconclusive and leaves an absolute one evaluated" {
+    let p = limit(2, 5000, 0, 4096)?
+    assert p.verdict is .Inconclusive
+    assert p.reason == .Some(Code.ZeroBaseline)
+    let a = limit(3, 0, 0, 4096)?
+    assert a.verdict is .Breach
+    assert a.reason == .Some(Code.ZeroBaseline)
+    let f = limit(4, 0, 0, 1)?
+    assert f.verdict is .Breach && f.reason == .Some(Code.ZeroBaseline)
+    assert limit(4, 1, 0, 1)?.verdict is .Pass
+}
+
+test "a missing operand, an inexact union or a partial side makes a limit inconclusive" {
+    let missing = evaluate_limit(3, 0, delta_of(some_sum(4096), .None, false, false)?, false)?
+    assert missing.verdict is .Inconclusive && missing.reason == .Some(Code.MissingMetric)
+    let untimed = evaluate_limit(1, 1000, delta_of(some_sum(3000), some_sum(9000), false, true)?, false)?
+    assert untimed.verdict is .Inconclusive && untimed.reason == .Some(Code.UntimedIntervals)
+    let partial = evaluate_limit(0, 1000, delta_of(some_sum(12000), some_sum(15000), true, false)?, false)?
+    assert partial.verdict is .Inconclusive && partial.reason == .Some(Code.PartialInput)
+    assert partial.delta.before == some_sum(12000) && partial.delta.absolute.is_none()
+}
+
+test "a blocked limit is inconclusive whatever its figures show" {
+    let d = delta_of(some_sum(12000), some_sum(15000), false, false)?
+    let r = evaluate_limit(0, 1000, d, true)?
+    assert r.verdict is .Inconclusive
+    assert r.reason.is_none()
+    assert r.delta.percent == .Some("25.00")
+}
+
+test "an overflowing comparison fails rather than wrapping" {
+    // A baseline of 2^110: the delta (+1) exists, but 1000000 x 2^110 does not
+    // fit 128 bits. (An increase that overflows 10000 x never reaches here:
+    // delta_of's percentage already multiplies it by 20000.)
+    let d = delta_of(.Some(Sum.from_halves(1 << 46, 0)), .Some(Sum.from_halves(1 << 46, 1)), false, false)?
+    let r: Option<LimitResult> = try { .Some(evaluate_limit(0, 1000000, d, false)?) } catch { ArithOverflow { .. } => .None }
+    assert r.is_none()
+}
+
+test "every global condition is listed, sorted, and unknown metadata never is" {
+    assert reason_names(facts()).is_empty()
+    let f = facts()
+    f.partial = true
+    assert reason_names(f) == ["PARTIAL_INPUT"]
+    f = facts()
+    f.comparable = false
+    assert reason_names(f) == ["COMPARABLE_NOT_ASSERTED"]
+    f = facts()
+    f.baseline_runtime = .Some(0)
+    assert reason_names(f) == ["ZERO_BASELINE"]
+    f = facts()
+    f.succeeded = (1, 0)
+    assert reason_names(f) == ["NO_SUCCESSFUL_JOB"]
+    f = facts()
+    f.failed = (0, 2)
+    assert reason_names(f) == ["FAILED_JOB"]
+    f = facts()
+    f.changing = [Code.VersionChanged, Code.InputBytesChanged]
+    assert reason_names(f) == ["INPUT_BYTES_CHANGED", "VERSION_CHANGED"]
+    // Every condition at once: nine codes in byte order.
+    let all = PolicyFacts {
+        partial: true, comparable: false,
+        changing: [Code.SettingsChanged, Code.SourceChanged, Code.VersionChanged, Code.InputBytesChanged],
+        baseline_runtime: .Some(0), succeeded: (0, 0), failed: (1, 1),
+    }
+    assert reason_names(all) == ["COMPARABLE_NOT_ASSERTED", "FAILED_JOB", "INPUT_BYTES_CHANGED", "NO_SUCCESSFUL_JOB", "PARTIAL_INPUT", "SETTINGS_CHANGED", "SOURCE_CHANGED", "VERSION_CHANGED", "ZERO_BASELINE"]
+    // A null baseline runtime is partial already, never ZERO_BASELINE.
+    f = facts()
+    f.baseline_runtime = .None
+    assert reason_names(f).is_empty()
+}
+
+test "in this slice every eligibility reason blocks every limit" {
+    let f = facts()
+    f.comparable = false
+    for r in eligibility(f) {
+        for k in 0..LIMIT_DEFS.len() { assert r.blocks_limit(k) }
+    }
+}
+
+test "aggregation: suppressed, then breach, then inconclusive, then pass" {
+    assert aggregate(true, [Verdict.Breach]) is .Inconclusive
+    assert aggregate(true, []) is .Inconclusive
+    assert aggregate(false, []) is .Pass
+    assert aggregate(false, [Verdict.Pass]) is .Pass
+    assert aggregate(false, [Verdict.Pass, Verdict.Pass]) is .Pass
+    assert aggregate(false, [Verdict.Pass, Verdict.Breach]) is .Breach
+    assert aggregate(false, [Verdict.Inconclusive, Verdict.Breach]) is .Breach
+    assert aggregate(false, [Verdict.Breach, Verdict.Inconclusive]) is .Breach
+    assert aggregate(false, [Verdict.Pass, Verdict.Inconclusive]) is .Inconclusive
+    assert aggregate(false, [Verdict.Inconclusive, Verdict.Inconclusive]) is .Inconclusive
+    assert aggregate(false, [Verdict.Breach, Verdict.Breach]) is .Breach
+}
+
+test "a verdict maps to its status and exit code" {
+    assert Verdict.Pass.name() == "pass" && Verdict.Breach.name() == "breach" && Verdict.Inconclusive.name() == "inconclusive"
+    assert Verdict.Pass.status() is .Complete && exit_for_status(Verdict.Pass.status()) == 0
+    assert Verdict.Breach.status() is .Breach && exit_for_status(Verdict.Breach.status()) == 5
+    assert Verdict.Inconclusive.status() is .Inconclusive && exit_for_status(Verdict.Inconclusive.status()) == 4
+}
+
+test "the failed-attempt delta is an ordinary delta over the two counts" {
+    let d = failed_attempts_delta(0, 1, false)?
+    assert d.absolute_text() == .Some("1") && d.percent.is_none() && d.reason == .Some(Code.ZeroBaseline)
+    let e = failed_attempts_delta(2, 2, false)?
+    assert e.absolute_text() == .Some("0") && e.percent == .Some("0.00") && e.reason.is_none()
+    let p = failed_attempts_delta(0, 1, true)?
+    assert p.reason == .Some(Code.PartialInput) && p.absolute.is_none()
+}

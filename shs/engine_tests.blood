@@ -462,3 +462,58 @@ test "load_scope: the listing routes are Listing; every other route, unmatched o
         assert load_scope(et_request(t)) == .Full
     }
 }
+
+/// The FX1 4.1.4 plain capture without execution `eid`'s SQL start event, as
+/// in Sync Computing's `emr_missing_sql_events` sample: the execution is
+/// known only from its job's `spark.sql.execution.id`, so it has no plan graph.
+priv fn et_without_sql_start(src: [u8], eid: str) -> Vec<u8> {
+    let needle = std.bytes.of_str("SQLExecutionStart\",\"executionId\":${eid},")
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let n = src.len()
+    while i < n {
+        let j = std.bytes.find_byte(src, i, n, '\n')
+        let end = if j < n { j + 1 } else { n }
+        let line = src[i..end]
+        if std.bytes.find(line, 0, line.len(), needle.view_of()) == line.len() { out.push_bytes(line) }
+        i = end
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+test "an execution without a plan graph makes SqlResource answer no such app, for the list and for itself" {
+    // Oracle: SqlResource.sqlList and sql at Spark 4.1.4 read
+    // sqlStore.planGraph(id) for every execution they return, and
+    // BaseAppResource.withUI turns its NoSuchElementException into
+    // `no such app: KEY`; confirmed by the History Server golden of
+    // sync-emr_missing_sql_events (execution 1 has no start event).
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let src = std.sys.Fs.read("fixtures/spark/4.1.4/plain/events/local-1798569272368")?
+            let t = std.r#test.TempDir.with_prefix("sqlgraph")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let p = std.path.join(t.path(), "local-1798569272368")
+            std.sys.Fs.write(p, et_without_sql_start(src.view_of(), "3"))?
+            let r = et_load([p]) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            let app = "/applications/local-1798569272368"
+            let missing = std.bytes.of_str("no such app: local-1798569272368")
+            for q in ["/sql", "/sql?details=false", "/sql?planDescription=false", "/sql?offset=3&length=1",
+                "/sql?offset=2&length=2", "/sql/3", "/sql/3?details=false&planDescription=false"] {
+                let (s, b, _, _) = et_run(catalogue, "${app}${q}", 64)
+                assert s == 404 && b == missing
+            }
+            // A window that leaves execution 3 out is answered, and execution 3 is not in it.
+            for q in ["/sql?offset=0&length=3", "/sql?offset=4", "/sql/2"] {
+                let (s, b, _, f) = et_run(catalogue, "${app}${q}", 64)
+                assert s == 200 && !f && b.len() > 2
+                assert std.bytes.find(b.view_of(), 0, b.len(), std.bytes.of_str("\"id\" : 3,").view_of()) == b.len()
+                // Every execution in it has a plan description.
+                assert std.bytes.find(b.view_of(), 0, b.len(), std.bytes.of_str("\"planDescription\" : ,").view_of()) == b.len()
+            }
+            let (s9, b9, _, _) = et_run(catalogue, "${app}/sql/99", 64)
+            assert s9 == 404 && b9 == std.bytes.of_str("unknown query execution id: 99")
+            catalogue.close()
+        }
+    }
+}

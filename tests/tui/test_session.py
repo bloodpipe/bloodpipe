@@ -227,6 +227,46 @@ def exact_environment(suite):
     suite.equal("the program's environment is exactly the session's", (r.get("exit"), got), (0, want))
 
 
+def set_sighup_flags(flags):
+    """Sets this process's SIGHUP to SIG_DFL with `flags` through libc's
+    sigaction (Python's signal module cannot set flags); answers the old
+    flags. Darwin's and glibc's struct layouts."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        fields = [("handler", ctypes.c_void_p), ("mask", ctypes.c_uint32), ("flags", ctypes.c_int)]
+    else:
+        fields = [("handler", ctypes.c_void_p), ("mask", ctypes.c_ulong * 16), ("flags", ctypes.c_int), ("restorer", ctypes.c_void_p)]
+    sa = type("SigAction", (ctypes.Structure,), {"_fields_": fields})
+    new, old = sa(), sa()
+    new.flags = flags
+    if libc.sigaction(signal.SIGHUP, ctypes.byref(new), ctypes.byref(old)) != 0:
+        raise OSError(ctypes.get_errno(), "sigaction")
+    return old.flags
+
+
+def sighup_siginfo_inherited(suite):
+    """SIGHUP on screen when the explorer's parent left SIGHUP at SIG_DFL with
+    SA_SIGINFO, as the macOS 26 CI runner's processes do: Blood's terminal
+    host reads that as another handler and installs none, so the harness
+    leader must give the program a freshly defaulted SIGHUP, as a terminal's
+    shell does (leader.py). Fails on macOS without that."""
+    siginfo = 0x40 if sys.platform == "darwin" else 0x4
+    before = set_sighup_flags(siginfo)
+    try:
+        s = tuilib.session(tuilib.B)
+        tuilib.drawn(s)
+        s.press("enter")
+        s.settle()
+        s.signal(signal.SIGHUP)
+        r = s.finish()
+    finally:
+        set_sighup_flags(before)
+    label = "SIGHUP on screen, SIG_DFL with SA_SIGINFO inherited"
+    suite.equal("%s: ends by the signal" % label, r.get("signal"), int(signal.SIGHUP))
+    tuilib.check_restored(suite, label, s, r)
+
+
 def colours(suite):
     """16 colours, no colour (NO_COLOR and --no-color), and the CJK fallback."""
     s = tuilib.session(tuilib.B, environment=tuilib.env(TERM="xterm", COLORTERM=None))
@@ -289,6 +329,7 @@ def main():
     resize(suite)
     stop_continue(suite)
     exact_environment(suite)
+    sighup_siginfo_inherited(suite)
     colours(suite)
     interrupt_reading(suite)
     return suite.finish()

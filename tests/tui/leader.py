@@ -19,13 +19,16 @@ because CPython can change its own at startup: on Linux, C-locale coercion
 (PEP 538) sets LC_CTYPE=C.UTF-8 when LANG names a locale that is not
 installed, and the program would inherit a locale the test never set.
 
-For the same reason the program starts with SIGPIPE and SIGXFSZ at their
-default actions, as `subprocess` (restore_signals) and a shell started by a
-terminal give it: CPython ignores both for itself, and `execve` keeps an
-ignored signal ignored. On the macOS 26 CI runner, an inherited ignored
-SIGPIPE stopped Blood's terminal host from restoring the terminal on
-SIGHUP in three runs of three; with the default action, the terminal was
-restored in three of three.
+For the same reason the program starts with SIGHUP, SIGINT, SIGQUIT,
+SIGTERM, SIGPIPE and SIGXFSZ freshly set to their default actions, as a shell
+started by a terminal gives it. `execve` resets a caught signal's handler
+but can keep its SA_SIGINFO flag, and on the macOS 26 CI runner SIGHUP
+arrives as SIG_DFL with SA_SIGINFO from the runner's own processes; Blood's
+terminal host reads that as someone else's handler, installs none, and
+SIGHUP then ends the program without restoring the terminal
+(tests/tui/test_session.py, sighup_siginfo_inherited). CPython also
+ignores SIGPIPE and SIGXFSZ for itself, and `execve` keeps an ignored
+signal ignored.
 
 Termios is compared with PENDIN masked: the BSD tty driver sets it itself
 whenever ICANON is switched back on (research R1).
@@ -80,7 +83,7 @@ def main():
         signal.signal(signal.SIGTTOU, signal.SIG_DFL)
         os.close(ctl)
         cmd.close()
-        for name in ("SIGPIPE", "SIGXFSZ"):
+        for name in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGPIPE", "SIGXFSZ"):
             signal.signal(getattr(signal, name), signal.SIG_DFL)
         try:
             os.execve(argv[0], argv, environment)

@@ -76,7 +76,7 @@ description: "Task list for slice 006: terminal explorer"
 - [X] T018 [P] [US6] `cli/tui_tests.blood` (or `cli/run_tests.blood`): with `std.sys.Stdio.Capture` and `set_tty`: USAGE before the terminal check; `NOT_A_TERMINAL` for stdout not a TTY, stdin not a TTY, `TERM` unset, empty and `dumb`, each with no stdout and no read of PATH (a missing PATH still gives `NOT_A_TERMINAL`); `analyse`'s error line and exit for a refused input with a TTY (TRM-01, TRM-03).
 - [X] T019 [US6] `cli/tui.blood` `tui_main_watched` (contracts/cli.md order of work; research R4) and the `tui` dispatch in `main.blood`, providing `std.os.Libc`, `std.os.ExitCleanup`, `terminal.HostSys` and `terminal.TermWakeCtlSys` inside `main`'s guards (TUI-01, TRM-01 to TRM-03).
 - [X] T020 [US6] Finish gate for the module set: `blood check`, `blood --frozen lint` in every CI package, `blood test`, `blood build`; `python3 -I tests/policy/test_source_policy.py` and `tests/policy/test_exception_boundary.py` pass.
-- [ ] T021 [US6] Manual walk of quickstart.md in a real terminal (Terminal.app) on macOS; record the result in research R1's follow-up note.
+- [X] T021 [US6] Manual walk of quickstart.md in a real terminal (Terminal.app) on macOS; record the result in research R1's follow-up note. Walked in Warp on 2 January 2027, by the owner's decision; research R1, "Follow-up: the manual walk (T021)".
 
 ### PTY suites (T28)
 

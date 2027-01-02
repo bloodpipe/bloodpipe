@@ -42,6 +42,36 @@ POSIX restoration lives in the standard library (`std/rt/term_exit/`): before it
 - Blood's sanitiser is available for TSF-02 without writing one.
 - Python's standard library (`pty`, `termios`, `fcntl`, `os.openpty`) is enough for the PTY tests; `pty` and `vt` stay unused unless the plan finds a need.
 
+**Follow-up: the manual walk (T021).** The coordinator agent walked
+quickstart.md on 2 January 2027. By the owner's decision the terminal was
+Warp, not the Terminal.app that T021 names, driven through Cua Driver on a
+virtual display. The binary was the release build of `3dc0c4d`
+(`--release --lto full`, SHA-256
+`793dcd77c63e962300a0173dd4333e766dd8e1c31f4849683aa405d31fe6dfd1`), in
+colour, on `oracle/vectors/baseline-b`. Steps 1 to 5 all matched:
+
+1. The header read as quickstart.md gives it.
+2. The one row showed stage 7, `9.00 s`, `800 B`, `4.00 KiB` and `DS LTT`.
+3. Enter opened the detail view: median `1.00 s`, p95 `8.00 s`, max
+   `8.00 s`, 8 samples, both findings, and task 7 first among the slowest
+   tasks.
+4. Esc returned to the list with the row selected; `s`, `s` and `f` named
+   "disk spill" and "with failures" in the header.
+5. `q` restored the terminal and exited 0, with nothing left on the
+   terminal.
+
+Beyond the quickstart:
+
+- `?` showed the help screen with the logo.
+- Resizing to 63 × 25 showed the too-small message, and resizing back
+  restored the view with its state.
+- Ctrl-C exited 130, with the terminal restored and no process left.
+
+An earlier walk on `3daaa8e`, before the colour work, passed the same five
+steps in monochrome but left `bloodpipe: reading the input...` on the
+terminal after exit. The loading screen (R13) replaced that notice, and the
+colour walk confirmed nothing remains.
+
 ## R2: Architecture: a pure screen model and a thin adapter
 
 **Decision.** The explorer is four modules in a new directory `explore/` (namespace `bloodpipe`):

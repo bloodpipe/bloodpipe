@@ -1,0 +1,458 @@
+{
+ "name": "b-vs-c-10",
+ "diff": "b-vs-c",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "AC-07: a 25% increase breaches a 10% limit.",
+  "Slice 005 spec US5 scenario 1: the policy object, status breach, exit 5; the rest of the result is diff's."
+ ],
+ "hand_derived": [
+  "runtime 12000 to 15000, +3000, 25.00% (the b-vs-c delta). 10000 x 3000 = 30,000,000 > 1000 x 12000 = 12,000,000: breach.",
+  "Every global condition is met: both complete, --comparable given, no changing reason (VERSION_UNKNOWN and WORKLOAD_UNVERIFIED are unknowns), baseline runtime 12000, one successful job and no failed job on each side: reasons empty.",
+  "Views: --summary is contracts/examples/check-summary-b-vs-c.json byte for byte and diff b-vs-c's summary plus the policy; --fields policy is contracts/examples/check-fields-policy-b-vs-c.json; accepted grammar values 10.5, 0.01 and 10000.00; the usage errors of spec US5 scenario 13 each exit 2 before any file is opened."
+ ],
+ "expect": {
+  "status": "breach",
+  "policy": {
+   "comparable": true,
+   "verdict": "breach",
+   "reasons": [],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "12000",
+     "after": "15000",
+     "absolute": "3000",
+     "percent": "25.00",
+     "verdict": "breach",
+     "reason": null
+    }
+   ]
+  }
+ },
+ "views": [
+  {
+   "args": [
+    "--json",
+    "--summary",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "summary": true,
+   "label": "--summary (diff b-vs-c summary plus policy)"
+  },
+  {
+   "args": [
+    "--json",
+    "--summary",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "expect_file": "../../specs/005-check/contracts/examples/check-summary-b-vs-c.json",
+   "label": "--summary (contract example)"
+  },
+  {
+   "args": [
+    "--json",
+    "--fields",
+    "policy",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "expect_file": "../../specs/005-check/contracts/examples/check-fields-policy-b-vs-c.json",
+   "label": "--fields policy (contract example)"
+  },
+  {
+   "args": [
+    "--json",
+    "--fields",
+    "reasons,policy",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "fields": [
+    "reasons",
+    "policy"
+   ]
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10.5"
+   ],
+   "expect": {
+    "status": "breach",
+    "policy": {
+     "comparable": true,
+     "verdict": "breach",
+     "reasons": [],
+     "max_runtime_increase_pct": "10.50",
+     "limits": [
+      {
+       "name": "max_runtime_increase_pct",
+       "figure": "runtime_ms",
+       "limit": "10.50",
+       "before": "12000",
+       "after": "15000",
+       "absolute": "3000",
+       "percent": "25.00",
+       "verdict": "breach",
+       "reason": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "0.01"
+   ],
+   "expect": {
+    "status": "breach",
+    "policy": {
+     "comparable": true,
+     "verdict": "breach",
+     "reasons": [],
+     "max_runtime_increase_pct": "0.01",
+     "limits": [
+      {
+       "name": "max_runtime_increase_pct",
+       "figure": "runtime_ms",
+       "limit": "0.01",
+       "before": "12000",
+       "after": "15000",
+       "absolute": "3000",
+       "percent": "25.00",
+       "verdict": "breach",
+       "reason": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10000.00"
+   ],
+   "expect": {
+    "status": "complete",
+    "policy": {
+     "comparable": true,
+     "verdict": "pass",
+     "reasons": [],
+     "max_runtime_increase_pct": "10000.00",
+     "limits": [
+      {
+       "name": "max_runtime_increase_pct",
+       "figure": "runtime_ms",
+       "limit": "10000.00",
+       "before": "12000",
+       "after": "15000",
+       "absolute": "3000",
+       "percent": "25.00",
+       "verdict": "pass",
+       "reason": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable"
+   ],
+   "usage": "json",
+   "label": "no runtime limit (E1)"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-disk-spill-increase-pct",
+    "50"
+   ],
+   "usage": "json",
+   "label": "metric limit without runtime limit (E1)"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10.001"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10001"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10000.01"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "-1"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "+1"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "01"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "1e1"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    ".5"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10."
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    ""
+   ],
+   "usage": "json",
+   "label": "empty limit"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct"
+   ],
+   "usage": "json",
+   "label": "limit without a value",
+   "paths": [
+    "candidate"
+   ]
+  },
+  {
+   "args": [
+    "--comparable",
+    "--json",
+    "--max-runtime-increase-pct",
+    "10",
+    "--max-disk-spill-increase-bytes",
+    "18446744073709551616"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10",
+    "--max-failed-attempts-increase",
+    "-0"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10",
+    "--max-failed-attempts-increase",
+    "1.0"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "usage": "json",
+   "label": "--comparable repeated"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "usage": "json",
+   "label": "limit repeated"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable=yes",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--top",
+    "3",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--summary",
+    "--fields",
+    "policy",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--fields",
+    "nope",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--fields",
+    "policy,policy",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "usage": "json"
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "usage": "json",
+   "label": "one path",
+   "paths": [
+    "baseline"
+   ]
+  },
+  {
+   "args": [
+    "--json",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "usage": "json",
+   "label": "three paths",
+   "paths": [
+    "baseline",
+    "candidate",
+    "candidate"
+   ]
+  },
+  {
+   "args": [
+    "--fields",
+    "policy",
+    "--comparable",
+    "--max-runtime-increase-pct",
+    "10"
+   ],
+   "usage": "text",
+   "label": "--fields without --json"
+  },
+  {
+   "args": [
+    "--comparable"
+   ],
+   "usage": "text",
+   "label": "text mode, no runtime limit"
+  }
+ ]
+}

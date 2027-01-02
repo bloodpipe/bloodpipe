@@ -1,0 +1,67 @@
+{
+ "name": "b-vs-c-not-asserted",
+ "diff": "b-vs-c",
+ "args": [
+  "--max-runtime-increase-pct",
+  "10",
+  "--max-stage-covered-increase-pct",
+  "0"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Section 7: missing --comparable on an otherwise valid check returns inconclusive, exit 4.",
+  "Slice 005 spec US5 scenario 3 and POL-06: every limit inconclusive, figures still shown."
+ ],
+ "hand_derived": [
+  "reasons [COMPARABLE_NOT_ASSERTED]; runtime as in b-vs-c-10 but inconclusive; stage_covered 9000 to 9000, 0, 0.00, inconclusive.",
+  "The --summary view is diff b-vs-c's summary plus this policy (text: contracts/text-output.md second worked example)."
+ ],
+ "expect": {
+  "status": "inconclusive",
+  "policy": {
+   "comparable": false,
+   "verdict": "inconclusive",
+   "reasons": [
+    "COMPARABLE_NOT_ASSERTED"
+   ],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "12000",
+     "after": "15000",
+     "absolute": "3000",
+     "percent": "25.00",
+     "verdict": "inconclusive",
+     "reason": null
+    },
+    {
+     "name": "max_stage_covered_increase_pct",
+     "figure": "wall_time.stage_covered_ms",
+     "limit": "0.00",
+     "before": "9000",
+     "after": "9000",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "inconclusive",
+     "reason": null
+    }
+   ]
+  }
+ },
+ "views": [
+  {
+   "args": [
+    "--json",
+    "--summary",
+    "--max-runtime-increase-pct",
+    "10",
+    "--max-stage-covered-increase-pct",
+    "0"
+   ],
+   "summary": true
+  }
+ ]
+}

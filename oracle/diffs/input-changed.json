@@ -14,7 +14,7 @@
     "Slice 011 EFF-09: B's ratios are null (ZERO_INPUT) and input-bytes-b's are defined, so every efficiency delta has MISSING_METRIC with before null and after input-bytes-b's value: 1500000000.00, 1875000000.00, 0.00, 0.10, 0.00, 0.51."
   ],
   "expect": {
-    "schema_version": "1.3",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "diff",
     "status": "complete",
@@ -152,7 +152,7 @@
         "--summary"
       ],
       "expect": {
-        "schema_version": "1.3",
+        "schema_version": "1.4",
         "tool_version": "0.1.1",
         "command": "diff",
         "status": "complete",

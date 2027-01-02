@@ -1,0 +1,16 @@
+{
+ "name": "empty-vs-b",
+ "diff": "empty-vs-b",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Section 5: baseline before candidate; the candidate is never opened."
+ ],
+ "hand_derived": [
+  "The diff pair is the baseline's NO_USABLE_EVENTS error, side baseline, exit 3; check reports it with command check."
+ ]
+}

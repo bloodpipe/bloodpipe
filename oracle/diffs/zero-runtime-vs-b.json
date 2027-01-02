@@ -1,0 +1,191 @@
+{
+ "name": "zero-runtime-vs-b",
+ "baseline": "zero-runtime",
+ "candidate": "baseline-b",
+ "oracle": "Hand calculation from brief sections 7 and 12 and slice 003's spec, data-model.md and contracts, for slice 005's check pairs.",
+ "brief_states": [
+  "Brief section 7: a zero baseline retains the absolute difference with ZERO_BASELINE; an unavailable operand gives MISSING_METRIC; INPUT_UNKNOWN when either input total is missing."
+ ],
+ "hand_derived": [
+  "Each side's result is its vector's hand-written analyse result, whose stage rows are within slice 003's five (Limits.diff_rows).",
+  "The baseline has no measured attempt, so all eight metrics are null there: each metric delta keeps B's value as after with MISSING_METRIC.",
+  "runtime 0 to 12000 and the six wall-time figures 0 to B's (9000, 3000, 8000, 4000, 1000, 3000): absolute kept, percent null, ZERO_BASELINE; no untimed interval on either side.",
+  "Reasons: INPUT_UNKNOWN (baseline input null), VERSION_UNKNOWN, WORKLOAD_UNVERIFIED, in byte order; comparability unverified; status complete.",
+  "Slice 011 EFF-09: the baseline has no measured attempt (MISSING_INPUT) and B reads a measured zero input (ZERO_INPUT), so every efficiency delta is null with MISSING_METRIC."
+ ],
+ "expect": {
+  "schema_version": "1.4",
+  "tool_version": "0.1.1",
+  "command": "diff",
+  "status": "complete",
+  "result": {
+   "baseline": {
+    "$vector": "zero-runtime"
+   },
+   "candidate": {
+    "$vector": "baseline-b"
+   },
+   "comparability": "unverified",
+   "reasons": [
+    "INPUT_UNKNOWN",
+    "VERSION_UNKNOWN",
+    "WORKLOAD_UNVERIFIED"
+   ],
+   "settings_changes": [],
+   "deltas": {
+    "runtime_ms": {
+     "before": "0",
+     "after": "12000",
+     "absolute": "12000",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "executor_run_ms": {
+     "before": null,
+     "after": "15000",
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "jvm_gc_ms": {
+     "before": null,
+     "after": "0",
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "input_bytes": {
+     "before": null,
+     "after": "0",
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "shuffle_read_bytes": {
+     "before": null,
+     "after": "800",
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "shuffle_write_bytes": {
+     "before": null,
+     "after": "0",
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "disk_spill_bytes": {
+     "before": null,
+     "after": "4096",
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "memory_spill_bytes": {
+     "before": null,
+     "after": "0",
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "max_task_peak_execution_bytes": {
+     "before": null,
+     "after": "0",
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "stage_covered_ms": {
+     "before": "0",
+     "after": "9000",
+     "absolute": "9000",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "outside_stages_ms": {
+     "before": "0",
+     "after": "3000",
+     "absolute": "3000",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "busy_ms": {
+     "before": "0",
+     "after": "8000",
+     "absolute": "8000",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "idle_ms": {
+     "before": "0",
+     "after": "4000",
+     "absolute": "4000",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "job_without_task_ms": {
+     "before": "0",
+     "after": "1000",
+     "absolute": "1000",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    },
+    "no_job_ms": {
+     "before": "0",
+     "after": "3000",
+     "absolute": "3000",
+     "percent": null,
+     "reason": "ZERO_BASELINE"
+    }
+   },
+   "efficiency_deltas": {
+    "wall_ms_per_input_gb": {
+     "before": null,
+     "after": null,
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "executor_run_ms_per_input_gb": {
+     "before": null,
+     "after": null,
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "executor_cpu_ms_per_input_gb": {
+     "before": null,
+     "after": null,
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "shuffle_read_bytes_per_input_byte": {
+     "before": null,
+     "after": null,
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "shuffle_write_bytes_per_input_byte": {
+     "before": null,
+     "after": null,
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    },
+    "disk_spill_bytes_per_input_byte": {
+     "before": null,
+     "after": null,
+     "absolute": null,
+     "percent": null,
+     "reason": "MISSING_METRIC"
+    }
+   }
+  },
+  "warnings": [],
+  "warnings_omitted": 0,
+  "error": null
+ }
+}

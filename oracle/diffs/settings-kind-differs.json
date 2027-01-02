@@ -14,7 +14,7 @@
     "Slice 011 EFF-09: neither side has a defined ratio (each reads zero input bytes, so ZERO_INPUT, or has an incomplete input total), so every efficiency delta is null with MISSING_METRIC."
   ],
   "expect": {
-    "schema_version": "1.3",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "diff",
     "status": "complete",
@@ -158,7 +158,7 @@
         "--summary"
       ],
       "expect": {
-        "schema_version": "1.3",
+        "schema_version": "1.4",
         "tool_version": "0.1.1",
         "command": "diff",
         "status": "complete",

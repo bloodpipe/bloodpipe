@@ -47,7 +47,7 @@
       ],
       "note": "Slice 011 EFF-13: --fields efficiency selects only the section, in the normal envelope.",
       "expect": {
-        "schema_version": "1.3",
+        "schema_version": "1.4",
         "tool_version": "0.1.1",
         "command": "analyse",
         "status": "complete",

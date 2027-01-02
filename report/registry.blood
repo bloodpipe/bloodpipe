@@ -85,6 +85,9 @@ pub enum Code {
     IncompleteInput
     ZeroInput
     IncompleteMetric
+    ComparableNotAsserted
+    NoSuccessfulJob
+    FailedJob
 }
 
 /// What a code does to a run.
@@ -108,6 +111,9 @@ pub enum Effect {
     DeltaReason
     /// Why an `efficiency` value is null (slice 011); never a warning.
     EfficiencyReason
+    /// A `check` policy reason: a condition of brief section 7 is unmet, so no
+    /// verdict is given (slice 005 contracts/registry.md).
+    PolicyReason
 }
 
 pub struct CodeInfo {
@@ -123,7 +129,7 @@ pub struct CodeInfo {
     pub message: str
 }
 
-pub const REGISTRY: [CodeInfo; 77] = [
+pub const REGISTRY: [CodeInfo; 80] = [
     CodeInfo { code: .Usage, name: "USAGE", effect: .Fatal, exit: 2, located: false, message: "The command line is not valid. Run 'bloodpipe analyse --help' for usage." },
     CodeInfo { code: .InputNotFound, name: "INPUT_NOT_FOUND", effect: .Fatal, exit: 3, located: false, message: "The input path does not exist." },
     CodeInfo { code: .InputUnreadable, name: "INPUT_UNREADABLE", effect: .Fatal, exit: 3, located: false, message: "The input cannot be read." },
@@ -201,6 +207,9 @@ pub const REGISTRY: [CodeInfo; 77] = [
     CodeInfo { code: .IncompleteInput, name: "INCOMPLETE_INPUT", effect: .EfficiencyReason, exit: 0, located: false, message: "Some measured task attempts did not report input bytes, so the input total is incomplete." },
     CodeInfo { code: .ZeroInput, name: "ZERO_INPUT", effect: .EfficiencyReason, exit: 0, located: false, message: "The measured input is zero bytes, so no value per unit of input is defined." },
     CodeInfo { code: .IncompleteMetric, name: "INCOMPLETE_METRIC", effect: .EfficiencyReason, exit: 0, located: false, message: "Some measured task attempts did not report this counter, so its total is incomplete." },
+    CodeInfo { code: .ComparableNotAsserted, name: "COMPARABLE_NOT_ASSERTED", effect: .PolicyReason, exit: 0, located: false, message: "The comparable-workload assertion was not given, so no verdict is reported." },
+    CodeInfo { code: .NoSuccessfulJob, name: "NO_SUCCESSFUL_JOB", effect: .PolicyReason, exit: 0, located: false, message: "At least one run has no successful job." },
+    CodeInfo { code: .FailedJob, name: "FAILED_JOB", effect: .PolicyReason, exit: 0, located: false, message: "At least one run has a failed job." },
 ]
 
 /// HISTORY_SERVER_CANNOT_LOAD's message when there is no application start at
@@ -257,11 +266,12 @@ pub fn command_row(code: Code, command: str, phase: str) -> Option<CommandRow> {
 /// The `USAGE` message for each command (slice 003 contracts/registry.md,
 /// the one home of these messages; 001b's `api` row is there too): it names
 /// the command whose line was invalid. Keep each row on one line.
-pub const USAGE_MESSAGES: [(str, str); 4] = [
+pub const USAGE_MESSAGES: [(str, str); 5] = [
     ("analyse", "The command line is not valid. Run 'bloodpipe analyse --help' for usage."),
     ("diff", "The command line is not valid. Run 'bloodpipe diff --help' for usage."),
     ("api", "The command line is not valid. Run 'bloodpipe api --help' for usage."),
     ("serve", "The command line is not valid. Run 'bloodpipe serve --help' for usage."),
+    ("check", "The command line is not valid. Run 'bloodpipe check --help' for usage."),
 ]
 
 /// The `USAGE` message for `command`; `analyse`'s for a command not listed.
@@ -296,13 +306,15 @@ pub fn Code.error_exit(c: Code) -> u8 {
 }
 
 /// The report status of a run that ended without an error (data-model.md
-/// Status); `diff` uses `Inconclusive` where `analyse` uses `Partial`.
+/// Status); `diff` uses `Inconclusive` where `analyse` uses `Partial`, and
+/// only `check` reports `Breach` (slice 005 contracts/registry.md, "Status").
 @derive(Copy, Eq, std.Show)
 pub enum Status {
     Complete
     Partial
     Inconclusive
     Error
+    Breach
 }
 
 pub fn Status.name(s: Status) -> str {
@@ -311,6 +323,7 @@ pub fn Status.name(s: Status) -> str {
         .Partial => "partial",
         .Inconclusive => "inconclusive",
         .Error => "error",
+        .Breach => "breach",
     }
 }
 
@@ -320,6 +333,7 @@ pub fn exit_for_status(s: Status) -> u8 {
         .Complete => 0,
         .Partial | .Inconclusive => 4,
         .Error => 3,
+        .Breach => 5,
     }
 }
 

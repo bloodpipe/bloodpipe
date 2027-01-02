@@ -1,0 +1,175 @@
+{
+ "name": "b-vs-b-all-limits",
+ "diff": "b-vs-b",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "0",
+  "--max-stage-covered-increase-pct",
+  "0",
+  "--max-disk-spill-increase-pct",
+  "0",
+  "--max-disk-spill-increase-bytes",
+  "0",
+  "--max-failed-attempts-increase",
+  "0"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Slice 005 spec edge cases: a log against itself passes every limit."
+ ],
+ "hand_derived": [
+  "Every figure is unchanged: 0 is not greater than 0. tasks.failed 0 to 0: absolute 0, percent null, ZERO_BASELINE, evaluated as an absolute limit: pass. Limits in LIMIT_DEFS order; policy pass, status complete, exit 0."
+ ],
+ "expect": {
+  "status": "complete",
+  "policy": {
+   "comparable": true,
+   "verdict": "pass",
+   "reasons": [],
+   "max_runtime_increase_pct": "0.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "0.00",
+     "before": "12000",
+     "after": "12000",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "pass",
+     "reason": null
+    },
+    {
+     "name": "max_stage_covered_increase_pct",
+     "figure": "wall_time.stage_covered_ms",
+     "limit": "0.00",
+     "before": "9000",
+     "after": "9000",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "pass",
+     "reason": null
+    },
+    {
+     "name": "max_disk_spill_increase_pct",
+     "figure": "metrics.disk_spill_bytes",
+     "limit": "0.00",
+     "before": "4096",
+     "after": "4096",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "pass",
+     "reason": null
+    },
+    {
+     "name": "max_disk_spill_increase_bytes",
+     "figure": "metrics.disk_spill_bytes",
+     "limit": "0",
+     "before": "4096",
+     "after": "4096",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "pass",
+     "reason": null
+    },
+    {
+     "name": "max_failed_attempts_increase",
+     "figure": "tasks.failed",
+     "limit": "0",
+     "before": "0",
+     "after": "0",
+     "absolute": "0",
+     "percent": null,
+     "verdict": "pass",
+     "reason": "ZERO_BASELINE"
+    }
+   ]
+  }
+ },
+ "views": [
+  {
+   "args": [
+    "--json",
+    "--max-failed-attempts-increase",
+    "0",
+    "--max-disk-spill-increase-bytes",
+    "0",
+    "--max-disk-spill-increase-pct",
+    "0",
+    "--max-stage-covered-increase-pct",
+    "0",
+    "--max-runtime-increase-pct",
+    "0",
+    "--comparable"
+   ],
+   "label": "flags in reverse order (limits keep LIMIT_DEFS order)",
+   "expect": {
+    "status": "complete",
+    "policy": {
+     "comparable": true,
+     "verdict": "pass",
+     "reasons": [],
+     "max_runtime_increase_pct": "0.00",
+     "limits": [
+      {
+       "name": "max_runtime_increase_pct",
+       "figure": "runtime_ms",
+       "limit": "0.00",
+       "before": "12000",
+       "after": "12000",
+       "absolute": "0",
+       "percent": "0.00",
+       "verdict": "pass",
+       "reason": null
+      },
+      {
+       "name": "max_stage_covered_increase_pct",
+       "figure": "wall_time.stage_covered_ms",
+       "limit": "0.00",
+       "before": "9000",
+       "after": "9000",
+       "absolute": "0",
+       "percent": "0.00",
+       "verdict": "pass",
+       "reason": null
+      },
+      {
+       "name": "max_disk_spill_increase_pct",
+       "figure": "metrics.disk_spill_bytes",
+       "limit": "0.00",
+       "before": "4096",
+       "after": "4096",
+       "absolute": "0",
+       "percent": "0.00",
+       "verdict": "pass",
+       "reason": null
+      },
+      {
+       "name": "max_disk_spill_increase_bytes",
+       "figure": "metrics.disk_spill_bytes",
+       "limit": "0",
+       "before": "4096",
+       "after": "4096",
+       "absolute": "0",
+       "percent": "0.00",
+       "verdict": "pass",
+       "reason": null
+      },
+      {
+       "name": "max_failed_attempts_increase",
+       "figure": "tasks.failed",
+       "limit": "0",
+       "before": "0",
+       "after": "0",
+       "absolute": "0",
+       "percent": null,
+       "verdict": "pass",
+       "reason": "ZERO_BASELINE"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

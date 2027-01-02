@@ -16,7 +16,7 @@ test "--version prints the name and version" {
     }
 }
 
-test "--help lists analyse and api and marks the four unavailable commands" {
+test "--help lists every available command, check included, and marks tui unavailable" {
     provide { std.sys.Host } {
         let r = call(["--help"])
         assert r.code == 0
@@ -28,9 +28,10 @@ test "--help lists analyse and api and marks the four unavailable commands" {
         assert !r.out.contains("bloodpipe api  (not available")
         assert r.out.contains("  bloodpipe serve [--port N] [--bind ADDR]... [--] PATH...\n")
         assert !r.out.contains("bloodpipe serve  (not available")
-        for name in ["check", "tui"] {
-            assert r.out.contains("  bloodpipe $name  (not available in this build)\n")
-        }
+        // Slice 005: check is available; tui stays unavailable until slice 006.
+        assert r.out.contains("  bloodpipe check [--json] [--summary | --fields NAME[,NAME...]] [--strict] [--comparable] --max-runtime-increase-pct P [LIMIT...] [--] BASELINE CANDIDATE\n")
+        assert !r.out.contains("bloodpipe check  (not available")
+        assert r.out.contains("  bloodpipe tui  (not available in this build)\n")
         assert r.out.contains("Exit codes:")
         assert call(["-h"]).out == r.out
     }
@@ -75,12 +76,15 @@ test "unknown commands and options exit 2 without echoing the argument" {
 
 test "commands this build lacks exit 2 with the CLI-04 message" {
     provide { std.sys.Host } {
-        for name in ["check", "tui"] {
-            let r = call([name.clone(), "a"])
-            assert r.code == 2
-            assert r.out == ""
-            assert r.err == "bloodpipe: '$name' is not available in this build.\n"
-        }
+        let r = call(["tui", "a"])
+        assert r.code == 2
+        assert r.out == ""
+        assert r.err == "bloodpipe: 'tui' is not available in this build.\n"
+        // Slice 005: check is available, so one path is an ordinary check usage error.
+        let c = call(["check", "a"])
+        assert c.code == 2
+        assert c.out == ""
+        assert c.err == "bloodpipe: check needs BASELINE and CANDIDATE\nRun 'bloodpipe check --help' for usage.\n"
     }
 }
 

@@ -6,7 +6,7 @@ namespace bloodpipe
 // values go out as base-10 strings, counts as bare integers; nothing passes
 // through a float. Strings escape every control byte, and DEL, as \uXXXX.
 
-pub const SCHEMA_VERSION: str = "1.3"
+pub const SCHEMA_VERSION: str = "1.4"
 
 pub struct JsonOut {
     priv b: std.bytes.Bytes

@@ -1,0 +1,81 @@
+{
+ "name": "wall-time-untimed-vs-b",
+ "diff": "wall-time-untimed-vs-b",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "50",
+  "--max-stage-covered-increase-pct",
+  "10",
+  "--max-disk-spill-increase-pct",
+  "50",
+  "--max-disk-spill-increase-bytes",
+  "0"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Slice 005 spec US5 scenarios 8 and 10 and POL-13: a percentage limit on a zero baseline is inconclusive, an absolute one is evaluated, an inexact union is inconclusive, and a breach outranks an inconclusive limit."
+ ],
+ "hand_derived": [
+  "Global conditions met: both complete, asserted, no changing reason, baseline runtime 9000, jobs 2 and 1 succeeded, none failed.",
+  "runtime 9000 to 12000, +3000, 33.33: 10000 x 3000 = 30,000,000 is not greater than 5000 x 9000 = 45,000,000: pass.",
+  "stage_covered 3000 to 9000 carries UNTIMED_INTERVALS: inconclusive.",
+  "disk spill 0 to 4096, ZERO_BASELINE: inconclusive under the percentage limit; breach under --max-disk-spill-increase-bytes 0 (4096 > 0), reason ZERO_BASELINE kept.",
+  "POL-13: one breach, so the check breaches, exit 5."
+ ],
+ "expect": {
+  "status": "breach",
+  "policy": {
+   "comparable": true,
+   "verdict": "breach",
+   "reasons": [],
+   "max_runtime_increase_pct": "50.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "50.00",
+     "before": "9000",
+     "after": "12000",
+     "absolute": "3000",
+     "percent": "33.33",
+     "verdict": "pass",
+     "reason": null
+    },
+    {
+     "name": "max_stage_covered_increase_pct",
+     "figure": "wall_time.stage_covered_ms",
+     "limit": "10.00",
+     "before": "3000",
+     "after": "9000",
+     "absolute": "6000",
+     "percent": "200.00",
+     "verdict": "inconclusive",
+     "reason": "UNTIMED_INTERVALS"
+    },
+    {
+     "name": "max_disk_spill_increase_pct",
+     "figure": "metrics.disk_spill_bytes",
+     "limit": "50.00",
+     "before": "0",
+     "after": "4096",
+     "absolute": "4096",
+     "percent": null,
+     "verdict": "inconclusive",
+     "reason": "ZERO_BASELINE"
+    },
+    {
+     "name": "max_disk_spill_increase_bytes",
+     "figure": "metrics.disk_spill_bytes",
+     "limit": "0",
+     "before": "0",
+     "after": "4096",
+     "absolute": "4096",
+     "percent": null,
+     "verdict": "breach",
+     "reason": "ZERO_BASELINE"
+    }
+   ]
+  }
+ }
+}

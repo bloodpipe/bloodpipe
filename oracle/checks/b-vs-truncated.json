@@ -1,0 +1,42 @@
+{
+ "name": "b-vs-truncated",
+ "diff": "b-vs-truncated",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "AC-07: missing data produces an inconclusive check.",
+  "Section 7: if either analysis is partial, suppress all differences with PARTIAL_INPUT."
+ ],
+ "hand_derived": [
+  "The candidate is partial: reasons [PARTIAL_INPUT]; the runtime limit keeps before and after (12000, 12000) with null absolute and percent, reason PARTIAL_INPUT, inconclusive.",
+  "--strict follows the diff pair's strict run: TRUNCATED_RECORD, side candidate, with command check."
+ ],
+ "expect": {
+  "status": "inconclusive",
+  "policy": {
+   "comparable": true,
+   "verdict": "inconclusive",
+   "reasons": [
+    "PARTIAL_INPUT"
+   ],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "12000",
+     "after": "12000",
+     "absolute": null,
+     "percent": null,
+     "verdict": "inconclusive",
+     "reason": "PARTIAL_INPUT"
+    }
+   ]
+  }
+ }
+}

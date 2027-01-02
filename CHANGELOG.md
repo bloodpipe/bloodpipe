@@ -7,8 +7,7 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
-<!-- Release preparation renames this section to "## [0.2.0] - YYYY-MM-DD" on
-the release day and opens a new, empty [Unreleased] section above it. -->
+## [0.2.0] - 2027-01-02
 
 Release 0.2.0 adds `check` and `tui`, work per unit of input, and a
 multi-threaded replay for `api` and `serve`.
@@ -179,5 +178,6 @@ The release workflow refuses a `v0.1.0` tag.
   128.1 MiB more memory for its decoder; such logs are still read.
 - `serve` loads at most 1,000,000 files across its PATHs.
 
-[Unreleased]: https://github.com/haemodynamics/bloodpipe/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/haemodynamics/bloodpipe/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/haemodynamics/bloodpipe/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/haemodynamics/bloodpipe/releases/tag/v0.1.1

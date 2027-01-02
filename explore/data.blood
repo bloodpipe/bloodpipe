@@ -1,0 +1,146 @@
+namespace bloodpipe
+
+// What the explorer computes once from the frozen report (specs/006-tui
+// data-model.md ExploreData; research R6, R9; TUI-04 to TUI-06, TMEM-03):
+// the three orderings of the stage rows, the same restricted to rows with a
+// failure, the main view's column widths, and the warning occurrences. Each
+// row is formatted once here to measure it, and nothing formatted is kept.
+
+/// The sorts `s` cycles through, in order.
+pub const SORT_NAMES: [str; 3] = ["duration", "shuffle read", "disk spill"]
+
+/// Column widths of the main view (contracts/screens.md).
+@derive(Copy, Eq, std.Show)
+pub struct Widths {
+    pub stage: u64 = 5
+    pub attempt: u64 = 3
+    pub duration: u64 = 8
+    pub ok: u64 = 2
+    pub failed: u64 = 6
+    pub shuffle: u64 = 12
+    pub spill: u64 = 10
+    pub findings: u64 = 8
+}
+
+/// OUTCOME's width: its longest label, `unresolved`.
+pub const OUTCOME_WIDTH: u64 = 10
+
+pub struct ExploreData {
+    /// For each sort, indices into `Analysis.stages` in that order.
+    pub orders: [Vec<u32>; 3]
+    /// Each ordering restricted to the rows with a failure.
+    pub failing: [Vec<u32>; 3]
+    pub widths: Widths
+    /// The sum of every warning group's count.
+    pub occurrences: Sum
+}
+
+/// Whether a stage row counts for the failure filter: the stage attempt
+/// failed, or one of its task attempts did.
+pub fn has_failure(r: StageRow) -> bool { r.outcome is .Failed || r.tasks.failed > 0 }
+
+/// The main view's abbreviation of a finding code (contracts/screens.md).
+pub fn short_code(c: Code) -> str {
+    match c {
+        .LongTaskTail => "LTT",
+        .DiskSpill => "DS",
+        .FailedAttempts => "FA",
+        .ShuffleReadTail => "SRT",
+        _ => "?",
+    }
+}
+
+/// The findings of one stage attempt: the half-open range of
+/// `Analysis.findings`, which is sorted by stage, attempt and code.
+pub fn finding_range(a: Analysis, stage: u64, attempt: u64) -> (u64, u64) {
+    let lo: u64 = 0
+    let hi = a.findings.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let f = a.findings[mid]
+        if f.stage_id < stage || (f.stage_id == stage && f.attempt_id < attempt) { lo = mid + 1 } else { hi = mid }
+    }
+    let end = lo
+    while end < a.findings.len() && a.findings[end].stage_id == stage && a.findings[end].attempt_id == attempt { end += 1 }
+    (lo, end)
+}
+
+/// The FINDINGS cell of a stage attempt: its short codes, space-separated.
+pub fn finding_codes(a: Analysis, stage: u64, attempt: u64) -> str {
+    let (lo, hi) = finding_range(a, stage, attempt)
+    let s = ""
+    for i in lo..hi {
+        if i > lo { s.push(" ") }
+        s.push(short_code(a.findings[i].code))
+    }
+    s
+}
+
+/// A metric of a row for sorting: `.None` sorts after every value.
+priv fn sort_value(r: StageRow, key: u64) -> Option<Sum> {
+    if key == 1 { r.metrics.value(K_SHUFFLE_READ) } else { r.metrics.value(K_DISK_SPILL) }
+}
+
+priv fn cmp_sum(a: Sum, b: Sum) -> Ordering {
+    if a.lt(b) { .Less } else if b.lt(a) { .Greater } else { .Equal }
+}
+
+/// Descending by the metric, nulls last, then stage and attempt ascending.
+priv fn cmp_by_metric(a: StageRow, b: StageRow, key: u64) -> Ordering {
+    match (sort_value(a, key), sort_value(b, key)) {
+        (.Some(x), .Some(y)) => {
+            let c = cmp_sum(y, x)
+            if !(c is .Equal) { return c }
+        },
+        (.Some(_), .None) => return .Less,
+        (.None, .Some(_)) => return .Greater,
+        _ => {},
+    }
+    if a.stage_id != b.stage_id { return cmp_u64(a.stage_id, b.stage_id) }
+    cmp_u64(a.attempt_id, b.attempt_id)
+}
+
+priv fn widen(mut w: u64, s: str) {
+    if s.len() > w { w = s.len() }
+}
+
+priv fn digits(n: u64) -> u64 {
+    let d: u64 = 1
+    let x = n
+    while x >= 10 {
+        x = x / 10
+        d += 1
+    }
+    d
+}
+
+pub fn ExploreData.of(a: Analysis) -> ExploreData fails { ArithOverflow, std.DivByZero } {
+    let n = a.stages.len()
+    let by_duration: Vec<u32> = Vec.with_capacity<u32>(n)
+    for i in 0..n { by_duration.push(i.to_u32()) }
+    let by_shuffle = by_duration.clone()
+    by_shuffle.sort_by { x, y => cmp_by_metric(a.stages[x.to_u64()], a.stages[y.to_u64()], 1) }
+    let by_spill = by_duration.clone()
+    by_spill.sort_by { x, y => cmp_by_metric(a.stages[x.to_u64()], a.stages[y.to_u64()], 2) }
+    let orders: [Vec<u32>; 3] = [by_duration, by_shuffle, by_spill]
+    let failing: [Vec<u32>; 3] = [[], [], []]
+    for k in 0..3 {
+        for i in orders[k] {
+            if has_failure(a.stages[i.to_u64()]) { failing[k].push(i) }
+        }
+    }
+    let w = Widths {}
+    for r in a.stages {
+        if digits(r.stage_id) > w.stage { w.stage = digits(r.stage_id) }
+        if digits(r.attempt_id) > w.attempt { w.attempt = digits(r.attempt_id) }
+        if digits(r.tasks.success) > w.ok { w.ok = digits(r.tasks.success) }
+        if digits(r.tasks.failed) > w.failed { w.failed = digits(r.tasks.failed) }
+        if r.duration is .Some(ms) { widen(mut w.duration, duration_text_u64(ms)?) }
+        widen(mut w.shuffle, metric_text(r.metrics, K_SHUFFLE_READ)?)
+        widen(mut w.spill, metric_text(r.metrics, K_DISK_SPILL)?)
+        widen(mut w.findings, finding_codes(a, r.stage_id, r.attempt_id))
+    }
+    let occurrences = Sum.zero()
+    for g in a.warnings { occurrences = occurrences.plus(Sum.of(g.count))? }
+    ExploreData { orders, failing, widths: w, occurrences }
+}

@@ -57,10 +57,11 @@ test "help and version stand alone" {
     assert is_usage(["analyse", "--help", "x"])
 }
 
-test "unavailable commands are refused whatever follows" {
-    for name in ["tui"] {
-        let args: Vec<str> = [name.clone(), "x", "--json"]
-        assert parse_args(args) == .Unavailable { name: name.clone() }
+test "no command is unavailable in this build (slices 005 and 006)" {
+    assert UNAVAILABLE_COMMANDS.len() == 0
+    for name in ["check", "tui"] {
+        let args: Vec<str> = [name.clone(), "x"]
+        assert !(parse_args(args) is .Unavailable { .. })
     }
 }
 
@@ -237,6 +238,30 @@ test "serve --help before -- is help" {
     assert sv(["x", "--help"]) == .Help
     let .Run(a) = sv(["--", "--help"]) else { assert false }
     assert a.paths == ["--help"]
+}
+
+// Slice 006 (tasks.md T006; TUI-01, TUI-02; contracts/cli.md).
+
+test "tui takes one PATH, with -- before it" {
+    assert parsed(["tui", "x.log"]) == .Tui(.Run { path: "x.log", no_color: false })
+    assert parsed(["tui", "--", "x.log"]) == .Tui(.Run { path: "x.log", no_color: false })
+    assert parsed(["tui", "--", "--help"]) == .Tui(.Run { path: "--help", no_color: false })
+    assert parsed(["tui", "--", "-x"]) == .Tui(.Run { path: "-x", no_color: false })
+    assert parsed(["tui", "-"]) == .Tui(.Run { path: "-", no_color: false })
+}
+
+test "tui --help and -h stand alone; everything else is usage" {
+    assert parsed(["tui", "--help"]) == .Tui(.Help)
+    assert parsed(["tui", "-h"]) == .Tui(.Help)
+    assert parsed(["tui", "--help", "x.log"]) == .Tui(.Usage)
+    assert parsed(["tui", "x.log", "--help"]) == .Tui(.Usage)
+    assert parsed(["tui"]) == .Tui(.Usage)
+    assert parsed(["tui", "--"]) == .Tui(.Usage)
+    assert parsed(["tui", "a", "b"]) == .Tui(.Usage)
+    assert parsed(["tui", "--json", "x.log"]) == .Tui(.Usage)
+    assert parsed(["tui", "--strict", "x.log"]) == .Tui(.Usage)
+    assert parsed(["tui", "--top", "5", "x.log"]) == .Tui(.Usage)
+    assert parsed(["tui", "x.log", "--", "y.log"]) == .Tui(.Usage)
 }
 
 // Slice 005 (tasks.md T014; spec CHK-01 to CHK-03, POL-01; contracts/cli.md).

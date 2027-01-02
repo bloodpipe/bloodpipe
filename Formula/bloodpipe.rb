@@ -7,7 +7,7 @@
 # Release binaries exist for macOS 15 or later on Apple silicon, and for Linux
 # on x86-64 with glibc 2.34 or later and an AVX2 (x86-64-v3) CPU.
 class Bloodpipe < Formula
-  desc "Reports where a Spark run spent its time, offline, from its event log"
+  desc "Debug Spark jobs from their event logs, without a History Server"
   homepage "https://github.com/haemodynamics/bloodpipe"
   license "MIT"
 

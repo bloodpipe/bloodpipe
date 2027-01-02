@@ -429,6 +429,34 @@
 > * Slice 004 finishes its other open tasks (the rehearsal, T050, T051, T056,
 >   T057 and PR #13) now, then waits for S014.
 
+> **Accepted change, 2 January 2027 (owner decision on the TUI's look):**
+>
+> * `tui` uses colour, replacing slice 006's "no colour" choice (TUI-13). The
+>   palette is the brand palette in `docs/brand/`, in true colour or 256
+>   colours, falling back to the 16 ANSI colours, and to none under `NO_COLOR`
+>   or `--no-color`. Colour marks status (succeeded, failed, partial or
+>   warnings), finding codes and their key figures, a per-view accent on the
+>   header bar and key hints, and dimmed secondary text (units, sample counts,
+>   zeros). Colour never carries meaning alone: every status keeps its text or
+>   code. Only Bloodpipe's own labels are styled; text from a log stays
+>   sanitised and never selects its own style.
+> * A block-letter Bloodpipe logo appears on the loading screen and the help
+>   screen, with a one-line wordmark in the header bar. Loading moves inside
+>   the full-screen view, so nothing is left in the terminal after exit.
+> * This lands in slice 006's pull request (#17), before it merges.
+
+> **Accepted change, 2 January 2027 (owner decision on the tagline):**
+>
+> * Bloodpipe's tagline is "Debug Spark jobs without standing up a History
+>   Server." It replaces "Where your Spark run spent its time." in the banner,
+>   the social preview, the brand notes, the README's banner alt text and the
+>   `tui` loading and help screens. The Homebrew description becomes "Debug
+>   Spark jobs from their event logs, without a History Server". Descriptions
+>   of `analyse` itself keep "where a run spent its time".
+> * The `tui` logo is the banner wordmark: heavy lowercase `bloodpipe` with
+>   the blood drop as the dot of the i, and a one-line wordmark fallback in
+>   Chinese, Japanese and Korean locales.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

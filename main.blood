@@ -28,7 +28,7 @@ pub fn main() -> u8 {
             if !args.is_empty() && args[0] == "tui" {
                 // The terminal host's services (specs/006-tui research R4;
                 // ADR 0014): raw mode, resizes and restoration on every exit.
-                return provide { std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+                return provide { std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, std.sys.ProcSys } {
                     tui_main_watched(args.view_of()[1..args.len()], Limits.brief(), first, second)
                 }
             }

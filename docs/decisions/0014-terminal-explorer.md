@@ -3,7 +3,8 @@
 - **Status:** proposed for slice 006 (tasks T002, T003 and T029); the memory
   section is filled in by T029. Amended on 2 January 2027 for the owner's
   accepted changes on the look (colour, the logo, the loading screen; task
-  T039) and for the 10,000,000 task-attempt re-check.
+  T039), for the 10,000,000 task-attempt re-check, and for the signal
+  re-set that works around a Blood terminal-host defect (owner decision).
 - **Date:** 2027-01-01; amended 2027-01-02.
 - **Constitution:** 1.3.0, principle VII ("every new dependency with its
   record"), principle II (no untrusted text on the terminal) and principle V.
@@ -63,7 +64,58 @@ only in `explore/host.blood` and on those lines; `extern service`, `@c_fn`
 and any other FFI stay forbidden in every Bloodpipe source; and `tui` must be
 dispatched inside the guards. Planted violations of each rule are caught. What
 the exception admits is the pinned first-party packages' own use of libc,
-which is reviewable at the pinned commit; no Bloodpipe code gains a libc call.
+which is reviewable at the pinned commit. Bloodpipe code makes libc calls of
+its own only in the signal re-set below.
+
+**Widening, 2 January 2027: re-setting signals inherited with SA_SIGINFO.**
+Blood 0.0.26's terminal host installs its restore handler for SIGHUP,
+SIGINT, SIGQUIT, SIGTERM and SIGTSTP only when the inherited disposition is
+SIG_DFL *without* SA_SIGINFO; with the flag, it takes the signal for another
+program's handler and installs none, so the signal ends (or stops) bloodpipe
+with the terminal raw and the alternate screen open
+(`docs/blood-upstream.md`, "The terminal host skips a default signal that
+carries SA_SIGINFO"). `execve` resets a caught signal's handler but macOS
+keeps its flags, and the macOS 26 CI runner's processes pass SIGHUP on as
+SIG_DFL with flags `0x42`. The evidence is run 53299625856 (`diag-sighup-2`,
+three runs per variant): SIGHUP as inherited, 0 of 3 restored; its flags
+cleared, 3 of 3; every other setting reset but SIGHUP as inherited, 0 of 3.
+Run 53294156152 first showed the failure and the pass with every disposition
+reset. By the owner's decision, `tui_main_watched` (`cli/tui.blood`) calls
+`clear_inherited_siginfo` after the terminal check and the read have
+succeeded and before `explore_run` starts the host: on macOS, for each of
+those five signals, it reads the disposition with
+`std.sys.ProcSys.darwin_sigaction` and, only when it is SIG_DFL with
+SA_SIGINFO, sets it to SIG_DFL with no flags. An ignored signal (`nohup`) and
+a real handler are left as they are. A probe that read the flags back showed
+that `std.sys.ProcSys.signal(SIG_DFL)` also clears SA_SIGINFO but would
+replace an ignored disposition, so `sigaction` is used for both the read and
+the write. Linux clears every signal's flags on exec, so the function
+returns at once there.
+
+`std.sys.ProcSys` is a standard-library `extern service`, a raw libc
+binding, so this widens the exception by exactly those lines: the policy
+admits the function's declaration and its two `darwin_sigaction` calls as
+whole lines in `cli/tui.blood`, each exactly once (`TUI_PROCSYS` in
+`tests/policy/test_serve_policy.py`), and the capability name only on the
+`main.blood` provide line and `tui_main_watched`'s `needs` row (`TUI_LIBC`).
+Planted cases catch another `ProcSys` function (`signal`, `kill`,
+`linux_sigaction`), a different argument, a second copy, the call in another
+file, and the capability on another function. The same change made naming
+any other standard-library libc binding (`std.sys.FsSys`, `std.os.KqueueSys`
+and the rest) a policy failure, and confined `std.os.ExitCleanup` to the
+terminal host's lines.
+
+`siginfo_product` in `tests/tui/test_session.py` has the test leader pass
+all five signals on as SIG_DFL with SA_SIGINFO and requires the terminal
+restored on SIGHUP, SIGINT, SIGQUIT and SIGTERM, and while stopped on
+SIGTSTP; without the re-set it fails on macOS 27.2 for all five. It also
+checks that an inherited ignored SIGHUP stays ignored.
+
+**Removal condition.** When a Blood release's terminal host installs its
+handler whenever the inherited handler is SIG_DFL, whatever the flags,
+proven on macOS by `siginfo_product` with `clear_inherited_siginfo` removed,
+the function, its call, its `needs` and provide entries and `TUI_PROCSYS`
+go, and this paragraph and the upstream entry are closed.
 
 **Exception to slice 014's thread policy (ADR 0012,
 `tests/policy/test_source_policy.py`).** That policy keeps `std.sync` to the

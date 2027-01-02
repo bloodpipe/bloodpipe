@@ -83,6 +83,14 @@ multi-threaded replay for `api` and `serve`.
 
 ### Fixed
 
+- `bloodpipe diff` and `bloodpipe check` no longer hold more memory than
+  `analyse` of either input: at 1,000,000 task attempts, `check` peaked at
+  220.7 MiB against `analyse`'s 206.3 MiB, and now at 154.0 MiB against
+  154.0 MiB. The task store's sorter buffers are made once at full size and
+  reused, within one input and from the baseline to the candidate, instead of
+  growing by doubling and being allocated again for each input. `analyse`
+  holds less too (84.1 MiB to 57.3 MiB at 100,000 attempts); answers are
+  unchanged (ADR 0004, amendment of 2 January 2027).
 - `bloodpipe api` and `bloodpipe serve` no longer run out of scratch space on
   a log whose tasks are all in one stage of one SQL execution: 10 million
   task attempts in one stage were refused with `RESOURCE_LIMIT` at the

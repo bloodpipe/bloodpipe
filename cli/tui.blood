@@ -76,7 +76,8 @@ pub fn tui_prepare(args: [str], limits: Limits, move w: Option<std.sys.SignalWat
     let (cols, rows) = explore_size()
     tui_out(loading_enter(cols, rows, explore_caps(no_color), plain_logo_from_env()))
     let log: Vec<ScratchEvent> = []
-    let read = try run_side(path, false, limits, mut loading, mut log)
+    let pool = BufferPool {}
+    let read = try run_side(path, false, limits, mut loading, mut log, mut pool)
     close_watcher(move loading)
     let a = match move read {
         .Ok(a) => a,
@@ -95,12 +96,40 @@ pub fn tui_prepare(args: [str], limits: Limits, move w: Option<std.sys.SignalWat
     .Ready { a, d, no_color }
 }
 
+/// SA_SIGINFO in Darwin's `struct sigaction`.
+priv const DARWIN_SA_SIGINFO: i32 = 0x40
+
+/// Re-sets each signal Blood's terminal host handles to a plain SIG_DFL when
+/// it was inherited as SIG_DFL with SA_SIGINFO, as the macOS 26 CI runner's
+/// processes pass SIGHUP on: Blood 0.0.26's host reads that as another
+/// program's handler, installs none, and the signal then ends bloodpipe
+/// without restoring the terminal (docs/blood-upstream.md, "The terminal host
+/// skips a default signal that carries SA_SIGINFO"; ADR 0014). An ignored
+/// signal (`nohup`) or a real handler is left as it is. macOS only: Linux
+/// clears every signal's flags on exec. Remove this, and its FFI exception
+/// lines, when Blood fixes the host.
+priv fn clear_inherited_siginfo() needs { std.sys.ProcSys } {
+    if !(std.os.target() is .MacOs) { return }
+    for sig in [std.os.SIGHUP, std.os.SIGINT, std.os.SIGQUIT, std.os.SIGTERM, std.os.SIGTSTP] {
+        let cur = std.os.DarwinSigaction { handler: 0u64, mask: 0u32, flags: 0 }
+        let read = try std.sys.ProcSys.darwin_sigaction(sig, .None, mut cur)
+        if read is .Ok(0) && cur.handler == std.os.SIG_DFL && (cur.flags & DARWIN_SA_SIGINFO) != 0 {
+            let plain = std.os.DarwinSigaction { handler: std.os.SIG_DFL, mask: 0u32, flags: 0 }
+            let _ = try std.sys.ProcSys.darwin_sigaction(sig, .Some(plain), mut cur)
+        }
+    }
+}
+
 /// Runs `tui` with the arguments after `tui`; writes stdout and stderr itself
 /// and answers the exit status. Takes and closes the two watchers `main`
 /// opened first.
-pub fn tui_main_watched(args: [str], limits: Limits, move w: Option<std.sys.SignalWatcher>, move spare: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
+pub fn tui_main_watched(args: [str], limits: Limits, move w: Option<std.sys.SignalWatcher>, move spare: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.ProcSys } {
     match move tui_prepare(args, limits, move w, move spare) {
         .Done { code } => code,
-        .Ready { a, d, no_color } => explore_run(move a, move d, no_color),
+        .Ready { a, d, no_color } => {
+            // Before the terminal host installs its handlers.
+            clear_inherited_siginfo()
+            explore_run(move a, move d, no_color)
+        },
     }
 }

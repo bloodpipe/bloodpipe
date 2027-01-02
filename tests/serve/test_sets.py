@@ -72,6 +72,25 @@ def main(argv):
         suite.equal("%s is listed as its golden lists it (N1)" % a["id"], json.dumps(na), json.dumps(nb))
     suite.equal("stops with 143", srv.stop(), 143)
 
+    # An SQL execution without a plan graph (its SQLExecutionStart removed, as
+    # in sync-emr_missing_sql_events): serve answers as the engine does, 404
+    # `no such app` for the execution and for any list page holding it.
+    graphless = os.path.join(H.stage_dir("graphless"), os.path.basename(H.FX1_PLAIN))
+    with open(H.FX1_PLAIN, "rb") as f, open(graphless, "wb") as g:
+        for line in f:
+            if b'SQLExecutionStart","executionId":3,' not in line:
+                g.write(line)
+    srv = H.Serve([graphless])
+    app = "/api/v1/applications/" + os.path.basename(H.FX1_PLAIN)
+    missing = b"no such app: " + os.path.basename(H.FX1_PLAIN).encode()
+    for target, status, body in [(app + "/sql", 404, missing), (app + "/sql/3?details=false", 404, missing),
+                                 (app + "/sql?offset=0&length=3", 200, None), (app + "/sql/2", 200, None)]:
+        res, _ = srv.get(target)
+        got = H.status_of(res["head"])
+        suite.check("serve %s answers %s" % (target, status), got == status and (body is None or res["prefix"] == body),
+                    (got, res.get("prefix", b"")[:120]))
+    suite.equal("stops with 143", srv.stop(), 143)
+
     # Sets the History Server cannot list are left out with a note.
     paths = [H.FX1_PLAIN]
     for iid in UNLISTED:

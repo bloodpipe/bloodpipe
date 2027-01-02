@@ -441,3 +441,66 @@ test "check: a signal between the sides exits 130 with no document and no scratc
         }
     }
 }
+
+// ADR 0004, amendment of 2 January 2027: the store's buffers pass from the
+// baseline to the candidate through run_side's pool.
+
+test "the candidate's sorters reuse the baseline's buffers: the candidate makes none" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("pool")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            let limits = Limits { spill_buffer_records: 4, ..Limits.brief() }
+            let log: Vec<ScratchEvent> = []
+            let w: Option<std.sys.SignalWatcher> = .None
+            let pool = BufferPool {}
+            let sides = try {
+                let a = run_side(vec_path("variant-r"), false, limits, mut w, mut log, mut pool)?
+                let made = pool.made
+                // Every buffer the baseline made is back in the pool.
+                let held_a = pool.held
+                let reused_a = pool.reused
+                let b = run_side(vec_path("variant-r"), false, limits, mut w, mut log, mut pool)?
+                let made_b = pool.made
+                let reused_b = pool.reused
+                let held_b = pool.held
+                // A different input through the same paths makes none either.
+                let c = run_side(BASELINE_B, false, limits, mut w, mut log, mut pool)?
+                (made, held_a, reused_a, made_b, reused_b, held_b, a.status == b.status, c.status is .Complete)
+            }
+            close_watcher(move w)
+            let (made, held_a, reused_a, made_b, reused_b, held_b, same, complete) = sides?
+            assert made > 0
+            assert held_a == made && reused_a > 0
+            assert made_b == made
+            assert reused_b - reused_a >= made
+            assert held_b == made
+            assert pool.made == made && pool.held == made
+            assert same && complete
+            assert scratch_dirs(t.path())? == 0
+        }
+    }
+}
+
+test "a side that fails still leaves every buffer it made in the pool" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("pool")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+            let limits = Limits { spill_buffer_records: 4, ..Limits.brief() }
+            let log: Vec<ScratchEvent> = []
+            let w: Option<std.sys.SignalWatcher> = .None
+            let pool = BufferPool {}
+            // Two applications: replay fills the store, then the input is refused.
+            let failed = try run_side(vec_path("two-applications"), false, limits, mut w, mut log, mut pool)
+            let held_after_failure = pool.held
+            let made_after_failure = pool.made
+            let ok = try run_side(BASELINE_B, false, limits, mut w, mut log, mut pool)
+            close_watcher(move w)
+            assert failed.is_err()
+            assert made_after_failure > 0 && held_after_failure == made_after_failure
+            assert ok?.status is .Complete
+            assert pool.held == pool.made
+        }
+    }
+}

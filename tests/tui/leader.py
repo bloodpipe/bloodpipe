@@ -30,6 +30,12 @@ SIGHUP then ends the program without restoring the terminal
 ignores SIGPIPE and SIGXFSZ for itself, and `execve` keeps an ignored
 signal ignored.
 
+A session may ask for some signals to be passed on as SIG_DFL with
+SA_SIGINFO instead ("siginfo" in the setup line), to test how bloodpipe
+copes with the state the macOS 26 runner gives SIGHUP, or passed on
+ignored ("ignore"), as `nohup` passes SIGHUP. Linux clears every
+signal's flags on exec, so the option changes nothing there.
+
 Termios is compared with PENDIN masked: the BSD tty driver sets it itself
 whenever ICANON is switched back on (research R1).
 
@@ -45,6 +51,25 @@ import sys
 import termios
 
 PENDIN = getattr(termios, "PENDIN", 0)
+SA_SIGINFO = 0x40 if sys.platform == "darwin" else 0x4
+
+
+def set_default(sig, flags):
+    """Sets `sig` to SIG_DFL with `flags` through libc's sigaction (Python's
+    signal module cannot set flags); answers the old flags. Darwin's and
+    glibc's struct layouts."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        fields = [("handler", ctypes.c_void_p), ("mask", ctypes.c_uint32), ("flags", ctypes.c_int)]
+    else:
+        fields = [("handler", ctypes.c_void_p), ("mask", ctypes.c_ulong * 16), ("flags", ctypes.c_int), ("restorer", ctypes.c_void_p)]
+    sa = type("SigAction", (ctypes.Structure,), {"_fields_": fields})
+    new, old = sa(), sa()
+    new.flags = flags
+    if libc.sigaction(sig, ctypes.byref(new), ctypes.byref(old)) != 0:
+        raise OSError(ctypes.get_errno(), "sigaction")
+    return old.flags
 
 
 def state(fd):
@@ -68,7 +93,8 @@ def main():
     ctl = int(sys.argv[1])
     cmd = os.fdopen(int(sys.argv[2]))
     argv = sys.argv[3:]
-    environment = json.loads(cmd.readline())
+    setup = json.loads(cmd.readline())
+    environment = setup["env"]
 
     def say(obj):
         os.write(ctl, (json.dumps(obj) + "\n").encode())
@@ -85,6 +111,10 @@ def main():
         cmd.close()
         for name in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGPIPE", "SIGXFSZ"):
             signal.signal(getattr(signal, name), signal.SIG_DFL)
+        for name in setup.get("siginfo", []):
+            set_default(getattr(signal, name), SA_SIGINFO)
+        for name in setup.get("ignore", []):
+            signal.signal(getattr(signal, name), signal.SIG_IGN)
         try:
             os.execve(argv[0], argv, environment)
         finally:

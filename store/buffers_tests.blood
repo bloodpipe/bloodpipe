@@ -1,0 +1,190 @@
+namespace bloodpipe
+
+// The store's buffer pool (ADR 0004, amendment of 2 January 2027;
+// docs/blood-upstream.md, "libmalloc's large cache"). A sorter takes one
+// buffer of its whole capacity on its first record, never grows it, reuses it
+// after each spill, and its merge gives it back when closed, on success and
+// on failure; a second scratch given the first's pool reuses its buffers.
+// std.perf.heap_allocs() is cumulative per thread, so a zero difference means
+// no allocation at all.
+
+/// A tail carrying every one of the 28 values at full width: MAX_TAIL_BYTES.
+priv fn widest_tail() -> Tail {
+    let t = Tail { mask: 0x0FFF_FFFF }
+    for i in 0..28 { t.values[i] = std.u64.MAX }
+    t
+}
+
+/// Merges `s` and drains it, then closes the merge, which returns its buffers.
+priv fn drain_and_close(move s: Sorter, mut sc: Scratch) -> u64 needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let m = s.merge(std.u64.MAX, mut sc)?
+    let n: u64 = 0
+    let r = try {
+        while m.next(mut sc)? is .Some(_) { n += 1 }
+    }
+    m.close(mut sc)
+    r?
+    n
+}
+
+priv fn buffers_of(mut sc: Scratch) -> BufferPool {
+    let p = sc.take_buffers()
+    p
+}
+
+test "the widest tail encodes to MAX_TAIL_BYTES" {
+    let b = std.bytes.Bytes.new()
+    encode_tail(widest_tail(), mut b)
+    assert b.len() == MAX_TAIL_BYTES
+}
+
+test "a sorter takes one buffer of its whole capacity on its first record and never grows it" {
+    provide { std.sys.Host } {
+        let sc = Scratch.new(1 << 30)
+        let cap: u64 = 100_000
+        let s = Sorter.new(.Winner, cap)
+        s.push(timed(1, 0, 0, 0, 100), mut sc)?
+        let before = std.perf.heap_allocs()
+        for i in 1..cap { s.push(timed(1, i, i, 0, 100), mut sc)? }
+        assert std.perf.heap_allocs() - before == 0
+        assert s.run_files.len() == 0
+        let p = buffers_of(mut sc)
+        assert p.made == 1 && p.reused == 0
+    }
+}
+
+test "after a spill, a sorter refills the same buffer without allocating" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("buffers")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let sc = Scratch.new(1 << 30)
+            let cap: u64 = 64
+            let s = Sorter.new(.Duration, cap)
+            for i in 0..cap { s.push(timed(1, i, i, 0, 100 + i), mut sc)? }
+            s.push(timed(1, cap, cap, 0, 100), mut sc)?
+            assert s.run_files.len() == 1
+            let before = std.perf.heap_allocs()
+            for i in 1..cap { s.push(timed(1, cap + i, cap + i, 0, 100), mut sc)? }
+            assert std.perf.heap_allocs() - before == 0
+            sc.cleanup()
+        }
+    }
+}
+
+test "a sorter with tails holds its tail limit plus one widest tail, so the last tail never grows it" {
+    provide { std.sys.Host } {
+        let sc = Scratch.new(1 << 30)
+        // A limit that is not a multiple of the widest tail: the 101st tail
+        // starts below it (100 x 284 < limit) and ends past it, with no spill.
+        let tail_cap: u64 = 100 * MAX_TAIL_BYTES + 1
+        let s = Sorter.with_tails(.IdentityEnd, 1_000_000, tail_cap)
+        let wide = widest_tail()
+        s.push_tail(end_record(1, 0, 0, 0), wide, mut sc)?
+        let before = std.perf.heap_allocs()
+        for i in 1u64..101 { s.push_tail(end_record(1, 0, i, i), wide, mut sc)? }
+        assert std.perf.heap_allocs() - before == 0
+        assert s.run_files.len() == 0
+        assert s.tails.len() == 101 * MAX_TAIL_BYTES
+        assert s.tails.len() > tail_cap
+    }
+}
+
+test "a key sorter takes one buffer of its whole capacity and never grows it" {
+    provide { std.sys.Host } {
+        let sc = Scratch.new(1 << 30)
+        let cap: u64 = 100_000
+        let s = KeySorter.new(.Launch, cap)
+        s.push(OrderRec.launch(0, 1), mut sc)?
+        let before = std.perf.heap_allocs()
+        for i in 1..cap { s.push(OrderRec.launch(i, i + 1), mut sc)? }
+        assert std.perf.heap_allocs() - before == 0
+        assert key_sorter_runs(s) == 0
+    }
+}
+
+test "a closed merge gives the sorter's record and tail buffers back, and the next sorter reuses them" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("buffers")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let sc = Scratch.new(1 << 30)
+            let s = Sorter.with_tails(.IdentityEnd, 8, 1 << 20)
+            for i in 0u64..20 { s.push_tail(end_record(1, 0, i, i), Tail {}, mut sc)? }
+            assert drain_and_close(s, mut sc)? == 20
+            let p = buffers_of(mut sc)
+            // One record buffer and one tail buffer, made once and both held again.
+            assert p.made == 2 && p.reused == 0 && p.held == 2
+            sc.put_buffers(move p)
+            let again = Sorter.with_tails(.IdentityEnd, 8, 1 << 20)
+            again.push_tail(end_record(2, 0, 0, 0), Tail {}, mut sc)?
+            assert drain_and_close(again, mut sc)? == 1
+            let q = buffers_of(mut sc)
+            assert q.made == 2 && q.reused == 2 && q.held == 2
+            sc.cleanup()
+        }
+    }
+}
+
+test "a merge that fails to open still gives the sorter's buffer back" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("buffers")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let sc = Scratch.new(1 << 30)
+            let s = Sorter.new(.Winner, 4)
+            for i in 0u64..6 { s.push(timed(1, i, i, 0, 100), mut sc)? }
+            assert s.run_files.len() == 1
+            // The run vanishes, so opening the merge fails (StoreError.Io).
+            std.sys.Fs.remove(s.run_files[0].path)?
+            let opened = try s.merge(std.u64.MAX, mut sc)
+            let failed = match move opened {
+                .Ok(m) => {
+                    m.close(mut sc)
+                    false
+                },
+                .Err(e) => e == StoreError.Io,
+            }
+            assert failed
+            let p = buffers_of(mut sc)
+            assert p.made == 1 && p.held == 1
+            sc.cleanup()
+        }
+    }
+}
+
+test "a store that is never merged gives its buffers back through release_buffers" {
+    provide { std.sys.Host } {
+        let sc = Scratch.new(1 << 30)
+        let st = TaskStore.new(Limits.brief())
+        st.add(end_record(1, 0, 1, 1), Tail {}, mut sc)?
+        st.add(start_record(1, 0, 1, 2), Tail {}, mut sc)?
+        st.release_buffers(mut sc)
+        // The ends sorter's records and tails, and the starts sorter's records.
+        let p = buffers_of(mut sc)
+        assert p.made == 3 && p.held == 3
+        // A second release gives nothing twice.
+        sc.put_buffers(move p)
+        st.release_buffers(mut sc)
+        assert buffers_of(mut sc).held == 3
+    }
+}
+
+test "a key merge gives its buffer back, and a second scratch given the pool reuses it" {
+    provide { std.sys.Host } {
+        let sc = Scratch.new(1 << 30)
+        let s = KeySorter.new(.Launch, 16)
+        for i in 0u64..10 { s.push(OrderRec.launch(i, i + 1), mut sc)? }
+        let m = s.merge(std.u64.MAX, mut sc)?
+        m.close(mut sc)
+        let p = buffers_of(mut sc)
+        assert p.made == 1 && p.held == 1
+        // The next input's scratch, as cli/run.blood run_side hands it over.
+        let next = Scratch.new(1 << 30)
+        next.put_buffers(move p)
+        let s2 = KeySorter.new(.Launch, 16)
+        s2.push(OrderRec.launch(0, 1), mut next)?
+        let q = buffers_of(mut next)
+        assert q.made == 1 && q.reused == 1 && q.held == 0
+    }
+}

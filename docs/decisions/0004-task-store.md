@@ -328,9 +328,21 @@ under 1 MiB). "Full capacity" is decision 1 without the pool:
 | `diff A B` | 85.9 MiB | 94.8 MiB | 57.7 MiB | 56.5 MiB |
 | `check A B` | 85.9 MiB | | 57.7 MiB | |
 
-The pooled `diff` and `check` peak 0.4 MiB above `analyse`. T036 measures the
-1,000,000-attempt figures on the pooled build; ADR 0009's figures are measured
-again after this change and S014's hot-stage scratch change have both landed.
+The pooled `diff` and `check` peak 0.4 MiB above `analyse`. At 1,000,000
+attempts on `b3af39c` (slice 005 research R9, task T036), `check` peaked at
+154.0 MiB against `analyse`'s 154.0 and 152.9 MiB, where `a14428e` gave
+220.7 MiB against 206.3 and 202.0 MiB. In five interleaved pairs, `diff` was
+1.1 MiB above `analyse` with the default allocator and 0.05 MiB above with the
+large-block cache disabled. ADR 0009's figures are measured again after this
+change and S014's hot-stage scratch change have both landed.
+
+On Linux (Ubuntu 24.04, glibc 2.39, arm64, in a container), the reservation
+result holds: reserving 262,144 records or 32 MiB of bytes leaves maximum RSS
+at the empty program's 1.25 MiB, and a freed buffer is reused by the next
+reservation of its size (14.88 MiB, against 28.62 MiB for two held at once).
+FX1 plain's `analyse` RSS was 4.50 MiB on `main` and 4.75 MiB pooled for
+4.1.4, and 4.62 MiB on both for 3.5.10, with a run-to-run spread of up to
+0.37 MiB.
 
 Answers are byte-identical: `oracle/check.py` (652 runs across 226 vectors,
 36 diff pairs and 23 check pairs), the golden vectors, diffs, checks,

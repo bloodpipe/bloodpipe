@@ -64,10 +64,10 @@ POSIX restoration lives in the standard library (`std/rt/term_exit/`): before it
 **Decision.** Three phases:
 
 1. **Before I/O**: parse the arguments (USAGE, help), then check the terminal (`NOT_A_TERMINAL`). `main`'s two signal watchers are open; nothing needs cleaning.
-2. **Reading**: one watcher is handed to `run_side`, as `analyse` does; SIGINT or SIGTERM ends with `INTERRUPTED`, exit 130, after the scratch directory is removed. Any fatal code gives `analyse`'s stderr line and exit. Then both watchers are closed, so their handlers are removed before the terminal host installs its own.
+2. **Reading**: the loading screen is drawn on the alternate screen (R13), and a watcher for SIGINT, SIGTERM, SIGHUP and SIGQUIT (`loading_signals` in `cli/tui.blood`) is handed to `run_side`; any of the four ends with `INTERRUPTED`, exit 130, after the scratch directory is removed and the alternate screen is left. Any fatal code leaves the loading screen, then gives `analyse`'s stderr line and exit. Then the watchers are closed, so their handlers are removed before the terminal host installs its own.
 3. **On screen**: Blood's terminal host owns the signals. `q` exits with `exit_for_status` of the report; the Ctrl-C key exits 130; an external SIGINT, SIGTERM, SIGHUP or SIGQUIT restores the terminal and ends the process by that signal; SIGTSTP restores and SIGCONT re-enters. A failure of the host (`tui.run` returning non-zero) restores the terminal and exits 1 with `INTERNAL_ERROR` on stderr.
 
-A fixed notice, `bloodpipe: reading the input...`, goes to stderr at the start of phase 2, so a long read is not a blank terminal.
+The first implementation wrote a fixed stderr notice, `bloodpipe: reading the input...`, at the start of phase 2. The loading screen replaced it on 2 January 2027 (R13).
 
 ## R5: Testing under a PTY
 
@@ -96,7 +96,7 @@ Because Blood's allocator reuses freed blocks of similar sizes but never returns
 
 ## R7: Terminal configuration
 
-**Decision.** `tui.RunConfig { alt_screen: true, mouse: false, title: "", probes: false, kitty: true }`. Mouse reporting off keeps the terminal's own text selection (TUI-13 clarification). No title, because a title is an OSC sequence and would put a string on the terminal the explorer does not show. Probes off, because the explorer uses no colour and needs no capability reply (TRM-09). The Kitty keyboard protocol stays on: a terminal that lacks it ignores the request, and one that has it reports Esc unambiguously. The implementation confirms each choice under the PTY tests and records any change here.
+**Decision.** `tui.RunConfig { alt_screen: true, mouse: false, title: "", probes: false, kitty: true }`. Mouse reporting off keeps the terminal's own text selection (TUI-13 clarification). No title, because a title is an OSC sequence and would put a string on the terminal the explorer does not show. Probes off, because the colour depth comes from `TERM`, `COLORTERM` and `NO_COLOR` (R12) and the explorer needs no capability reply (TRM-09). The Kitty keyboard protocol stays on: a terminal that lacks it ignores the request, and one that has it reports Esc unambiguously. The implementation confirms each choice under the PTY tests and records any change here.
 
 ## R8: Refusing off a terminal
 
@@ -116,8 +116,45 @@ Because Blood's allocator reuses freed blocks of similar sizes but never returns
 | Secrets and controls, other codecs and vendor forms | LZ4, Snappy, LZF, gzip, Databricks, EMR | Shared: the reading path is `analyse`'s (`run_side`), covered by C2 and V1; the screen draws no input text whatever the form (TSF-01, tested by `explore/screen_tests.blood`). |
 | Resource ceiling (the disk-full cell's outcome) | plain | `tests/tui/test_cli.py`: 100,001 stage attempts end with `RESOURCE_LIMIT`, exit 6, the screen never opened and no scratch left. A full disk itself is shared with `analyse` (V3, `tests/limits/test_v07_disk_full.py` on slice 004's branch): `tui` reads through `run_side`, whose scratch failures are `analyse`'s. |
 | Symlink change, input changed | plain | Shared with `analyse` (V2): the same reading path marks the report partial. `tests/tui/test_cli.py` covers how the explorer shows a partial input (an `.inprogress` name: `Coverage: partial`, `IN_PROGRESS_INPUT` in the warning view, `q` exits 4), deterministically, rather than racing an append. |
-| Interrupt | plain | `tests/tui/test_session.py`: SIGINT while reading (exit 130, `INTERRUPTED`, no scratch, the screen never opened, termios untouched); SIGINT, SIGTERM, SIGHUP and SIGQUIT on screen (restored, then death by the signal); the Ctrl-C key (exit 130). Other forms shared with `analyse` (V4). |
+| Interrupt | plain | `tests/tui/test_session.py`: SIGINT and SIGHUP while reading (exit 130, the explorer never opened, the loading screen left, only the `INTERRUPTED` line on the terminal, no scratch, termios untouched); SIGINT, SIGTERM, SIGHUP and SIGQUIT on screen (restored, then death by the signal); the Ctrl-C key (exit 130). Other forms shared with `analyse` (V4). |
 
 ## R11: Documentation
 
 **Decision.** `tui --help` lists the keys; root help names `tui`; the README gains a short "Explore a run in the terminal" section with the keys and the exit statuses. `docs/plan.md`'s S006 row is the coordinator's.
+
+## R12: Colour (accepted change of 2 January 2027)
+
+**Decision.** Screens give each piece of Bloodpipe's own text a role (`Plain`, `Dim`, `Good`, `Bad`, `Warn`, `Finding`, `Key`, `Brand`); `explore/palette.blood` maps a role, the line's style, the colour depth and the open view to colours. The depth comes from Blood's `terminal.caps_for_env` over `TERM` and `COLORTERM`, and is none under `NO_COLOR` or `--no-color`: true colour and 256 colours use the same true-colour values (the encoder maps them to the cube), and 16 colours use an ANSI stand-in for each hue. The `tui` package's theme is replaced with a default `tui.Theme { depth }`, so the explorer paints no background except the header bar.
+
+**Hues.** The brand crimson `#d0142c` has a contrast below 4.5:1 on black, and the explorer does not ask the terminal for its background, so each text hue is the brand hue with its lightness moved until it reaches 4.5:1 on both black and white, checked by `explore/palette_tests.blood` with exact integer WCAG 2.2 luminance:
+
+| Role | Colour | 16-colour stand-in |
+| --- | --- | --- |
+| Brand and Bad | `#e81631` | ANSI 1 |
+| Good | `#278743` | ANSI 2 |
+| Warn | `#a46900` | ANSI 3 |
+| Finding | `#8a5cd6` | ANSI 5 |
+| Key in the help view | `#1a8474` | ANSI 6 |
+
+The header bar takes the view's accent, with white text at 4.5:1 or more: the list brand crimson `#d0142c`, the detail violet `#6b3fb8`, the warnings amber `#9a6700`, the help teal `#1f7a6c`. Keys in the footer, the header hints and help take the view's text hue. Dim is the faint attribute, not a colour, so it follows the terminal's own foreground. A selected row drops colour and uses reverse video, which reads the same on every background. With no colour, the header bar is drawn in reverse video.
+
+**Safety.** A role is chosen in the screen model from what a label means, never from text, and the Spark version (the only log text drawn) takes no role. The SGR sequences the encoder writes at each depth are known and `tests/tui/vt.py` allowlists only those, so any other sequence fails every PTY suite. `tests/tui/test_privacy.py` proves that planted text changes no cell's style (TSF-05).
+
+**Alternatives rejected.** Asking the terminal for its background (OSC 11) to pick hues: it needs a reply, which TRM-09 forbids, and many terminals do not answer. Colour on the selected row: a coloured row under reverse video depends on the terminal's palette.
+
+## R13: The loading screen
+
+**Decision.** `tui_prepare` (`cli/tui.blood`) draws the loading screen before reading: it enters the alternate screen, hides the cursor and draws `loading_lines` at the terminal's size (`explore_size`, from `std.os.term_winsize`), all while the terminal is still in cooked mode. Because the terminal's output processing is still on, each line feed of the rendered frame is written as `ESC [ B` (cursor down), so the frame lands where the renderer placed it. It leaves the alternate screen (`LOADING_LEAVE`) before any error line and before the explorer's own host enters it again, so the primary screen is left as it was and the error line is all that is printed. Both reads of the terminal size and the two writes sit in the FFI exception lines of `tests/policy/test_serve_policy.py` (ADR 0014).
+
+**Rejected.** Keeping the stderr notice (R4): it stays on the terminal after exit, which the owner asked to avoid.
+
+## R14: The logo and ambiguous width
+
+**Problem.** The owner asked that the logo use no wide or ambiguous-width character. Unicode's East Asian Width property marks the full block (U+2588), the upper and lower half blocks (U+2580, U+2584), the left half block and every box-drawing character as ambiguous ("A"); only the right half block (U+2590) and the quadrants (U+2596 to U+259F) are narrow. A terminal set to draw ambiguous characters two columns wide, common in Chinese, Japanese and Korean setups, doubles each block and breaks the logo. Lettering drawn from quadrants alone cannot make a solid or half-height stroke, so it comes out dashed.
+
+**Candidates shown to the owner.** (a) thin capitals in half blocks, 67 × 5; (b) lowercase ASCII line lettering, 52 × 6, the only strictly narrow one, but in the style of FIGlet's Standard font, which would need redrawing or the font's licence; (c) the banner wordmark in half blocks, 54 × 6.
+
+**Decision.** The owner chose (c). In Menlo, SF Mono and DejaVu Sans Mono, and in Western terminal settings, the three blocks are one cell wide. Where ambiguous characters are likely to be drawn wide, the explorer shows the plain one-line wordmark instead: when the locale's language is `zh`, `ja` or `ko`, from the first non-empty of `LC_ALL`, `LC_CTYPE` and `LANG` (POSIX's order), up to the first `_`, `.` or `@` (`locale_is_cjk` in `explore/screen.blood`). The screen filter `fit_line` passes exactly the three block characters beyond printable ASCII and draws any other as `?`, and `tests/tui/vt.py` refuses any other.
+
+**Residual risk.** A user outside those locales who sets their terminal to draw ambiguous characters wide sees a broken logo on the loading and help screens only; every value and the layout elsewhere are printable ASCII and unaffected.
+

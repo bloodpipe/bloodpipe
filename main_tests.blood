@@ -31,7 +31,7 @@ test "--help lists every command, check and tui included, and none as unavailabl
         // Slices 005 and 006: check and tui are both available.
         assert r.out.contains("  bloodpipe check [--json] [--summary | --fields NAME[,NAME...]] [--strict] [--comparable] --max-runtime-increase-pct P [LIMIT...] [--] BASELINE CANDIDATE\n")
         assert !r.out.contains("bloodpipe check  (not available")
-        assert r.out.contains("  bloodpipe tui [--] PATH\n")
+        assert r.out.contains("  bloodpipe tui [--no-color] [--] PATH\n")
         assert !r.out.contains("bloodpipe tui  (not available")
         assert !r.out.contains("(not available in this build)")
         assert r.out.contains("Exit codes:")

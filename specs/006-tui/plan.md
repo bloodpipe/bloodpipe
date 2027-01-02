@@ -56,7 +56,7 @@ Each row answers the principle's **Check** line (constitution 1.3.0).
 1. **Section 5's exit table and signals on screen.** The table gives 130 for a user interrupt; a SIGINT or SIGTERM sent while the explorer is on screen ends the process by that signal after the terminal is restored, so a shell reports 130 or 143 but `waitpid` reports a signal, not an exit status. This is the conventional behaviour of interactive programs and lets a calling script stop too. The Ctrl-C key exits 130 itself. Accepted by the owner with the spec's other choices on 1 January 2027; no brief change is needed because section 5's "caller action" (discard incomplete output) is unchanged.
 2. **Section 8's key list.** It lists the keys to provide; this slice adds `w` (warnings) and the usual list keys (Page Up, Page Down, Home, End, `g`, `G`). The section does not close the list. Accepted with the spec.
 3. **"Nulls always sort last"** is read as "after every value whatever the direction", since every sort is descending.
-4. **Section 5's "disable colour when redirected or `NO_COLOR` is set"** is met by using no colour at all.
+4. **Section 5's "disable colour when redirected or `NO_COLOR` is set"** was first met by using no colour at all. Since the accepted change of 2 January 2027 the explorer uses colour and meets the rule directly: a redirected stream is refused before anything is drawn (TRM-01), and `NO_COLOR` or `--no-color` gives no colour (TUI-17).
 
 ## Project structure
 
@@ -82,15 +82,16 @@ specs/006-tui/
 ```text
 package.blood, package.lock     # tui, terminal, ui.tokens deps (T002)
 main.blood                      # dispatch `tui` (T019)
-cli/args.blood                  # parse_tui_args, TuiArgs; `tui` leaves UNAVAILABLE_COMMANDS (T006)
+cli/args.blood                  # parse_tui_args, TuiArgs (with --no-color, T035); `tui` leaves UNAVAILABLE_COMMANDS (T006)
 cli/help.blood                  # tui_help; root help names tui (T007)
 cli/run.blood                   # run_side becomes pub (T008)
-cli/tui.blood                   # tui_main_watched: parse, terminal check, read, preflight, run (T019)
+cli/tui.blood                   # tui_prepare, tui_main_watched: parse, terminal check, loading screen, read, preflight, run (T019, T035)
 report/registry.blood           # NOT_A_TERMINAL row; `tui` USAGE row (T005)
 explore/data.blood              # ExploreData: orderings, filtered orderings, column widths (T011)
 explore/state.blood             # ViewState, Key, key handling (T013)
-explore/screen.blood            # header, list, detail, warnings, help, too-small: Vec<Line> (T015)
-explore/host.blood              # the adapter: terminal.Event -> Key, Lines -> tui.View, tui.run (T017)
+explore/screen.blood            # header bar, list, detail, warnings, help, loading, too-small: Vec<Line> with role spans; LOGO (T015, T035, T036)
+explore/palette.blood           # roles, hues, accents, depth, contrast (T035)
+explore/host.blood              # the adapter: terminal.Event -> Key, Lines -> tui.View, colour caps, loading screen, tui.run (T017, T035)
 explore/*_tests.blood           # unit tests beside each (T010, T012, T014, T016, T018)
 tests/tui/ptysession.py, leader.py     # PTY driver and session leader (T009)
 tests/tui/vt.py, vt_selftest.py # VT interpreter, sequence allowlist and its self-test (T009)
@@ -98,7 +99,9 @@ tests/tui/tuilib.py             # sessions, the 300-stage generator and its Pyth
 tests/tui/test_cli.py           # usage, help, non-TTY refusal, errors before the screen (T022)
 tests/tui/test_session.py       # AC-08 walk, keys, resize, stop/continue, signals, restoration (T023, T025)
 tests/tui/test_privacy.py       # V07 for tui (T024)
-tests/tui/test_determinism.py   # locales and time zones (T026)
+tests/tui/test_determinism.py   # locales and time zones, with colour and NO_COLOR (T026, T037)
+tests/tui/test_shots.py         # the README stills are current and escaped (T038)
+docs/brand/tui-shots.py         # renders the README stills from the binary (T038)
 tests/tui/test_memory.py        # TMEM-01, TMEM-02 (T028)
 tests/contract/test_registry.py # FEATURES gains 006 (T004)
 tests/run.py, .github/workflows/ci.yml  # suites and shards (T031)
@@ -109,10 +112,10 @@ docs/decisions/0014-terminal-explorer.md (T003, T029)
 
 ## Complexity tracking
 
-No constitution exception. One narrowed policy: `serve`'s no-FFI source policy admits `ffi: Ffi {}` and `std.os.Libc` on the three lines that hand it to the terminal host (ADR 0014). One addition to watch: the first third-party-looking dependency set (`tui`, `terminal`, `ui.tokens`, `ui.doc`, `fuzzy`, `ansi`), all first-party Blood packages at the pinned tag, recorded in ADR 0014 with the binary size change.
+No constitution exception. One narrowed policy: `serve`'s no-FFI source policy admits `std.os.Libc` on the five lines that hand it to the terminal host or read the terminal's size for the loading screen (`TUI_LIBC` in `tests/policy/test_serve_policy.py`; ADR 0014). One addition to watch: the first third-party-looking dependency set (`tui`, `terminal`, `ui.tokens`, `ui.doc`, `fuzzy`, `ansi`), all first-party Blood packages at the pinned tag, recorded in ADR 0014 with the binary size change.
 
 ## Changes needed outside this feature
 
 - `docs/plan.md` S006 row: status and task counts (coordinator).
 - `tests/privacy/v07-coverage.md` (slice 004, branch `004-evaluation`): a `tui` column; this slice writes the cells in research R10 for slice 004 to absorb when either merges second.
-- README: a short `tui` section after merge (R11).
+- README: a short `tui` section (R11), and the explorer's stills under the banner (T038).

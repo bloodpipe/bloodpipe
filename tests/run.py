@@ -128,6 +128,8 @@ TUI_SUITES = [
     ("tui/test_privacy.py", "python"),
     ("tui/test_determinism.py", "python"),
     ("tui/test_memory.py", "python"),
+    # The README's stills are current (docs/brand/tui-shots.py).
+    ("tui/test_shots.py", "python"),
 ]
 SUITES = SUITES + TUI_SUITES
 TUI_PATHS = [p for p, _ in TUI_SUITES]

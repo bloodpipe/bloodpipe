@@ -6,6 +6,32 @@ namespace bloodpipe
 // by hand to the section 12 vectors (oracle/vectors/*/expected.json), with the
 // finding sentences of specs/003-findings-and-diff/contracts/text-output.md.
 
+/// Wraps one line at `w` columns (contracts/screens.md).
+priv fn wrap_line(s: str, w: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in wrap_pieces(s, w) { out.push("${spaces(p.indent)}${s[p.from..p.to].clone()}") }
+    out
+}
+
+/// The detail lines of stage row `i`, wrapped at `w` (contracts/screens.md).
+priv fn detail_lines(a: Analysis, i: u64, w: u64) -> Vec<str> fails { ArithOverflow, std.DivByZero } {
+    let out: Vec<str> = []
+    for b in detail_builds(a, i, w)? { out.push(b.text.clone()) }
+    out
+}
+
+priv fn warning_lines(a: Analysis, d: ExploreData) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in warning_builds(a, d) { out.push(b.text.clone()) }
+    out
+}
+
+priv fn help_lines() -> Vec<str> {
+    let out: Vec<str> = []
+    for b in help_builds(false) { out.push(b.text.clone()) }
+    out
+}
+
 priv fn pad_to(s: str, w: u64) -> str {
     let out = s.clone()
     let n = columns(s)

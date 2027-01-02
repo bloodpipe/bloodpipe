@@ -103,9 +103,23 @@ description: "Task list for slice 006: terminal explorer"
 
 ---
 
+## Phase 5: The look (brief accepted changes of 2 January 2027)
+
+**Goal**: the owner-approved colours, accents, header bar and loading screen, the banner wordmark as the logo, and the new tagline, with the tests the brief asks for; the README's stills and the brand refresh in the same pull request.
+
+- [X] T035 [US6] Colour: `explore/palette.blood` and its tests (roles, hues at 4.5:1 on black and white, accents, depth, exact WCAG contrast); role spans on every line in `explore/screen.blood`; the header bar replaces the hyphens row; `--no-color`, `NO_COLOR` and the 16-colour fallback in `explore/host.blood` and `cli/args.blood`; the loading screen on the alternate screen in `cli/tui.blood` with `loading_signals`; `vt.py` parses colour and allowlists only the palette's SGR sequences (spec TUI-13, TUI-17, TRM-02, TRM-03; research R12, R13).
+- [X] T036 [US6] Logo (c), the banner wordmark, with the tagline "Debug Spark jobs without standing up a History Server." on the loading and help screens; the one-line wordmark in Chinese, Japanese and Korean locales (`locale_is_cjk`, tested); `fit_line` and `vt.py` allow exactly the logo's three block characters (spec TUI-16; research R14).
+- [X] T037 [US6] PTY suites for the look: header rows move down one and the reading notice becomes the loading screen (`test_cli.py`, `test_session.py`); only the palette's colours at each depth in every restoration check; 16 colours, `NO_COLOR`, `--no-color` and the CJK fallback under a PTY; SIGHUP while reading; the styling proof in `test_privacy.py` (TSF-05); determinism with colour and with `NO_COLOR` (TUI-15); the `MallocLargeCache` pass-through in `test_memory.py`; `TUI_LIBC` lines for `tui_prepare` and `explore_size`.
+- [X] T038 [P] README stills and brand refresh: `docs/brand/tui-shots.py` renders the stage list, detail and failures stills as SVG on light and dark from the binary on the FX1 4.1.4 capture at 100 × 30, blocks as solid rectangles, every cell escaped; `tests/tui/test_shots.py` checks they are current and escaped, registered with the tui suites; the README shows them under the banner; the new tagline in `docs/brand/build_banner.py`, the rebuilt banners and social preview, the banner alt text, `docs/brand/README.md`, and the Homebrew `desc`.
+- [X] T039 Amend spec (clarification session 2027-01-02; TUI-01, TUI-13, TUI-15, TUI-16, TUI-17, TRM-02, TRM-03, TSF-05, TSO-07, TSO-08), plan, research (R4, R7, R10, R12 to R14), data model, `contracts/cli.md` and `contracts/screens.md` (header bar, Loading, Logo, Colour); ADR 0014: colour, the logo and the ambiguous-width decision, the FFI lines, and the 10,000,000 task-attempt re-check.
+- [X] T040 Finish gate for the look: merge `main`; `blood test .`; `blood --frozen lint` in the five packages; `tests/run.py --check-shards`; `tests/run_tests.py`; registry, exit-code and policy suites; every `tests/tui/` suite; a memory spot-check; then one push.
+
+---
+
 ## Dependencies and execution order
 
 - Phase 1 first (T002 before anything that imports `tui`). T003 in parallel.
 - Phase 2: T004 before T005; T006, T007, T008 and T009 independent.
 - Phase 3: each test task before its implementation (T010→T011, T012→T013, T014→T015, T016→T017, T018→T019). T013 needs T011; T015 needs T011 and T013; T017 needs T015; T019 needs T005 to T008 and T017. PTY suites (T022 to T028) need T019 and T009.
 - Phase 4 after Phase 3; T034 last.
+- Phase 5 after T033: T035 before T036 and T037; T038 needs T036; T039 with them; T040 last, before T034's CI run.

@@ -185,13 +185,6 @@ pub fn wrap_pieces(s: str, w: u64) -> Vec<Piece> {
     out
 }
 
-/// Wraps one line at `w` columns (contracts/screens.md).
-pub fn wrap_line(s: str, w: u64) -> Vec<str> {
-    let out: Vec<str> = []
-    for p in wrap_pieces(s, w) { out.push("${spaces(p.indent)}${s[p.from..p.to].clone()}") }
-    out
-}
-
 /// A built line wrapped at `w`, its spans following the text.
 pub fn wrap_build(b: Build, w: u64) -> Vec<Build> {
     let out: Vec<Build> = []
@@ -503,13 +496,6 @@ priv fn key_figure(s: str, code: Code) -> Option<(u64, u64)> {
     .None
 }
 
-/// The detail lines of stage row `i`, wrapped at `w` (contracts/screens.md).
-pub fn detail_lines(a: Analysis, i: u64, w: u64) -> Vec<str> fails { ArithOverflow, std.DivByZero } {
-    let out: Vec<str> = []
-    for b in detail_builds(a, i, w)? { out.push(b.text.clone()) }
-    out
-}
-
 /// The warning view's lines, with their roles (contracts/screens.md).
 pub fn warning_builds(a: Analysis, d: ExploreData) -> Vec<Build> {
     let out: Vec<Build> = []
@@ -529,12 +515,6 @@ pub fn warning_builds(a: Analysis, d: ExploreData) -> Vec<Build> {
         l.add(warning_where(g.line), .Dim)
         out.push(l)
     }
-    out
-}
-
-pub fn warning_lines(a: Analysis, d: ExploreData) -> Vec<str> {
-    let out: Vec<str> = []
-    for b in warning_builds(a, d) { out.push(b.text.clone()) }
     out
 }
 
@@ -566,8 +546,8 @@ pub fn locale_is_cjk(lc_all: Option<str>, lc_ctype: Option<str>, lang: Option<st
     language == "zh" || language == "ja" || language == "ko"
 }
 
-/// The brand's tagline (docs/brand/README.md).
-pub const TAGLINE: str = "where your Spark run spent its time"
+/// The brand's tagline (docs/brand/README.md; brief accepted change of 2 January 2027).
+pub const TAGLINE: str = "Debug Spark jobs without standing up a History Server."
 
 /// The help view's lines, with their roles (contracts/screens.md); with
 /// `plain_logo`, the one-line wordmark instead of the logo.
@@ -636,12 +616,6 @@ pub fn help_builds(plain_logo: bool) -> Vec<Build> {
     let note2 = Build {}
     note2.add("not causes.", .Dim)
     out.push(note2)
-    out
-}
-
-pub fn help_lines() -> Vec<str> {
-    let out: Vec<str> = []
-    for b in help_builds(false) { out.push(b.text.clone()) }
     out
 }
 

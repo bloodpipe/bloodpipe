@@ -35,6 +35,7 @@ Invariants: every ordering of `orders` is a permutation of `0..n`; `failing[k]` 
 | `offset` | `u64` | Scroll offset of the detail, warning or help view. |
 | `cols`, `rows` | `u16` | The terminal size at the last frame. |
 | `exit` | `Option<u8>` | Set when a key quits: the exit status. |
+| `plain_logo` | `bool` | Show the one-line wordmark instead of the logo: the locale's language is Chinese, Japanese or Korean (research R14). Set once at start. |
 
 Invariants: when the current list is non-empty, `selected` is in it; `top ≤ position(selected) < top + B` after every frame (contracts/screens.md, Scrolling).
 

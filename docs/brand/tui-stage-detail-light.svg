@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="924" height="594" viewBox="0 0 924 594" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &apos;DejaVu Sans Mono&apos;, monospace" font-size="15" role="img">
+<title>bloodpipe tui: one stage attempt&apos;s metrics, findings and slowest tasks</title>
+<rect width="100%" height="100%" rx="10" fill="#f7f3ef"/>
+<rect x="12.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="21.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="30.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="39.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="48.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="57.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="66.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="75.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="84.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="93.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="102.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="111.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="120.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="129.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="138.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="147.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="156.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="165.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="174.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="183.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="192.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="201.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="210.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="219.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="228.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="237.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="246.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="255.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="264.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="273.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="282.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="291.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="300.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="309.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="318.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="327.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="336.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="345.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="354.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="363.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="372.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="381.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="390.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="399.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="408.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="417.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="426.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="435.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="444.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="453.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="462.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="471.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="480.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="489.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="498.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="507.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="516.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="525.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="534.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="543.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="552.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="561.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="570.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="579.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="588.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="597.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="606.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="615.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="624.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="633.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="642.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="651.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="660.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="669.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="678.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="687.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="696.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="705.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="714.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="723.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="732.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="741.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="750.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="759.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="768.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="777.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="786.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="795.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="804.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="813.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="822.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="831.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="840.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="849.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="858.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="867.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="876.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="885.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="894.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<rect x="903.0" y="12.0" width="9.4" height="19.0" fill="#6b3fb8"/>
+<text x="12.0" y="26.2" fill="#ffffff" font-weight="bold" textLength="234.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> bloodpipe   stage attempt</text>
+<text x="12.0" y="45.2" fill="#1a1416" font-weight="bold" textLength="90.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Coverage: </text>
+<text x="102.0" y="45.2" fill="#278743" font-weight="bold" textLength="72.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">complete</text>
+<text x="174.0" y="45.2" fill="#1a1416" font-weight="bold" textLength="243.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">, 658 records, 70 ignored, </text>
+<text x="417.0" y="45.2" fill="#1a1416" font-weight="bold" fill-opacity="0.6" textLength="81.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0 invalid</text>
+<text x="498.0" y="45.2" fill="#1a1416" font-weight="bold" textLength="18.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">, </text>
+<text x="516.0" y="45.2" fill="#1a1416" font-weight="bold" fill-opacity="0.6" textLength="81.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0 unknown</text>
+<text x="12.0" y="64.2" fill="#1a1416" textLength="243.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Wall time: 39.66 s   Jobs: </text>
+<text x="255.0" y="64.2" fill="#278743" textLength="108.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">30 succeeded</text>
+<text x="363.0" y="64.2" fill="#1a1416" textLength="18.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">, </text>
+<text x="381.0" y="64.2" fill="#e81631" textLength="72.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1 failed</text>
+<text x="453.0" y="64.2" fill="#1a1416" textLength="18.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">, </text>
+<text x="471.0" y="64.2" fill="#1a1416" fill-opacity="0.6" textLength="108.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0 unresolved</text>
+<text x="12.0" y="83.2" fill="#1a1416" textLength="90.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Warnings: </text>
+<text x="102.0" y="83.2" fill="#1a1416" fill-opacity="0.6" textLength="225.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0 occurrences of 0 codes </text>
+<text x="327.0" y="83.2" fill="#1a1416" textLength="9.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">(</text>
+<text x="336.0" y="83.2" fill="#8a5cd6" textLength="9.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">w</text>
+<text x="345.0" y="83.2" fill="#1a1416" textLength="567.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">)   Spark version 4.1.4                                        </text>
+<text x="12.0" y="102.2" fill="#1a1416" textLength="144.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Sort: duration (</text>
+<text x="156.0" y="102.2" fill="#8a5cd6" textLength="9.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">s</text>
+<text x="165.0" y="102.2" fill="#1a1416" textLength="288.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">)   Filter: all stage attempts (</text>
+<text x="453.0" y="102.2" fill="#8a5cd6" textLength="9.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">f</text>
+<text x="462.0" y="102.2" fill="#1a1416" textLength="450.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">)   Row 1 of 31                                   </text>
+<text x="12.0" y="121.2" fill="#1a1416" textLength="180.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Stage 15 attempt 0: </text>
+<text x="192.0" y="121.2" fill="#278743" textLength="81.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">succeeded</text>
+<text x="273.0" y="121.2" fill="#1a1416" textLength="639.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">, 5.73 s                                                               </text>
+<text x="12.0" y="140.2" fill="#1a1416" textLength="63.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Tasks: </text>
+<text x="75.0" y="140.2" fill="#278743" textLength="81.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">8 success</text>
+<text x="156.0" y="140.2" fill="#1a1416" textLength="18.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">, </text>
+<text x="174.0" y="140.2" fill="#1a1416" fill-opacity="0.6" textLength="72.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0 failed</text>
+<text x="246.0" y="140.2" fill="#1a1416" textLength="18.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">, </text>
+<text x="264.0" y="140.2" fill="#1a1416" fill-opacity="0.6" textLength="72.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0 killed</text>
+<text x="336.0" y="140.2" fill="#1a1416" textLength="18.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">, </text>
+<text x="354.0" y="140.2" fill="#1a1416" fill-opacity="0.6" textLength="63.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0 other</text>
+<text x="417.0" y="140.2" fill="#1a1416" textLength="18.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">; </text>
+<text x="435.0" y="140.2" fill="#1a1416" fill-opacity="0.6" textLength="117.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0 speculative</text>
+<text x="552.0" y="140.2" fill="#1a1416" textLength="18.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">; </text>
+<text x="570.0" y="140.2" fill="#1a1416" fill-opacity="0.6" textLength="153.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0 without metrics</text>
+<text x="12.0" y="159.2" fill="#1a1416" textLength="459.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Durations: median 903.5 ms, p95 5.70 s, max 5.70 s </text>
+<text x="471.0" y="159.2" fill="#1a1416" fill-opacity="0.6" textLength="99.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">(8 samples)</text>
+<text x="12.0" y="197.2" fill="#1a1416" textLength="900.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Metrics:                                                                                            </text>
+<text x="12.0" y="216.2" fill="#1a1416" textLength="405.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  executor run time                    10.53 </text>
+<text x="417.0" y="216.2" fill="#1a1416" fill-opacity="0.6" textLength="108.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">s  8 samples</text>
+<text x="30.0" y="235.2" fill="#1a1416" textLength="378.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">JVM GC time                           415 </text>
+<text x="408.0" y="235.2" fill="#1a1416" fill-opacity="0.6" textLength="117.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ms  8 samples</text>
+<text x="30.0" y="254.2" fill="#1a1416" textLength="369.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">input                                    </text>
+<text x="399.0" y="254.2" fill="#1a1416" fill-opacity="0.6" textLength="9.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0</text>
+<text x="417.0" y="254.2" fill="#1a1416" fill-opacity="0.6" textLength="108.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">B  8 samples</text>
+<text x="30.0" y="273.2" fill="#1a1416" textLength="369.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shuffle read                        5.05 </text>
+<text x="399.0" y="273.2" fill="#1a1416" fill-opacity="0.6" textLength="126.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MiB  8 samples</text>
+<text x="30.0" y="292.2" fill="#1a1416" textLength="369.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">shuffle write                            </text>
+<text x="399.0" y="292.2" fill="#1a1416" fill-opacity="0.6" textLength="9.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0</text>
+<text x="417.0" y="292.2" fill="#1a1416" fill-opacity="0.6" textLength="108.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">B  8 samples</text>
+<text x="30.0" y="311.2" fill="#1a1416" textLength="369.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">disk spill                               </text>
+<text x="399.0" y="311.2" fill="#1a1416" fill-opacity="0.6" textLength="9.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0</text>
+<text x="417.0" y="311.2" fill="#1a1416" fill-opacity="0.6" textLength="108.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">B  8 samples</text>
+<text x="30.0" y="330.2" fill="#1a1416" textLength="369.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">memory spill                             </text>
+<text x="399.0" y="330.2" fill="#1a1416" fill-opacity="0.6" textLength="9.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0</text>
+<text x="417.0" y="330.2" fill="#1a1416" fill-opacity="0.6" textLength="108.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">B  8 samples</text>
+<text x="30.0" y="349.2" fill="#1a1416" textLength="369.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">max task peak execution memory    284.50 </text>
+<text x="399.0" y="349.2" fill="#1a1416" fill-opacity="0.6" textLength="126.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MiB  8 samples</text>
+<text x="12.0" y="387.2" fill="#1a1416" textLength="900.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Task time: GC 0.04, fetch wait 0.00, shuffle write 0.00, CPU 0.62; scheduler delay 123 ms           </text>
+<text x="12.0" y="425.2" fill="#1a1416" textLength="900.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Findings: 1                                                                                         </text>
+<text x="30.0" y="444.2" fill="#8a5cd6" textLength="126.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">LONG_TASK_TAIL</text>
+<text x="156.0" y="444.2" fill="#1a1416" textLength="279.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">: slowest task 38 took 5.70 s, </text>
+<text x="435.0" y="444.2" fill="#8a5cd6" textLength="99.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">6.31 times </text>
+<text x="534.0" y="444.2" fill="#1a1416" textLength="378.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">the median 903.5 ms, across 8 samples;    </text>
+<text x="48.0" y="463.2" fill="#1a1416" textLength="864.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">4.79 s above the median, p95 5.70 s; it read 4.33 MiB against a median of 151.25 KiB (ratio     </text>
+<text x="48.0" y="482.2" fill="#1a1416" textLength="864.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">29.29)                                                                                          </text>
+<text x="12.0" y="520.2" fill="#1a1416" textLength="900.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Slowest retained tasks: 5                                                                           </text>
+<text x="12.0" y="539.2" fill="#1a1416" textLength="900.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  TASK  INDEX  ATTEMPT  DURATION  SPECULATIVE                                                       </text>
+<text x="48.0" y="558.2" fill="#1a1416" textLength="243.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">38      5        0    5.70 </text>
+<text x="291.0" y="558.2" fill="#1a1416" fill-opacity="0.6" textLength="9.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">s</text>
+<text x="399.0" y="558.2" fill="#1a1416" fill-opacity="0.6" textLength="18.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">no</text>
+<text x="12.0" y="577.2" fill="#8a5cd6" textLength="72.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Up/Down </text>
+<text x="84.0" y="577.2" fill="#1a1416" textLength="72.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">scroll  </text>
+<text x="156.0" y="577.2" fill="#8a5cd6" textLength="36.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Esc </text>
+<text x="192.0" y="577.2" fill="#1a1416" textLength="54.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">back  </text>
+<text x="246.0" y="577.2" fill="#8a5cd6" textLength="18.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">q </text>
+<text x="264.0" y="577.2" fill="#1a1416" textLength="648.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">quit                                                                    </text>
+</svg>

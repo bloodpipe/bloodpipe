@@ -2,9 +2,28 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/bloodpipe-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/brand/bloodpipe-light.svg">
-    <img src="docs/brand/bloodpipe-light.svg" alt="Bloodpipe: where your Spark run spent its time. A stage timeline in which one long crimson task bar outlasts the rest while a heartbeat trace flatlines." width="1280">
+    <img src="docs/brand/bloodpipe-light.svg" alt="Bloodpipe: Debug Spark jobs without standing up a History Server. A stage timeline in which one long crimson task bar outlasts the rest while a heartbeat trace flatlines." width="1280">
   </picture>
 </p>
+
+<p align="center">
+  <a href="docs/brand/tui-stage-list-light.svg"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/tui-stage-list-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/tui-stage-list-light.svg">
+    <img src="docs/brand/tui-stage-list-light.svg" alt="bloodpipe tui showing a Spark 4.1.4 run: a crimson header bar, coverage complete with 658 records, 30 jobs succeeded and 1 failed, then 31 stage attempts sorted by duration, with stage 15 selected, stage 46 marked FAILED, and the finding codes LTT and FA in violet." width="32%">
+  </picture></a>
+  <a href="docs/brand/tui-stage-detail-light.svg"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/tui-stage-detail-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/tui-stage-detail-light.svg">
+    <img src="docs/brand/tui-stage-detail-light.svg" alt="bloodpipe tui showing stage 15's detail under a violet header bar: 8 successful tasks, a median duration of 903.5 ms against a maximum of 5.70 s, eight metrics with their sample counts, and a LONG_TASK_TAIL finding whose slowest task took 6.31 times the median." width="32%">
+  </picture></a>
+  <a href="docs/brand/tui-failures-light.svg"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/tui-failures-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/tui-failures-light.svg">
+    <img src="docs/brand/tui-failures-light.svg" alt="bloodpipe tui with the failures filter on: only stage 46 is listed and selected, its outcome FAILED with 3 successful and 2 failed tasks and the finding code FA, and the header reads Filter: with failures, Row 1 of 1." width="32%">
+  </picture></a>
+</p>
+<p align="center"><sub><code>bloodpipe tui</code> on a Spark 4.1.4 run: the stage attempts, one stage attempt's evidence, and only the failures. <code>tui</code> is first included in the release after 0.1.1.</sub></p>
 
 # Bloodpipe
 
@@ -198,8 +217,11 @@ input and output; otherwise it exits 2 with `NOT_A_TERMINAL` and suggests
 | `w`, `?` | The warnings, with counts and first locations; the keys. |
 | `q`, Ctrl-C | Quit: exit 0 for a complete report, 4 for a partial one, 130 for Ctrl-C. |
 
-The explorer uses no colour and leaves mouse reporting off, so your terminal's
-own selection copies any value. It draws nothing from the log but numbers,
+Colour marks status, finding codes and their key figures, and each view's
+header bar; it follows your terminal (true colour, 256 or 16 colours), and
+`--no-color` or the `NO_COLOR` environment variable turns it off. Nothing
+depends on colour: every status and value is in the text. The explorer leaves
+mouse reporting off, so your terminal's own selection copies any value. It draws nothing from the log but numbers,
 registry codes and the validated Spark version, and it restores the terminal
 on every exit, including SIGINT, SIGTERM, SIGHUP and SIGQUIT
 ([decision 0014](docs/decisions/0014-terminal-explorer.md)).

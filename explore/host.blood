@@ -34,9 +34,6 @@ pub fn explore_caps(no_color: bool) -> terminal.Caps needs { std.sys.Env } {
     c
 }
 
-/// The same for given values: TERM, COLORTERM and whether colour is off.
-pub fn explore_caps_for(term: str, colorterm: str, no_color: bool) -> terminal.Caps { terminal.caps_for_env(term, colorterm, .None, .None, no_color) }
-
 /// Whether the environment's locale calls for the one-line wordmark.
 pub fn plain_logo_from_env() -> bool needs { std.sys.Env } {
     locale_is_cjk(std.sys.Env.var("LC_ALL"), std.sys.Env.var("LC_CTYPE"), std.sys.Env.var("LANG"))

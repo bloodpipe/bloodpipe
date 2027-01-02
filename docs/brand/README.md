@@ -19,13 +19,18 @@ variant, the repository's social preview, and the logo:
 | `bloodpipe-lockup-light.svg` | The mark beside the wordmark, on the light ground. |
 | `build_banner.py` | Script that generates the banners and the social preview. |
 | `build_logo.py` | Script that generates the logo and lockup SVGs. |
+| `tui-stage-list-light.svg`, `tui-stage-list-dark.svg` | README still of `bloodpipe tui`: the stage attempts (100 × 30 cells). |
+| `tui-stage-detail-light.svg`, `tui-stage-detail-dark.svg` | README still: one stage attempt's evidence. |
+| `tui-failures-light.svg`, `tui-failures-dark.svg` | README still: only the stage attempts with a failure. |
+| `tui-shots.py` | Script that renders the `tui` stills from the built binary. |
 
 ## Concept
 
 The artwork is original geometry. On the left is the wordmark, set in lowercase
 like the command, with a blood drop in place of the dot on the `i`. Under it are
-the tagline, "Where your Spark run spent its time.", and the command
-`bloodpipe analyse ./run`.
+the tagline, "Debug Spark jobs without standing up a History Server.", and
+the command `bloodpipe analyse ./run`. On the banners the tagline wraps to two
+lines within the text column; on the social preview it fits on one.
 
 On the right is a stage timeline. Each row is an executor lane of task bars, and
 every lane finishes near the median (`p50`) except one, whose crimson long tail
@@ -68,6 +73,12 @@ Use the files as follows:
 - **On a ground you do not control**: use `bloodpipe-logo.svg`.
 - **With the name**: use a lockup, in which the drop is a quarter taller than
   the wordmark's `b` and centred on it.
+
+In the terminal explorer (`bloodpipe tui`), the logo is the wordmark drawn in
+half-block characters, six rows of 54 columns with the drop as the dot of the
+`i`, in the text crimson `#e81631`, on the loading and help screens; in
+Chinese, Japanese and Korean locales it is the one-line wordmark. See
+`specs/006-tui/contracts/screens.md` ("Logo" and "Colour").
 
 ## Colours
 
@@ -121,6 +132,22 @@ python3 -m venv "$T/venv"
 rsvg-convert -w 1280 -h 640 docs/brand/social-preview.svg -o docs/brand/social-preview.png
 ```
 
+To regenerate the `tui` stills after a change to the explorer's screens,
+build the binary and run the script from the repository root; it needs only
+Python's standard library:
+
+```sh
+blood --frozen build
+python3 -I docs/brand/tui-shots.py
+```
+
+It runs the explorer under a PTY at 100 × 30 on the committed Spark 4.1.4
+capture, in true colour, and draws each screen as SVG on the light and dark
+grounds, with the logo's block characters as solid rectangles.
+`tests/tui/test_shots.py` regenerates the stills in CI and fails when the
+committed files differ. `--all` also writes the help and loading screens
+for review.
+
 To regenerate the logo and lockups, run `build_logo.py` from the same
 environment. It needs only Inter, imports its helpers and colours from
 `build_banner.py`, and is equally deterministic. Then render the PNGs from the
@@ -137,9 +164,11 @@ done
 The logo files were built on 31 December 2026 with the same tool versions and
 Inter file as below.
 
-The banner files were built on 29 December 2026 with Python 3.15.3,
-fontTools 4.69.1, uharfbuzz 0.57.0, and rsvg-convert 2.61.3, from these font
-files:
+The banner files were rebuilt for the new tagline on 2 January 2027 with
+Python 3.15.3, fontTools 4.69.1, uharfbuzz 0.57.0, and rsvg-convert 2.61.3
+(the same setup first reproduced the 29 December 2026 files byte for byte),
+from these font files. The Plex Mono file is IBM's release tag
+`@ibm/plex-mono@2.5.0`:
 
 | Font | SHA-256 |
 | --- | --- |

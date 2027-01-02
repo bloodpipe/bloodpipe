@@ -4,6 +4,9 @@ namespace bloodpipe
 // research R2, R7; TUI-13, TSF-02, TRM-04). Through `tui.TestApp`: no
 // terminal is touched.
 
+/// The same for given values: TERM, COLORTERM and whether colour is off.
+priv fn explore_caps_for(term: str, colorterm: str, no_color: bool) -> terminal.Caps { terminal.caps_for_env(term, colorterm, .None, .None, no_color) }
+
 priv fn ev_key(code: u32, mods: u8) -> terminal.Event { terminal.Event.Key { code, mods, kind: terminal.KEY_PRESS } }
 
 priv fn app() -> tui.TestApp<ExploreMsg> {

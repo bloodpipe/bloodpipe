@@ -1,6 +1,6 @@
 # Contract: the explorer's screens
 
-Every screen is a list of exactly H lines for a terminal of W columns and H rows. Each line is printable ASCII padded with spaces, or cut, to exactly W characters, and has one style: plain, bold or reverse. Values use `analyse`'s text forms (`render/text.blood`): `duration_text_u64`, `bytes_text`, `metric_text`, `outcome_label`, `tasks_line`, `coverage_line`, `finding_sentence`, `task_time_text`, `warning_where`, `plural`; `n/a` for missing. Nothing else from the log is drawn except the validated Spark version. Every line passes Blood's terminal sanitiser before it is drawn.
+Every screen is a list of exactly H lines for a terminal of W columns and H rows. Each line is printable ASCII, and on the loading and help screens the logo's three block characters ("Logo" below), padded with spaces, or cut, to exactly W columns. Each line has one style (plain, bold, reverse, or the header bar) and spans that give ranges of its columns a colour role ("Colour" below). Values use `analyse`'s text forms (`render/text.blood`): `duration_text_u64`, `bytes_text`, `metric_text`, `outcome_label`, `tasks_line`, `coverage_line`, `finding_sentence`, `task_time_text`, `warning_where`, `plural`; `n/a` for missing. Nothing else from the log is drawn except the validated Spark version. Every line passes Blood's terminal sanitiser before it is drawn.
 
 ## Size
 
@@ -8,7 +8,7 @@ If W < 80 or H < 24, the screen is the too-small screen, whatever the view:
 
 | Line | Style | Text |
 | --- | --- | --- |
-| 0 | bold | `Terminal too small: {W} x {H}.` |
+| 0 | bold, role Warn | `Terminal too small: {W} x {H}.` |
 | 1 | plain | `bloodpipe tui needs at least 80 x 24.` |
 | 2 | plain | `Enlarge the window, or press q to quit.` |
 | 3 to H-1 | plain | empty |
@@ -19,11 +19,13 @@ The lines are short (at most 39 characters) so that a small window shows them wh
 
 | Line | Style | Text |
 | --- | --- | --- |
-| 0 | bold | `coverage_line` without its LF: `Coverage: {status}, {records} records, {ignored} ignored, {invalid} invalid, {unknown} unknown`. A partial report reads `Coverage: partial, ...`. |
-| 1 | plain | `Wall time: {runtime}   Jobs: {succeeded} succeeded, {failed} failed, {unresolved} unresolved` |
-| 2 | plain | `Warnings: {plural(occurrences, "occurrence")} of {plural(groups, "code")} (w)   Spark version {version or n/a}` |
-| 3 | plain | `Sort: {duration|shuffle read|disk spill} (s)   Filter: {all stage attempts|with failures} (f)   Row {p} of {n}` where p is the selected row's one-based position and n the number of rows the filter keeps; `Row 0 of 0` when none. |
-| 4 | plain | W hyphens. |
+| 0 | header bar | ` bloodpipe ` (role Brand, so bold) then two spaces and the view's name: `stage attempts`, `stage attempt`, `warnings` or `help`. |
+| 1 | bold | `coverage_line` without its LF: `Coverage: {status}, {records} records, {ignored} ignored, {invalid} invalid, {unknown} unknown`. A partial report reads `Coverage: partial, ...`. |
+| 2 | plain | `Wall time: {runtime}   Jobs: {succeeded} succeeded, {failed} failed, {unresolved} unresolved` |
+| 3 | plain | `Warnings: {plural(occurrences, "occurrence")} of {plural(groups, "code")} (w)   Spark version {version or n/a}` |
+| 4 | plain | `Sort: {duration|shuffle read|disk spill} (s)   Filter: {all stage attempts|with failures} (f)   Row {p} of {n}` where p is the selected row's one-based position and n the number of rows the filter keeps; `Row 0 of 0` when none. |
+
+Roles in the header: the status is Good when complete and Warn when partial; a count is Dim when zero, and otherwise invalid records and unresolved jobs are Warn, succeeded jobs Good and failed jobs Bad; the warning count is Warn when non-zero; the key letters `w`, `s` and `f` are Key. The Spark version takes no role.
 
 The last line, H-1, is the footer (plain):
 
@@ -31,6 +33,8 @@ The last line, H-1, is the footer (plain):
 | --- | --- |
 | Main | `Enter open  s sort  f filter  w warnings  ? help  q quit` |
 | Detail, warnings, help | `Up/Down scroll  Esc back  q quit` |
+
+Each key name in the footer is role Key.
 
 ## The main view
 
@@ -50,7 +54,7 @@ Columns after a two-character marker (`> ` on the selected row, two spaces other
 | Disk spill | `DISK SPILL` | right | `metric_text(metrics, K_DISK_SPILL)` |
 | Findings | `FINDINGS` | left | the stage attempt's finding codes in `Analysis.findings` order, abbreviated and space-separated: `LTT` (`LONG_TASK_TAIL`), `DS` (`DISK_SPILL`), `FA` (`FAILED_ATTEMPTS`), `SRT` (`SHUFFLE_READ_TAIL`); empty if none. |
 
-Each column's width is the larger of its header's length and the longest value in any stage row, computed once at start, except OUTCOME, which is always 10, the length of its longest label (`unresolved`). The selected row's line is in reverse video; the others are plain. Rows past the end of the list are empty plain lines.
+Each column's width is the larger of its header's length and the longest value in any stage row, computed once at start, except OUTCOME, which is always 10, the length of its longest label (`unresolved`). The selected row's line is in reverse video, with no colour; the others are plain. Roles in a row: the outcome is Good, Bad or Warn for succeeded, failed or unresolved; a failed-task count is Bad when non-zero and Dim when zero; a value's unit, a zero value and `n/a` are Dim; the finding codes are Finding. Rows past the end of the list are empty plain lines.
 
 With no stage rows: line 6 is `No stage attempts.`. With rows, but none kept by the filter: line 6 is `No stage attempts match the filter "with failures". Press f to show all.`.
 
@@ -73,7 +77,7 @@ The findings appear in `Analysis.findings` order: `DISK_SPILL` sorts before `LON
 
 ## The detail view
 
-The header, then lines 5 to H-2 show the detail lines from the scroll offset; B' = H - 6 lines are visible. The detail lines of a stage row r, each then wrapped at W as below:
+The header, then lines 5 to H-2 show the detail lines from the scroll offset (roles as in the main view; each finding's code and its key figure, the ratio of a tail, the size of a spill or the count of failures, are Finding); B' = H - 6 lines are visible. The detail lines of a stage row r, each then wrapped at W as below:
 
 ```text
 Stage {stage_id} attempt {attempt_id}: {outcome_label}, {duration or n/a}
@@ -116,7 +120,7 @@ Warnings: {plural(groups, "code")}, {plural(occurrences, "occurrence")}        (
 
 ## The help view
 
-The header, then from line 5, scrollable:
+The header, then from line 5, scrollable: the logo ("Logo"), each row indented by two spaces, in role Brand; `  ` and the tagline in role Dim; an empty line; then:
 
 ```text
 Keys
@@ -141,6 +145,51 @@ Findings in the list
 Values that are missing show n/a and sort last. Findings are observations,
 not causes.
 ```
+
+The key names are Key, the finding abbreviations Finding, and the closing note Dim.
+
+## Loading
+
+While the log is read, on the alternate screen: the logo in role Brand, an empty line, the tagline in role Dim and `Reading the input...` plain, each centred (left padding `(W - width) / 2`), the block of nine lines centred vertically (top padding `(H - 9) / 2`). When W < 56 or H < 10, or the locale calls for the plain wordmark, the block is `bloodpipe` (Brand), the tagline and the notice, three lines. No header bar, no footer. The loading screen is drawn once, at the terminal's size when reading starts, and left before any error line or the explorer.
+
+## Logo
+
+The banner's wordmark (`docs/brand/`), heavy lowercase `bloodpipe` with the blood drop as the dot of the i, six rows of 54 columns (`LOGO` in `explore/screen.blood`):
+
+```text
+██     ██                   ██        ▄█
+██▄▄▄  ██  ▄▄▄▄   ▄▄▄▄   ▄▄▄██ ▄▄▄▄▄  ▄▄ ▄▄▄▄▄   ▄▄▄▄
+██  ██ ██ ██  ██ ██  ██ ██  ██ ██  ██ ██ ██  ██ ██▄▄██
+██  ██ ██ ██  ██ ██  ██ ██  ██ ██  ██ ██ ██  ██ ██
+▀▀▀▀▀  ▀▀  ▀▀▀▀   ▀▀▀▀   ▀▀▀▀▀ ██▀▀▀  ▀▀ ██▀▀▀   ▀▀▀▀▀
+                               ██        ██
+```
+
+It uses only U+2588 (full block), U+2584 (lower half block) and U+2580 (upper half block), each one column (research R14). The tagline is `Debug Spark jobs without standing up a History Server.` (54 columns). When the locale's language is `zh`, `ja` or `ko` (the first non-empty of `LC_ALL`, `LC_CTYPE` and `LANG`, up to the first `_`, `.` or `@`), the logo is replaced by the one-line wordmark `bloodpipe`, on the help screen indented by two spaces, so no ambiguous-width character is drawn. The screen filter draws any other character beyond printable ASCII as `?`.
+
+## Colour
+
+Roles map to colours by the terminal's depth (`explore/palette.blood`; research R12):
+
+| Role | True colour and 256 colours | 16 colours | No colour |
+| --- | --- | --- | --- |
+| Plain | the terminal's default | default | default |
+| Dim | the faint attribute | faint | faint |
+| Good | `#278743` | ANSI 2 | default |
+| Bad | `#e81631` | ANSI 1 | default |
+| Warn | `#a46900` | ANSI 3 | default |
+| Finding | `#8a5cd6` | ANSI 5 | default |
+| Brand | `#e81631`, bold | ANSI 1, bold | bold |
+| Key | the view's key colour | its stand-in | default |
+
+| View | Header bar background | Bar text | Key colour |
+| --- | --- | --- | --- |
+| Main | `#d0142c` (ANSI 1) | `#ffffff`, bold (ANSI 15) | `#e81631` (ANSI 1) |
+| Detail | `#6b3fb8` (ANSI 5) | `#ffffff`, bold (ANSI 15) | `#8a5cd6` (ANSI 5) |
+| Warnings | `#9a6700` (ANSI 3) | `#ffffff`, bold (ANSI 0) | `#a46900` (ANSI 3) |
+| Help | `#1f7a6c` (ANSI 6) | `#ffffff`, bold (ANSI 0) | `#1a8474` (ANSI 6) |
+
+Every text colour has a contrast of at least 4.5:1 on black and on white, and the bar's text at least 4.5:1 on its background. A reverse-video line (the selection) drops every colour and the faint attribute. With no colour, the header bar is drawn in reverse video. Nothing else has a background: the terminal's own shows through.
 
 ## Keys
 

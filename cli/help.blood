@@ -201,7 +201,7 @@ pub fn check_help() -> str {
 }
 
 /// The `tui` synopsis (specs/006-tui/contracts/cli.md).
-pub const TUI_SYNOPSIS: str = "bloodpipe tui [--] PATH"
+pub const TUI_SYNOPSIS: str = "bloodpipe tui [--no-color] [--] PATH"
 
 /// The `tui --help` text (specs/006-tui/contracts/cli.md "Usage text").
 pub fn tui_help() -> str {
@@ -210,6 +210,9 @@ pub fn tui_help() -> str {
     s.push("Explore one Spark event log in the terminal: the run's coverage, wall time,\n")
     s.push("jobs and warnings, then every stage attempt, sortable by duration, shuffle\n")
     s.push("read or disk spill, with its evidence and its slowest tasks.\n")
+    s.push("\n")
+    s.push("Colour follows the terminal; --no-color or the NO_COLOR environment variable\n")
+    s.push("turns it off. Colour never carries meaning on its own.\n")
     s.push("\n")
     s.push("PATH is anything 'bloodpipe analyse' reads. Standard input and output must be\n")
     s.push("a terminal of at least 80 x 24; otherwise use 'bloodpipe analyse PATH'.\n")

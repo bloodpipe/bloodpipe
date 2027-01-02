@@ -38,10 +38,15 @@ release's notes on GitHub are its section here.
   filter, then every stage attempt, sortable by duration, shuffle read or disk
   spill (`s`), filtered to those with failures (`f`), with each one's metrics,
   findings and five slowest tasks (Enter), the warnings (`w`) and help (`?`).
-  It reads the log as `analyse` does, uses no colour, leaves mouse reporting
-  off, draws nothing from the log but numbers, registry codes and the
-  validated Spark version, and restores the terminal on every exit. `q` exits
-  0 for a complete report and 4 for a partial one; Ctrl-C exits 130.
+  It reads the log as `analyse` does behind a loading screen with the logo,
+  leaves mouse reporting off, draws nothing from the log but numbers,
+  registry codes and the validated Spark version, and restores the terminal
+  on every exit, leaving nothing on it. Colour, from the brand palette, marks
+  status, finding codes and each view's header bar; it follows the terminal
+  (true colour, 256 or 16 colours), and `--no-color` or `NO_COLOR` turns it
+  off; nothing depends on it. In Chinese, Japanese and Korean locales the
+  logo is a one-line wordmark. `q` exits 0 for a complete report and 4 for a
+  partial one; Ctrl-C exits 130.
 - `NOT_A_TERMINAL` (exit 2): `tui` refuses when standard input or output is
   not a terminal, or `TERM` is unset or `dumb`, and suggests `analyse`.
 
@@ -64,6 +69,10 @@ release's notes on GitHub are its section here.
   Server lists it; every other route still refuses it (specification
   API-16).
 - Less work per task and per SQL metric update while replaying.
+- New tagline: "Debug Spark jobs without standing up a History Server.", in
+  the README banner, the social preview and the brand notes; the Homebrew
+  description is now "Debug Spark jobs from their event logs, without a
+  History Server".
 
 ### Fixed
 

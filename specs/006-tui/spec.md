@@ -4,9 +4,9 @@
 
 **Created**: 2027-01-01
 
-**Status**: Specified and clarified (session 2027-01-01 below); no escalation is open.
+**Status**: Specified and clarified (sessions 2027-01-01 and 2027-01-02 below); no escalation is open.
 
-**Governing revision**: `docs/brief.md` revision 1.0 with every accepted change through 1 January 2027, in particular section 8 (terminal explorer), US6, FR-10 and AC-08, V12, backlog T26 to T28, and **"Accepted change, 1 January 2027 (owner decision on features before measurement)"**, which makes slice 006 active before slice 004 finishes. Constitution 1.3.0.
+**Governing revision**: `docs/brief.md` revision 1.0 with every accepted change through 2 January 2027, in particular section 8 (terminal explorer), US6, FR-10 and AC-08, V12, backlog T26 to T28, and **"Accepted change, 1 January 2027 (owner decision on features before measurement)"**, which makes slice 006 active before slice 004 finishes, and the two accepted changes of 2 January 2027 on the explorer's look (colour, per-view accents and a logo) and on the tagline (the banner wordmark as the logo, with a fallback in Chinese, Japanese and Korean locales). Constitution 1.3.0.
 
 **Milestone and backlog**: M4; brief section 18, slice 006, tasks T26 (validate the terminal dependency), T27 (implement stage navigation and evidence) and T28 (run PTY tests); `docs/plan.md` S006.
 
@@ -61,7 +61,7 @@ The specifying session answered these questions itself from the brief, its accep
 - Q: How do the three sorts order rows? → A: Each is descending by its value (duration, shuffle read bytes, disk spill bytes), then by stage ID and attempt ID ascending, the ranking rule of `--top` (brief section 5). A null value sorts after every value, whatever the direction (section 8: "Nulls always sort last"). The default sort is duration, which is `analyse`'s order, so the first screen matches `analyse`'s stage list.
 - Q: What is the header's "warning count"? → A: The number of warning occurrences, the sum of every group's `count`, with the number of distinct codes beside it, because a partial report with one code seen 10,000 times and one seen once are different situations. Source: brief section 6 warning `count`.
 - Q: Can the user see why a report is partial? → A: Yes. `w` opens the warning list (code, occurrence count, first location, in `analyse`'s order); a partial report without it would say "partial" and hide the reason, which SC-04 forbids in spirit. This is one key beyond section 8's list; the section does not close the list, and `?` documents it.
-- Q: What does "keep values selectable without colour cues" require? → A: Two things. The explorer uses no colour at all: emphasis is bold, reverse video and a `>` marker glyph, so nothing depends on colour and `NO_COLOR` holds trivially (brief section 5). And it leaves mouse reporting off, so the terminal's own selection can copy any value on screen. Source: brief sections 5 and 8.
+- Q: What does "keep values selectable without colour cues" require? → A: Two things. Nothing depends on colour: every value, status and finding is in the text, and emphasis also uses bold, reverse video and a `>` marker glyph, so a screen read without colour says everything a coloured one does. And it leaves mouse reporting off, so the terminal's own selection can copy any value on screen. Source: brief sections 5 and 8. (The session of 2027-01-01 answered this with no colour at all; the owner's accepted change of 2 January 2027 adds colour, below, and keeps this rule.)
 - Q: Which units and number forms? → A: `analyse`'s text forms, from the same functions: IEC units with two decimals for scaled bytes and raw bytes below 1 KiB, durations as `analyse` prints them, `n/a` for missing (brief section 5). A half-millisecond median prints as `analyse` prints it.
 
 #### Keys, exit codes and signals
@@ -77,6 +77,15 @@ The specifying session answered these questions itself from the brief, its accep
 
 - Q: Which untrusted text can reach the terminal? → A: None. Every string the explorer draws is a fixed label, a registry code name, a number formatted from an integer, or the Spark version, which the reader already accepts only in a numeric grammar with a safe suffix (slice 001a). Even so, every drawn string passes through Blood's terminal sanitiser, so a future field added without thought cannot drive the terminal; a test proves the sanitiser is on the path (TSF-02). Source: brief section 13; constitution II; tests/privacy.
 - Q: What does the memory budget measure, and against what? → A: Peak physical footprint (macOS `/usr/bin/time -l` "peak memory footprint"; Linux peak RSS as secondary evidence), the measure the brief's accepted changes of 31 December 2026 and 1 January 2027 set for `api` and `serve`. Because the explorer holds the report `analyse` builds, its budget is relative: at most `analyse`'s peak on the same input plus 32 MiB, and never above 1.5 GiB, at every section 13 ceiling `analyse` can reach, at its real value (TMEM-01). Because Blood's allocator never returns freed memory (`docs/blood-upstream.md`), a second requirement bounds growth while the explorer runs: a long session must not raise the peak (TMEM-02).
+
+### Session 2027-01-02 (owner decisions on the look)
+
+These answers apply the brief's two accepted changes of 2 January 2027; the owner approved the colours, accents and layout from rendered stills, and chose the logo from three candidates.
+
+- Q: How does the explorer use colour? → A: With the brand palette (`docs/brand/README.md`), in true colour or 256 colours, falling back to the 16 ANSI colours, and none under `NO_COLOR`, `--no-color` or a monochrome terminal. Colour marks status (complete, partial, succeeded, failed, unresolved), finding codes and each finding's key figure, a per-view accent on the header bar and the key hints, and dims secondary text (units, sample counts, zeros, `n/a`) with the faint attribute. The explorer paints no background of its own except the header bar, so it reads on a light or a dark terminal; every text colour has a contrast of at least 4.5:1 on both black and white. A selected row drops colour and uses reverse video. Colour never carries meaning alone, and no text from a log chooses its own style. Affects TUI-13, TUI-17, TSF-05.
+- Q: What does the explorer show while it reads? → A: A loading screen on the alternate screen: the logo, the tagline and `Reading the input...`, centred. The terminal stays in cooked mode until the explorer opens, and the loading screen is left again before any error line, so after exit the terminal holds nothing of the explorer's. It replaces the stderr notice of the first session. Affects TRM-02, TRM-03.
+- Q: Which logo? → A: The banner's wordmark, heavy lowercase `bloodpipe` with the blood drop as the dot of the i, six rows of 54 columns drawn with the full, upper half and lower half blocks (U+2588, U+2580, U+2584), in brand crimson, with the tagline "Debug Spark jobs without standing up a History Server." It appears on the loading and help screens; the header bar carries the plain wordmark. Affects TUI-16.
+- Q: The three block characters are East Asian Width "ambiguous": terminals set to draw ambiguous characters two columns wide break the logo. What then? → A: No character that draws a solid or half-height stroke is strictly narrow (research R14), so the owner kept the wordmark and the explorer shows the plain one-line wordmark instead when the locale's language is Chinese, Japanese or Korean, the locales whose terminals commonly use that setting. The language is read from the first non-empty of `LC_ALL`, `LC_CTYPE` and `LANG`, as POSIX orders them. Affects TUI-16.
 
 ## User scenarios and testing *(mandatory)*
 
@@ -110,11 +119,14 @@ A data engineer has one Spark event log and a terminal. They run `bloodpipe tui 
 - 100,000 stage attempts (the section 13 ceiling): the list scrolls with arrows, j/k, Page Up/Page Down, Home/End and g/G, and draws only the visible rows.
 - A stage ID or task ID at the u64 maximum, and byte totals above 2^64: they print exactly, as in `analyse`.
 - A partial report from a truncated, rolled, compacted or Zstandard log: the header shows partial on every view.
+- A terminal with 16 colours, or none (`NO_COLOR`, `--no-color`, `TERM` without colour): the same text; 16 colours use the ANSI stand-ins, and no colour draws the header bar in reverse video.
+- A Chinese, Japanese or Korean locale: the loading and help screens show the one-line wordmark instead of the block logo.
 - Resize while the detail, warning or help view is open: the view stays open and is laid out again.
 - A terminal that answers no capability query, or answers slowly: the explorer neither waits for nor depends on any reply.
 - Input that the reader refuses (unsupported, ambiguous, multiple applications, resource ceiling): `analyse`'s stderr line and exit code, and the terminal is never touched.
 - The log changes while the explorer is open: nothing happens; it was snapshot and fully read at start (brief section 10).
 - Many keys pressed at once (a held key or a paste): each is handled in order; a bracketed paste is ignored.
+
 
 ## Requirements *(mandatory)*
 
@@ -122,7 +134,7 @@ A data engineer has one Spark event log and a terminal. They run `bloodpipe tui 
 
 #### Command line (brief section 5)
 
-- **TUI-01**: `bloodpipe tui PATH` MUST accept the inputs `analyse` accepts (one plain, compressed or rolling log, a recognised application directory, or a ZIP holding one), with `--` before the path and `bloodpipe tui --help` printing usage to stdout with exit 0. Any other argument MUST be refused with `USAGE`, exit 2, before any terminal check or I/O, with a `tui` row in the `USAGE` messages table.
+- **TUI-01**: `bloodpipe tui PATH` MUST accept the inputs `analyse` accepts (one plain, compressed or rolling log, a recognised application directory, or a ZIP holding one), with `--` before the path, at most one `--no-color` before it (TUI-17), and `bloodpipe tui --help` printing usage to stdout with exit 0. Any other argument MUST be refused with `USAGE`, exit 2, before any terminal check or I/O, with a `tui` row in the `USAGE` messages table.
 - **TUI-02**: `bloodpipe --help` and the command list MUST name `tui`, and `tui` MUST leave the "not available in this build" list.
 
 #### The explorer (brief section 8; FR-10)
@@ -137,15 +149,17 @@ A data engineer has one Spark event log and a terminal. They run `bloodpipe tui 
 - **TUI-10**: `w` MUST open the warning list (code, occurrence count, first location where recorded, in `analyse`'s order; the report keeps one group per code, so none is omitted); `?` MUST open help listing every key. Both return with Esc.
 - **TUI-11**: `q` MUST quit from every view and exit with the status `analyse` gives the same report (0 complete, 4 partial).
 - **TUI-12**: Values MUST use `analyse`'s text forms, produced by the same functions: IEC units with two decimals for scaled bytes and raw bytes below 1 KiB, `analyse`'s duration form, and `n/a` for missing.
-- **TUI-13**: The explorer MUST use no colour; emphasis is bold, reverse video and glyphs. Nothing MUST depend on colour to be read.
+- **TUI-13**: Nothing MUST depend on colour to be read: every status, value and finding MUST be in the text, and emphasis MUST also use bold, reverse video or glyphs. Colour MAY mark status, finding codes and their key figures, the open view's accent on the header bar and key hints, and dimmed secondary text, from the brand palette only (contracts/screens.md "Colour"), with each text colour at a contrast of at least 4.5:1 on both black and white. The explorer MUST paint no background other than the header bar's.
 - **TUI-14**: The explorer MUST read the report from the same reading, replay and finalisation code `analyse` uses, holding every stage row and every finding before any cap, and MUST NOT parse or produce JSON or text output to obtain it.
-- **TUI-15**: For the same input and terminal size, every view's screen content MUST be identical under different locales and time zones (SC-03).
+- **TUI-15**: For the same input, terminal size and colour depth, every view's screen content, characters and styles, MUST be identical under different locales and time zones (SC-03).
+- **TUI-16**: The loading and help screens MUST show the logo (contracts/screens.md "Logo") and the tagline, and the header bar the wordmark `bloodpipe`. When the locale's language (the first non-empty of `LC_ALL`, `LC_CTYPE`, `LANG`, before any `_`, `.` or `@`) is `zh`, `ja` or `ko`, the one-line wordmark MUST replace the logo, so no ambiguous-width character is drawn. Beyond printable ASCII, the explorer MUST draw only the logo's three block characters.
+- **TUI-17**: Colour depth MUST follow the terminal (`TERM` and `COLORTERM`): true colour or 256 colours, else 16. `NO_COLOR` set to any value, `--no-color`, or a monochrome terminal MUST give no colour, in which case the header bar MUST be drawn in reverse video.
 
 #### Terminal handling (brief section 8)
 
 - **TRM-01**: Before reading the log, the explorer MUST refuse with `NOT_A_TERMINAL`, exit 2, a fixed message that suggests `bloodpipe analyse PATH`, and no stdout byte, when standard output or standard input is not a terminal, or `TERM` is unset or `dumb`.
-- **TRM-02**: While the log is read, the terminal MUST be unchanged, and a fixed one-line notice that reading is in progress MAY be written to stderr; SIGINT and SIGTERM MUST end the run exactly as they end `analyse` (`INTERRUPTED`, exit 130, scratch removed).
-- **TRM-03**: A fatal outcome of reading (any registry error) MUST give `analyse`'s stderr line and exit code for the same input and MUST NOT switch the terminal to the explorer.
+- **TRM-02**: While the log is read, the loading screen (contracts/screens.md "Loading") MUST be shown on the alternate screen with the line discipline unchanged; SIGINT, SIGTERM, SIGHUP and SIGQUIT MUST end the run as SIGINT and SIGTERM end `analyse` (`INTERRUPTED`, exit 130, scratch removed), after leaving the alternate screen.
+- **TRM-03**: A fatal outcome of reading (any registry error) MUST give `analyse`'s stderr line and exit code for the same input, MUST NOT open the explorer, and MUST leave the loading screen before the line is written, so that the line is all that remains on the terminal.
 - **TRM-04**: The explorer MUST use the alternate screen, hide the cursor, and leave mouse reporting and the window title untouched.
 - **TRM-05**: On `q`, Ctrl-C, and any error after the explorer has started, the explorer MUST restore the terminal's line discipline (apart from flags the kernel itself manages), leave the alternate screen so the primary screen is as it was, show the cursor, and undo every mode it enabled, before exiting.
 - **TRM-06**: A SIGINT, SIGTERM, SIGHUP or SIGQUIT sent while the explorer is on screen MUST restore the terminal as TRM-05 does and then end the process by that signal.
@@ -159,6 +173,7 @@ A data engineer has one Spark event log and a terminal. They run `bloodpipe tui 
 - **TSF-01**: The explorer MUST NOT draw any text taken from the log other than the Spark version the reader has validated; everything else drawn is a fixed label, a registry code name or a number formatted from an integer.
 - **TSF-02**: Every string drawn MUST pass through the terminal sanitiser, so that a C0 control, DEL, a C1 control or an escape sequence cannot reach the terminal even if a future field carries one.
 - **TSF-03**: A log with the fake secrets and control sequences of tests/privacy in every untrusted text field, opened in the explorer with every view visited, MUST put no canary and no byte of a planted sequence on the terminal, and its stderr MUST obey the same rule.
+- **TSF-05**: No text from a log MUST be able to choose or change a style: every role is chosen by the screen model from what a label means, the Spark version is drawn with no role of its own, and the only SGR sequences written are the palette's for the terminal's depth. A log whose untrusted fields hold planted text MUST draw every view with the same characters and styles, cell for cell, as the same log with that text replaced (apart from the Spark version's own cells).
 - **TSF-04**: Section 13's privacy exclusions MUST hold for every view: no SQL text, application names, host names, user names, environment values, stack traces, literal paths, archive member names or raw identifiers other than numeric job, stage and task IDs.
 
 #### Memory (brief section 13; accepted changes on memory; `docs/blood-upstream.md`)
@@ -171,7 +186,7 @@ A data engineer has one Spark event log and a terminal. They run `bloodpipe tui 
 
 - **Analysis**: the frozen report `analyse` builds (`report/model.blood`); the explorer reads it and never changes it.
 - **Orderings**: for each sort key, the permutation of stage rows in that order; with the filter, the visible rows. Built once.
-- **View state**: the open view (main, detail, warnings, help), the selected stage attempt by identity (stage ID, attempt ID), the first visible row, the detail view's scroll offset, the sort and the filter. Survives resizes and view changes.
+- **View state**: the open view (main, detail, warnings, help), the selected stage attempt by identity (stage ID, attempt ID), the first visible row, the detail view's scroll offset, the sort, the filter, and whether the locale calls for the plain wordmark. Survives resizes and view changes.
 - **Screen**: what one frame draws, from the Analysis, the Orderings and the View state only.
 
 ## Success criteria *(mandatory)*
@@ -184,6 +199,8 @@ A data engineer has one Spark event log and a terminal. They run `bloodpipe tui 
 - **TSO-04**: The non-TTY refusal holds for redirected stdout, piped stdin, `TERM` unset and `TERM=dumb`, with no stdout byte and exit 2.
 - **TSO-05**: TMEM-01 and TMEM-02 pass on the macOS reference host, with the figures recorded in ADR 0014.
 - **TSO-06**: The resize walk (TRM-08) and the stop and continue walk (TRM-07) pass under a PTY on both platforms.
+- **TSO-07**: Under a PTY on both platforms, the explorer draws only the palette's colours in true colour and in 16 colours and none under `NO_COLOR` and `--no-color`; the determinism check (TUI-15) passes with colour on and with `NO_COLOR`; and the styling proof of TSF-05 passes.
+- **TSO-08**: The README's stills of the explorer (`docs/brand/tui-shots.py`) are regenerated from the built binary in CI and match the committed files byte for byte.
 
 ## Assumptions
 

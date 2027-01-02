@@ -109,7 +109,7 @@ def main():
         r = harness.run(["tui"] + args)
         suite.equal("usage %r" % args, (r.code, r.out, r.err), (2, b"", USAGE))
     r = harness.run(["--help"])
-    suite.check("root help names tui", b"  bloodpipe tui [--] PATH\n" in r.out and b"tui  (not available" not in r.out, r.out)
+    suite.check("root help names tui", b"  bloodpipe tui [--no-color] [--] PATH\n" in r.out and b"tui  (not available" not in r.out, r.out)
 
     r = harness.run(["tui", missing])
     suite.equal("stdout to a pipe, stdin from /dev/null", (r.code, r.out, r.err), (2, b"", NOT_A_TERMINAL))

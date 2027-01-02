@@ -8,11 +8,12 @@ two layers in serve/guard.blood (InboundOnly, NoSpawn) that main.blood
 provides around every command. This check keeps them the only way in:
 
 1. package.blood: caps exactly [.Env, .Fs, .Stdio, .Random, .Process, .Net,
-   .Clock]; dependencies exactly uint, lz4 and snappy (ADR 0010) and the
-   terminal explorer's tui, terminal and ui.tokens (slice 006, ADR 0014); no
-   grant; FFI only as `ffi: Ffi {}` with no symbols, and `allow_ffi` only on
-   the tui and terminal dependencies (ADR 0014: the terminal host reaches
-   termios, poll and signal handlers through std.os.Libc).
+   .Clock, .Scheduler] (.Scheduler for the replay pipeline's worker threads,
+   slice 014, ADR 0012); dependencies exactly uint, lz4 and snappy (ADR 0010)
+   and the terminal explorer's tui, terminal and ui.tokens (slice 006, ADR
+   0014); no grant; FFI only as `ffi: Ffi {}` with no symbols, and `allow_ffi`
+   only on the tui and terminal dependencies (ADR 0014: the terminal host
+   reaches termios, poll and signal handlers through std.os.Libc).
 2. Outside tests, no source names an outbound, process, DNS, FFI, HTTP-client,
    TLS or wildcard-address operation, or a host layer that would bypass the
    guards. The one FFI exception (slice 006, ADR 0014): `std.os.Libc` is named
@@ -27,7 +28,8 @@ provides around every command. This check keeps them the only way in:
    std.perf.heap_bytes, which store tests read, is not a clock.
 5. Only main.blood and testhooks/main.blood have a `provide` outside tests.
    main's `main` is exactly `provide { std.sys.Host } { provide { InboundOnly,
-   NoSpawn } { ... } }`, with every command dispatched inside the inner block,
+   NoSpawn, std.tasks.PoolTasks } { ... } }` (PoolTasks for the replay
+   pipeline, slice 014), with every command dispatched inside the inner block,
    and serve is run with `Faults.none()`; testhooks' layers sit inside the same
    guards.
 6. `Faults` is constructed only by `Faults.none()` and under testhooks/, and
@@ -53,7 +55,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
 
 import harness  # noqa: E402
 
-CAPS = sorted([".Env", ".Fs", ".Stdio", ".Random", ".Process", ".Net", ".Clock"])
+CAPS = sorted([".Env", ".Fs", ".Stdio", ".Random", ".Process", ".Net", ".Clock", ".Scheduler"])
 DEPS = ["lz4", "snappy", "terminal", "tui", "ui.tokens", "uint"]
 FFI_DEPS = ["terminal", "tui"]
 # (file, the start of the one line) where std.os.Libc may be named (slice 006).
@@ -227,9 +229,9 @@ def check_main(text):
     if body[he + 1:].strip():
         problems.append("main.blood: code after the host provide")
     inner = body[hs + 1:he].strip()
-    guards = re.match(r"provide \{ InboundOnly, NoSpawn \} \{", inner)
+    guards = re.match(r"provide \{ InboundOnly, NoSpawn, std\.tasks\.PoolTasks \} \{", inner)
     if not guards:
-        return problems + ["main.blood: the host provide does not hold exactly `provide { InboundOnly, NoSpawn } { ... }`"]
+        return problems + ["main.blood: the host provide does not hold exactly `provide { InboundOnly, NoSpawn, std.tasks.PoolTasks } { ... }`"]
     gs, ge = block_at(inner, guards.end() - 1)
     if inner[ge + 1:].strip():
         problems.append("main.blood: code after the guard provide, outside the guards")
@@ -261,9 +263,9 @@ def check_hooks(text):
         return ["testhooks/main.blood: main is not `provide { std.sys.Host } { ... }`"]
     hs, he = block_at(body, host.end() - 1)
     inner = body[hs + 1:he].strip()
-    if not re.match(r"provide \{ bloodpipe\.InboundOnly, bloodpipe\.NoSpawn \} \{", inner):
+    if not re.match(r"provide \{ bloodpipe\.InboundOnly, bloodpipe\.NoSpawn, std\.tasks\.PoolTasks \} \{", inner):
         return ["testhooks/main.blood: its layers are not inside InboundOnly and NoSpawn"]
-    gs, ge = block_at(inner, inner.index("{", len("provide { bloodpipe.InboundOnly, bloodpipe.NoSpawn }")))
+    gs, ge = block_at(inner, inner.index("{", len("provide { bloodpipe.InboundOnly, bloodpipe.NoSpawn, std.tasks.PoolTasks }")))
     if inner[ge + 1:].strip() or body[he + 1:].strip():
         return ["testhooks/main.blood: code outside the guards"]
     return signals_first("testhooks/main.blood", inner[gs + 1:ge], "bloodpipe.")
@@ -323,7 +325,7 @@ def main():
     caught("Faults constructed outside testhooks", planted("serve/planted.blood",
            "namespace bloodpipe\nfn x() -> Faults { Faults { fail_after: 1 } }\n"), "constructs Faults")
     main_src = sources["main.blood"]
-    outside = re.sub(r"provide \{ InboundOnly, NoSpawn \} \{", "{", main_src, count=1)
+    outside = re.sub(r"provide \{ InboundOnly, NoSpawn, std\.tasks\.PoolTasks \} \{", "{", main_src, count=1)
     caught("dispatch outside the guards", planted("main.blood", outside), "InboundOnly, NoSpawn")
     late = main_src.replace("            let first = open_signals()\n            let second = open_signals()\n            let args = std.os.args()\n",
                             "            let args = std.os.args()\n            let first = open_signals()\n            let second = open_signals()\n")
@@ -338,7 +340,7 @@ def main():
     if tail != main_src:
         caught("serve without Faults.none()", planted("main.blood", tail), "without Faults.none()")
     suite.check("planted bad manifest is caught",
-                bool(check_manifest(manifest.replace(", .Clock]", "]"))), "")
+                bool(check_manifest(manifest.replace(", .Scheduler]", "]"))), "")
     caught("std.os.Libc outside the terminal host's lines", planted("report/planted.blood",
            "namespace bloodpipe\nfn x() needs { std.os.Libc } { y() }\n"), "std.os.Libc outside")
     caught("an extern service", planted("explore/planted.blood",

@@ -34,7 +34,8 @@ test "the root help lists tui as available" {
     let h = root_help()
     assert h.contains("  $TUI_SYNOPSIS\n")
     assert !h.contains("bloodpipe tui  (not available in this build)")
-    assert h.contains("bloodpipe check  (not available in this build)")
+    // Slice 005 made check available too, so nothing is marked unavailable.
+    assert !h.contains("(not available in this build)")
 }
 
 priv const TUI_B: str = "oracle/vectors/baseline-b/events.jsonl"

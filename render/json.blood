@@ -6,7 +6,7 @@ namespace bloodpipe
 // values go out as base-10 strings, counts as bare integers; nothing passes
 // through a float. Strings escape every control byte, and DEL, as \uXXXX.
 
-pub const SCHEMA_VERSION: str = "1.2"
+pub const SCHEMA_VERSION: str = "1.4"
 
 pub struct JsonOut {
     priv b: std.bytes.Bytes
@@ -162,14 +162,15 @@ pub fn error_envelope(code: Code) -> str {
 // ---------------------------------------------------------------- report body
 
 /// The top-level result keys in section 6 order (data-model.md Result).
-pub const RESULT_KEYS: [str; 18] = [
+pub const RESULT_KEYS: [str; 19] = [
     "source", "settings", "coverage", "runtime_ms", "jobs", "tasks", "metrics",
     "samples", "unmeasured_attempts", "stage_count", "stages_omitted", "stages",
     "findings_omitted", "findings", "wall_time", "task_time", "counters", "counter_samples",
+    "efficiency",
 ]
 
 /// Every result key: the full view.
-pub const ALL_RESULT_KEYS: u64 = 0x3FFFF
+pub const ALL_RESULT_KEYS: u64 = 0x7FFFF
 
 priv fn JsonOut.task_counts(mut o: JsonOut, c: TaskCounts) {
     o.open()
@@ -489,7 +490,7 @@ pub fn JsonOut.result_value(mut o: JsonOut, a: Analysis, k: u64, top: u64, max_f
             }
             o.close()
         },
-        _ => {
+        17 => {
             o.open()
             for i in 0..N_COUNTERS_EXTRA {
                 o.key(COUNTER_KEYS[i])
@@ -497,7 +498,23 @@ pub fn JsonOut.result_value(mut o: JsonOut, a: Analysis, k: u64, top: u64, max_f
             }
             o.close()
         },
+        _ => o.efficiency(a.efficiency()?)?,
     }
+}
+
+/// Slice 011 `result.efficiency`: each entry's value and reason, in key order.
+pub fn JsonOut.efficiency(mut o: JsonOut, es: [EfficiencyEntry; 6]) fails { ArithOverflow, std.DivByZero } {
+    o.open()
+    for i in 0..N_EFFICIENCY {
+        o.key(EFFICIENCY_KEYS[i])
+        o.open()
+        o.key("value")
+        o.opt_text(es[i].value_text()?)
+        o.key("reason")
+        o.opt_text(if es[i].reason is .Some(c) { .Some(c.name()) } else { .None })
+        o.close()
+    }
+    o.close()
 }
 
 pub fn JsonOut.warning_groups(mut o: JsonOut, groups: Vec<WarningGroup>, max: u64) {

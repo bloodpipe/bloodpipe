@@ -1,0 +1,58 @@
+{
+ "name": "fx1-3.5-vs-4.1",
+ "diff": "fx1-3.5-vs-4.1",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10",
+  "--max-failed-attempts-increase",
+  "0"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "AC-07: a failed job produces an inconclusive check.",
+  "Section 7: --comparable cannot override detected changes."
+ ],
+ "hand_derived": [
+  "Both captures hold a failed job (FAILED_JOB) and differ in input bytes and Spark version: reasons [FAILED_JOB, INPUT_BYTES_CHANGED, VERSION_CHANGED] in byte order.",
+  "runtime 35587 to 39657, +4070, 11.44% (the diff pair's delta): inconclusive, as every limit is when a global condition is unmet.",
+  "tasks.failed 2 to 2: absolute 0, percent 0.00, reason null; inconclusive."
+ ],
+ "expect": {
+  "status": "inconclusive",
+  "policy": {
+   "comparable": true,
+   "verdict": "inconclusive",
+   "reasons": [
+    "FAILED_JOB",
+    "INPUT_BYTES_CHANGED",
+    "VERSION_CHANGED"
+   ],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "35587",
+     "after": "39657",
+     "absolute": "4070",
+     "percent": "11.44",
+     "verdict": "inconclusive",
+     "reason": null
+    },
+    {
+     "name": "max_failed_attempts_increase",
+     "figure": "tasks.failed",
+     "limit": "0",
+     "before": "2",
+     "after": "2",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "inconclusive",
+     "reason": null
+    }
+   ]
+  }
+ }
+}

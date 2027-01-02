@@ -90,13 +90,13 @@ priv fn api_bad_target(reason: str) -> Outcome {
 /// Runs `api` with the arguments after `api`; writes stdout and stderr itself.
 /// Takes and closes the two watchers `main` opened first, one for the load
 /// and one for writing the answer, so the process always has one.
-pub fn api_main_watched(args: [str], limits: ShsLimits, move load_w: Option<std.sys.SignalWatcher>, move write_w: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+pub fn api_main_watched(args: [str], limits: ShsLimits, move load_w: Option<std.sys.SignalWatcher>, move write_w: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
     let code = api_run(args, limits, move load_w, write_w)
     close_watcher(move write_w)
     code
 }
 
-priv fn api_run(args: [str], limits: ShsLimits, move load_w: Option<std.sys.SignalWatcher>, write_w: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+priv fn api_run(args: [str], limits: ShsLimits, move load_w: Option<std.sys.SignalWatcher>, write_w: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
     let parsed = parse_api_args(args)
     let .Run { path, endpoint } = parsed else {
         close_watcher(move load_w)
@@ -109,7 +109,9 @@ priv fn api_run(args: [str], limits: ShsLimits, move load_w: Option<std.sys.Sign
             return write_outcome(api_bad_target(b.reason))
         },
     }
-    let loaded = try shs_load([path.clone()], LoadOptions { limits, watcher: load_w })
+    // The listing routes load only what the History Server's listing reads
+    // (API-16, "Session 2027-01-01"); `serve` always loads in full.
+    let loaded = try shs_load([path.clone()], LoadOptions { limits, watcher: load_w, scope: load_scope(request) })
     let res = match move loaded {
         .Ok(r) => r,
         .Err(e) => return api_err(e.code, false),

@@ -1,0 +1,202 @@
+{
+  "name": "efficiency-partial",
+  "baseline": "efficiency-e",
+  "candidate": "efficiency-no-end",
+  "oracle": "Hand calculation from brief section 7, slice 003's delta rules and slice 011's spec and data-model.md.",
+  "brief_states": [
+    "Slice 011 spec US2 scenario 3 and EFF-10: a partial side makes the status inconclusive with exit 4, and every efficiency delta has PARTIAL_INPUT with absolute and percent null; a ratio never overrides the inconclusive verdict."
+  ],
+  "hand_derived": [
+    "Each side's result is its vector's hand-written analyse result, whose single stage row is within slice 003's five (Limits.diff_rows).",
+    "Both sides have no Spark version and no settings: VERSION_UNKNOWN, WORKLOAD_UNVERIFIED, settings_changes empty.",
+    "efficiency-no-end is E without its application end: runtime_ms and the six wall-time figures are null on the candidate; every other figure is E's. Input equal, so no INPUT_BYTES_CHANGED.",
+    "Every delta keeps before and after with PARTIAL_INPUT (slice 003 CMP-04). Efficiency: before E's six values; after null for wall (MISSING_METRIC on that side) and E's values for the other five.",
+    "Warnings: the candidate's MISSING_APPLICATION_END, side candidate, at end of input. --strict gives MISSING_APPLICATION_END with side candidate."
+  ],
+  "expect": {
+    "schema_version": "1.4",
+    "tool_version": "0.1.1",
+    "command": "diff",
+    "status": "inconclusive",
+    "result": {
+      "baseline": {
+        "$vector": "efficiency-e"
+      },
+      "candidate": {
+        "$vector": "efficiency-no-end"
+      },
+      "comparability": "unverified",
+      "reasons": [
+        "VERSION_UNKNOWN",
+        "WORKLOAD_UNVERIFIED"
+      ],
+      "settings_changes": [],
+      "deltas": {
+        "runtime_ms": {
+          "before": "12000",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "executor_run_ms": {
+          "before": "15000",
+          "after": "15000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "jvm_gc_ms": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "input_bytes": {
+          "before": "2000000000",
+          "after": "2000000000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "shuffle_read_bytes": {
+          "before": "1200000000",
+          "after": "1200000000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "shuffle_write_bytes": {
+          "before": "400000000",
+          "after": "400000000",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "disk_spill_bytes": {
+          "before": "4096",
+          "after": "4096",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "memory_spill_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "max_task_peak_execution_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "stage_covered_ms": {
+          "before": "9000",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "outside_stages_ms": {
+          "before": "3000",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "busy_ms": {
+          "before": "8000",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "idle_ms": {
+          "before": "4000",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "job_without_task_ms": {
+          "before": "1000",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "no_job_ms": {
+          "before": "3000",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        }
+      },
+      "efficiency_deltas": {
+        "wall_ms_per_input_gb": {
+          "before": "6000.00",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "executor_run_ms_per_input_gb": {
+          "before": "7500.00",
+          "after": "7500.00",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "executor_cpu_ms_per_input_gb": {
+          "before": "3750.00",
+          "after": "3750.00",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "shuffle_read_bytes_per_input_byte": {
+          "before": "0.60",
+          "after": "0.60",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "shuffle_write_bytes_per_input_byte": {
+          "before": "0.20",
+          "after": "0.20",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        },
+        "disk_spill_bytes_per_input_byte": {
+          "before": "0.00",
+          "after": "0.00",
+          "absolute": null,
+          "percent": null,
+          "reason": "PARTIAL_INPUT"
+        }
+      }
+    },
+    "warnings": [
+      {
+        "code": "MISSING_APPLICATION_END",
+        "side": "candidate",
+        "segment": null,
+        "line": null,
+        "count": 1
+      }
+    ],
+    "warnings_omitted": 0,
+    "error": null
+  },
+  "strict": {
+    "error": "MISSING_APPLICATION_END",
+    "side": "candidate"
+  }
+}

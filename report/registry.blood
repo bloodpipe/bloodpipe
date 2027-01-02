@@ -81,6 +81,13 @@ pub enum Code {
     NonLoopbackBind
     PortUnavailable
     Terminated
+    MissingInput
+    IncompleteInput
+    ZeroInput
+    IncompleteMetric
+    ComparableNotAsserted
+    NoSuccessfulJob
+    FailedJob
     NotATerminal
 }
 
@@ -103,6 +110,11 @@ pub enum Effect {
     ChangingReason
     /// A `diff` delta reason.
     DeltaReason
+    /// Why an `efficiency` value is null (slice 011); never a warning.
+    EfficiencyReason
+    /// A `check` policy reason: a condition of brief section 7 is unmet, so no
+    /// verdict is given (slice 005 contracts/registry.md).
+    PolicyReason
 }
 
 pub struct CodeInfo {
@@ -118,7 +130,7 @@ pub struct CodeInfo {
     pub message: str
 }
 
-pub const REGISTRY: [CodeInfo; 74] = [
+pub const REGISTRY: [CodeInfo; 81] = [
     CodeInfo { code: .Usage, name: "USAGE", effect: .Fatal, exit: 2, located: false, message: "The command line is not valid. Run 'bloodpipe analyse --help' for usage." },
     CodeInfo { code: .InputNotFound, name: "INPUT_NOT_FOUND", effect: .Fatal, exit: 3, located: false, message: "The input path does not exist." },
     CodeInfo { code: .InputUnreadable, name: "INPUT_UNREADABLE", effect: .Fatal, exit: 3, located: false, message: "The input cannot be read." },
@@ -192,6 +204,13 @@ pub const REGISTRY: [CodeInfo; 74] = [
     CodeInfo { code: .NonLoopbackBind, name: "NON_LOOPBACK_BIND", effect: .Fatal, exit: 2, located: false, message: "serve listens on loopback addresses only (127.0.0.0 to 127.255.255.255, and ::1)." },
     CodeInfo { code: .PortUnavailable, name: "PORT_UNAVAILABLE", effect: .Fatal, exit: 3, located: false, message: "The port cannot be used on a loopback address." },
     CodeInfo { code: .Terminated, name: "TERMINATED", effect: .Fatal, exit: 143, located: false, message: "Terminated; the server stopped." },
+    CodeInfo { code: .MissingInput, name: "MISSING_INPUT", effect: .EfficiencyReason, exit: 0, located: false, message: "No measured task attempt reported input bytes, so no value per unit of input is defined." },
+    CodeInfo { code: .IncompleteInput, name: "INCOMPLETE_INPUT", effect: .EfficiencyReason, exit: 0, located: false, message: "Some measured task attempts did not report input bytes, so the input total is incomplete." },
+    CodeInfo { code: .ZeroInput, name: "ZERO_INPUT", effect: .EfficiencyReason, exit: 0, located: false, message: "The measured input is zero bytes, so no value per unit of input is defined." },
+    CodeInfo { code: .IncompleteMetric, name: "INCOMPLETE_METRIC", effect: .EfficiencyReason, exit: 0, located: false, message: "Some measured task attempts did not report this counter, so its total is incomplete." },
+    CodeInfo { code: .ComparableNotAsserted, name: "COMPARABLE_NOT_ASSERTED", effect: .PolicyReason, exit: 0, located: false, message: "The comparable-workload assertion was not given, so no verdict is reported." },
+    CodeInfo { code: .NoSuccessfulJob, name: "NO_SUCCESSFUL_JOB", effect: .PolicyReason, exit: 0, located: false, message: "At least one run has no successful job." },
+    CodeInfo { code: .FailedJob, name: "FAILED_JOB", effect: .PolicyReason, exit: 0, located: false, message: "At least one run has a failed job." },
     CodeInfo { code: .NotATerminal, name: "NOT_A_TERMINAL", effect: .Fatal, exit: 2, located: false, message: "tui needs an interactive terminal; use 'bloodpipe analyse PATH' for text or JSON." },
 ]
 
@@ -249,11 +268,12 @@ pub fn command_row(code: Code, command: str, phase: str) -> Option<CommandRow> {
 /// The `USAGE` message for each command (slice 003 contracts/registry.md,
 /// the one home of these messages; 001b's `api` row is there too): it names
 /// the command whose line was invalid. Keep each row on one line.
-pub const USAGE_MESSAGES: [(str, str); 5] = [
+pub const USAGE_MESSAGES: [(str, str); 6] = [
     ("analyse", "The command line is not valid. Run 'bloodpipe analyse --help' for usage."),
     ("diff", "The command line is not valid. Run 'bloodpipe diff --help' for usage."),
     ("api", "The command line is not valid. Run 'bloodpipe api --help' for usage."),
     ("serve", "The command line is not valid. Run 'bloodpipe serve --help' for usage."),
+    ("check", "The command line is not valid. Run 'bloodpipe check --help' for usage."),
     ("tui", "The command line is not valid. Run 'bloodpipe tui --help' for usage."),
 ]
 
@@ -289,13 +309,15 @@ pub fn Code.error_exit(c: Code) -> u8 {
 }
 
 /// The report status of a run that ended without an error (data-model.md
-/// Status); `diff` uses `Inconclusive` where `analyse` uses `Partial`.
+/// Status); `diff` uses `Inconclusive` where `analyse` uses `Partial`, and
+/// only `check` reports `Breach` (slice 005 contracts/registry.md, "Status").
 @derive(Copy, Eq, std.Show)
 pub enum Status {
     Complete
     Partial
     Inconclusive
     Error
+    Breach
 }
 
 pub fn Status.name(s: Status) -> str {
@@ -304,6 +326,7 @@ pub fn Status.name(s: Status) -> str {
         .Partial => "partial",
         .Inconclusive => "inconclusive",
         .Error => "error",
+        .Breach => "breach",
     }
 }
 
@@ -313,6 +336,7 @@ pub fn exit_for_status(s: Status) -> u8 {
         .Complete => 0,
         .Partial | .Inconclusive => 4,
         .Error => 3,
+        .Breach => 5,
     }
 }
 

@@ -1,0 +1,191 @@
+{
+  "name": "efficiency-input-vanishes",
+  "baseline": "efficiency-e",
+  "candidate": "baseline-b",
+  "oracle": "Hand calculation from brief section 7, slice 003's delta rules and slice 011's spec and data-model.md.",
+  "brief_states": [
+    "Slice 011 EFF-09: a defined baseline against ZERO_INPUT gives MISSING_METRIC; INPUT_BYTES_CHANGED stays in reasons (EFF-10)."
+  ],
+  "hand_derived": [
+    "Each side's result is its vector's hand-written analyse result, whose single stage row is within slice 003's five (Limits.diff_rows).",
+    "Both sides have no Spark version and no settings: VERSION_UNKNOWN, WORKLOAD_UNVERIFIED, settings_changes empty.",
+    "E against B: input 2000000000 against 0, INPUT_BYTES_CHANGED, comparability changed; input delta -2000000000, -100.00%.",
+    "shuffle read 1200000000 against 800: -1199999200, 100 x -1199999200 / 1200000000 = -99.9999333, rounded -100.00; shuffle write 400000000 against 0: -400000000, -100.00%; every other figure equal.",
+    "Efficiency: every candidate ratio is null (ZERO_INPUT), so MISSING_METRIC with before E's six values and after null."
+  ],
+  "expect": {
+    "schema_version": "1.4",
+    "tool_version": "0.1.1",
+    "command": "diff",
+    "status": "complete",
+    "result": {
+      "baseline": {
+        "$vector": "efficiency-e"
+      },
+      "candidate": {
+        "$vector": "baseline-b"
+      },
+      "comparability": "changed",
+      "reasons": [
+        "INPUT_BYTES_CHANGED",
+        "VERSION_UNKNOWN",
+        "WORKLOAD_UNVERIFIED"
+      ],
+      "settings_changes": [],
+      "deltas": {
+        "runtime_ms": {
+          "before": "12000",
+          "after": "12000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "executor_run_ms": {
+          "before": "15000",
+          "after": "15000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "jvm_gc_ms": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "input_bytes": {
+          "before": "2000000000",
+          "after": "0",
+          "absolute": "-2000000000",
+          "percent": "-100.00",
+          "reason": null
+        },
+        "shuffle_read_bytes": {
+          "before": "1200000000",
+          "after": "800",
+          "absolute": "-1199999200",
+          "percent": "-100.00",
+          "reason": null
+        },
+        "shuffle_write_bytes": {
+          "before": "400000000",
+          "after": "0",
+          "absolute": "-400000000",
+          "percent": "-100.00",
+          "reason": null
+        },
+        "disk_spill_bytes": {
+          "before": "4096",
+          "after": "4096",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "memory_spill_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "max_task_peak_execution_bytes": {
+          "before": "0",
+          "after": "0",
+          "absolute": "0",
+          "percent": null,
+          "reason": "ZERO_BASELINE"
+        },
+        "stage_covered_ms": {
+          "before": "9000",
+          "after": "9000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "outside_stages_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "busy_ms": {
+          "before": "8000",
+          "after": "8000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "idle_ms": {
+          "before": "4000",
+          "after": "4000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "job_without_task_ms": {
+          "before": "1000",
+          "after": "1000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        },
+        "no_job_ms": {
+          "before": "3000",
+          "after": "3000",
+          "absolute": "0",
+          "percent": "0.00",
+          "reason": null
+        }
+      },
+      "efficiency_deltas": {
+        "wall_ms_per_input_gb": {
+          "before": "6000.00",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "MISSING_METRIC"
+        },
+        "executor_run_ms_per_input_gb": {
+          "before": "7500.00",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "MISSING_METRIC"
+        },
+        "executor_cpu_ms_per_input_gb": {
+          "before": "3750.00",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "MISSING_METRIC"
+        },
+        "shuffle_read_bytes_per_input_byte": {
+          "before": "0.60",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "MISSING_METRIC"
+        },
+        "shuffle_write_bytes_per_input_byte": {
+          "before": "0.20",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "MISSING_METRIC"
+        },
+        "disk_spill_bytes_per_input_byte": {
+          "before": "0.00",
+          "after": null,
+          "absolute": null,
+          "percent": null,
+          "reason": "MISSING_METRIC"
+        }
+      }
+    },
+    "warnings": [],
+    "warnings_omitted": 0,
+    "error": null
+  }
+}

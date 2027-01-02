@@ -17,6 +17,18 @@ Slice 001c (task T015; its research R2): `serve` adds .Net and .Clock to the
 capabilities, and serve/ and testhooks/ may name std.sys.Net and
 std.sys.Process (the guard layers, and the guard tests' control cases).
 tests/policy/test_serve_policy.py checks their use instead.
+
+Slice 014 (ADR 0012; its task T001): the replay pipeline adds .Scheduler.
+Threads stay where the pipeline needs them: outside tests, only
+shs/catalogue.blood (`shs_load`) may fork, open a task scope or name
+std.tasks beyond the `needs { std.tasks.Tasks }` row, which any caller of the
+load carries; only shs/pipeline.blood, shs/catalogue.blood and
+shs/replay.blood may name std.sync (the pipeline's channels and stop flag),
+except that explore/host.blood (slice 006, ADR 0014) may name exactly
+std.sync.Channel.new and std.sync.Channel.release, for the message inbox
+`tui.run` requires, which no thread ever sends to;
+and only main.blood and testhooks/main.blood may provide
+std.tasks.PoolTasks.
 """
 
 import os
@@ -38,7 +50,13 @@ FORBIDDEN = [
     (r"\bstd\.sys\.(command|spawn|spawn_io|run|run_bytes|exec)\b", "a process-spawning API"),
     (r"\bstd\.os\.(fork|exec\w*|spawn\w*|posix_spawn)\b", "a process-spawning API"),
 ]
-FORBIDDEN_CAPS = [".Tty", ".Db", ".Scheduler"]
+FORBIDDEN_CAPS = [".Tty", ".Db"]
+# Slice 014: where task code may appear outside tests.
+FORK_FILES = ("shs/catalogue.blood",)
+SYNC_FILES = ("shs/pipeline.blood", "shs/catalogue.blood", "shs/replay.blood")
+# Slice 006: the one std.sync use outside the pipeline, the tui.run inbox.
+TUI_SYNC = ("explore/host.blood", re.compile(r"\bstd\.sync\.Channel\.(new|release)\b"))
+PROVIDE_TASKS = ("main.blood", "testhooks/main.blood")
 # Patterns test_serve_policy.py checks instead under these directories.
 SERVE_EXEMPT = {"std.sys.Net", "a std.sys.Process API", "a process-spawning API"}
 SERVE_DIRS = ("serve/", "testhooks/")
@@ -94,6 +112,27 @@ def ordering_reads_time(text):
     return hits
 
 
+def task_uses(rel, text):
+    """[(line number, what)] for task code in a non-test file where slice
+    014 does not allow it."""
+    if rel.endswith("_tests.blood"):
+        return []
+    hits = []
+    for n, line in enumerate(text.splitlines(), 1):
+        code = line.split("//", 1)[0]
+        if rel not in PROVIDE_TASKS and re.search(r"\bPoolTasks\b", code):
+            hits.append((n, "std.tasks.PoolTasks provided outside main"))
+        bare = re.sub(r"needs \{[^}]*\}", "", code)
+        if rel not in FORK_FILES and re.search(r"\bfork\s*\{|\bscope\s*\{|\bscope\(|\bstd\.tasks\.(?!PoolTasks\b)", bare):
+            hits.append((n, "a fork, task scope or std.tasks outside %s" % ", ".join(FORK_FILES)))
+        sync = bare
+        if rel == TUI_SYNC[0]:
+            sync = TUI_SYNC[1].sub("", sync)
+        if rel not in SYNC_FILES and re.search(r"\bstd\.sync\.", sync):
+            hits.append((n, "std.sync outside %s" % ", ".join(SYNC_FILES)))
+    return hits
+
+
 def main():
     suite = harness.Suite("test_source_policy")
     files = tracked_blood()
@@ -109,6 +148,22 @@ def main():
                         continue
                     if re.search(pattern, code):
                         suite.check("%s:%d uses %s" % (rel, n, what), False, line.strip())
+    # Slice 014: threads only where the pipeline needs them.
+    for rel in files:
+        with open(os.path.join(harness.ROOT, rel), encoding="utf-8") as f:
+            for n, what in task_uses(rel, f.read()):
+                suite.check("%s:%d: %s" % (rel, n, what), False, "")
+    suite.check("a planted fork outside the pipeline is caught",
+                bool(task_uses("shs/answer.blood", "fn f() needs { std.tasks.Tasks } {\n    scope { let t = fork { 1 } }\n}\n")), "")
+    suite.check("a planted PoolTasks outside main is caught",
+                bool(task_uses("cli/api.blood", "fn f() { provide { std.tasks.PoolTasks } { g() } }\n")), "")
+    suite.check("the tui.run inbox in explore/host.blood is allowed",
+                not task_uses("explore/host.blood", "let inbox = std.sync.Channel.new<M>(1)\nstd.sync.Channel.release(inbox)\n"), "")
+    suite.check("any other std.sync in explore/host.blood is caught",
+                bool(task_uses("explore/host.blood", "let m = std.sync.Mutex.new(0)\n")), "")
+    suite.check("the inbox's std.sync elsewhere is caught",
+                bool(task_uses("explore/state.blood", "let inbox = std.sync.Channel.new<M>(1)\n")), "")
+    suite.check("a needs row alone is allowed", not task_uses("cli/api.blood", "fn f() needs { std.sys.Fs, std.tasks.Tasks } {\n}\n"), "")
     # Slice 003 (T065; brief section 9): the comparison has no file system,
     # environment or randomness: compare/ names none of those services.
     compare = [f for f in files if f.startswith("compare/")]
@@ -144,7 +199,7 @@ def main():
     for cap in FORBIDDEN_CAPS:
         suite.check("package.blood does not grant %s" % cap, cap not in granted, granted)
     suite.equal("package.blood grants exactly the planned capabilities",
-                sorted(granted), sorted([".Env", ".Fs", ".Stdio", ".Random", ".Process", ".Net", ".Clock"]))
+                sorted(granted), sorted([".Env", ".Fs", ".Stdio", ".Random", ".Process", ".Net", ".Clock", ".Scheduler"]))
     return suite.finish()
 
 

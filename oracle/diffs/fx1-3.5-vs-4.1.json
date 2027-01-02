@@ -11,10 +11,13 @@
     "Hand-checked: the captures' SparkListenerLogStart records name 3.5.10 and 4.1.4, both valid and tested, so VERSION_CHANGED and no UNTESTED_VERSION.",
     "Hand-checked: both captures' allowlisted settings are spark.sql.shuffle.partitions 16 and spark.driver.memory 1g, the rest null (tests/golden/test_captures.py checks the same against each capture), so no SETTINGS_CHANGED.",
     "Hand-checked: the measured input totals are both non-null and differ (417796 against 7824 by the reducer), so INPUT_BYTES_CHANGED; the captures ran the same job on different builds, so their input reads differ.",
-    "Every other value (both side results, the deltas and the summary) is the reducer's on these files, written into this file once by the T007 authoring step and not regenerated; a change in the reducer shows as a failure here."
+    "Every other value (both side results, the deltas and the summary) is the reducer's on these files, written into this file once by the T007 authoring step and not regenerated; a change in the reducer shows as a failure here.",
+    "Slice 011, baseline (3.5.10) efficiency, input 417796 bytes: wall 35587 x 10^9 / 417796 = 85177933.728, 85177933.73; executor run 51271 x 10^9 / 417796 = 122717785.714, 122717785.71; CPU 16521430464 x 10^3 / 417796 = 39544252.372, 39544252.37; shuffle read 11931564 / 417796 = 28.558, 28.56; shuffle write 6531516 / 417796 = 15.633, 15.63; disk spill 0 / 417796 = 0.00.",
+    "Slice 011, candidate (4.1.4) efficiency, input 7824 bytes: wall 39657 x 10^9 / 7824 = 5068634969.325, 5068634969.33; executor run 57201 x 10^9 / 7824 = 7310966257.669, 7310966257.67; CPU 17866117369 x 10^3 / 7824 = 2283501708.717, 2283501708.72; shuffle read 11931564 / 7824 = 1524.995, 1525.00; shuffle write 6531516 / 7824 = 834.805, 834.81; disk spill 0.00.",
+    "Slice 011 efficiency_deltas from the exact fractions: wall +4983457035.597 (5850.64%); executor run +7188248471.955 (5857.54%); CPU +2243957456.345 (5674.55%); shuffle read +1496.437 (5239.93%); shuffle write +819.172 (5239.93%, the same bytes over the same input ratio); disk spill 0 to 0, ZERO_BASELINE with absolute 0.00. The ratios grow because 4.1.4 reports about 53 times fewer input bytes for the same Parquet read (docs/plan.md question on input bytes); INPUT_BYTES_CHANGED and VERSION_CHANGED stay in reasons."
   ],
   "expect": {
-    "schema_version": "1.2",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "diff",
     "status": "complete",
@@ -593,7 +596,8 @@
           "input_records_read": 230,
           "output_bytes_written": 230,
           "output_records_written": 230
-        }
+        },
+        "efficiency": {"wall_ms_per_input_gb": {"value": "85177933.73", "reason": null}, "executor_run_ms_per_input_gb": {"value": "122717785.71", "reason": null}, "executor_cpu_ms_per_input_gb": {"value": "39544252.37", "reason": null}, "shuffle_read_bytes_per_input_byte": {"value": "28.56", "reason": null}, "shuffle_write_bytes_per_input_byte": {"value": "15.63", "reason": null}, "disk_spill_bytes_per_input_byte": {"value": "0.00", "reason": null}}
       },
       "candidate": {
         "source": {
@@ -1169,7 +1173,8 @@
           "input_records_read": 230,
           "output_bytes_written": 230,
           "output_records_written": 230
-        }
+        },
+        "efficiency": {"wall_ms_per_input_gb": {"value": "5068634969.33", "reason": null}, "executor_run_ms_per_input_gb": {"value": "7310966257.67", "reason": null}, "executor_cpu_ms_per_input_gb": {"value": "2283501708.72", "reason": null}, "shuffle_read_bytes_per_input_byte": {"value": "1525.00", "reason": null}, "shuffle_write_bytes_per_input_byte": {"value": "834.81", "reason": null}, "disk_spill_bytes_per_input_byte": {"value": "0.00", "reason": null}}
       },
       "comparability": "changed",
       "reasons": [
@@ -1284,7 +1289,8 @@
           "percent": "11.24",
           "reason": null
         }
-      }
+      },
+      "efficiency_deltas": {"wall_ms_per_input_gb": {"before": "85177933.73", "after": "5068634969.33", "absolute": "4983457035.60", "percent": "5850.64", "reason": null}, "executor_run_ms_per_input_gb": {"before": "122717785.71", "after": "7310966257.67", "absolute": "7188248471.96", "percent": "5857.54", "reason": null}, "executor_cpu_ms_per_input_gb": {"before": "39544252.37", "after": "2283501708.72", "absolute": "2243957456.34", "percent": "5674.55", "reason": null}, "shuffle_read_bytes_per_input_byte": {"before": "28.56", "after": "1525.00", "absolute": "1496.44", "percent": "5239.93", "reason": null}, "shuffle_write_bytes_per_input_byte": {"before": "15.63", "after": "834.81", "absolute": "819.17", "percent": "5239.93", "reason": null}, "disk_spill_bytes_per_input_byte": {"before": "0.00", "after": "0.00", "absolute": "0.00", "percent": null, "reason": "ZERO_BASELINE"}}
     },
     "warnings": [],
     "warnings_omitted": 0,
@@ -1297,7 +1303,7 @@
         "--summary"
       ],
       "expect": {
-        "schema_version": "1.2",
+        "schema_version": "1.4",
         "tool_version": "0.1.1",
         "command": "diff",
         "status": "complete",

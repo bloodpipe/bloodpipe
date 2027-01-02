@@ -7,9 +7,9 @@ namespace bloodpipe
 // allowlisted settings are printed: never a path or member name (PRV-04).
 
 /// The `diff` result keys in full-view order (data-model.md DiffResult).
-pub const DIFF_KEYS: [str; 6] = ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas"]
+pub const DIFF_KEYS: [str; 7] = ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas", "efficiency_deltas"]
 
-pub const ALL_DIFF_KEYS: u64 = 0x3F
+pub const ALL_DIFF_KEYS: u64 = 0x7F
 
 /// The metric deltas `--summary` may list: delta keys 1 to 8.
 pub const SUMMARY_METRIC_DELTAS: [u64; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
@@ -77,7 +77,7 @@ priv fn JsonOut.diff_value(mut o: JsonOut, d: DiffResult, k: u64, limits: Limits
             }
             o.close_array()
         },
-        _ => {
+        5 => {
             o.open()
             for i in 0..DELTA_KEYS.len() {
                 o.key(DELTA_KEYS[i])
@@ -85,7 +85,62 @@ priv fn JsonOut.diff_value(mut o: JsonOut, d: DiffResult, k: u64, limits: Limits
             }
             o.close()
         },
+        _ => {
+            o.open()
+            for i in 0..N_EFFICIENCY {
+                o.key(EFFICIENCY_KEYS[i])
+                o.efficiency_delta(d.efficiency_deltas[i])
+            }
+            o.close()
+        },
     }
+}
+
+/// Slice 011: one ratio delta, with slice 003's delta keys.
+priv fn JsonOut.efficiency_delta(mut o: JsonOut, d: EfficiencyDelta) {
+    o.open()
+    o.key("before")
+    o.opt_text(d.before)
+    o.key("after")
+    o.opt_text(d.after)
+    o.key("absolute")
+    o.opt_text(d.absolute)
+    o.key("percent")
+    o.opt_text(d.percent)
+    o.key("reason")
+    o.opt_text(if d.reason is .Some(c) { .Some(c.name()) } else { .None })
+    o.close()
+}
+
+/// The keys of the full or fields-view `diff` result selected by `mask`
+/// (bit i selects DIFF_KEYS[i]), inside an open object. `check` writes its
+/// result with this too (slice 005 spec CHK-04).
+pub fn JsonOut.diff_body(mut o: JsonOut, d: DiffResult, mask: u64, limits: Limits) fails { ArithOverflow, std.DivByZero } {
+    for k in 0..DIFF_KEYS.len() {
+        if (mask >> k) & 1 == 1 {
+            o.key(DIFF_KEYS[k])
+            o.diff_value(d, k, limits)?
+        }
+    }
+}
+
+/// The envelope's tail after `result`: the full view's warnings, or none with
+/// every group counted as omitted in the summary view; then a null error.
+pub fn JsonOut.pair_tail(mut o: JsonOut, d: DiffResult, summary: bool, limits: Limits) {
+    o.key("warnings")
+    if summary {
+        o.open_array()
+        o.close_array()
+        o.key("warnings_omitted")
+        o.count(d.warnings.len())
+    } else {
+        let (_, omitted) = capped(d.warnings.len(), limits.max_warning_groups)
+        o.side_warnings(d.warnings, limits.max_warning_groups)
+        o.key("warnings_omitted")
+        o.count(omitted)
+    }
+    o.key("error")
+    o.null()
 }
 
 /// The full or fields-view `diff` envelope with LF; `mask` bit i selects DIFF_KEYS[i].
@@ -94,20 +149,9 @@ pub fn diff_json(d: DiffResult, mask: u64, limits: Limits) -> str fails { ArithO
     o.envelope_head_for("diff", d.status)
     o.key("result")
     o.open()
-    for k in 0..DIFF_KEYS.len() {
-        if (mask >> k) & 1 == 1 {
-            o.key(DIFF_KEYS[k])
-            o.diff_value(d, k, limits)?
-        }
-    }
+    o.diff_body(d, mask, limits)?
     o.close()
-    let (_, omitted) = capped(d.warnings.len(), limits.max_warning_groups)
-    o.key("warnings")
-    o.side_warnings(d.warnings, limits.max_warning_groups)
-    o.key("warnings_omitted")
-    o.count(omitted)
-    o.key("error")
-    o.null()
+    o.pair_tail(d, false, limits)
     o.close()
     let s = o.into_str()
     s.push("\n")
@@ -163,6 +207,18 @@ pub fn diff_summary_json(d: DiffResult) -> str {
     o.envelope_head_for("diff", d.status)
     o.key("result")
     o.open()
+    o.diff_summary_body(d)
+    o.close()
+    o.pair_tail(d, true, Limits.brief())
+    o.close()
+    let s = o.into_str()
+    s.push("\n")
+    s
+}
+
+/// The keys of the `diff --summary` result, inside an open object
+/// (data-model.md DiffSummaryResult); `check --summary` writes these too.
+pub fn JsonOut.diff_summary_body(mut o: JsonOut, d: DiffResult) {
     o.key("comparability")
     o.text(d.comparability.name())
     o.key("reasons")
@@ -188,25 +244,17 @@ pub fn diff_summary_json(d: DiffResult) -> str {
     o.side_summary(d.baseline)
     o.key("candidate")
     o.side_summary(d.candidate)
-    o.close()
-    o.key("warnings")
-    o.open_array()
-    o.close_array()
-    o.key("warnings_omitted")
-    o.count(d.warnings.len())
-    o.key("error")
-    o.null()
-    o.close()
-    let s = o.into_str()
-    s.push("\n")
-    s
 }
 
 /// A `diff` error envelope with LF: `side` is null for a usage error or an
 /// internal error outside either side (spec CMP-11).
-pub fn diff_error_envelope(code: Code, side: Option<Side>) -> str {
+pub fn diff_error_envelope(code: Code, side: Option<Side>) -> str { pair_error_envelope("diff", code, side) }
+
+/// The error envelope of `diff` or `check` (`command`), with LF; a `USAGE`
+/// message names the command (slice 005 spec CHK-03, POL-11).
+pub fn pair_error_envelope(command: str, code: Code, side: Option<Side>) -> str {
     let o = JsonOut.new()
-    o.envelope_head_for("diff", .Error)
+    o.envelope_head_for(command, .Error)
     o.key("result")
     o.null()
     o.key("warnings")
@@ -219,7 +267,7 @@ pub fn diff_error_envelope(code: Code, side: Option<Side>) -> str {
     o.key("code")
     o.text(code.name())
     o.key("message")
-    o.text(if code is .Usage { usage_message("diff") } else { code.message() })
+    o.text(if code is .Usage { usage_message(command) } else { code.message() })
     o.key("side")
     match side {
         .Some(s) => o.text(s.name()),
@@ -338,6 +386,19 @@ priv fn warning_section(mut s: str, label: str, side: Side, d: DiffResult, limit
     if shown < total { s.push("  and ${total - shown} more warning groups\n") }
 }
 
+/// Slice 011 contracts/text-output.md: `<before> -> <after> <unit>,
+/// <absolute> (<percent>[, <reason>])`, with `+` on a positive, non-zero value.
+pub fn efficiency_delta_text(unit: str, d: EfficiencyDelta) -> str {
+    let abs = match d.absolute.clone() {
+        .Some(t) => if t.starts_with("-") || t == "0.00" { t } else { "+$t" },
+        .None => "n/a",
+    }
+    let s = "${d.before.clone() ?? "n/a"} -> ${d.after.clone() ?? "n/a"} $unit, $abs (${percent_text(d.percent)}"
+    if d.reason is .Some(c) { s.push(", ${c.name()}") }
+    s.push(")")
+    s
+}
+
 /// The full `diff` text layout (contracts/text-output.md "diff layout").
 pub fn diff_text(d: DiffResult, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
     let s = "Comparison: ${d.status.name()}, comparability ${d.comparability.name()}\n"
@@ -347,6 +408,11 @@ pub fn diff_text(d: DiffResult, limits: Limits) -> str fails { ArithOverflow, st
     s.push(side_line("Candidate", d.candidate))
     s.push("\nChanges (candidate minus baseline):\n")
     for k in 0..DELTA_KEYS.len() { s.push("  ${DELTA_LABELS[k]}: ${delta_text(k, d.deltas[k])?}\n") }
+    s.push("\nWork per unit of input (candidate minus baseline; input is bytes read, not dataset size):\n")
+    for i in 0..N_EFFICIENCY {
+        let (label, unit) = EFFICIENCY_LABELS[i]
+        s.push("  $label: ${efficiency_delta_text(unit, d.efficiency_deltas[i])}\n")
+    }
     s.push("\n")
     stage_section(mut s, "Baseline", d.baseline)?
     stage_section(mut s, "Candidate", d.candidate)?

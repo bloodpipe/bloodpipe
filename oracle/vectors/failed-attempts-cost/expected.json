@@ -13,10 +13,11 @@
     "Failed: duration 600 + 300 = 900; run 500 + 250 = 750. Killed: count 2; task 7 is untimed, so killed_duration null; run 400 + 300 = 700.",
     "Winners: tasks 0, 3, 4 and 6, 1000 ms each: median and max 1000; no LONG_TASK_TAIL (4 samples).",
     "Wall time: task 7 is untimed (untimed_task_attempts 1, not partial: it is not a success). Timed tasks union to [1000, 2600] = 1600, idle 1900; stage 2000, outside 1500; job [1000, 3000] with tasks 2000, job_without_task 400, no_job 1500.",
-    "Task time: ratios 0 over 5450 = 0.00; scheduler delay null at both scopes, as task 7 is a measured untimed attempt. Counters 0 with 8 samples. coverage.records 22."
+    "Task time: ratios 0 over 5450 = 0.00; scheduler delay null at both scopes, as task 7 is a measured untimed attempt. Counters 0 with 8 samples. coverage.records 22.",
+    "Slice 011 (spec US1 scenario 2; data-model.md EfficiencyEntry rule 3): input_bytes is a measured 0 with every measured attempt sampled, so all six efficiency values are null with ZERO_INPUT."
   ],
   "expect": {
-    "schema_version": "1.2",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "analyse",
     "status": "complete",
@@ -250,7 +251,8 @@
         "input_records_read": 8,
         "output_bytes_written": 8,
         "output_records_written": 8
-      }
+      },
+      "efficiency": {"wall_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_run_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_cpu_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_read_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_write_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "disk_spill_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}}
     },
     "warnings": [],
     "warnings_omitted": 0,

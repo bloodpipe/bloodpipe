@@ -16,7 +16,10 @@ report/registry.blood yet (001c before it is implemented) is reported as
 pending, not compared. Slice 002 adds rows in
 specs/002-rolling-and-compressed/contracts/registry.md (spec SRC-04): its new
 errors and warnings, and the new messages of widened codes, must appear in
-001a's file unchanged, which stays the one registry for analyse. Other suites import `registry_codes()` to assert that
+001a's file unchanged, which stays the one registry for analyse. Slice 011
+adds its efficiency reasons in specs/011-efficiency/contracts/registry.md;
+its row for `MISSING_METRIC` reuses slice 003's code and is not a new one.
+Other suites import `registry_codes()` to assert that
 every code Bloodpipe emits is registered.
 """
 
@@ -39,6 +42,8 @@ FEATURES = [
     ("006", "tui", os.path.join(SPECS, "006-tui", "contracts", "registry.md")),
 ]
 REGISTRY_003_MD = os.path.join(harness.CONTRACTS_003, "registry.md")
+REGISTRY_005_MD = os.path.join(harness.CONTRACTS_005, "registry.md")
+REGISTRY_011_MD = os.path.join(SPECS, "011-efficiency", "contracts", "registry.md")
 REGISTRY_BLOOD = os.path.join(harness.ROOT, "report", "registry.blood")
 
 
@@ -83,9 +88,66 @@ def contract(path=REGISTRY_MD):
 
 
 def base_contract():
-    """The codes every command shares: 001a's and slice 003's."""
+    """The codes every command shares: 001a's, slice 003's, slice 011's and slice 005's."""
     rows = contract()
     rows.update(contract_003())
+    rows.update(contract_011(rows))
+    rows.update(contract_005())
+    return rows
+
+
+def contract_011(earlier):
+    """The efficiency reasons slice 011 adds; a code defined earlier (MISSING_METRIC) keeps its row."""
+    rows = {}
+    section = None
+    with open(REGISTRY_011_MD, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("## "):
+                section = line[3:].strip()
+                continue
+            if section != "Efficiency reasons" or not line.startswith("|"):
+                continue
+            cells = _cells(line)
+            code = _tick(cells[0]) if cells else None
+            if code is None or not re.fullmatch(r"[A-Z][A-Z0-9_]*", code) or len(cells) != 4:
+                continue
+            if code in earlier:
+                continue
+            rows[code] = ("efficiency", 0, False, _tick(cells[3]))
+    return rows
+
+
+def contract_005():
+    """The codes slice 005 adds: the policy reasons (spec POL-05)."""
+    rows = {}
+    section = None
+    with open(REGISTRY_005_MD, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("## "):
+                section = line[3:].strip()
+                continue
+            if section != "Policy reasons" or not line.startswith("|"):
+                continue
+            cells = _cells(line)
+            code = _tick(cells[0]) if cells else None
+            if code and re.fullmatch(r"[A-Z][A-Z0-9_]*", code) and len(cells) == 4 and cells[1] == "PolicyReason":
+                rows[code] = ("policy", 0, False, _tick(cells[3]))
+    return rows
+
+
+def status_contract():
+    """status -> exit from slice 005's "Status" table."""
+    rows = {}
+    section = None
+    with open(REGISTRY_005_MD, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("## "):
+                section = line[3:].strip()
+                continue
+            if section == "Status" and line.startswith("|"):
+                cells = _cells(line)
+                if _tick(cells[0]) and cells[1].isdigit():
+                    rows[_tick(cells[0])] = int(cells[1])
     return rows
 
 
@@ -115,19 +177,20 @@ def contract_003():
 
 
 def usage_contract():
-    """command -> USAGE message, from slice 003's registry.md."""
+    """command -> USAGE message, from slice 003's registry.md and slice 005's row."""
     rows = {}
-    section = None
-    with open(REGISTRY_003_MD, encoding="utf-8") as f:
-        for line in f:
-            if line.startswith("## "):
-                section = line[3:].strip()
-                continue
-            if section == "`USAGE` message" and line.startswith("|"):
-                cells = _cells(line)
-                command = _tick(cells[0])
-                if command in ("analyse", "diff", "api", "serve", "tui") and len(cells) == 2:
-                    rows[command] = _tick(cells[1])
+    for path in (REGISTRY_003_MD, REGISTRY_005_MD):
+        section = None
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("## "):
+                    section = line[3:].strip()
+                    continue
+                if section == "`USAGE` message" and line.startswith("|"):
+                    cells = _cells(line)
+                    command = _tick(cells[0])
+                    if command in ("analyse", "diff", "api", "serve", "check", "tui") and len(cells) == 2:
+                        rows[command] = _tick(cells[1])
     return rows
 
 
@@ -162,7 +225,8 @@ def blood():
     rows = {}
     effects = {"Fatal": "fatal", "Partial": "partial", "Info": "info",
                "StderrOnly": "stderr", "Finding": "finding", "Reason": "reason",
-               "ChangingReason": "changing", "DeltaReason": "delta"}
+               "ChangingReason": "changing", "DeltaReason": "delta",
+               "EfficiencyReason": "efficiency", "PolicyReason": "policy"}
     with open(REGISTRY_BLOOD, encoding="utf-8") as f:
         for line in f:
             m = ROW.search(line)
@@ -336,8 +400,9 @@ def main():
                     all(0x20 <= ord(c) < 0x7F for c in message) and len(message) <= 200, message)
     usage_want = usage_contract()
     # 001c (task T009) adds `serve`'s row to slice 003's table, the one home of USAGE messages;
-    # slice 006 (task T004) adds `tui`'s.
-    suite.check("slice 003 USAGE table parsed", set(usage_want) == {"analyse", "diff", "api", "serve", "tui"}, usage_want)
+    # slice 006 (task T004) adds `tui`'s there too.
+    suite.check("USAGE tables parsed (slices 003 and 005)",
+                set(usage_want) == {"analyse", "diff", "api", "serve", "check", "tui"}, usage_want)
     suite.equal("USAGE messages by command", usage_blood(), usage_want)
     suite.equal("analyse USAGE is the registry row's message", usage_want.get("analyse"),
                 want.get("USAGE", (None, None, None, None))[3])
@@ -347,6 +412,17 @@ def main():
                  "VERSION_UNKNOWN", "SOURCE_CHANGED", "SETTINGS_CHANGED", "PARTIAL_INPUT",
                  "MISSING_METRIC", "UNTIMED_INTERVALS", "ZERO_BASELINE", "SHUFFLE_READ_TAIL"):
         suite.check("slice 003 code %s parsed" % code, code in want, code)
+    for code in ("COMPARABLE_NOT_ASSERTED", "NO_SUCCESSFUL_JOB", "FAILED_JOB"):
+        suite.check("slice 005 code %s parsed" % code, code in want, code)
+    statuses = status_contract()
+    suite.equal("slice 005 status table", statuses, {"breach": 5})
+    with open(REGISTRY_BLOOD, encoding="utf-8") as f:
+        text = f.read()
+    for status, exit_code in statuses.items():
+        name = status.capitalize()
+        suite.check("Status.%s is named %s" % (name, status), '.%s => "%s"' % (name, status) in text, status)
+        suite.check("Status.%s exits %d" % (name, exit_code),
+                    re.search(r"\.%s => %d," % (name, exit_code), text) is not None, status)
     return suite.finish()
 
 

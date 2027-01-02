@@ -1,0 +1,47 @@
+Comparison: inconclusive, comparability unverified
+Reasons: VERSION_UNKNOWN, WORKLOAD_UNVERIFIED
+Settings changed: none
+Baseline: complete, 22 records, 0 ignored, 0 invalid, 0 unknown, Spark version n/a
+Candidate: partial, 21 records, 0 ignored, 0 invalid, 0 unknown, Spark version n/a
+
+Changes (candidate minus baseline):
+  wall time: 12.00 s -> n/a, n/a (n/a, PARTIAL_INPUT)
+  executor run time: 15.00 s -> 15.00 s, n/a (n/a, PARTIAL_INPUT)
+  JVM GC time: 0 ms -> 0 ms, n/a (n/a, PARTIAL_INPUT)
+  input: 1.86 GiB -> 1.86 GiB, n/a (n/a, PARTIAL_INPUT)
+  shuffle read: 1.12 GiB -> 1.12 GiB, n/a (n/a, PARTIAL_INPUT)
+  shuffle write: 381.47 MiB -> 381.47 MiB, n/a (n/a, PARTIAL_INPUT)
+  disk spill: 4.00 KiB -> 4.00 KiB, n/a (n/a, PARTIAL_INPUT)
+  memory spill: 0 B -> 0 B, n/a (n/a, PARTIAL_INPUT)
+  max task peak execution memory: 0 B -> 0 B, n/a (n/a, PARTIAL_INPUT)
+  stage-covered time: 9.00 s -> n/a, n/a (n/a, PARTIAL_INPUT)
+  outside all stages: 3.00 s -> n/a, n/a (n/a, PARTIAL_INPUT)
+  tasks running: 8.00 s -> n/a, n/a (n/a, PARTIAL_INPUT)
+  no task running: 4.00 s -> n/a, n/a (n/a, PARTIAL_INPUT)
+  in a job with no task: 1.00 s -> n/a, n/a (n/a, PARTIAL_INPUT)
+  no job: 3.00 s -> n/a, n/a (n/a, PARTIAL_INPUT)
+
+Work per unit of input (candidate minus baseline; input is bytes read, not dataset size):
+  wall time: 6000.00 -> n/a ms per input GB, n/a (n/a, PARTIAL_INPUT)
+  executor run time: 7500.00 -> 7500.00 ms per input GB, n/a (n/a, PARTIAL_INPUT)
+  executor CPU time: 3750.00 -> 3750.00 ms per input GB, n/a (n/a, PARTIAL_INPUT)
+  shuffle read: 0.60 -> 0.60 bytes per input byte, n/a (n/a, PARTIAL_INPUT)
+  shuffle write: 0.20 -> 0.20 bytes per input byte, n/a (n/a, PARTIAL_INPUT)
+  disk spill: 0.00 -> 0.00 bytes per input byte, n/a (n/a, PARTIAL_INPUT)
+
+Baseline stage attempts: 1 shown of 1, longest first
+  stage 7 attempt 0: succeeded, 9.00 s
+Candidate stage attempts: 1 shown of 1, longest first
+  stage 7 attempt 0: succeeded, 9.00 s
+Stage IDs are local to each run and are never matched across runs.
+
+Baseline findings: 2
+  stage 7 attempt 0, DISK_SPILL
+  stage 7 attempt 0, LONG_TASK_TAIL
+Candidate findings: 2
+  stage 7 attempt 0, DISK_SPILL
+  stage 7 attempt 0, LONG_TASK_TAIL
+
+Baseline warnings: none
+Candidate warnings: 1
+  MISSING_APPLICATION_END: 1

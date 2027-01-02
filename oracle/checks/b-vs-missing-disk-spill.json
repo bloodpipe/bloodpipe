@@ -1,0 +1,51 @@
+{
+ "name": "b-vs-missing-disk-spill",
+ "diff": "b-vs-missing-disk-spill",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10",
+  "--max-disk-spill-increase-bytes",
+  "0"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "SC-04: a run with missing evidence never passes an explicit check on that evidence."
+ ],
+ "hand_derived": [
+  "runtime unchanged: pass. disk spill 4096 to null: MISSING_METRIC, inconclusive. POL-13: inconclusive, exit 4, reasons empty."
+ ],
+ "expect": {
+  "status": "inconclusive",
+  "policy": {
+   "comparable": true,
+   "verdict": "inconclusive",
+   "reasons": [],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "12000",
+     "after": "12000",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "pass",
+     "reason": null
+    },
+    {
+     "name": "max_disk_spill_increase_bytes",
+     "figure": "metrics.disk_spill_bytes",
+     "limit": "0",
+     "before": "4096",
+     "after": null,
+     "absolute": null,
+     "percent": null,
+     "verdict": "inconclusive",
+     "reason": "MISSING_METRIC"
+    }
+   ]
+  }
+ }
+}

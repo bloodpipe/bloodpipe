@@ -58,10 +58,10 @@ def main():
     suite.check("usage error before I/O, text", r.code == 2 and not r.out and r.err.startswith(b"bloodpipe: "), r)
     r = run(["analyse", "--json", "--top", "0", missing])
     suite.check("usage error before I/O, JSON", (r.code, r.out, r.err) == (2, USAGE, b""), r)
-    for name in ("check",):
-        r = run([name, b])
-        want = ("bloodpipe: '%s' is not available in this build.\n" % name).encode()
-        suite.check("%s exits 2" % name, (r.code, r.out, r.err) == (2, b"", want), r)
+    # Slices 005 and 006 made `check` and `tui` available, so no command is
+    # unavailable and CLI-04's "not available" message has no case here.
+    r = run(["tui", "--help"])
+    suite.check("tui --help exits 0 with its usage on stdout", r.code == 0 and r.out.startswith(b"Usage: bloodpipe tui ") and not r.err, r)
     r = run(["analyse", "--json", b])
     suite.equal("complete exits 0", r.code, 0)
     r = run(["analyse", "--json", harness.vector_input("malformed-middle")])
@@ -161,10 +161,66 @@ def main():
         suite.check("diff interrupt smoke: a normal finish", p.returncode == 0, p.returncode)
     print("test_exit_codes: diff SIGINT smoke run exited %d" % p.returncode)
     suite.equal("no scratch directory left after diff", [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])
+    slice005(suite, codes, run, out, tmp, big, over, env)
     slice002(suite, codes, out, tmp, big, env)
     suite.check("no run exits 101", 101 not in codes, codes)
     shutil.rmtree(out, ignore_errors=True)
     return suite.finish()
+
+
+def slice005(suite, codes, run, out, tmp, big, over, env):
+    """Slice 005 (T017; spec POL-11, CHK-02, CHK-03; brief section 5): check's
+    exit codes 0, 2, 3, 4, 5, 6 and 1 and its streams, and an interrupt."""
+    b, c = harness.vector_input("baseline-b"), harness.vector_input("candidate-c")
+    lim = ["--comparable", "--max-runtime-increase-pct", "10"]
+    with open(os.path.join(harness.CONTRACTS_005, "examples", "check-usage.json"), "rb") as f:
+        usage = f.read()
+    r = run(["check", "--json"] + lim + [b, b])
+    suite.check("a passing check exits 0 on stdout", (r.code, r.err) == (0, b"") and b'"status":"complete"' in r.out, r)
+    r = run(["check", "--json"] + lim + [b, c])
+    suite.check("a breach exits 5", (r.code, r.err) == (5, b"") and b'"status":"breach"' in r.out, r)
+    r = run(["check"] + lim + [b, c])
+    suite.check("a breach in text exits 5", r.code == 5 and r.out.startswith(b"Check: breach\n") and not r.err, r)
+    r = run(["check", "--json", "--max-runtime-increase-pct", "10", b, c])
+    suite.check("a check without --comparable exits 4", r.code == 4 and b'"COMPARABLE_NOT_ASSERTED"' in r.out, r)
+    r = run(["check", "--json"] + lim + [b, harness.vector_input("truncated-last")])
+    suite.check("a partial side exits 4", r.code == 4 and b'"PARTIAL_INPUT"' in r.out, r)
+    r = run(["check", "--help"])
+    suite.check("check --help exits 0 on stdout", r.code == 0 and r.out.startswith(b"Usage: bloodpipe check") and not r.err, r)
+    missing = os.path.join(out, "missing.jsonl")
+    for args in (["--json", "--comparable", b, c], ["--json"] + lim + [b], ["--json"] + lim + [b, c, b],
+                 ["--json", "--top", "3"] + lim + [b, c], ["--json", "--comparable", "--max-runtime-increase-pct", "10.001", missing, c]):
+        r = run(["check"] + args)
+        suite.equal("check %s exits 2 with the check USAGE envelope" % args[1:3], (r.code, r.out, r.err), (2, usage, b""))
+    r = run(["check", "--comparable", b, c])
+    suite.check("a check usage error in text exits 2 on stderr, naming no path",
+                (r.code, r.out) == (2, b"") and r.err.endswith(b"Run 'bloodpipe check --help' for usage.\n")
+                and b.encode() not in r.err, r)
+    r = run(["check", "--json"] + lim + [missing, c])
+    suite.check("a refused baseline exits 3", r.code == 3 and b'"command":"check"' in r.out and b'"side":"baseline"' in r.out, r)
+    r = run(["check", "--json", "--strict"] + lim + [b, harness.vector_input("truncated-last")])
+    suite.check("a strict rejection exits 3", r.code == 3 and b'"side":"candidate"' in r.out, r)
+    r = run(["check", "--json"] + lim + [over, b])
+    suite.check("a ceiling on the baseline exits 6", r.code == 6 and b'"side":"baseline"' in r.out, r)
+    read, write = os.pipe()
+    os.close(read)
+    proc = subprocess.run([harness.binary(), "check", "--json"] + lim + [b, c], stdin=subprocess.DEVNULL, stdout=write,
+                          stderr=subprocess.PIPE, env=harness.base_env())
+    os.close(write)
+    codes.append(proc.returncode)
+    suite.equal("check to a closed stdout pipe exits 1, never a pass or a breach", proc.returncode, 1)
+    p = subprocess.Popen([harness.binary(), "check", "--json"] + lim + [big, big], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    time.sleep(0.02)
+    p.send_signal(signal.SIGINT)
+    sout, serr = p.communicate(timeout=300)
+    codes.append(p.returncode)
+    if p.returncode == 130:
+        suite.equal("check interrupted: no stdout", sout, b"")
+    else:
+        suite.check("check interrupt smoke: a normal finish", p.returncode in (0, 4, 5) and sout.endswith(b"\n"), p.returncode)
+    print("test_exit_codes: check SIGINT smoke run exited %d" % p.returncode)
+    suite.equal("no scratch directory left after check", [n for n in os.listdir(tmp) if n.startswith("bloodpipe-")], [])
 
 
 def registry_exits():

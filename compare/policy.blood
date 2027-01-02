@@ -1,0 +1,311 @@
+namespace bloodpipe
+
+// The `check` policy (slice 005; brief section 7 and FR-09; spec POL-01 to
+// POL-15; data-model.md LimitDef, LimitResult, Policy, CheckResult). Pure:
+// no file system access (brief section 9, "compare"). Global eligibility is
+// decided first; then each given limit on its figure's delta, compared exactly
+// in checked integers; then one aggregation rule. A later slice (013) adds
+// rows to LIMIT_DEFS and, for its own limits, eligibility exceptions through
+// `Blocks`, without changing `aggregate` (POL-15).
+
+/// How a limit reads its figure.
+@derive(Copy, Eq, std.Show)
+pub enum LimitKind {
+    /// A percentage of the baseline, held in hundredths of a percentage point.
+    Percent
+    /// An increase in the figure's own unit (bytes, milliseconds or a count).
+    Absolute
+}
+
+/// Where a limit's figure comes from.
+@derive(Copy, Eq, std.Show)
+pub enum FigureSource {
+    /// Slice 003's delta key (compare/delta.blood DELTA_KEYS).
+    DeltaKey(u64)
+    /// Each side's `tasks.failed`.
+    FailedAttempts
+}
+
+pub struct LimitDef {
+    pub flag: str
+    pub name: str
+    /// The figure's path within one side's `analyse` result (spec POL-02).
+    pub figure: str
+    pub kind: LimitKind
+    pub source: FigureSource
+}
+
+/// Every limit, in evaluation and output order (spec POL-02). Keep the
+/// runtime limit first: `max_runtime_increase_pct` in the document reads it.
+pub const LIMIT_DEFS: [LimitDef; 5] = [
+    LimitDef { flag: "--max-runtime-increase-pct", name: "max_runtime_increase_pct", figure: "runtime_ms", kind: .Percent, source: .DeltaKey(0) },
+    LimitDef { flag: "--max-stage-covered-increase-pct", name: "max_stage_covered_increase_pct", figure: "wall_time.stage_covered_ms", kind: .Percent, source: .DeltaKey(9) },
+    LimitDef { flag: "--max-disk-spill-increase-pct", name: "max_disk_spill_increase_pct", figure: "metrics.disk_spill_bytes", kind: .Percent, source: .DeltaKey(6) },
+    LimitDef { flag: "--max-disk-spill-increase-bytes", name: "max_disk_spill_increase_bytes", figure: "metrics.disk_spill_bytes", kind: .Absolute, source: .DeltaKey(6) },
+    LimitDef { flag: "--max-failed-attempts-increase", name: "max_failed_attempts_increase", figure: "tasks.failed", kind: .Absolute, source: .FailedAttempts },
+]
+
+/// The runtime limit's row, which section 5's synopsis requires (escalation E1).
+pub const RUNTIME_LIMIT: u64 = 0
+
+/// The largest percentage limit, 10000.00, in hundredths (brief section 7).
+pub const MAX_PERCENT_HUNDREDTHS: u64 = 1000000
+
+/// `(0|[1-9][0-9]{0,4})(\.[0-9]{1,2})?` up to 10000, in hundredths (spec POL-01).
+pub fn parse_percent_limit(s: str) -> Option<u64> {
+    let n = s.len()
+    if n == 0 { return .None }
+    let whole: u64 = 0
+    let digits: u64 = 0
+    let i: u64 = 0
+    while i < n && s.byte(i) != '.' {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        if digits == 1 && whole == 0 { return .None }
+        if digits == 5 { return .None }
+        whole = whole * 10 + (c - '0').to_u64()
+        digits += 1
+        i += 1
+    }
+    if digits == 0 { return .None }
+    let cents: u64 = 0
+    if i < n {
+        let places = n - i - 1
+        if places < 1 || places > 2 { return .None }
+        for k in (i + 1)..n {
+            let c = s.byte(k)
+            if c < '0' || c > '9' { return .None }
+            cents = cents * 10 + (c - '0').to_u64()
+        }
+        if places == 1 { cents *= 10 }
+    }
+    let v = whole * 100 + cents
+    if v > MAX_PERCENT_HUNDREDTHS { .None } else { .Some(v) }
+}
+
+/// `0|[1-9][0-9]*` up to 2^64 - 1 (spec POL-01).
+pub fn parse_absolute_limit(s: str) -> Option<u64> {
+    let n = s.len()
+    if n == 0 || n > 20 { return .None }
+    if n > 1 && s.byte(0) == '0' { return .None }
+    let v: u64 = 0
+    for i in 0..n {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        let d = (c - '0').to_u64()
+        if v > (std.u64.MAX - d) / 10 { return .None }
+        v = v * 10 + d
+    }
+    .Some(v)
+}
+
+/// Parses a value for the limit in row `def`.
+pub fn parse_limit(def: u64, s: str) -> Option<u64> {
+    if LIMIT_DEFS[def].kind is .Percent { parse_percent_limit(s) } else { parse_absolute_limit(s) }
+}
+
+/// The limit as the document writes it: two decimals for a percentage, the
+/// exact integer otherwise (spec POL-01).
+pub fn limit_text(def: u64, value: u64) -> str {
+    if LIMIT_DEFS[def].kind is .Absolute { return "$value" }
+    let cents = value % 100
+    let t = "${value / 100}."
+    if cents < 10 { t.push("0") }
+    t.push("$cents")
+    t
+}
+
+@derive(Copy, Eq, std.Show)
+pub enum Verdict {
+    Pass
+    Breach
+    Inconclusive
+}
+
+pub fn Verdict.name(v: Verdict) -> str {
+    match v {
+        .Pass => "pass",
+        .Breach => "breach",
+        .Inconclusive => "inconclusive",
+    }
+}
+
+/// Spec POL-11: pass is complete (exit 0), breach is breach (exit 5),
+/// inconclusive is inconclusive (exit 4).
+pub fn Verdict.status(v: Verdict) -> Status {
+    match v {
+        .Pass => Status.Complete,
+        .Breach => Status.Breach,
+        .Inconclusive => Status.Inconclusive,
+    }
+}
+
+/// Which limits an unmet global condition blocks (research R5). Every
+/// condition of this slice blocks every limit.
+@derive(Copy, Eq, std.Show)
+pub enum Blocks {
+    AllLimits
+}
+
+@derive(Copy, Eq, std.Show)
+pub struct EligibilityReason {
+    pub code: Code
+    pub blocks: Blocks
+}
+
+pub fn EligibilityReason.blocks_limit(r: EligibilityReason, def: u64) -> bool {
+    let _ = def
+    match r.blocks {
+        .AllLimits => true,
+    }
+}
+
+/// What the global conditions read from a comparison (data-model.md Policy).
+pub struct PolicyFacts {
+    pub partial: bool
+    pub comparable: bool
+    /// The changing reasons among the comparison's reasons.
+    pub changing: Vec<Code>
+    pub baseline_runtime: Option<u64>
+    /// (baseline, candidate) jobs that succeeded, and that failed.
+    pub succeeded: (u64, u64)
+    pub failed: (u64, u64)
+}
+
+/// Every unmet global condition, sorted by name in byte order, without
+/// repeats (spec POL-05). Each is evaluated whatever the others show.
+pub fn eligibility(f: PolicyFacts) -> Vec<EligibilityReason> {
+    let codes: Vec<Code> = []
+    if f.partial { codes.push(.PartialInput) }
+    if !f.comparable { codes.push(.ComparableNotAsserted) }
+    for c in f.changing {
+        if !codes.contains(c) { codes.push(c) }
+    }
+    if f.baseline_runtime == .Some(0) { codes.push(.ZeroBaseline) }
+    if f.succeeded.0 == 0 || f.succeeded.1 == 0 { codes.push(.NoSuccessfulJob) }
+    if f.failed.0 > 0 || f.failed.1 > 0 { codes.push(.FailedJob) }
+    codes.sort_by { x, y => compare_code_names(x, y) }
+    let out: Vec<EligibilityReason> = []
+    for c in codes { out.push(EligibilityReason { code: c, blocks: .AllLimits }) }
+    out
+}
+
+pub struct LimitResult {
+    pub def: u64
+    pub value: u64
+    pub delta: Delta
+    pub verdict: Verdict
+    pub reason: Option<Code>
+}
+
+/// One limit on its figure's delta (spec POL-06 to POL-09); `blocked` when an
+/// unmet global condition blocks it.
+pub fn evaluate_limit(def: u64, value: u64, move d: Delta, blocked: bool) -> LimitResult fails { ArithOverflow } {
+    let percent = LIMIT_DEFS[def].kind is .Percent
+    let reason = d.reason
+    let verdict = if blocked {
+        Verdict.Inconclusive
+    } else if reason is .Some(.PartialInput | .MissingMetric | .UntimedIntervals) {
+        Verdict.Inconclusive
+    } else if percent && reason == .Some(Code.ZeroBaseline) {
+        Verdict.Inconclusive
+    } else {
+        let .Some(change) = d.absolute else { return LimitResult { def, value, delta: d, verdict: .Inconclusive, reason } }
+        let .Some(before) = d.before else { return LimitResult { def, value, delta: d, verdict: .Inconclusive, reason } }
+        if change.is_negative() || change.is_zero() {
+            Verdict.Pass
+        } else {
+            let increase = change.magnitude()
+            // POL-08: 10000 x absolute > limit x before, or absolute > limit.
+            let over = if percent { before.times(value)?.lt(increase.times(10000)?) } else { Sum.of(value).lt(increase) }
+            if over { Verdict.Breach } else { Verdict.Pass }
+        }
+    }
+    LimitResult { def, value, delta: d, verdict, reason }
+}
+
+/// Spec POL-06 and POL-13: suppressed when a global condition is unmet; else
+/// breach if any limit breaches, else inconclusive if any is, else pass.
+pub fn aggregate(suppressed: bool, verdicts: [Verdict]) -> Verdict {
+    if suppressed { return .Inconclusive }
+    let inconclusive = false
+    for v in verdicts {
+        if v is .Breach { return .Breach }
+        if v is .Inconclusive { inconclusive = true }
+    }
+    if inconclusive { .Inconclusive } else { .Pass }
+}
+
+/// The delta of `tasks.failed`, under slice 003's rules with no untimed rule.
+pub fn failed_attempts_delta(before: u64, after: u64, partial: bool) -> Delta fails { ArithOverflow } {
+    delta_of(.Some(Sum.of(before)), .Some(Sum.of(after)), partial, false)?
+}
+
+pub struct Policy {
+    pub comparable: bool
+    pub reasons: Vec<EligibilityReason>
+    /// One per given limit, in LIMIT_DEFS order.
+    pub results: Vec<LimitResult>
+    pub verdict: Verdict
+    /// The runtime limit as given, for section 6's `max_runtime_increase_pct`.
+    pub runtime_limit: Option<u64>
+}
+
+/// The check's command-line policy: the assertion and one slot per row of
+/// LIMIT_DEFS (data-model.md CommandLine additions).
+@derive(Eq, std.Show)
+pub struct PolicyArgs {
+    pub comparable: bool = false
+    pub limits: [Option<u64>; 5] = [.None, .None, .None, .None, .None]
+}
+
+/// The facts the global conditions read from `d`.
+pub fn policy_facts(d: DiffResult, comparable: bool) -> PolicyFacts {
+    let changing: Vec<Code> = []
+    for r in d.comparability.reasons {
+        if REGISTRY[r.order()].effect is .ChangingReason { changing.push(r) }
+    }
+    let a = d.baseline.result
+    let b = d.candidate.result
+    PolicyFacts {
+        partial: d.status is .Inconclusive, comparable, changing, baseline_runtime: a.runtime,
+        succeeded: (a.jobs.succeeded, b.jobs.succeeded), failed: (a.jobs.failed, b.jobs.failed),
+    }
+}
+
+/// Evaluates the policy over a finished comparison (spec POL-05 to POL-15).
+pub fn evaluate_policy(d: DiffResult, args: PolicyArgs) -> Policy fails { ArithOverflow } {
+    let reasons = eligibility(policy_facts(d, args.comparable))
+    let partial = d.status is .Inconclusive
+    let results: Vec<LimitResult> = []
+    let verdicts: Vec<Verdict> = []
+    for k in 0..LIMIT_DEFS.len() {
+        let .Some(value) = args.limits[k] else { continue }
+        let delta = match LIMIT_DEFS[k].source {
+            .DeltaKey(i) => d.deltas[i].clone(),
+            .FailedAttempts => failed_attempts_delta(d.baseline.result.tasks.failed, d.candidate.result.tasks.failed, partial)?,
+        }
+        let blocked = false
+        for r in reasons {
+            if r.blocks_limit(k) { blocked = true }
+        }
+        let r = evaluate_limit(k, value, move delta, blocked)?
+        verdicts.push(r.verdict)
+        results.push(r)
+    }
+    let verdict = aggregate(!reasons.is_empty(), verdicts.view_of())
+    Policy { comparable: args.comparable, reasons, results, verdict, runtime_limit: args.limits[RUNTIME_LIMIT] }
+}
+
+/// A `check` result: the comparison and its policy (data-model.md CheckResult).
+pub struct CheckResult {
+    pub diff: DiffResult
+    pub policy: Policy
+    pub status: Status
+}
+
+pub fn check_pair(move d: DiffResult, args: PolicyArgs) -> CheckResult fails { ArithOverflow } {
+    let policy = evaluate_policy(d, args)?
+    let status = policy.verdict.status()
+    CheckResult { diff: d, policy, status }
+}

@@ -1177,6 +1177,49 @@ def slice_003():
     return v
 
 
+# ------------------------------------------------------------------ slice 011
+
+# Vector E (slice 011 spec US1 scenario 1): baseline B with every task reading
+# 250,000,000 input bytes, 90,000,000 local and 60,000,000 remote shuffle
+# bytes, writing 50,000,000 shuffle bytes, and spending 500,000 ns of executor
+# CPU per millisecond of run time. Everything else, disk spill included, is B's.
+def e_tasks(**changes):
+    tasks = []
+    for t in b_tasks():
+        e = dict(t, input=250_000_000, local=90_000_000, remote=60_000_000,
+                 shuffle_write=50_000_000, cpu=t["run"] * 500_000)
+        for key, value in changes.items():
+            e[key] = value(e) if callable(value) else value
+        tasks.append(e)
+    return tasks
+
+
+def efficiency_extreme():
+    """huge-counters with 1 input byte and Executor CPU Time 2^64 - 1 on each
+    of its two tasks (research R9): the largest scaled numerators over the
+    smallest positive input, printed in full."""
+    events = huge_counters()
+    for e in events:
+        if e["Event"] == "SparkListenerTaskEnd":
+            e["Task Metrics"]["Input Metrics"]["Bytes Read"] = 1
+            e["Task Metrics"]["Executor CPU Time"] = U64_MAX
+    return events
+
+
+def slice_011():
+    v = {}
+    v["efficiency-e"] = events_bytes(section_12(tasks=e_tasks()))
+    v["efficiency-e2"] = events_bytes(section_12(tasks=e_tasks(input=500_000_000)))
+    v["efficiency-e3"] = events_bytes(section_12(tasks=e_tasks(local=180_000_000, remote=120_000_000)))
+    v["efficiency-no-cpu"] = events_bytes(section_12(tasks=e_tasks(drop_metric_keys=["Executor CPU Time"])))
+    v["efficiency-cpu-incomplete"] = events_bytes(section_12(tasks=[
+        dict(t, drop_metric_keys=["Executor CPU Time"]) if t["id"] == 3 else t for t in e_tasks()]))
+    v["efficiency-no-end"] = lines_to_bytes([dump(e) for e in section_12(tasks=e_tasks())][:-1])
+    v["efficiency-no-spill"] = events_bytes(section_12(tasks=e_tasks(disk_spill=0)))
+    v["efficiency-extreme"] = events_bytes(efficiency_extreme())
+    return v
+
+
 # ------------------------------------------------------------------ registry of inputs
 
 def build_all():
@@ -1216,6 +1259,8 @@ def build_all():
         jsonl(folder, data)
     for folder, data in slice_003().items():
         jsonl(folder, data)
+    for folder, data in slice_011().items():
+        jsonl(folder, data)
     for folder, name, data in input_refusals():
         files["%s/%s" % (folder, name)] = data
     files["input-directory/events.d/placeholder.txt"] = b"A directory is not an event log.\n"
@@ -1228,9 +1273,29 @@ def build_all():
     for rel, data in slice002.build_vendor(b_lines, lines_to_bytes, Zip).items():
         files[rel] = data
 
+    for folder, data in slice_005().items():
+        jsonl(folder, data)
+
     files["oversized-line/events.jsonl"] = oversized_line
     files["too-many-jobs/events.jsonl"] = too_many_jobs
     return files
+
+
+# ------------------------------------------------------------------ slice 005: check
+
+def slice_005():
+    """The vectors of slice 005's check pairs (specs/005-check tasks.md T004),
+    each baseline B with one change, or the idle log with none of its time."""
+    spill = b_tasks()
+    spill[7]["disk_spill"] = 8192  # candidate-spill: task 7 spills twice B's bytes
+    missing = b_tasks()
+    missing[2]["drop_metric_keys"] = ["Disk Bytes Spilled"]  # missing-disk-spill
+    return {
+        "candidate-spill": section_12(tasks=spill),
+        "missing-disk-spill": section_12(tasks=missing),
+        # zero-runtime: an application that starts and ends at the same instant, with no job.
+        "zero-runtime": [app_start(1000), app_end(1000)],
+    }
 
 
 def materialise(value):

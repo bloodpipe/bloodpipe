@@ -1,0 +1,22 @@
+{
+  "vector": "efficiency-e3",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 011's spec.md and data-model.md, on brief section 12's baseline B.",
+  "brief_states": [
+    "Slice 011 spec US2 scenario 2: E with twice the shuffle read at the same input; shuffle read per input byte 1.20."
+  ],
+  "hand_derived": [
+    "E with Local Bytes Read 180000000 and Remote Bytes Read 120000000 on every task: shuffle_read_bytes 8 x 300000000 = 2400000000 at both scopes.",
+    "Read bytes per winner 250000000 + 300000000 = 550000000: slowest and median 550000000, read_ratio 1.00. Eight winners, below SHUFFLE_READ_TAIL's ten.",
+    "Efficiency: shuffle read 2400000000 / 2000000000 = 1.20; the other five as E."
+  ],
+  "same_as": "efficiency-e",
+  "set": {
+    "result.metrics.shuffle_read_bytes": "2400000000",
+    "result.stages.0.metrics.shuffle_read_bytes": "2400000000",
+    "result.findings.1.evidence.slowest_read_bytes": "550000000",
+    "result.findings.1.evidence.median_read_bytes": "550000000",
+    "result.efficiency.shuffle_read_bytes_per_input_byte.value": "1.20",
+    "result.efficiency.shuffle_read_bytes_per_input_byte.reason": null
+  }
+}

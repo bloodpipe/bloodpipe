@@ -146,6 +146,40 @@ and Linux changes, pushed together to PR #4; 10,001 PATHs ended with
 1,273.9 MiB. The source is `tests/.out/scale.md` and `scale.json`; the
 concurrent run's first text figure is in `scale-run1.json`.
 
+### Slice 014: the replay pipeline (1 January 2027)
+
+Every ceiling measured again after slice 014 (ADR 0012) made the full-scope
+load parse and decode on worker threads, as ADR 0012 item 4 requires. Host:
+Apple M2 (Darwin arm64), macOS 27.2.1, on AC power (`pmset -g batt` at the
+start and end), load average 4 to 6, no other measurement running. Binary:
+the release build of `d7e04f9` (256 KiB batches, two per worker), at the
+host's default of four workers. Request `/applications/APP/environment`
+(full scope: since slice 014, `/applications` loads in listing scope and
+would not replay the log); one first run and two warm runs with
+`tests/api/measure_scale.py --warm 2 --jobs 1`; `serve`'s two ceilings with
+`tests/serve/measure_paths.py --warm 2`. Peak physical footprint in MiB,
+the median with the range over every run; every run at a ceiling exited 0
+(143 for `serve`) and every run past one was refused with exit 6 and no
+scratch left.
+
+| Ceiling | Input at the ceiling | Peak footprint | Before (table above) | Budget verdict (largest, margin) |
+| --- | --- | --- | --- | --- |
+| `max_executors` | 99,999 executors and the driver | 195.0 (194.9 to 195.6) | 193.6 | pass (195.6; 1,340.4) |
+| `max_jobs` | 100,000 jobs | 218.5 (218.3 to 219.7) | 216.5 | pass (219.7; 1,316.3) |
+| `max_stage_attempts` | 100,000 stages | 419.8 (419.6 to 420.2) | 389.1 | pass (420.2; 1,115.8) |
+| `max_task_starts` | 10,000,000 task starts, none ended | 620.7 (620.6 to 820.5) | 816.2 | pass (820.5; 715.5) |
+| `max_task_ends` | 10,000,000 task ends | 21.6 (19.3 to 22.5) | 27.4 | pass (22.5; 1,513.5) |
+| `max_entities` | 9,999,990 processes | 1,050.5 (1,047.8 to 1,052.3) | 1,045.6 | pass (1,052.3; 483.7) |
+| `max_resident_text_bytes` | 1,073,000 processes with 1,000-byte IDs | 1,181.9 (1,176.6 to 1,187.1) | 1,166.1 | pass (1,187.1; 348.9) |
+| `max_record_bytes` | one RDD of 417,187 partitions (the largest that loads, to within 781) | 216.0 (215.4 to 216.6) | 212.2 | pass (216.6; 1,319.4) |
+| `max_paths` (through `serve`) | 10,000 one-application logs, one per PATH | 229.5 (229.5 to 229.5) | 229.0 | pass (229.5; 1,306.5) |
+| `max_loaded_files` (through `serve`) | 100 rolling sets of 9,999 segments and a status file: 1,000,000 files | 217.5 (217.5 to 218.1) | 217.7 | pass (218.1; 1,317.9) |
+
+The smallest margin is still `max_resident_text_bytes`, 348.9 MiB, above
+the 307.2 MiB (20% of the budget) at which ADR 0012 item 4 would shrink the
+batches in flight; the pipeline added at most about 31 MiB at any ceiling
+(`max_stage_attempts`). No ceiling changes.
+
 ### What changed to meet the budget
 
 The first measurements (31 December 2026, peak RSS only, which understates

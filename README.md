@@ -95,19 +95,21 @@ runs; release binaries are linked to need only 2.34
 
 ## Commands
 
-These are Bloodpipe's commands; release 0.1.1 has all of them but `tui`, which
-follows in the next release:
+These are Bloodpipe's commands. Release 0.1.1 has the first four; `tui`, like
+`check` below, is first included in the release after 0.1.1:
 
 | Command | What it does |
 | --- | --- |
-| `analyse` | Reports where one run spent its time: wall time split into stage-covered, busy, idle and outside-stage time, job and task outcomes, resource totals, the longest stage attempts, and findings with the counters behind them. |
-| `diff` | Compares two runs: directional deltas with both values, and the reasons the runs might not be comparable. Stage IDs are never matched across runs. |
+| `analyse` | Reports where one run spent its time: wall time split into stage-covered, busy, idle and outside-stage time, job and task outcomes, resource totals, work per unit of input read (time, CPU, shuffle and spill per GB or per byte of input), the longest stage attempts, and findings with the counters behind them. |
+| `diff` | Compares two runs: directional deltas with both values, the change in work per unit of input, and the reasons the runs might not be comparable, such as a change in input bytes. Stage IDs are never matched across runs. |
 | `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same bytes as the pinned Spark History Server 4.1.4, with no server and no Java. |
 | `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. It loads each PATH once, listens on `127.0.0.1` and `::1` by default (port 18080) and refuses any non-loopback address. Stop it with Ctrl-C (exit 130) or SIGTERM (exit 143); open answers get 5 seconds. |
 | `tui` | Explores one run in the terminal, read-only: the same report as `analyse`, with every stage attempt, sortable by duration, shuffle read or disk spill, and each one's evidence and slowest tasks. Not in 0.1.1. |
 
-`check` (a CI verdict against limits you set) is planned, and exits 2 with
-`'check' is not available in this build.`
+`check`, a CI verdict against limits you set, and `tui`, a read-only terminal
+explorer, are on `main` and not yet in a release (see
+[Gate a regression](#gate-a-regression-in-ci-or-an-agent) and
+[Explore a run in the terminal](#explore-a-run-in-the-terminal)).
 
 Usage looks like this:
 
@@ -145,6 +147,38 @@ or is damaged after usable events.
 input it cannot load, such as gzip content or Databricks rollover parts, `api`
 refuses with `HISTORY_SERVER_CANNOT_LOAD` and the cause, and `serve` leaves the
 input out of its listing with a note. `analyse` and `diff` read those inputs.
+
+### Gate a regression in CI or an agent
+
+`check` compares two runs as `diff` does, then applies limits you choose
+before you see the candidate. It gives a verdict only when you assert, with
+`--comparable`, that the two runs did the same work on the same data in the
+same environment; Bloodpipe never infers that, and a detected change (input
+bytes, Spark version, source or settings) still withholds the verdict.
+
+```sh
+bloodpipe check ./before ./after --comparable --max-runtime-increase-pct 10 \
+  --max-disk-spill-increase-bytes 0 --max-failed-attempts-increase 0 --json
+```
+
+The runtime limit is required; limits on stage-covered time, disk spill and
+failed task attempts are optional and have no default. A value strictly
+greater than a limit breaches, and equality passes. The exit codes are:
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Every limit passed. |
+| 5 | A limit was breached. |
+| 4 | Inconclusive: a report is partial, `--comparable` is missing, the runs differ in a way Bloodpipe detects, a run has a failed job or none that succeeded, or a limited figure is missing. `result.policy.reasons` says which. |
+| 2, 3, 6, 1, 130 | A usage error, a refused input, a resource ceiling, an internal or output failure, or an interrupt, as for `diff`. |
+
+One pair of runs measures one observed difference, so treat the verdict as
+advisory until you know your pipeline's run-to-run variance. Two recipes show
+how to wire it in without a false pass:
+[`recipes/check-gate.sh`](recipes/check-gate.sh) with the GitHub Actions
+example [`recipes/github-actions-check.yml`](recipes/github-actions-check.yml)
+(advisory by default, one line to enforce), and
+[`recipes/opencode-check.md`](recipes/opencode-check.md) for a coding agent.
 
 ### Explore a run in the terminal
 

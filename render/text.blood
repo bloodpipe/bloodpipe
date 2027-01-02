@@ -219,6 +219,29 @@ priv fn stage_block(mut s: str, row: StageRow) fails { ArithOverflow, std.DivByZ
     }
 }
 
+// Slice 011 (contracts/text-output.md): the work-per-input block.
+
+/// Each efficiency key's text label and unit, in EFFICIENCY_KEYS order.
+pub const EFFICIENCY_LABELS: [(str, str); 6] = [
+    ("wall time", "ms per input GB"),
+    ("executor run time", "ms per input GB"),
+    ("executor CPU time", "ms per input GB"),
+    ("shuffle read", "bytes per input byte"),
+    ("shuffle write", "bytes per input byte"),
+    ("disk spill", "bytes per input byte"),
+]
+
+priv fn efficiency_block(mut s: str, es: [EfficiencyEntry; 6]) fails { ArithOverflow, std.DivByZero } {
+    s.push("\nWork per unit of input (input is bytes read, retries included, not dataset size; GB is 10^9 bytes):\n")
+    for i in 0..N_EFFICIENCY {
+        let (label, unit) = EFFICIENCY_LABELS[i]
+        match es[i].value_text()? {
+            .Some(v) => s.push("  $label: $v $unit\n"),
+            .None => s.push("  $label: n/a (${if es[i].reason is .Some(c) { c.name() } else { "" }})\n"),
+        }
+    }
+}
+
 /// The full text report.
 pub fn report_text(a: Analysis, top: u64, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
     let s = coverage_line(a)
@@ -232,6 +255,7 @@ pub fn report_text(a: Analysis, top: u64, limits: Limits) -> str fails { ArithOv
         s.push("  ${METRIC_LABELS[k]}: ${metric_text(a.metrics, k)?} (${plural(a.metrics.samples[k], "sample")})\n")
     }
     s.push("\nTask time (each over executor run time, overlapping): ${task_time_text(a.task_time)?}\n")
+    efficiency_block(mut s, a.efficiency()?)?
     s.push("\nSettings:\n")
     for i in 0..N_SETTINGS {
         s.push("  ${SETTING_KEYS[i]}: ${a.settings.get(i) ?? "n/a"}\n")

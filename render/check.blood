@@ -1,0 +1,177 @@
+namespace bloodpipe
+
+// `check` rendering (slice 005 spec CHK-04 to CHK-06, CHK-11, POL-10;
+// contracts/cli.md Views; contracts/text-output.md). The result is `diff`'s,
+// written by `diff`'s own writers, followed by `policy`, so a key a later
+// slice adds to `diff` appears in `check` unchanged. Only numbers, registry
+// codes, fixed labels and the validated limit values are printed.
+
+/// The `--fields` bit that selects `policy`: the one after `diff`'s keys.
+pub fn check_policy_bit() -> u64 { DIFF_KEYS.len() }
+
+/// Every `check` result key: `diff`'s and `policy`.
+pub fn all_check_keys() -> u64 { (1 << (DIFF_KEYS.len() + 1)) - 1 }
+
+/// The fixed advisory note (brief section 7; contracts/text-output.md).
+pub const ADVISORY_NOTE: str = "A single pair of runs measures one observed difference; treat the verdict as advisory until run-to-run variance is known."
+
+pub fn JsonOut.limit_result(mut o: JsonOut, r: LimitResult) {
+    let def = LIMIT_DEFS[r.def]
+    o.open()
+    o.key("name")
+    o.text(def.name)
+    o.key("figure")
+    o.text(def.figure)
+    o.key("limit")
+    o.text(limit_text(r.def, r.value))
+    o.key("before")
+    o.opt_sum(r.delta.before)
+    o.key("after")
+    o.opt_sum(r.delta.after)
+    o.key("absolute")
+    o.opt_text(r.delta.absolute_text())
+    o.key("percent")
+    o.opt_text(r.delta.percent)
+    o.key("verdict")
+    o.text(r.verdict.name())
+    o.key("reason")
+    match r.reason {
+        .Some(c) => o.text(c.name()),
+        .None => o.null(),
+    }
+    o.close()
+}
+
+/// The `policy` object (spec POL-10).
+pub fn JsonOut.policy(mut o: JsonOut, p: Policy) {
+    o.open()
+    o.key("comparable")
+    o.boolean(p.comparable)
+    o.key("verdict")
+    o.text(p.verdict.name())
+    o.key("reasons")
+    o.open_array()
+    for r in p.reasons { o.text(r.code.name()) }
+    o.close_array()
+    o.key("max_runtime_increase_pct")
+    match p.runtime_limit {
+        .Some(v) => o.text(limit_text(RUNTIME_LIMIT, v)),
+        .None => o.null(),
+    }
+    o.key("limits")
+    o.open_array()
+    for r in p.results { o.limit_result(r) }
+    o.close_array()
+    o.close()
+}
+
+/// The full or fields-view `check` envelope with LF; `mask` bit i selects
+/// DIFF_KEYS[i], and bit `check_policy_bit()` selects `policy`.
+pub fn check_json(c: CheckResult, mask: u64, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
+    let o = JsonOut.new()
+    o.envelope_head_for("check", c.status)
+    o.key("result")
+    o.open()
+    o.diff_body(c.diff, mask, limits)?
+    if (mask >> check_policy_bit()) & 1 == 1 {
+        o.key("policy")
+        o.policy(c.policy)
+    }
+    o.close()
+    o.pair_tail(c.diff, false, limits)
+    o.close()
+    let s = o.into_str()
+    s.push("\n")
+    s
+}
+
+/// The `check --summary` envelope with LF: `diff --summary`'s result, then
+/// `policy` (spec CHK-05).
+pub fn check_summary_json(c: CheckResult) -> str {
+    let o = JsonOut.new()
+    o.envelope_head_for("check", c.status)
+    o.key("result")
+    o.open()
+    o.diff_summary_body(c.diff)
+    o.key("policy")
+    o.policy(c.policy)
+    o.close()
+    o.pair_tail(c.diff, true, Limits.brief())
+    o.close()
+    let s = o.into_str()
+    s.push("\n")
+    s
+}
+
+/// A `check` error envelope with LF (spec CHK-03, POL-11).
+pub fn check_error_envelope(code: Code, side: Option<Side>) -> str { pair_error_envelope("check", code, side) }
+
+// ---------------------------------------------------------------- text
+
+priv fn signed_count(v: Option<Signed>) -> str {
+    let .Some(s) = v else { return "n/a" }
+    if s.is_zero() { "0" } else if s.is_negative() { s.to_dec() } else { "+${s.to_dec()}" }
+}
+
+priv fn count_text(v: Option<Sum>) -> str {
+    match v {
+        .Some(x) => x.to_dec(),
+        .None => "n/a",
+    }
+}
+
+priv fn signed_percent_text(p: Option<str>) -> str {
+    let .Some(t) = p else { return "n/a" }
+    if t.starts_with("-") || t == "0.00" { "$t%" } else { "+$t%" }
+}
+
+/// One limit as contracts/text-output.md "Labels and values" gives it.
+pub fn limit_line(r: LimitResult) -> str fails { ArithOverflow, std.DivByZero } {
+    let def = LIMIT_DEFS[r.def]
+    let (label, change) = match def.source {
+        .DeltaKey(k) => (DELTA_LABELS[k].clone(), delta_text(k, r.delta)?),
+        .FailedAttempts => {
+            let d = r.delta
+            let t = "${count_text(d.before)} -> ${count_text(d.after)}, ${signed_count(d.absolute)} (${signed_percent_text(d.percent)}"
+            if d.reason is .Some(c) { t.push(", ${c.name()}") }
+            t.push(")")
+            ("failed task attempts", t)
+        },
+    }
+    let limit = if def.kind is .Percent {
+        "${limit_text(r.def, r.value)}%"
+    } else if def.source is .FailedAttempts {
+        limit_text(r.def, r.value)
+    } else {
+        "${limit_text(r.def, r.value)} B"
+    }
+    "  $label: $change; limit $limit: ${r.verdict.name()}\n"
+}
+
+/// The lines before `diff`'s text (contracts/text-output.md "check layout",
+/// items 1 to 6).
+pub fn policy_text(p: Policy) -> str fails { ArithOverflow, std.DivByZero } {
+    let s = "Check: ${p.verdict.name()}\n"
+    s.push(if p.comparable { "Comparable workloads: asserted\n" } else { "Comparable workloads: not asserted\n" })
+    s.push("Limits:\n")
+    for r in p.results { s.push(limit_line(r)?) }
+    let names: Vec<str> = []
+    for r in p.reasons { names.push(r.code.name()) }
+    s.push("Policy reasons: ${if names.is_empty() { "none" } else { std.text.join(names, ", ") }}\n")
+    s.push("$ADVISORY_NOTE\n\n")
+    s
+}
+
+/// The full `check` text: the policy block, then `diff`'s text unchanged.
+pub fn check_text(c: CheckResult, limits: Limits) -> str fails { ArithOverflow, std.DivByZero } {
+    let s = policy_text(c.policy)?
+    s.push(diff_text(c.diff, limits)?)
+    s
+}
+
+/// The `check --summary` text: the policy block, then `diff`'s summary text.
+pub fn check_summary_text(c: CheckResult) -> str fails { ArithOverflow, std.DivByZero } {
+    let s = policy_text(c.policy)?
+    s.push(diff_summary_text(c.diff)?)
+    s
+}

@@ -6,7 +6,7 @@ namespace bloodpipe
 priv const ET_LOG: str = "oracle/vectors/baseline-b/events.jsonl"
 priv const ET_APP: str = "/applications/app-synthetic-0001"
 
-priv fn et_load(paths: [str]) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
+priv fn et_load(paths: [str]) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { LoadError } {
     shs_load(paths, LoadOptions { limits: ShsLimits.defaults(), watcher: .None })?
 }
 
@@ -51,125 +51,135 @@ priv fn et_targets() -> Vec<str> {
 }
 
 test "every answer keeps the step bound at budgets of 1 byte and 64 KiB" {
-    provide { std.sys.Host } {
-        let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        for t in et_targets() {
-            let (s1, b1, ok1, f1) = et_run(catalogue, t, 1)
-            let (s2, b2, ok2, f2) = et_run(catalogue, t, 65_536)
-            assert ok1 && ok2
-            assert !f1 && !f2
-            assert s1 == s2
-            assert b1 == b2
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            for t in et_targets() {
+                let (s1, b1, ok1, f1) = et_run(catalogue, t, 1)
+                let (s2, b2, ok2, f2) = et_run(catalogue, t, 65_536)
+                assert ok1 && ok2
+                assert !f1 && !f2
+                assert s1 == s2
+                assert b1 == b2
+            }
+            catalogue.close()
         }
-        catalogue.close()
     }
 }
 
 test "two producers over one catalogue, driven alternately, give the bytes each gives alone" {
-    provide { std.sys.Host } {
-        let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        let (_, alone_a, _, _) = et_run(catalogue, "${ET_APP}/stages?details=true", 64)
-        let (_, alone_b, _, _) = et_run(catalogue, "${ET_APP}/stages/7/0/taskList", 64)
-        let a = shs_answer(catalogue, et_request("${ET_APP}/stages?details=true"))
-        let b = shs_answer(catalogue, et_request("${ET_APP}/stages/7/0/taskList"))
-        let out_a = std.bytes.Bytes.new()
-        let out_b = std.bytes.Bytes.new()
-        let done_a = false
-        let done_b = false
-        while !done_a || !done_b {
-            if !done_a { done_a = a.body.fill(catalogue, mut out_a, 1) }
-            if !done_b { done_b = b.body.fill(catalogue, mut out_b, 1) }
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            let (_, alone_a, _, _) = et_run(catalogue, "${ET_APP}/stages?details=true", 64)
+            let (_, alone_b, _, _) = et_run(catalogue, "${ET_APP}/stages/7/0/taskList", 64)
+            let a = shs_answer(catalogue, et_request("${ET_APP}/stages?details=true"))
+            let b = shs_answer(catalogue, et_request("${ET_APP}/stages/7/0/taskList"))
+            let out_a = std.bytes.Bytes.new()
+            let out_b = std.bytes.Bytes.new()
+            let done_a = false
+            let done_b = false
+            while !done_a || !done_b {
+                if !done_a { done_a = a.body.fill(catalogue, mut out_a, 1) }
+                if !done_b { done_b = b.body.fill(catalogue, mut out_b, 1) }
+            }
+            a.close()
+            b.close()
+            assert out_a.view_of() == alone_a.view_of()
+            assert out_b.view_of() == alone_b.view_of()
+            catalogue.close()
         }
-        a.close()
-        b.close()
-        assert out_a.view_of() == alone_a.view_of()
-        assert out_b.view_of() == alone_b.view_of()
-        catalogue.close()
     }
 }
 
 test "Spark's texts, Jersey's 404 and the working-set classes" {
-    provide { std.sys.Host } {
-        let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        let (s, b, _, _) = et_run(catalogue, "${ET_APP}/jobs/99", 64)
-        assert s == 404 && b == std.bytes.of_str("unknown job: 99")
-        let (s2, b2, _, _) = et_run(catalogue, "/applications/nope/jobs", 64)
-        assert s2 == 404 && b2 == std.bytes.of_str("no such app: nope")
-        let (s3, b3, _, _) = et_run(catalogue, "${ET_APP}/1/jobs", 64)
-        assert s3 == 404 && b3 == std.bytes.of_str("no such app: app-synthetic-0001/1")
-        let (s4, b4, _, _) = et_run(catalogue, "${ET_APP}/stages/abc", 64)
-        assert s4 == 404 && b4.is_empty()
-        let (s5, b5, _, _) = et_run(catalogue, "${ET_APP}/executors/driver/threads", 64)
-        assert s5 == 503 && b5 == std.bytes.of_str("Thread dumps not available through the history server.")
-        let (s6, b6, _, _) = et_run(catalogue, "${ET_APP}/executors/x1/threads", 64)
-        assert s6 == 400 && b6 == std.bytes.of_str("Invalid executorId: neither 'driver' nor number.")
-        let (s7, b7, _, _) = et_run(catalogue, "${ET_APP}/stages/7/5", 64)
-        assert s7 == 404 && b7 == std.bytes.of_str("unknown attempt for stage 7.  Found attempts: [0]")
-        // No environment update: the History Server's store read fails inside withUI.
-        let (s9, b9, _, _) = et_run(catalogue, "${ET_APP}/environment", 64)
-        assert s9 == 404 && b9 == std.bytes.of_str("no such app: app-synthetic-0001")
-        let (s8, b8, _, _) = et_run(catalogue, "${ET_APP}/streaming/statistics", 64)
-        assert s8 == 404 && b8 == std.bytes.of_str("no streaming listener attached to synthetic")
-        let classes: Vec<(str, WorkingSet)> = [
-            ("${ET_APP}/jobs", WorkingSet.Small), ("${ET_APP}/stages/7/0/taskList", WorkingSet.Small),
-            ("${ET_APP}/stages/7/0/taskList?sortBy=runtime", WorkingSet.Large), ("${ET_APP}/stages/7/0/taskSummary", WorkingSet.Large),
-            ("${ET_APP}/stages?withSummaries=true", WorkingSet.Large), ("${ET_APP}/stages?details=true&taskStatus=SUCCESS", WorkingSet.Large),
-            ("${ET_APP}/stages?details=true", WorkingSet.Small), ("${ET_APP}/logs", WorkingSet.Large), ("/version", WorkingSet.Small),
-        ]
-        for c in classes {
-            let a = shs_answer(catalogue, et_request(c.0))
-            let ws = a.working_set
-            a.close()
-            assert ws == c.1
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            let (s, b, _, _) = et_run(catalogue, "${ET_APP}/jobs/99", 64)
+            assert s == 404 && b == std.bytes.of_str("unknown job: 99")
+            let (s2, b2, _, _) = et_run(catalogue, "/applications/nope/jobs", 64)
+            assert s2 == 404 && b2 == std.bytes.of_str("no such app: nope")
+            let (s3, b3, _, _) = et_run(catalogue, "${ET_APP}/1/jobs", 64)
+            assert s3 == 404 && b3 == std.bytes.of_str("no such app: app-synthetic-0001/1")
+            let (s4, b4, _, _) = et_run(catalogue, "${ET_APP}/stages/abc", 64)
+            assert s4 == 404 && b4.is_empty()
+            let (s5, b5, _, _) = et_run(catalogue, "${ET_APP}/executors/driver/threads", 64)
+            assert s5 == 503 && b5 == std.bytes.of_str("Thread dumps not available through the history server.")
+            let (s6, b6, _, _) = et_run(catalogue, "${ET_APP}/executors/x1/threads", 64)
+            assert s6 == 400 && b6 == std.bytes.of_str("Invalid executorId: neither 'driver' nor number.")
+            let (s7, b7, _, _) = et_run(catalogue, "${ET_APP}/stages/7/5", 64)
+            assert s7 == 404 && b7 == std.bytes.of_str("unknown attempt for stage 7.  Found attempts: [0]")
+            // No environment update: the History Server's store read fails inside withUI.
+            let (s9, b9, _, _) = et_run(catalogue, "${ET_APP}/environment", 64)
+            assert s9 == 404 && b9 == std.bytes.of_str("no such app: app-synthetic-0001")
+            let (s8, b8, _, _) = et_run(catalogue, "${ET_APP}/streaming/statistics", 64)
+            assert s8 == 404 && b8 == std.bytes.of_str("no streaming listener attached to synthetic")
+            let classes: Vec<(str, WorkingSet)> = [
+                ("${ET_APP}/jobs", WorkingSet.Small), ("${ET_APP}/stages/7/0/taskList", WorkingSet.Small),
+                ("${ET_APP}/stages/7/0/taskList?sortBy=runtime", WorkingSet.Large), ("${ET_APP}/stages/7/0/taskSummary", WorkingSet.Large),
+                ("${ET_APP}/stages?withSummaries=true", WorkingSet.Large), ("${ET_APP}/stages?details=true&taskStatus=SUCCESS", WorkingSet.Large),
+                ("${ET_APP}/stages?details=true", WorkingSet.Small), ("${ET_APP}/logs", WorkingSet.Large), ("/version", WorkingSet.Small),
+            ]
+            for c in classes {
+                let a = shs_answer(catalogue, et_request(c.0))
+                let ws = a.working_set
+                a.close()
+                assert ws == c.1
+            }
+            catalogue.close()
         }
-        catalogue.close()
     }
 }
 
 test "release and close are idempotent, and a released producer is done" {
-    provide { std.sys.Host } {
-        let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        let a = shs_answer(catalogue, et_request("${ET_APP}/stages"))
-        let out = std.bytes.Bytes.new()
-        let _ = a.body.fill(catalogue, mut out, 1)
-        a.body.release()
-        a.body.release()
-        let done = a.body.fill(catalogue, mut out, 1)
-        a.close()
-        assert done
-        catalogue.close()
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let r = et_load([ET_LOG]) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            let a = shs_answer(catalogue, et_request("${ET_APP}/stages"))
+            let out = std.bytes.Bytes.new()
+            let _ = a.body.fill(catalogue, mut out, 1)
+            a.body.release()
+            a.body.release()
+            let done = a.body.fill(catalogue, mut out, 1)
+            a.close()
+            assert done
+            catalogue.close()
+        }
     }
 }
 
 test "a signal between PATHs or during replay gives INTERRUPTED with its kind and leaves no scratch" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("engine")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        provide { std.sys.Signals.Test, std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
-            for sig in [std.sys.Signal.Int, std.sys.Signal.Term] {
-                let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
-                std.sys.Signals.Test.inject(sig)
-                let r = try shs_load([ET_LOG, ET_LOG], LoadOptions { limits: ShsLimits.defaults(), watcher: .Some(w) })
-                let want = if sig == std.sys.Signal.Term { ShsSignal.Sigterm } else { ShsSignal.Sigint }
-                match move r {
-                    .Ok(x) => {
-                        let LoadResult { catalogue, .. } = x
-                        catalogue.close()
-                        assert false
-                    },
-                    .Err(e) => {
-                        assert e.code == .Interrupted
-                        assert e.signal == .Some(want)
-                        assert e.input_index == .Some(0)
-                    },
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("engine")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            provide { std.sys.Signals.Test, std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", t.path())?) } {
+                for sig in [std.sys.Signal.Int, std.sys.Signal.Term] {
+                    let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
+                    std.sys.Signals.Test.inject(sig)
+                    let r = try shs_load([ET_LOG, ET_LOG], LoadOptions { limits: ShsLimits.defaults(), watcher: .Some(w) })
+                    let want = if sig == std.sys.Signal.Term { ShsSignal.Sigterm } else { ShsSignal.Sigint }
+                    match move r {
+                        .Ok(x) => {
+                            let LoadResult { catalogue, .. } = x
+                            catalogue.close()
+                            assert false
+                        },
+                        .Err(e) => {
+                            assert e.code == .Interrupted
+                            assert e.signal == .Some(want)
+                            assert e.input_index == .Some(0)
+                        },
+                    }
+                    assert std.sys.Signals.Test.open_count() == 0
+                    // The scratch directory went with the refusal.
+                    assert std.sys.Fs.list(t.path())?.len() == 0
                 }
-                assert std.sys.Signals.Test.open_count() == 0
-                // The scratch directory went with the refusal.
-                assert std.sys.Fs.list(t.path())?.len() == 0
             }
         }
     }
@@ -225,115 +235,123 @@ priv fn et_big_log(path: str, executors: i64, tasks: i64) needs { std.sys.Fs } f
 // minute on an Apple M2 under `nice`.
 @timeout(ms: 600_000)
 test "every answer kind keeps its working-set bound at 100,000 executors and 100,000 tasks" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("engine")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let p = std.path.join(t.path(), "events")
-        et_big_log(p, 100_000, 100_000)?
-        let r = et_load([p]) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        let app = "/applications/app-big"
-        let targets: Vec<str> = ["/version", "/applications", app, "${app}/jobs", "${app}/stages", "${app}/stages?details=true",
-            "${app}/stages/0/0", "${app}/stages/0/0?details=true", "${app}/stages/0/0/taskList?length=100000",
-            "${app}/stages/0/0/taskList?length=100000&status=success", "${app}/stages/0/0/taskList?sortBy=-runtime&length=100000",
-            "${app}/stages/0/0/taskSummary", "${app}/stages?withSummaries=true", "${app}/stages?details=true&taskStatus=SUCCESS",
-            "${app}/executors", "${app}/allexecutors", "${app}/storage/rdd", "${app}/environment", "${app}/sql",
-            "${app}/allmiscellaneousprocess", "${app}/logs", "${app}/jobs/99", "${app}/stages/abc"]
-        let bad: Vec<str> = []
-        for target in targets {
-            for budget in [1u64, 65_536] {
-                // A budget of 1 on the big answers would take millions of steps; 1 byte runs on the small ones.
-                if budget == 1 && (target.contains("taskList") || target.contains("executors") || target.contains("details=true")
-                    || target.contains("withSummaries") || target.ends_with("/logs")) { continue }
-                let (ok, peak, fds, _) = et_measure(catalogue, target, budget)
-                let logs = target.ends_with("/logs")
-                if !ok || fds != (if logs { 1u64 } else { 0 }) { bad.push("${target} at ${budget}: ${peak} bytes, ${fds} descriptors") }
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("engine")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let p = std.path.join(t.path(), "events")
+            et_big_log(p, 100_000, 100_000)?
+            let r = et_load([p]) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            let app = "/applications/app-big"
+            let targets: Vec<str> = ["/version", "/applications", app, "${app}/jobs", "${app}/stages", "${app}/stages?details=true",
+                "${app}/stages/0/0", "${app}/stages/0/0?details=true", "${app}/stages/0/0/taskList?length=100000",
+                "${app}/stages/0/0/taskList?length=100000&status=success", "${app}/stages/0/0/taskList?sortBy=-runtime&length=100000",
+                "${app}/stages/0/0/taskSummary", "${app}/stages?withSummaries=true", "${app}/stages?details=true&taskStatus=SUCCESS",
+                "${app}/executors", "${app}/allexecutors", "${app}/storage/rdd", "${app}/environment", "${app}/sql",
+                "${app}/allmiscellaneousprocess", "${app}/logs", "${app}/jobs/99", "${app}/stages/abc"]
+            let bad: Vec<str> = []
+            for target in targets {
+                for budget in [1u64, 65_536] {
+                    // A budget of 1 on the big answers would take millions of steps; 1 byte runs on the small ones.
+                    if budget == 1 && (target.contains("taskList") || target.contains("executors") || target.contains("details=true")
+                        || target.contains("withSummaries") || target.ends_with("/logs")) { continue }
+                    let (ok, peak, fds, _) = et_measure(catalogue, target, budget)
+                    let logs = target.ends_with("/logs")
+                    if !ok || fds != (if logs { 1u64 } else { 0 }) { bad.push("${target} at ${budget}: ${peak} bytes, ${fds} descriptors") }
+                }
             }
+            catalogue.close()
+            if !bad.is_empty() { dbg(bad[0].clone()) }
+            assert bad.is_empty()
         }
-        catalogue.close()
-        if !bad.is_empty() { dbg(bad[0].clone()) }
-        assert bad.is_empty()
     }
 }
 
 test "answers read no input after load, except a /logs producer's reopen" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("engine")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let p = std.path.join(t.path(), "events")
-        std.sys.Fs.write(p, std.sys.Fs.read(ET_LOG)?)?
-        let r = et_load([p.clone()]) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        let before: Vec<Vec<u8>> = []
-        for target in et_targets() {
-            let (_, body, _, _) = et_run(catalogue, target, 65_536)
-            before.push(body)
-        }
-        let removed = try std.sys.Fs.remove(p)
-        assert removed.is_ok()
-        let i: u64 = 0
-        for target in et_targets() {
-            let (_, body, _, failed) = et_run(catalogue, target, 65_536)
-            if target.ends_with("/logs") {
-                assert failed && body.is_empty()
-            } else {
-                assert body == before[i] && !failed
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("engine")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let p = std.path.join(t.path(), "events")
+            std.sys.Fs.write(p, std.sys.Fs.read(ET_LOG)?)?
+            let r = et_load([p.clone()]) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            let before: Vec<Vec<u8>> = []
+            for target in et_targets() {
+                let (_, body, _, _) = et_run(catalogue, target, 65_536)
+                before.push(body)
             }
-            i += 1
+            let removed = try std.sys.Fs.remove(p)
+            assert removed.is_ok()
+            let i: u64 = 0
+            for target in et_targets() {
+                let (_, body, _, failed) = et_run(catalogue, target, 65_536)
+                if target.ends_with("/logs") {
+                    assert failed && body.is_empty()
+                } else {
+                    assert body == before[i] && !failed
+                }
+                i += 1
+            }
+            catalogue.close()
         }
-        catalogue.close()
     }
 }
 
 test "no producer reads the signal watcher" {
-    provide { std.sys.Host } {
-        provide { std.sys.Signals.Test } {
-            // A pending signal on a watcher the producers never see stays pending.
-            let w = std.sys.Signals.open([std.sys.Signal.Int]) catch { _ => fail NotFound {} }
-            let loaded = try et_load([ET_LOG])
-            let r = match move loaded {
-                .Ok(x) => x,
-                .Err(_) => {
-                    close_watcher(.Some(w))
-                    assert false
-                    return
-                },
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            provide { std.sys.Signals.Test } {
+                // A pending signal on a watcher the producers never see stays pending.
+                let w = std.sys.Signals.open([std.sys.Signal.Int]) catch { _ => fail NotFound {} }
+                let loaded = try et_load([ET_LOG])
+                let r = match move loaded {
+                    .Ok(x) => x,
+                    .Err(_) => {
+                        close_watcher(.Some(w))
+                        assert false
+                        return
+                    },
+                }
+                let LoadResult { catalogue, .. } = r
+                std.sys.Signals.Test.inject(std.sys.Signal.Int)
+                for target in et_targets() { let _ = et_run(catalogue, target, 64) }
+                let got = try std.sys.Signals.try_recv(w)
+                close_watcher(.Some(w))
+                catalogue.close()
+                assert got is .Ok(.Some(_))
             }
-            let LoadResult { catalogue, .. } = r
-            std.sys.Signals.Test.inject(std.sys.Signal.Int)
-            for target in et_targets() { let _ = et_run(catalogue, target, 64) }
-            let got = try std.sys.Signals.try_recv(w)
-            close_watcher(.Some(w))
-            catalogue.close()
-            assert got is .Ok(.Some(_))
         }
     }
 }
 
 test "the remaining answer kinds are Small: Spark texts, Jersey's 404, the 500 explanation, taskList by ID" {
-    provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("engine")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let p = std.path.join(t.path(), "events")
-        let data = std.sys.Fs.read(ET_LOG)?
-        data.push_bytes(std.bytes.of_str("not json\n{\"Event\":\"SparkListenerLogStart\",\"Spark Version\":\"4.1.4\"}\n"))
-        std.sys.Fs.write(p, data)?
-        let r = et_load([p]) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        let server = shs_answer(catalogue, et_request("${ET_APP}/jobs"))
-        let ok500 = server.kind is .ServerError { .. } && server.working_set == .Small
-        server.close()
-        catalogue.close()
-        assert ok500
-        let r2 = et_load([ET_LOG]) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue: c2, .. } = r2
-        for target in ["${ET_APP}/jobs/99", "${ET_APP}/stages/abc", "${ET_APP}/stages/7/0/taskList?sortBy=ID", "${ET_APP}/executors/driver/threads"] {
-            let a = shs_answer(c2, et_request(target))
-            let ws = a.working_set
-            a.close()
-            assert ws == .Small
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let t = std.r#test.TempDir.with_prefix("engine")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let p = std.path.join(t.path(), "events")
+            let data = std.sys.Fs.read(ET_LOG)?
+            data.push_bytes(std.bytes.of_str("not json\n{\"Event\":\"SparkListenerLogStart\",\"Spark Version\":\"4.1.4\"}\n"))
+            std.sys.Fs.write(p, data)?
+            let r = et_load([p]) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            let server = shs_answer(catalogue, et_request("${ET_APP}/jobs"))
+            let ok500 = server.kind is .ServerError { .. } && server.working_set == .Small
+            server.close()
+            catalogue.close()
+            assert ok500
+            let r2 = et_load([ET_LOG]) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue: c2, .. } = r2
+            for target in ["${ET_APP}/jobs/99", "${ET_APP}/stages/abc", "${ET_APP}/stages/7/0/taskList?sortBy=ID", "${ET_APP}/executors/driver/threads"] {
+                let a = shs_answer(c2, et_request(target))
+                let ws = a.working_set
+                a.close()
+                assert ws == .Small
+            }
+            c2.close()
         }
-        c2.close()
     }
 }
 
@@ -350,10 +368,11 @@ test "a signal raised exactly between two PATHs stops the load before the second
         let tmp = std.path.join(t.path(), "tmp")
         std.sys.Fs.create_dir(tmp)?
         provide { std.sys.Signals.Test, std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", tmp)?) } {
+            provide { std.tasks.PoolTasks } {
             for sig in [std.sys.Signal.Int, std.sys.Signal.Term] {
                 let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch { _ => fail NotFound {} }
                 let calls: Vec<u64> = []
-                let r = try ld_load([a.clone(), b.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .Some(w) }, { i =>
+                let r = try et_ld_load_serial([a.clone(), b.clone()], LoadOptions { limits: ShsLimits.defaults(), watcher: .Some(w) }, { i =>
                     calls.push(i)
                     std.sys.Signals.Test.inject(sig)
                 })
@@ -375,6 +394,7 @@ test "a signal raised exactly between two PATHs stops the load before the second
                 assert std.sys.Signals.Test.open_count() == 0
                 assert std.sys.Fs.list(tmp)?.len() == 0
             }
+            }
         }
     }
 }
@@ -386,34 +406,59 @@ test "a signal raised exactly between two PATHs stops the load before the second
 // BaseAppResource.withUI answers as `no such app`, for the list page holding
 // it and for the execution itself.
 test "an SQL execution without a plan graph is answered as withUI answers NoSuchElementException" {
-    provide { std.sys.Host } {
-        std.sys.Fs.make_dir_all("tests/.out/engine-graphless")?
-        let path = "tests/.out/engine-graphless/app-graphless"
-        let b = std.bytes.Bytes.new()
-        b.push_str(r#"{"Event":"SparkListenerLogStart","Spark Version":"4.1.4"}"#)
-        b.push_byte('\n')
-        b.push_str(r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-graphless","Timestamp":1798569271014,"User":"u"}"#)
-        b.push_byte('\n')
-        let info = r#"{"Stage ID":0,"Stage Attempt ID":0,"Stage Name":"s","Number of Tasks":0,"RDD Info":[],"Parent IDs":[],"Details":"","Accumulables":[]}"#
-        b.push_str("{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":1798569272000,\"Stage Infos\":[${info}],\"Stage IDs\":[0],\"Properties\":{\"spark.sql.execution.id\":\"1\"}}\n")
-        b.push_str(r#"{"Event":"SparkListenerJobEnd","Job ID":0,"Completion Time":1798569273000,"Job Result":{"Result":"JobSucceeded"}}"#)
-        b.push_byte('\n')
-        b.push_str(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":1798569274000}"#)
-        b.push_byte('\n')
-        std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move b))?
-        let res = et_load([path])?
-        let LoadResult { catalogue, .. } = res
-        let (s1, b1, _, _) = et_run(catalogue, "/applications/app-graphless/sql", 65536)
-        assert s1 == 404
-        assert std.text.from_utf8_lossy(b1.view_of()) == "no such app: app-graphless"
-        let (s2, b2, _, _) = et_run(catalogue, "/applications/app-graphless/sql/1", 65536)
-        assert s2 == 404
-        assert std.text.from_utf8_lossy(b2.view_of()) == "no such app: app-graphless"
-        let (s3, b3, _, _) = et_run(catalogue, "/applications/app-graphless/sql?offset=1", 65536)
-        assert s3 == 200
-        assert std.text.from_utf8_lossy(b3.view_of()) == "[ ]"
-        let (s4, _, _, _) = et_run(catalogue, "/applications/app-graphless/sql/2", 65536)
-        assert s4 == 404
-        catalogue.close()
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            std.sys.Fs.make_dir_all("tests/.out/engine-graphless")?
+            let path = "tests/.out/engine-graphless/app-graphless"
+            let b = std.bytes.Bytes.new()
+            b.push_str(r#"{"Event":"SparkListenerLogStart","Spark Version":"4.1.4"}"#)
+            b.push_byte('\n')
+            b.push_str(r#"{"Event":"SparkListenerApplicationStart","App Name":"n","App ID":"app-graphless","Timestamp":1798569271014,"User":"u"}"#)
+            b.push_byte('\n')
+            let info = r#"{"Stage ID":0,"Stage Attempt ID":0,"Stage Name":"s","Number of Tasks":0,"RDD Info":[],"Parent IDs":[],"Details":"","Accumulables":[]}"#
+            b.push_str("{\"Event\":\"SparkListenerJobStart\",\"Job ID\":0,\"Submission Time\":1798569272000,\"Stage Infos\":[${info}],\"Stage IDs\":[0],\"Properties\":{\"spark.sql.execution.id\":\"1\"}}\n")
+            b.push_str(r#"{"Event":"SparkListenerJobEnd","Job ID":0,"Completion Time":1798569273000,"Job Result":{"Result":"JobSucceeded"}}"#)
+            b.push_byte('\n')
+            b.push_str(r#"{"Event":"SparkListenerApplicationEnd","Timestamp":1798569274000}"#)
+            b.push_byte('\n')
+            std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move b))?
+            let res = et_load([path])?
+            let LoadResult { catalogue, .. } = res
+            let (s1, b1, _, _) = et_run(catalogue, "/applications/app-graphless/sql", 65536)
+            assert s1 == 404
+            assert std.text.from_utf8_lossy(b1.view_of()) == "no such app: app-graphless"
+            let (s2, b2, _, _) = et_run(catalogue, "/applications/app-graphless/sql/1", 65536)
+            assert s2 == 404
+            assert std.text.from_utf8_lossy(b2.view_of()) == "no such app: app-graphless"
+            let (s3, b3, _, _) = et_run(catalogue, "/applications/app-graphless/sql?offset=1", 65536)
+            assert s3 == 200
+            assert std.text.from_utf8_lossy(b3.view_of()) == "[ ]"
+            let (s4, _, _, _) = et_run(catalogue, "/applications/app-graphless/sql/2", 65536)
+            assert s4 == 404
+            catalogue.close()
+        }
+    }
+}
+
+/// `ld_load` on the calling thread alone (`W` = 0), with the between-PATHs
+/// hook; it needs no `std.tasks.Tasks`, so the hook may use the test signal
+/// layer.
+priv fn et_ld_load_serial(paths: [str], move options: LoadOptions, after_path: (u64) -> ()) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
+    let pipe = Pipe.new(0)
+    let r = try ld_load(paths, move options, pipe, 0, after_path, { _ => })
+    pipe.release()
+    r?
+}
+
+// API-16, "Session 2027-01-01" (slice 014, LSC-01): routed as shs_answer
+// routes.
+test "load_scope: the listing routes are Listing; every other route, unmatched ones included, is Full" {
+    for t in ["/version", "/applications", "/applications?status=completed&limit=2", "/applications/app-1", "/applications/app-1/1",
+        "/applications/app-1/logs", "/applications/app-1/1/logs", "/api/v1/applications", "/api/v1/applications/app-1/logs"] {
+        assert load_scope(et_request(t)) == .Listing
+    }
+    for t in ["/applications/app-1/jobs", "/applications/app-1/1/stages", "/applications/app-1/environment", "/applications/app-1/sql",
+        "/nope", "/applications/app-1/1/jobs/0/x/y", "/applications/app-1/1/2"] {
+        assert load_scope(et_request(t)) == .Full
     }
 }

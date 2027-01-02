@@ -1,0 +1,23 @@
+{
+  "vector": "efficiency-no-spill",
+  "events": "events.jsonl",
+  "oracle": "Hand calculation from slice 011's spec.md and data-model.md, on brief section 12's baseline B.",
+  "brief_states": [
+    "Slice 011 spec US2 scenario 4: a measured zero disk spill over positive input is a defined 0.00, the baseline of a ZERO_BASELINE pair."
+  ],
+  "hand_derived": [
+    "E with Disk Bytes Spilled 0 on task 7: disk_spill_bytes 0 at both scopes, and no DISK_SPILL finding, so the findings are LONG_TASK_TAIL alone.",
+    "Efficiency: disk spill 0 / 2000000000 = 0.00 with reason null; the other five as E."
+  ],
+  "same_as": "efficiency-e",
+  "set": {
+    "result.metrics.disk_spill_bytes": "0",
+    "result.stages.0.metrics.disk_spill_bytes": "0"
+  },
+  "slice": {
+    "result.findings": [
+      1,
+      2
+    ]
+  }
+}

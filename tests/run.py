@@ -36,8 +36,10 @@ SUITES = [
     ("inputs/test_zip.py", "python"),
     ("limits/test_zip_memory.py", "python"),
     ("limits/test_diff_memory.py", "python"),
+    ("limits/test_check_memory.py", "python"),
     ("golden/test_views.py", "python"),
     ("golden/test_diffs.py", "python"),
+    ("golden/test_checks.py", "python"),
     ("contract/test_fields.py", "python"),
     ("limits/test_ceilings.py", "python"),
     ("privacy/test_canaries.py", "python"),
@@ -46,6 +48,7 @@ SUITES = [
     ("determinism/run.sh", "sh"),
     ("offline/run.sh", "sh"),
     ("policy/test_source_policy.py", "python"),
+    ("recipes/test_recipes.py", "python"),
     ("inputs/test_rolling.py", "python"),
     ("limits/test_inventory_limits.py", "python"),
     ("limits/test_codec_limits.py", "python"),
@@ -97,6 +100,13 @@ SERVE_SUITES = [
 SUITES = SUITES + SERVE_SUITES
 SERVE_PATHS = [p for p, _ in SERVE_SUITES]
 
+# Slice 014 (task T022): byte-identical answers at every replay worker
+# count. Cut into three parts, one per BLOOD_THREADS value (its own --shard).
+S014_SUITES = [
+    ("determinism/test_replay_workers.py", "python"),
+]
+SUITES = SUITES + S014_SUITES
+
 # The `tui` suites of slice 006 (task T031), which run the explorer under a
 # PTY; tests/tui/vt_selftest.py checks their screen oracle first. About 280 s
 # on a loaded macOS host, most of it tests/tui/test_memory.py.
@@ -143,7 +153,7 @@ def build_hooks():
 # suite is in exactly one shard of every split, or every run fails
 # (tests/run_tests.py and tests/api/shard_tests.py check this). Rebalance from
 # the `(N s)` times each CI shard prints.
-SPLITTABLE = {"api/test_cases.py"}
+SPLITTABLE = {"api/test_cases.py", "determinism/test_replay_workers.py"}
 
 SHARDS = {
     5: [
@@ -161,6 +171,8 @@ SHARDS = {
             "golden/test_captures.py",
             "golden/test_views.py",
             "golden/test_diffs.py",
+            "golden/test_checks.py",
+            "recipes/test_recipes.py",
             "contract/test_fields.py",
             "privacy/test_canaries.py",
             "cli/test_exit_codes.py",
@@ -170,6 +182,7 @@ SHARDS = {
             "api/test_cases.py 2/8",
             "api/test_cases.py 3/8",
             "privacy/test_api_canaries.py",
+            "determinism/test_replay_workers.py 3/3",
         ],
         # About 1,580 s, with blood test (ci.yml runs it in this shard).
         [
@@ -177,6 +190,7 @@ SHARDS = {
             "inputs/test_zip.py",
             "limits/test_zip_memory.py",
             "limits/test_diff_memory.py",
+            "limits/test_check_memory.py",
             "limits/test_ceilings.py",
             "policy/test_source_policy.py",
             "inputs/test_rolling.py",
@@ -203,12 +217,16 @@ SHARDS = {
             "api/test_cases.py 7/8",
             "api/test_cases.py 8/8",
         ],
-        # About 1,440 s, and the tui suites (slice 006, about 280 s).
+        # About 1,440 s, slice 014's first two worker counts (about 150 s
+        # each, estimated from a local subset) and the tui suites (slice 006,
+        # about 280 s).
         [
             "determinism/run_api.sh",
             "policy/test_api_policy.py",
             "policy/test_exception_boundary.py",
             "api/test_oracle_sensitivity.py",
+            "determinism/test_replay_workers.py 1/3",
+            "determinism/test_replay_workers.py 2/3",
         ] + TUI_PATHS,
     ],
     2: [
@@ -218,6 +236,8 @@ SHARDS = {
             "contract/test_registry.py",
             "golden/test_vectors.py",
             "golden/test_diffs.py",
+            "golden/test_checks.py",
+            "recipes/test_recipes.py",
             "contract/test_fields.py",
             "privacy/test_canaries.py",
             "cli/test_exit_codes.py",
@@ -227,6 +247,8 @@ SHARDS = {
             "determinism/run_api.sh",
             "policy/test_api_policy.py",
             "policy/test_exception_boundary.py",
+            "determinism/test_replay_workers.py 1/3",
+            "determinism/test_replay_workers.py 2/3",
             # The serve suites (slice 001c): about 360 s in PR #4's CI runs;
             # the tui suites (slice 006): about 280 s.
         ] + SERVE_PATHS + TUI_PATHS,
@@ -236,6 +258,7 @@ SHARDS = {
             "inputs/test_zip.py",
             "limits/test_zip_memory.py",
             "limits/test_diff_memory.py",
+            "limits/test_check_memory.py",
             "golden/test_captures.py",
             "golden/test_views.py",
             "limits/test_ceilings.py",
@@ -259,6 +282,7 @@ SHARDS = {
             "api/test_ceilings.py",
             "privacy/test_api_canaries.py",
             "api/test_oracle_sensitivity.py",
+            "determinism/test_replay_workers.py 3/3",
         ],
     ],
 }

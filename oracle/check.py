@@ -69,9 +69,11 @@ import reduce  # noqa: E402
 
 VECTORS = os.path.join(HERE, "vectors")
 DIFFS = os.path.join(HERE, "diffs")
+CHECKS = os.path.join(HERE, "checks")
 CONTRACTS = os.path.join(ROOT, "specs", "001-analyse-plain-log", "contracts")
 CONTRACTS_003 = os.path.join(ROOT, "specs", "003-findings-and-diff", "contracts")
-SCHEMA_VERSION = "1.2"
+CONTRACTS_005 = os.path.join(ROOT, "specs", "005-check", "contracts")
+SCHEMA_VERSION = "1.4"
 
 
 def load(path):
@@ -104,8 +106,18 @@ def diff_usage_message():
     raise ValueError("no diff USAGE message in slice 003's registry.md")
 
 
+def check_usage_message():
+    """The check USAGE message from slice 005's contracts/registry.md "USAGE message"."""
+    with open(os.path.join(CONTRACTS_005, "registry.md"), encoding="utf-8") as f:
+        found = re.search(r"^\| `check` \| `(.*?)` \|$", f.read(), re.M)
+    if not found:
+        raise ValueError("no check USAGE message in slice 005's registry.md")
+    return found.group(1)
+
+
 MESSAGES = registry_messages()
 DIFF_USAGE = diff_usage_message()
+CHECK_USAGE = check_usage_message()
 
 
 def error_expectation(code):
@@ -345,7 +357,7 @@ def diff_tolerant(name, spec):
 
 def example_003(path):
     """Slice 003's published contract example as this build prints it: the
-    example declares schema 1.1, and slice 002's renumbering to 1.2 changes
+    example declares schema 1.1, and the later renumberings (1.2 by slice 002, 1.3 by slice 011, 1.4 by slice 005) change
     only `schema_version` (docs/plan.md coordination notes). Answers the
     bytes."""
     with open(path, "rb") as f:
@@ -428,6 +440,212 @@ def check_diff(name, schema=None):
                 problems.append("stdout differs from %s byte for byte" % os.path.basename(run["expect_file"]))
         out.append((run["label"], problems))
     return out
+
+
+# ---------------------------------------------------------------- check (slice 005)
+#
+# An oracle/checks/<name>.json names a hand-checked diff pair ("diff") and the
+# policy flags ("args"), and gives by hand only what check adds: the status and
+# the policy ("expect": {"status", "policy"}), or nothing for a pair whose diff
+# is an error, which check reports with command "check". The whole envelope is
+# the diff pair's envelope with command "check", that status and `policy`
+# appended to the result (spec CHK-04). "strict" follows the diff pair's strict
+# run unless given. "views" are {"args", then "fields" (the tolerant result cut
+# to those keys), "summary": true (the diff pair's --json --summary view plus
+# the policy), "expect_file" (compared byte for byte too), "usage": "json" or
+# "text", or "expect" with "status" and "policy" for the same diff; "paths"
+# replaces the two inputs with a list of "baseline", "candidate" or
+# repository-relative paths, as in a diff view}.
+
+def check_names():
+    """Every pair under oracle/checks/, by name."""
+    return sorted(f[:-5] for f in os.listdir(CHECKS) if f.endswith(".json"))
+
+
+def check_error_expectation(code, side):
+    document = diff_error_expectation(code, side)
+    document["command"] = "check"
+    if code == "USAGE":
+        document["error"]["message"] = CHECK_USAGE
+    return document
+
+
+def as_check(diff_document, added, name):
+    """The check envelope from a diff envelope and {"status", "policy"}."""
+    if diff_document["status"] == "error":
+        if added is not None:
+            raise ValueError("%s: the diff pair is an error, so the check gives no policy" % name)
+        return check_error_expectation(diff_document["error"]["code"], diff_document["error"]["side"])
+    if added is None or set(added) != {"status", "policy"}:
+        raise ValueError("%s: a check of a complete or inconclusive diff needs status and policy" % name)
+    document = copy.deepcopy(diff_document)
+    document["command"] = "check"
+    document["status"] = added["status"]
+    document["result"]["policy"] = copy.deepcopy(added["policy"])
+    return document
+
+
+def check_exit(document):
+    if document is None:
+        return 2
+    if document["status"] == "error":
+        return error_exit(document["error"]["code"])
+    return {"complete": 0, "breach": 5, "inconclusive": 4}[document["status"]]
+
+
+def check_runs(name):
+    """Every run of one check pair: [{"label", "args", "expect", "exit"}], args after
+    the word check, as diff_runs gives them."""
+    spec = load(os.path.join(CHECKS, name + ".json"))
+    pair = spec["diff"]
+    pair_spec = load(os.path.join(DIFFS, pair + ".json"))
+    baseline, candidate = pair_paths(pair_spec)
+    runs_of_diff = diff_runs(pair)
+    diff_tolerant_doc, diff_strict_doc = runs_of_diff[0]["expect"], runs_of_diff[1]["expect"]
+    added = spec.get("expect")
+    tolerant = as_check(diff_tolerant_doc, added, name)
+    flags = spec["args"]
+    runs = [{"label": "tolerant", "args": ["--json"] + flags + ["--", baseline, candidate], "expect": tolerant}]
+    if "strict" in spec:
+        strict = check_error_expectation(spec["strict"]["error"], spec["strict"]["side"])
+    elif diff_strict_doc["status"] == "error":
+        strict = check_error_expectation(diff_strict_doc["error"]["code"], diff_strict_doc["error"]["side"])
+    else:
+        strict = tolerant
+    runs.append({"label": "strict", "args": ["--json", "--strict"] + flags + ["--", baseline, candidate],
+                 "expect": strict})
+    for view in spec.get("views", []):
+        named = {"baseline": baseline, "candidate": candidate}
+        paths = [named.get(p) or os.path.join(ROOT, p) for p in view.get("paths", ["baseline", "candidate"])]
+        run = {"label": view.get("label", " ".join(view["args"])), "args": view["args"] + ["--"] + paths}
+        if "usage" in view:
+            run["expect"] = check_error_expectation("USAGE", None) if view["usage"] == "json" else None
+        elif "fields" in view:
+            document = copy.deepcopy(tolerant)
+            document["result"] = {k: v for k, v in tolerant["result"].items() if k in view["fields"]}
+            run["expect"] = document
+        elif view.get("summary"):
+            summary = [r for r in runs_of_diff if r["args"][:2] == ["--json", "--summary"]]
+            if not summary:
+                raise ValueError("%s: diff pair %s has no --json --summary view" % (name, pair))
+            run["expect"] = as_check(summary[0]["expect"], added, name)
+        elif "expect_file" in view:
+            path = os.path.normpath(os.path.join(CHECKS, view["expect_file"]))
+            run["expect"] = load(path)
+            run["expect_file"] = path
+        elif "expect" in view:
+            run["expect"] = as_check(diff_tolerant_doc, view["expect"], name)
+        else:
+            raise ValueError("%s: view without an expectation" % name)
+        runs.append(run)
+    for run in runs:
+        run["exit"] = check_exit(run["expect"])
+    return runs
+
+
+def check_check(name, schema=None):
+    out = []
+    for run in check_runs(name):
+        document, code = reduce.run_check(run["args"])
+        if run["expect"] is None:
+            problems = [] if document is None else ["expected no document, got one"]
+        elif document is None:
+            problems = ["expected a document, got none"]
+        else:
+            problems = differences(run["expect"], document)
+            if schema is not None:
+                problems += ["schema: " + e.message for e in schema.iter_errors(run["expect"])]
+        if code != run["exit"]:
+            problems.append("exit: expected %d, got %d" % (run["exit"], code))
+        if "expect_file" in run and document is not None:
+            if (reduce.dumps(document) + "\n").encode("utf-8") != open(run["expect_file"], "rb").read():
+                problems.append("stdout differs from %s byte for byte" % os.path.basename(run["expect_file"]))
+        out.append((run["label"], problems))
+    return out
+
+
+def check_summary_sizes():
+    """Spec CHK-05 and SO-53: every check --summary document is at most 8,192 bytes."""
+    problems, sizes = [], []
+    for name in check_names():
+        for run in check_runs(name):
+            if "--summary" in run["args"] and run["expect"] and run["expect"]["status"] != "error":
+                size = len(reduce.dumps(run["expect"]).encode("utf-8")) + 1
+                sizes.append("%s %d" % (name, size))
+                if size > 8192:
+                    problems.append("%s: check summary of %d bytes exceeds 8192" % (name, size))
+    print("     check summaries: %s" % (", ".join(sizes) or "none"))
+    return problems
+
+
+def check_check_examples():
+    """Slice 005's error examples against the reducer and the registries."""
+    problems = []
+    folder = os.path.join(CONTRACTS_005, "examples")
+    for filename in sorted(os.listdir(folder)):
+        if not filename.endswith(".json"):
+            continue
+        with open(os.path.join(folder, filename), "rb") as f:
+            text = f.read()
+        example = json.loads(text)
+        if example["schema_version"] != SCHEMA_VERSION or example["command"] != "check":
+            problems.append("%s: not a schema %s check document" % (filename, SCHEMA_VERSION))
+        if example["status"] != "error":
+            continue
+        code, side = example["error"]["code"], example["error"]["side"]
+        if (reduce.dumps(reduce.check_error(code, side)) + "\n").encode("utf-8") != text:
+            problems.append("%s: reducer's check %s envelope differs" % (filename, code))
+        if example != check_error_expectation(code, side):
+            problems.append("%s: differs from the registries' message for %s" % (filename, code))
+    return problems
+
+
+def check_self_tests():
+    """Deliberate failures in the reducer's policy; each must be detected."""
+    problems = []
+    original_policy = reduce.policy
+
+    def equality_breaches(full, partial, comparable, given):
+        pol, verdict = original_policy(full, partial, comparable, given)
+        for x in pol["limits"]:
+            if x["verdict"] == "pass" and x["absolute"] not in (None, "0") and not x["absolute"].startswith("-"):
+                x["verdict"] = "breach"
+        return pol, verdict
+
+    def rounded_compare(full, partial, comparable, given):
+        pol, verdict = original_policy(full, partial, comparable, given)
+        for x in pol["limits"]:
+            if x["verdict"] in ("pass", "breach") and x["percent"] is not None and x["name"].endswith("_pct"):
+                x["verdict"] = "breach" if Fraction(x["percent"]) >= Fraction(x["limit"]) else "pass"
+        return pol, verdict
+
+    def reasons_ignored(full, partial, comparable, given):
+        return original_policy(full, False, True, given) if not partial else original_policy(full, partial, True, given)
+
+    def pass_over_inconclusive(full, partial, comparable, given):
+        pol, verdict = original_policy(full, partial, comparable, given)
+        if verdict == "inconclusive" and not pol["reasons"]:
+            pol["verdict"] = verdict = "pass"
+        return pol, verdict
+
+    def partial_unlisted(full, partial, comparable, given):
+        pol, verdict = original_policy(full, partial, comparable, given)
+        pol["reasons"] = [r for r in pol["reasons"] if r != "PARTIAL_INPUT"]
+        return pol, verdict
+
+    for broken, what in [(equality_breaches, "equality treated as a breach"),
+                         (rounded_compare, "a comparison on the rounded percent"),
+                         (reasons_ignored, "a missing --comparable that fails to suppress a verdict"),
+                         (pass_over_inconclusive, "an inconclusive limit outranked by pass"),
+                         (partial_unlisted, "PARTIAL_INPUT left out of policy.reasons")]:
+        reduce.policy = broken
+        try:
+            failed = any(p for name in check_names() for _, p in check_check(name))
+        finally:
+            reduce.policy = original_policy
+        if not failed:
+            problems.append("%s was not detected" % what)
+    return problems
 
 
 def summary_sizes():
@@ -560,6 +778,28 @@ def self_tests():
         if not failed:
             problems.append("%s was not detected" % what)
 
+    # Slice 011: a wrong efficiency value, and a reducer that takes a ratio's
+    # delta from the rounded values rather than the exact fractions, must each
+    # be detected.
+    expected = resolve("efficiency-e")
+    wrong = copy.deepcopy(expected)
+    wrong["result"]["efficiency"]["shuffle_read_bytes_per_input_byte"]["value"] = "0.61"
+    if not differences(wrong, reduce.run_analyse(["--", os.path.join(VECTORS, "efficiency-e", "events.jsonl")])):
+        problems.append("a wrong efficiency value was not detected")
+    original_fractions = reduce.efficiency_fractions
+
+    def rounded_first(result):
+        return {k: (None if f is None else Fraction(reduce.two_places(f)), r)
+                for k, (f, r) in original_fractions(result).items()}
+
+    reduce.efficiency_fractions = rounded_first
+    try:
+        failed = any(problems_ for _, problems_ in check_diff("efficiency-input-doubled"))
+    finally:
+        reduce.efficiency_fractions = original_fractions
+    if not failed:
+        problems.append("a ratio delta taken from rounded values was not detected")
+
     saved = MESSAGES["NO_USABLE_EVENTS"]
     MESSAGES["NO_USABLE_EVENTS"] = saved + " (changed)"
     try:
@@ -571,11 +811,11 @@ def self_tests():
 
 
 def load_schema():
-    """The published 1.2 schema (slice 003 T061 for 1.1; slice 002 renumbered it 1.2), which every expectation now targets."""
+    """The published 1.4 schema (slice 003 T061 for 1.1; slice 002 renumbered it 1.2; slice 011 extended it to 1.3; slice 005 publishes 1.4), which every expectation now targets."""
     import jsonschema  # only with --schema; not needed for the ordinary run
-    path = os.path.join(ROOT, "schema", "report-1.2.schema.json")
+    path = os.path.join(ROOT, "schema", "report-1.4.schema.json")
     if not os.path.exists(path):
-        raise SystemExit("--schema needs schema/report-1.2.schema.json")
+        raise SystemExit("--schema needs schema/report-1.4.schema.json")
     return jsonschema.Draft202012Validator(load(path))
 
 
@@ -612,8 +852,19 @@ def main(argv):
             failures += report("diff %s [%s]" % (name, label), problems)
     failures += report("diff summary sizes (SO-21)", summary_sizes())
 
-    print("%d runs across %d vectors and %d diff pairs%s; %d failing" % (
-        results, len(envelopes), pairs, ", schema-validated" if schema else "", failures))
+    checks = 0
+    if os.path.isdir(CHECKS):
+        failures += report("check contract examples", check_check_examples())
+        failures += report("check self-tests (deliberate failures detected)", check_self_tests())
+        for name in check_names():
+            checks += 1
+            for label, problems in check_check(name, schema):
+                results += 1
+                failures += report("check %s [%s]" % (name, label), problems)
+        failures += report("check summary sizes (SO-53)", check_summary_sizes())
+
+    print("%d runs across %d vectors, %d diff pairs and %d check pairs%s; %d failing" % (
+        results, len(envelopes), pairs, checks, ", schema-validated" if schema else "", failures))
     return 1 if failures else 0
 
 

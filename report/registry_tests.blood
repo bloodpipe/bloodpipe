@@ -5,11 +5,11 @@ namespace bloodpipe
 
 test "every code has an effect, an exit and a message" {
     let rows = REGISTRY
-    assert rows.len() == 74
+    assert rows.len() == 81
     for row in rows {
         assert !row.name.is_empty()
         assert row.code.name() == row.name
-        if row.effect is .Fatal | .StderrOnly | .Partial | .Info | .Reason | .ChangingReason | .DeltaReason {
+        if row.effect is .Fatal | .StderrOnly | .Partial | .Info | .Reason | .ChangingReason | .DeltaReason | .EfficiencyReason | .PolicyReason {
             assert !row.message.is_empty()
         }
         if row.effect is .Fatal | .StderrOnly {
@@ -177,4 +177,38 @@ test "NOT_A_TERMINAL is a fatal code with exit 2 that suggests analyse (slice 00
     assert info.effect is .Fatal
     assert Code.NotATerminal.error_exit() == 2
     assert info.message.contains("bloodpipe analyse")
+}
+
+test "the efficiency reasons are registered in precedence order and change nothing" {
+    // Slice 011 data-model.md EfficiencyEntry: denominator reasons, then the numerator's.
+    let codes = [Code.MissingInput, Code.IncompleteInput, Code.ZeroInput, Code.IncompleteMetric]
+    for c in codes {
+        assert REGISTRY[c.order()].effect is .EfficiencyReason
+        assert REGISTRY[c.order()].exit == 0
+        assert !c.is_partial()
+        assert !REGISTRY[c.order()].located
+    }
+    assert Code.MissingInput.order() < Code.IncompleteInput.order()
+    assert Code.IncompleteInput.order() < Code.ZeroInput.order()
+    assert Code.ZeroInput.order() < Code.IncompleteMetric.order()
+    assert REGISTRY[Code.MissingMetric.order()].effect is .DeltaReason
+    assert Code.ZeroInput.message() == "The measured input is zero bytes, so no value per unit of input is defined."
+}
+
+test "slice 005's policy reasons, the breach status and the check USAGE message are registered" {
+    for c in [Code.ComparableNotAsserted, Code.NoSuccessfulJob, Code.FailedJob] {
+        assert REGISTRY[c.order()].effect is .PolicyReason
+        assert REGISTRY[c.order()].exit == 0
+        assert !c.is_partial()
+        assert !REGISTRY[c.order()].located
+    }
+    // Slice 011 merged first, so its rows come before slice 005's.
+    assert Code.IncompleteMetric.order() < Code.ComparableNotAsserted.order()
+    assert Code.ComparableNotAsserted.name() == "COMPARABLE_NOT_ASSERTED"
+    assert Code.ComparableNotAsserted.message() == "The comparable-workload assertion was not given, so no verdict is reported."
+    assert Code.NoSuccessfulJob.message() == "At least one run has no successful job."
+    assert Code.FailedJob.message() == "At least one run has a failed job."
+    assert Status.Breach.name() == "breach"
+    assert exit_for_status(.Breach) == 5
+    assert usage_message("check") == "The command line is not valid. Run 'bloodpipe check --help' for usage."
 }

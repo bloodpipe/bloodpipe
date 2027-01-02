@@ -15,10 +15,11 @@
     "Wall time: task 12 is untimed (untimed_task_attempts 1); timed tasks cover [1000, 3000] = 2000, as do the stages and the job: outside 1000, idle 1000, job_without_task 0, no_job 1000.",
     "Task time: ratios 0.00; scheduler delay null at application scope and in stage 1.0 (a measured attempt is untimed), 0 in stage 2.0.",
     "Counters: Local Blocks Fetched 1 on all 25 (task 13 still writes it): 25; 25 samples.",
-    "coverage.records 58. --strict gives UNTIMED_SUCCESS."
+    "coverage.records 58. --strict gives UNTIMED_SUCCESS.",
+    "Slice 011 (spec US1 scenario 2; data-model.md EfficiencyEntry rule 3): input_bytes is a measured 0 with every measured attempt sampled, so all six efficiency values are null with ZERO_INPUT."
   ],
   "expect": {
-    "schema_version": "1.2",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "analyse",
     "status": "partial",
@@ -325,7 +326,8 @@
         "input_records_read": 25,
         "output_bytes_written": 25,
         "output_records_written": 25
-      }
+      },
+      "efficiency": {"wall_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_run_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_cpu_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_read_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_write_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "disk_spill_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}}
     },
     "warnings": [
       {

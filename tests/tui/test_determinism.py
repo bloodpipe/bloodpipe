@@ -28,7 +28,11 @@ def screens(path, environment):
     tuilib.drawn(s)
     shots = []
     for keys in STEPS:
-        s.press(*keys)
+        for k in keys:
+            s.press(k)
+            # A key within the decoder's Esc timeout would be read as Alt+key.
+            if k == "esc":
+                s.settle(0.2)
         s.settle(0.2)
         shots.append([(s.screen.row(y), s.screen.reverse_at(y)) for y in range(s.screen.rows)])
     s.press("q")

@@ -61,6 +61,14 @@ dispatched inside the guards. Planted violations of each rule are caught. What
 the exception admits is the pinned first-party packages' own use of libc,
 which is reviewable at the pinned commit; no Bloodpipe code gains a libc call.
 
+**Exception to slice 014's thread policy (ADR 0012,
+`tests/policy/test_source_policy.py`).** That policy keeps `std.sync` to the
+replay pipeline's files. `tui.run` takes a `std.sync.Channel` as its message
+inbox; the explorer starts no thread and never sends to it. So
+`explore/host.blood` may name exactly `std.sync.Channel.new` and
+`std.sync.Channel.release`; any other `std.sync` name there, or the inbox's
+calls in any other file, is still caught, with planted cases.
+
 Terminal configuration (research R7): alternate screen, mouse reporting off
 (the terminal's own selection keeps working), no window title (an OSC),
 capability probes off (the explorer uses no colour and must not wait for a

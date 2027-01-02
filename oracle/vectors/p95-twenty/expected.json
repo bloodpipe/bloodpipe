@@ -12,10 +12,11 @@
     "Read bytes are 0 on every winner (no input or shuffle): slowest_read_bytes 0, median_read_bytes 0, read_ratio null (median 0).",
     "Executor run 17 x 1000 + 3000 + 5000 + 9000 = 34000. slowest_tasks 19, 18, 17, 0, 1.",
     "Wall time: stage 9000, outside 1500; task 19 covers [1000, 10000], busy 9000, idle 1500; job_without_task 0, no_job 1500.",
-    "Task time 0.00 and 0; counters 0 with 20 samples. coverage.records 46."
+    "Task time 0.00 and 0; counters 0 with 20 samples. coverage.records 46.",
+    "Slice 011 (spec US1 scenario 2; data-model.md EfficiencyEntry rule 3): input_bytes is a measured 0 with every measured attempt sampled, so all six efficiency values are null with ZERO_INPUT."
   ],
   "expect": {
-    "schema_version": "1.2",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "analyse",
     "status": "complete",
@@ -259,7 +260,8 @@
         "input_records_read": 20,
         "output_bytes_written": 20,
         "output_records_written": 20
-      }
+      },
+      "efficiency": {"wall_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_run_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "executor_cpu_ms_per_input_gb": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_read_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "shuffle_write_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}, "disk_spill_bytes_per_input_byte": {"value": null, "reason": "ZERO_INPUT"}}
     },
     "warnings": [],
     "warnings_omitted": 0,

@@ -10,7 +10,10 @@ v2 rolling directory, a Databricks rollover set, or a ZIP archive holding one
 of these. It emits the `analyse` envelope in the full, `--summary` and
 `--fields` views, with `--strict`, and the `diff` envelope in the same three
 views, with `--strict`, the order of work of slice 003's contracts/cli.md,
-and usage errors. Both commands emit schema 1.2.
+and usage errors; and slice 005's `check` (specs/005-check: spec.md POL-01 to
+POL-15, data-model.md and contracts/), which is `diff` plus a policy. Every
+command emits schema 1.4 (slice 011 adds `efficiency` and `efficiency_deltas`
+in 1.3; slice 005 adds `check` in 1.4).
 
 Python 3 standard library only. It shares no code with Bloodpipe or with any
 existing Spark log or ZIP parser: the ZIP reader below parses the central
@@ -21,11 +24,12 @@ reading open, the choice is listed in oracle/OPEN-QUESTIONS.md as "OQ-n".
 Usage:
     python3 -I oracle/reduce.py analyse [--top N] [--summary | --fields NAMES] [--strict] [--] PATH
     python3 -I oracle/reduce.py diff [--json] [--strict] [--summary | --fields NAMES] [--] BASELINE CANDIDATE
+    python3 -I oracle/reduce.py check [--json] [--strict] [--summary | --fields NAMES] [--comparable] LIMIT... [--] BASELINE CANDIDATE
 
 Output is always the JSON envelope (JSON mode is implied), except that a
 `diff` usage error without `--json` before `--` prints nothing, as text mode
-writes its usage error to stderr only. `diff` exits with the command's exit
-code (0, 2, 3, 4 or 6); `analyse` exits 0 whatever its status, as callers
+writes its usage error to stderr only (so for `check`). `diff` and `check`
+exit with the command's exit code (0, 2, 3, 4, 5 or 6); `analyse` exits 0 whatever its status, as callers
 compare the document only.
 """
 
@@ -42,7 +46,7 @@ from fractions import Fraction
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import streams  # noqa: E402
 
-SCHEMA_VERSION = "1.2"
+SCHEMA_VERSION = "1.4"
 TOOL_VERSION = "0.1.1"
 
 # data-model.md Limits.
@@ -96,10 +100,22 @@ RESULT_KEYS = [
     "findings_omitted", "findings",
     # Slice 003 data-model.md AnalyseAdditions, after findings.
     "wall_time", "task_time", "counters", "counter_samples",
+    # Slice 011 data-model.md, after counter_samples.
+    "efficiency",
 ]
 
 # Slice 003 data-model.md DiffResult, in order.
-DIFF_KEYS = ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas"]
+DIFF_KEYS = ["baseline", "candidate", "comparability", "reasons", "settings_changes", "deltas",
+             "efficiency_deltas"]
+# Slice 011 data-model.md "Efficiency keys": (key, numerator source, scale).
+EFFICIENCY = [
+    ("wall_ms_per_input_gb", ("runtime_ms",), 10 ** 9),
+    ("executor_run_ms_per_input_gb", ("metrics", "executor_run_ms"), 10 ** 9),
+    ("executor_cpu_ms_per_input_gb", ("counters", "executor_cpu_ns"), 10 ** 3),
+    ("shuffle_read_bytes_per_input_byte", ("metrics", "shuffle_read_bytes"), 1),
+    ("shuffle_write_bytes_per_input_byte", ("metrics", "shuffle_write_bytes"), 1),
+    ("disk_spill_bytes_per_input_byte", ("metrics", "disk_spill_bytes"), 1),
+]
 WALL_KEYS = ["stage_covered_ms", "outside_stages_ms", "busy_ms", "idle_ms",
              "job_without_task_ms", "no_job_ms"]
 # Slice 003 data-model.md Delta, Keys.
@@ -258,6 +274,7 @@ ERRORS = {
 }
 # Slice 003 contracts/registry.md, "USAGE message": the message names the command.
 DIFF_USAGE_MESSAGE = "The command line is not valid. Run 'bloodpipe diff --help' for usage."
+CHECK_USAGE_MESSAGE = "The command line is not valid. Run 'bloodpipe check --help' for usage."
 
 # Warnings in registry row order: code -> (partial, located, meaning).
 WARNINGS = {
@@ -1318,7 +1335,69 @@ def finish(r, top_n):
         "counters": counters,
         "counter_samples": counter_samples,
     }
+    result["efficiency"] = efficiency(result)
     return result, ranked, findings
+
+
+# ================================================================ slice 011: work per unit of input
+
+def efficiency_fractions(result):
+    """{key: (Fraction or None, reason or None)} from a result's own fields
+    (slice 011 data-model.md EfficiencyEntry: denominator reasons first, then
+    the numerator's). `measured` is every terminal attempt less the unmeasured."""
+    measured = sum(result["tasks"][k] for k in ("success", "failed", "killed", "other")) - result["unmeasured_attempts"]
+    input_samples = result["samples"]["input_bytes"]
+    out = {}
+    for key, source, scale in EFFICIENCY:
+        if input_samples == 0:
+            out[key] = (None, "MISSING_INPUT")
+            continue
+        if input_samples < measured:
+            out[key] = (None, "INCOMPLETE_INPUT")
+            continue
+        denominator = int(result["metrics"]["input_bytes"])
+        if denominator == 0:
+            out[key] = (None, "ZERO_INPUT")
+            continue
+        if source == ("runtime_ms",):
+            numerator, samples = result["runtime_ms"], None
+        else:
+            numerator = result[source[0]][source[1]]
+            samples = result["samples" if source[0] == "metrics" else "counter_samples"][source[1]]
+        if numerator is None:
+            out[key] = (None, "INCOMPLETE_METRIC" if samples is not None and 0 < samples < measured
+                        else "MISSING_METRIC")
+            continue
+        out[key] = (Fraction(int(numerator) * scale, denominator), None)
+    return out
+
+
+def efficiency(result):
+    return {key: {"value": None if f is None else two_places(f), "reason": reason}
+            for key, (f, reason) in efficiency_fractions(result).items()}
+
+
+def efficiency_deltas(a, b, partial):
+    """Slice 011 data-model.md EfficiencyDelta, from exact fractions."""
+    before_all, after_all = efficiency_fractions(a), efficiency_fractions(b)
+    out = {}
+    for key, _, _ in EFFICIENCY:
+        before, after = before_all[key][0], after_all[key][0]
+        d = {"before": None if before is None else two_places(before),
+             "after": None if after is None else two_places(after),
+             "absolute": None, "percent": None, "reason": None}
+        if partial:
+            d["reason"] = "PARTIAL_INPUT"
+        elif before is None or after is None:
+            d["reason"] = "MISSING_METRIC"
+        else:
+            d["absolute"] = two_places(after - before)
+            if before == 0:
+                d["reason"] = "ZERO_BASELINE"
+            else:
+                d["percent"] = two_places(100 * (after - before) / before)
+        out[key] = d
+    return out
 
 
 # ================================================================ warnings and strict
@@ -1958,6 +2037,8 @@ def message_for(code, command="analyse"):
     """The registry's fixed message; a strict rejection carries its warning's meaning."""
     if code == "USAGE" and command == "diff":
         return DIFF_USAGE_MESSAGE
+    if code == "USAGE" and command == "check":
+        return CHECK_USAGE_MESSAGE
     return ERRORS[code][1] if code in ERRORS else WARNINGS[code][2]
 
 
@@ -2252,7 +2333,8 @@ def diff(baseline, candidate, view="full", fields=None, strict=False):
     partial = base["status"] == "partial" or cand["status"] == "partial"
     comparability, reasons, changes = comparison(a, b)
     full = {"baseline": a, "candidate": b, "comparability": comparability, "reasons": reasons,
-            "settings_changes": changes, "deltas": deltas(a, b, partial)}
+            "settings_changes": changes, "deltas": deltas(a, b, partial),
+            "efficiency_deltas": efficiency_deltas(a, b, partial)}
     groups = (warning_groups(base["occurrences"], "baseline")
               + warning_groups(cand["occurrences"], "candidate"))
     status = "inconclusive" if partial else "complete"
@@ -2278,6 +2360,127 @@ def diff_exit(document):
     """Slice 003 data-model.md Outcome and exit mapping for diff."""
     if document["status"] == "complete":
         return 0
+    if document["status"] == "inconclusive":
+        return 4
+    return exit_for(document["error"]["code"])
+
+
+# ================================================================ check (slice 005)
+
+# specs/005-check data-model.md LimitDef, in evaluation and output order:
+# (name, flag, figure, kind, delta key or None for the failed-attempt count).
+LIMITS = [
+    ("max_runtime_increase_pct", "--max-runtime-increase-pct", "runtime_ms", "pct", "runtime_ms"),
+    ("max_stage_covered_increase_pct", "--max-stage-covered-increase-pct", "wall_time.stage_covered_ms", "pct",
+     "stage_covered_ms"),
+    ("max_disk_spill_increase_pct", "--max-disk-spill-increase-pct", "metrics.disk_spill_bytes", "pct",
+     "disk_spill_bytes"),
+    ("max_disk_spill_increase_bytes", "--max-disk-spill-increase-bytes", "metrics.disk_spill_bytes", "abs",
+     "disk_spill_bytes"),
+    ("max_failed_attempts_increase", "--max-failed-attempts-increase", "tasks.failed", "abs", None),
+]
+LIMIT_FLAGS = {flag: i for i, (_, flag, _, _, _) in enumerate(LIMITS)}
+CHANGING_REASONS = {"INPUT_BYTES_CHANGED", "VERSION_CHANGED", "SOURCE_CHANGED", "SETTINGS_CHANGED"}
+CHECK_KEYS = DIFF_KEYS + ["policy"]
+
+
+def parse_limit(kind, text):
+    """Spec POL-01: a percentage in hundredths, or an absolute integer; None if invalid."""
+    if kind == "pct":
+        m = re.fullmatch(r"(0|[1-9][0-9]{0,4})(?:\.([0-9]{1,2}))?", text)
+        if not m:
+            return None
+        hundredths = int(m.group(1)) * 100 + int((m.group(2) or "").ljust(2, "0"))
+        return hundredths if hundredths <= 1000000 else None
+    if not re.fullmatch(r"0|[1-9][0-9]*", text) or int(text) > 2 ** 64 - 1:
+        return None
+    return int(text)
+
+
+def limit_text(kind, value):
+    return "%d.%02d" % divmod(value, 100) if kind == "pct" else str(value)
+
+
+def policy(full, partial, comparable, given):
+    """Spec POL-05 to POL-13 over the full diff result `full`; `given` is
+    {LIMITS index: parsed value}. Returns (policy object, verdict)."""
+    a, b = full["baseline"], full["candidate"]
+    reasons = set()
+    if partial:
+        reasons.add("PARTIAL_INPUT")
+    if not comparable:
+        reasons.add("COMPARABLE_NOT_ASSERTED")
+    reasons |= CHANGING_REASONS & set(full["reasons"])
+    if a["runtime_ms"] == "0":
+        reasons.add("ZERO_BASELINE")
+    if a["jobs"]["succeeded"] == 0 or b["jobs"]["succeeded"] == 0:
+        reasons.add("NO_SUCCESSFUL_JOB")
+    if a["jobs"]["failed"] > 0 or b["jobs"]["failed"] > 0:
+        reasons.add("FAILED_JOB")
+    limits = []
+    for i, (name, _, figure, kind, key) in enumerate(LIMITS):
+        if i not in given:
+            continue
+        value = given[i]
+        if key is not None:
+            d = full["deltas"][key]
+        else:
+            d = delta(str(a["tasks"]["failed"]), str(b["tasks"]["failed"]), partial)
+        if reasons or d["reason"] in ("PARTIAL_INPUT", "MISSING_METRIC", "UNTIMED_INTERVALS") \
+                or (kind == "pct" and d["reason"] == "ZERO_BASELINE"):
+            verdict = "inconclusive"
+        else:
+            change, before = int(d["absolute"]), int(d["before"])
+            over = 10000 * change > value * before if kind == "pct" else change > value
+            verdict = "breach" if over else "pass"
+        limits.append({"name": name, "figure": figure, "limit": limit_text(kind, value),
+                       "before": d["before"], "after": d["after"], "absolute": d["absolute"],
+                       "percent": d["percent"], "verdict": verdict, "reason": d["reason"]})
+    verdicts = [x["verdict"] for x in limits]
+    if reasons:
+        verdict = "inconclusive"
+    elif "breach" in verdicts:
+        verdict = "breach"
+    elif "inconclusive" in verdicts:
+        verdict = "inconclusive"
+    else:
+        verdict = "pass"
+    runtime = given.get(0)
+    return ({"comparable": comparable, "verdict": verdict, "reasons": sorted(reasons),
+             "max_runtime_increase_pct": None if runtime is None else limit_text("pct", runtime),
+             "limits": limits}, verdict)
+
+
+def check_error(code, side):
+    return envelope("error", None, command="check",
+                    error={"code": code, "message": message_for(code, "check"), "side": side})
+
+
+CHECK_STATUS = {"pass": "complete", "breach": "breach", "inconclusive": "inconclusive"}
+
+
+def check(baseline, candidate, comparable, given, view="full", fields=None, strict=False):
+    """The check envelope: diff's envelope for the same view, with `policy`
+    appended to the result (spec CHK-04 to CHK-06)."""
+    full = diff(baseline, candidate, strict=strict)
+    if full["status"] == "error":
+        return check_error(full["error"]["code"], full["error"]["side"])
+    shown = diff(baseline, candidate, view="summary" if view == "summary" else "full", strict=strict)
+    pol, verdict = policy(full["result"], full["status"] == "inconclusive", comparable, given)
+    document = dict(shown, command="check", status=CHECK_STATUS[verdict])
+    result = dict(shown["result"])
+    result["policy"] = pol
+    if view == "fields":
+        result = {k: result[k] for k in CHECK_KEYS if k in fields}
+    document["result"] = result
+    return document
+
+
+def check_exit(document):
+    if document["status"] == "complete":
+        return 0
+    if document["status"] == "breach":
+        return 5
     if document["status"] == "inconclusive":
         return 4
     return exit_for(document["error"]["code"])
@@ -2395,6 +2598,69 @@ def run_diff(args):
     return document, diff_exit(document)
 
 
+def parse_check_args(args):
+    """Slice 005 contracts/cli.md "Parsing rules for check". Returns kwargs or
+    raises Usage, whose json_mode says whether --json appeared before any --."""
+    before_dashes = args[:args.index("--")] if "--" in args else args
+    json_mode = "--json" in before_dashes
+    paths, view, fields, strict, comparable, given = [], "full", None, False, False, {}
+    seen, i, options_done = set(), 0, False
+    while i < len(args):
+        arg = args[i]
+        if not options_done and arg == "--":
+            options_done = True
+        elif not options_done and arg.startswith("-") and arg != "-":
+            if arg in seen:
+                raise Usage(json_mode)
+            seen.add(arg)
+            if arg == "--json":
+                pass
+            elif arg == "--strict":
+                strict = True
+            elif arg == "--comparable":
+                comparable = True
+            elif arg == "--summary":
+                view = "summary"
+            elif arg == "--fields":
+                i += 1
+                if i >= len(args):
+                    raise Usage(json_mode)
+                names = args[i].split(",")
+                if any(n not in CHECK_KEYS for n in names) or len(set(names)) != len(names):
+                    raise Usage(json_mode)
+                view, fields = "fields", names
+            elif arg in LIMIT_FLAGS:
+                i += 1
+                index = LIMIT_FLAGS[arg]
+                value = parse_limit(LIMITS[index][3], args[i]) if i < len(args) else None
+                if value is None:
+                    raise Usage(json_mode)
+                given[index] = value
+            else:
+                raise Usage(json_mode)  # --top, --help beside other arguments, or an unknown option
+        else:
+            paths.append(arg)
+        i += 1
+    if len(paths) != 2 or ("--summary" in seen and "--fields" in seen):
+        raise Usage(json_mode)
+    if "--fields" in seen and not json_mode:
+        raise Usage(json_mode)
+    if 0 not in given:  # escalation E1: the runtime limit stays required
+        raise Usage(json_mode)
+    return {"baseline": paths[0], "candidate": paths[1], "comparable": comparable, "given": given,
+            "view": view, "fields": fields, "strict": strict}
+
+
+def run_check(args):
+    """(document, exit): None for a text-mode usage error."""
+    try:
+        kwargs = parse_check_args(args)
+    except Usage as usage:
+        return (check_error("USAGE", None) if usage.json_mode else None), 2
+    document = check(**kwargs)
+    return document, check_exit(document)
+
+
 def dumps(document):
     return json.dumps(document, separators=(",", ":"), ensure_ascii=False)
 
@@ -2409,6 +2675,11 @@ def main(argv):
         return 0
     if argv and argv[0] == "diff":
         document, code = run_diff(argv[1:])
+        if document is not None:
+            print(dumps(document))
+        return code
+    if argv and argv[0] == "check":
+        document, code = run_check(argv[1:])
         if document is not None:
             print(dumps(document))
         return code

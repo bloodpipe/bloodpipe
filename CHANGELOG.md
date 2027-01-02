@@ -38,6 +38,15 @@ release's notes on GitHub are its section here.
   API-16).
 - Less work per task and per SQL metric update while replaying.
 
+### Fixed
+
+- `bloodpipe api` and `bloodpipe serve` no longer run out of scratch space on
+  a log whose tasks are all in one stage of one SQL execution: 10 million
+  task attempts in one stage were refused with `RESOURCE_LIMIT` at the
+  4 GiB scratch budget. SQL metric updates are no longer copied just before
+  they are discarded, and the sorted runs they spill to are stored compactly;
+  answers are unchanged (ADR 0009, amendment of 1 January 2027).
+
 ## [0.1.1] - 2027-01-01
 
 The first release. Version 0.1.0 is skipped and never released: test runs of

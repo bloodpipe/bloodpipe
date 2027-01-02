@@ -103,3 +103,42 @@ test "the SQL sorters' radix keys give sq_update_cmp's and sq_value_cmp's orders
         }
     }
 }
+
+// ADR 0009, amendment of 1 January 2027 (hot-stage scratch): the aggregation
+// at an execution's end keeps the update records of `sq_survivors` alone.
+// That is output-equivalent to keeping every live generation exactly when
+// the survivors are the generations `sq_remove_stale` leaves in
+// `stage_metrics`, since every later aggregation reads only generations
+// still there. Cases: a stage of the ended execution alone, one shared with
+// a live execution, one of another live execution only, and an execution
+// that is not live any more.
+test "the aggregation keeps exactly the generations removeStaleMetricsData leaves" {
+    let q = SqlListener.new(1_000, 1 << 30, 16)
+    let a = sq_new_exec(mut q, 1)
+    a.snap.stages = [10, 11]
+    let b = sq_new_exec(mut q, 2)
+    b.snap.stages = [11, 12]
+    let c = sq_new_exec(mut q, 3)
+    c.snap.stages = [13]
+    // Execution 1 has ended: it is no longer in `live` (SqlEnd removes it
+    // first); 2 and 3 are live.
+    q.live.insert(2, b)
+    q.live.insert(3, c)
+    let _ = a
+    for sid in [10i64, 11, 12, 13, 14] {
+        let sm = sq_stage(mut q, sid, 0, 4, 0)
+        q.stage_metrics.insert(sid, sm)
+    }
+    let keep = sq_survivors(q, 1)
+    sq_remove_stale(mut q, 1)
+    let left: Set<u64> = Set.new()
+    for sm in q.stage_metrics.values_view() { let _ = left.insert(sm.generation) }
+    assert keep.len() == left.len()
+    for g in left.items_view() { assert keep.contains(g) }
+    // Stages 11 (shared), 12 and 13 survive; 10 (ended execution's alone) and
+    // 14 (no execution) do not.
+    let sids: Vec<i64> = []
+    for k in q.stage_metrics.keys_view() { sids.push(k) }
+    sids.sort()
+    assert sids == [11, 12, 13]
+}

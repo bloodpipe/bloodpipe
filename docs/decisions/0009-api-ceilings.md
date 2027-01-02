@@ -15,6 +15,15 @@
 - **Feature:** `specs/001b-api/` (research R8 and R9, `data-model.md`
   `ShsLimits`, spec API-09).
 
+> **Amendment, 1 January 2027: one hot stage's scratch.** Slice 004 found
+> `api` refusing its hot10m case (10,000,000 task attempts in one stage,
+> Zstandard) with `RESOURCE_LIMIT` at the full 4,096 MiB scratch budget, on
+> release 0.1.1, while n10m (the same total over 1,000 stages) peaked at
+> 1,986 MiB. The owner's target above is the full 10 million within 4 GiB,
+> so this was a defect, not a limitation. "Hot-stage scratch (amendment of
+> 1 January 2027)" below records the diagnosis, the two changes, the tests
+> and the measurements. No ceiling changes.
+
 ## Context
 
 `api` and `serve` rebuild the History Server's store from a log. Section 13's
@@ -242,6 +251,85 @@ figures above are within a small factor of them:
 | Running task | about 56 bytes | Its record's location by task ID until its end or the final flush, then its index entry. |
 | Entity | about 70 bytes, and its key's text once | The latest record per key, for lookups and for the fixed orders of the lists. |
 | RDD partition | about 40 bytes | Sizes and executors per partition, which the RDD answer lists. |
+
+### Hot-stage scratch (amendment of 1 January 2027)
+
+**Diagnosis.** Scratch peaks, sampled every 20 ms, `api … /jobs`, on AC;
+release 0.1.1 and `main` at `1fb780c` behave alike (`main` a constant 7 to
+10 MiB higher), so the replay pipeline of ADR 0012 did not cause it:
+
+| Case | Attempts | Record log | SQL sorter runs | Peak |
+| --- | --- | --- | --- | --- |
+| n100k (11 stage attempts) | 100,000 | 19.1 MiB | 10.0 MiB | 29.1 MiB |
+| hot100k (one stage) | 100,000 | 19.0 MiB | 38.9 MiB | 57.9 MiB |
+| n1m (102 stage attempts) | 1,000,000 | 196.8 MiB | 10.0 MiB | 206.8 MiB |
+| hot1m (one stage) | 1,000,000 | 191.3 MiB | 518.0 MiB | 709.3 MiB |
+
+The record log is about 200 bytes per attempt whatever the stages, about
+1.9 GiB at 10 million. The SQL listener's sorter runs were about 530 bytes
+per attempt in one stage: each task end carries about 5.8 SQL metric updates
+(adaptive execution adds metrics), each a 40-byte record kept until its
+execution ends, and one hot stage is one execution, so nothing is
+aggregated and dropped along the way (spread stages end an execution every
+two stages). At that end the scratch held the update runs, a second full
+copy of them (`kept`: the aggregation copied every generation still in
+`stage_metrics`, and ran before `removeStaleMetricsData` dropped the ended
+execution's own stages, so it copied exactly the records about to be
+orphaned), and the value runs at 16 bytes each. Extrapolated to hot10m:
+about 2.2 + 2.2 + 0.9 GiB of runs beside the 1.9 GiB record log.
+
+**Changes.**
+
+1. **No copy of what is about to be orphaned.** `sq_survivors(q, eid)` is
+   the set of generations still live once execution `eid` has ended;
+   `sq_remove_stale` uses the same rule (`sq_active_stages`), and the
+   aggregation at an execution's end keeps the records of these alone. The
+   final flush keeps every generation, as before. Every later aggregation
+   reads only generations still in `stage_metrics`, so the answers cannot
+   change; `shs/status/sql_tests.blood` checks that the survivors are
+   exactly what `sq_remove_stale` leaves (shared, unshared and unrelated
+   stages), and fails if every live generation or none is kept.
+2. **Compact runs.** `FixedSorter` runs are written in blocks of delta- and
+   varint-encoded records (`fx_encode_block`: a tag byte of sign bits, then
+   each 8-byte word's difference from the previous record's as an LEB128
+   varint), and the merge decodes each block into the same raw records as
+   before, so nothing above the store changes. Runs are charged at their
+   encoded size. `store/spill_tests.blood` round-trips every width up to
+   eight words with differences of nearly 2^64 both ways, and requires
+   `StoreError.Io` for a short, long, truncated, over-wide, overlong or
+   underflowing block. The in-memory buffers and their capacities are
+   unchanged (slice 005's `store-fixed-buffers` owns those).
+3. **The arrival number stays.** The merge breaks ties by run order, but
+   compaction appends its merged (oldest) group after the newer runs, so
+   equal keys would leave in the wrong order without the arrival number in
+   the comparator. Dropping it would need compaction proven stable first;
+   this amendment does not change compaction.
+
+Running sums for "sum" metrics were considered and left out: they touch
+Spark's aggregation semantics, and the two changes above clear the margin.
+
+**Tests.** The unit tests above; `tests/serve/test_hot_stage.py` (in every CI
+split) loads bench/gen/generate.py's `hot100k` case through the hook
+program's `--max-scratch-bytes`: at 40 MiB it loads and answers as at the
+full budget, at 20 MiB (below its record log) it ends with exit 6 and no
+scratch. The store's charge decides it, not a sampler; the unfixed engine
+fails it at 40 MiB. Every golden through `serve` (182,600 responses over
+the evaluation, FX1 and synthetic inputs) answers as before, and `hot1m`'s
+ten queries equal slice 004's History Server reference answers.
+
+**Measurements** (on AC; scratch sampled every 20 ms; footprint from
+`/usr/bin/time -l`):
+
+| Case | Peak scratch before | Peak scratch after | SQL runs after | Peak footprint before / after |
+| --- | --- | --- | --- | --- |
+| hot100k | 60.7 MiB | 24.2 MiB | 5.2 MiB | 63.5 / 53.9 MiB |
+| hot1m | 719.3 MiB | 253.3 MiB | 62.0 MiB | 140.2 / 133.3 MiB |
+| n1m | 206.8 MiB | 198.9 MiB | 0.0 MiB | 127.9 / 109.8 MiB |
+
+Extrapolated, hot10m needs about 1.9 GiB of record log and 0.6 GiB of runs,
+about 2.5 GiB of the 4 GiB budget. The hot10m confirmation, and this ADR's
+figures at every ceiling, are measured once this and slice 005's buffer
+change have both merged.
 
 ## Rejected alternatives
 

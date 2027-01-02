@@ -608,7 +608,7 @@ The following is a complete minimal synthetic report for an idle application wit
 ```json
 {
   "schema_version": "1.0",
-  "tool_version": "0.2.0",
+  "tool_version": "0.2.1",
   "command": "analyse",
   "status": "complete",
   "result": {

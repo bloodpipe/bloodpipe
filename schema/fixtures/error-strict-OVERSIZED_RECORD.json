@@ -1,1 +1,1 @@
-{"schema_version":"1.0","tool_version":"0.2.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"OVERSIZED_RECORD","message":"A record exceeds the 16 MiB line limit."}}
+{"schema_version":"1.0","tool_version":"0.2.1","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"OVERSIZED_RECORD","message":"A record exceeds the 16 MiB line limit."}}

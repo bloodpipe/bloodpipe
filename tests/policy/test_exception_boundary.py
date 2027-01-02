@@ -45,6 +45,9 @@ CAST_ALLOWED = {"distribution_value", "resource_amount", "average_value", "ms_du
                 "quantile_index", "JDoc.x_double", "JDoc.as_text", "jd_exact_long", "parse_quantiles"}
 DEF = re.compile(r"^\s*(?:pub\s+)?(?:linear\s+)?(?:fn|struct|enum|const)\s+([A-Za-z_][A-Za-z0-9_]*)")
 FN = re.compile(r"^\s*(?:pub\s+|priv\s+)?fn\s+([A-Za-z_][A-Za-z0-9_.]*)\s*\(")
+# A Blood raw string: r#"..."# with one or more matching hashes. The scanned
+# raw strings are single-line; a raw string's JSON text is data, not code.
+RAW_STRING = re.compile(r'r(#+)"(.*?)"\1')
 
 
 def tracked():
@@ -59,6 +62,7 @@ def tracked():
 def code_lines(rel):
     with open(os.path.join(harness.ROOT, rel), encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
+            line = RAW_STRING.sub('""', line)
             yield n, re.sub(r'"(?:[^"\\]|\\.)*"', '""', line.split("//", 1)[0])
 
 

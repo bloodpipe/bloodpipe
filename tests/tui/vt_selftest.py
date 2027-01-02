@@ -68,11 +68,25 @@ def main():
     s5 = vt.Screen(10, 2)
     s5.feed(b"\x1b[31mx\x1b[0m")
     suite.check("colour noticed", s5.colour)
+    s7 = vt.Screen(12, 2)
+    s7.feed(b"\x1b[1;38;2;255;255;255;48;2;208;20;44mA\x1b[0;2mB\x1b[38;5;160;48;5;233mC\x1b[0;97;41mD\x1b[39;49mE\x1b[0m")
+    suite.equal("24-bit foreground and background", (s7.fg_at(0, 0), s7.bg_at(0, 0), s7.grid[0][0][1]), (("rgb", 255, 255, 255), ("rgb", 208, 20, 44), True))
+    suite.equal("dim, and reset by 0", (s7.dim_at(0, 1), s7.fg_at(0, 1), s7.grid[0][1][1]), (True, None, False))
+    suite.equal("256 colours", (s7.fg_at(0, 2), s7.bg_at(0, 2)), (("256", 160), ("256", 233)))
+    suite.equal("bright 16 colours", (s7.fg_at(0, 3), s7.bg_at(0, 3)), (("16", 15), ("16", 1)))
+    suite.equal("default colours", (s7.fg_at(0, 4), s7.bg_at(0, 4)), (None, None))
+    suite.check("colours used collected", ("rgb", 208, 20, 44) in s7.colours_used and ("16", 1) in s7.colours_used, s7.colours_used)
+    s8 = vt.Screen(6, 1)
+    s8.feed(b"\x1b[48;2;1;2;3m\x1b[K")
+    suite.equal("an erase takes the current background", s8.bg_at(0, 5), ("rgb", 1, 2, 3))
     for label, data in [("BEL", b"a\x07"), ("OSC title", b"\x1b]0;x\x07"), ("OSC with ST", b"\x1b]2;x\x1b\\"),
                         ("DCS", b"\x1bPq\x1b\\"), ("C1 CSI", "\u009b31m".encode()), ("C1 OSC", "\u009d".encode()),
                         ("raw 0x9b", b"\x9b"), ("ESC c", b"\x1bc"), ("window op", b"\x1b[8;1;1t"),
                         ("APC", b"\x1b_x\x1b\\"), ("NUL", b"\x00"), ("DEL", b"\x7f"), ("SO", b"\x0e"),
-                        ("unknown final", b"\x1b[1z")]:
+                        ("unknown final", b"\x1b[1z"), ("italic", b"\x1b[3m"), ("underline", b"\x1b[4m"),
+                        ("blink", b"\x1b[5m"), ("strike", b"\x1b[9m"), ("underline colour", b"\x1b[58;2;1;2;3m"),
+                        ("a colon SGR", b"\x1b[38:2:1:2:3m"), ("a short 24-bit colour", b"\x1b[38;2;1;2m"),
+                        ("a colour above 255", b"\x1b[38;5;256m")]:
         suite.check("rejects %s" % label, rejects(data), data)
     return suite.finish()
 

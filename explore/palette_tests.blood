@@ -1,0 +1,62 @@
+namespace bloodpipe
+
+// The explorer's colours (specs/006-tui tasks.md T035; research R12;
+// TUI-13). Contrast figures follow WCAG 2.2; the expected luminances are
+// hand-checked against the formula.
+
+test "the luminance table follows the WCAG formula" {
+    assert luminance_ppm(0x000000) == 0
+    assert luminance_ppm(0xffffff) == 1000000
+    // 128 is linear 0.215861.
+    assert luminance_ppm(0x808080) == 215861
+}
+
+test "every text colour reads at 4.5:1 or more on black and on white" {
+    let hues: [Hue; 5] = [HUE_BRAND, HUE_GOOD, HUE_BAD, HUE_WARN, HUE_FINDING]
+    for h in hues {
+        assert contrast_hundredths(h.rgb, 0x000000) >= 450
+        assert contrast_hundredths(h.rgb, 0xffffff) >= 450
+    }
+    let views: [ViewKind; 4] = [.Main, .Detail, .Warnings, .Help]
+    for v in views {
+        let a = view_accent(v)
+        assert contrast_hundredths(a.key.rgb, 0x000000) >= 450
+        assert contrast_hundredths(a.key.rgb, 0xffffff) >= 450
+        assert contrast_hundredths(a.bar.rgb, a.bar_text.rgb) >= 450
+    }
+}
+
+test "each view has its own accent, and the list's is the brand crimson" {
+    let views: [ViewKind; 4] = [.Main, .Detail, .Warnings, .Help]
+    for i in 0..4 {
+        for j in 0..4 {
+            if i != j { assert view_accent(views[i]).bar != view_accent(views[j]).bar }
+        }
+    }
+    assert view_accent(.Main).bar.rgb == 0xd0142c
+}
+
+test "status roles have distinct colours and 16-colour stand-ins" {
+    assert HUE_GOOD.ansi == 2 && HUE_BAD.ansi == 1 && HUE_WARN.ansi == 3 && HUE_FINDING.ansi == 5
+    assert HUE_GOOD.rgb != HUE_BAD.rgb && HUE_WARN.rgb != HUE_FINDING.rgb && HUE_GOOD.rgb != HUE_WARN.rgb
+}
+
+test "no colour keeps bold, dim and reverse, and draws the bar in reverse" {
+    let bar = ink_for(.Plain, .Bar, .None, .Main)
+    assert bar.fg.is_none() && bar.bg.is_none() && bar.reverse && bar.bold
+    let d = ink_for(.Dim, .Plain, .None, .Main)
+    assert d.dim && d.fg.is_none()
+    let g = ink_for(.Good, .Plain, .None, .Main)
+    assert g.fg.is_none() && !g.reverse
+}
+
+test "a selected line drops colour and keeps reverse video" {
+    let s = ink_for(.Bad, .Reverse, .Rich, .Main)
+    assert s.reverse && s.fg.is_none() && s.bg.is_none() && !s.dim
+}
+
+test "the bar takes the view's accent, and keys its key colour" {
+    assert ink_for(.Plain, .Bar, .Rich, .Detail).bg == .Some(view_accent(.Detail).bar)
+    assert ink_for(.Key, .Plain, .Rich, .Warnings).fg == .Some(HUE_WARN)
+    assert ink_for(.Good, .Plain, .Ansi16, .Main).fg == .Some(HUE_GOOD)
+}

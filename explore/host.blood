@@ -5,8 +5,10 @@ namespace bloodpipe
 // `tui` or `terminal`: it maps terminal events to keys, draws the lines
 // explore/screen.blood computes, and runs `tui.run`, which owns raw mode, the
 // alternate screen, resizes and the terminal's restoration on every exit
-// path (std/rt/term_exit). No colour, no mouse reporting, no title, and no
-// capability query: the explorer never waits for a terminal's reply.
+// path (std/rt/term_exit). Colour follows the terminal's detected depth
+// (true colour, 256, 16, or none under NO_COLOR or --no-color; research R12);
+// no mouse reporting, no title, and no capability query: the explorer never
+// waits for a terminal's reply.
 
 /// The explorer has no widgets, so no message is ever sent.
 @derive(Copy, Eq)
@@ -19,18 +21,41 @@ pub struct ExploreSession {
     pub a: Analysis
     pub d: ExploreData
     pub s: ViewState
+    pub depth: Depth = .Rich
     /// A frame could not be computed: the next key quits with INTERNAL_ERROR.
     pub fault: bool = false
 }
 
-/// The terminal's capabilities with colour always off (TUI-13).
-pub fn explore_caps(term: str) -> terminal.Caps { terminal.caps_for_env(term, "", .None, .None, true) }
+/// The terminal's capabilities from the environment (TERM, COLORTERM,
+/// NO_COLOR), with colour turned off when `no_color` (the --no-color flag).
+pub fn explore_caps(no_color: bool) -> terminal.Caps needs { std.sys.Env } {
+    let c = terminal.caps_from_env()
+    if no_color { c.color = .Mono }
+    c
+}
+
+/// The same for given values: TERM, COLORTERM and whether colour is off.
+pub fn explore_caps_for(term: str, colorterm: str, no_color: bool) -> terminal.Caps { terminal.caps_for_env(term, colorterm, .None, .None, no_color) }
+
+/// The palette's depth for the terminal's colour depth.
+pub fn depth_of(c: terminal.Caps) -> Depth {
+    match c.color {
+        .Mono => .None,
+        .C16 => .Ansi16,
+        _ => .Rich,
+    }
+}
 
 /// Research R7: alternate screen, no mouse reporting, no title, no probes.
 pub fn explore_config() -> tui.RunConfig { tui.RunConfig { alt_screen: true, mouse: false, kitty: true, probes: false, title: "" } }
 
+/// A runtime on a theme of the terminal's own colours: every surface and ink
+/// left at the default, so the explorer paints no background of its own and
+/// reads on a light or a dark terminal; only the palette's roles add colour.
 pub fn explore_runtime(cols: u16, rows: u16, caps: terminal.Caps) -> tui.Runtime<ExploreMsg> {
-    tui.Runtime.new<ExploreMsg>(cols, rows, ui.tokens.Theme.Dark, caps, explore_config())
+    let rt = tui.Runtime.new<ExploreMsg>(cols, rows, ui.tokens.Theme.Dark, caps, explore_config())
+    rt.set_theme(tui.Theme { depth: caps.color })
+    rt
 }
 
 /// The explorer's key for a terminal event (data-model.md Key): releases,
@@ -57,11 +82,55 @@ pub fn key_of(ev: terminal.Event) -> Key {
     .Other
 }
 
-/// Draws lines top to bottom, each through the terminal sanitiser (TSF-02).
-pub fn draw_lines(mut v: tui.View<ExploreMsg>, lines: Vec<Line>) {
+priv fn packed(h: Option<Hue>, depth: Depth) -> ui.tokens.PackedColor {
+    match h {
+        .Some(x) => if depth is .Ansi16 { ui.tokens.PackedColor.ansi(x.ansi) } else { ui.tokens.PackedColor.hex(x.rgb) },
+        .None => ui.tokens.PackedColor.default(),
+    }
+}
+
+priv fn style_of(i: Ink, depth: Depth) -> tui.Style {
+    tui.Style { foreground: packed(i.fg, depth), background: packed(i.bg, depth), bold: i.bold, dim: i.dim, reverse: i.reverse }
+}
+
+/// The byte offset of column `col` in `s`.
+priv fn byte_at(s: str, col: u64) -> u64 {
+    let i: u64 = 0
+    let c: u64 = 0
+    while i < s.len() && c < col {
+        let b = s.byte(i)
+        i += if b < 0x80 { 1 } else if b >= 0xF0 { 4 } else if b >= 0xE0 { 3 } else { 2 }
+        c += 1
+    }
+    i
+}
+
+/// Draws lines top to bottom (TSF-02): each line's text is filtered again
+/// (printable ASCII and the logo block only) before it is drawn, and each
+/// span is drawn in its role's ink; the text never chooses its own style.
+pub fn draw_lines(mut v: tui.View<ExploreMsg>, lines: Vec<Line>, depth: Depth, view: ViewKind) {
     v.col(tui.Box {}) { mut v =>
         for l in lines {
-            v.text_untrusted(l.text, tui.TextOptions { bold: l.style is .Bold, reverse: l.style is .Reverse })
+            let text = fit_line(l.text, columns(l.text))
+            let base = ink_for(.Plain, l.style, depth, view)
+            v.rich(tui.TextOptions { foreground: packed(base.fg, depth), background: packed(base.bg, depth), bold: base.bold, dim: base.dim, reverse: base.reverse }) { mut v =>
+                let at: u64 = 0
+                let n = columns(text)
+                let k: u64 = 0
+                while at < n {
+                    let (to, role) = if k < l.spans.len() && l.spans[k].from == at {
+                        (l.spans[k].to, l.spans[k].role)
+                    } else if k < l.spans.len() && l.spans[k].from < n {
+                        (l.spans[k].from, Role.Plain)
+                    } else {
+                        (n, Role.Plain)
+                    }
+                    if role != .Plain || (k < l.spans.len() && l.spans[k].from == at) { k += 1 }
+                    let piece = text[byte_at(text, at)..byte_at(text, to)].clone()
+                    v.span(piece, style_of(ink_for(role, l.style, depth, view), depth))
+                    at = to
+                }
+            }
         }
     }
 }
@@ -73,11 +142,11 @@ pub fn draw_explore(mut x: ExploreSession, mut v: tui.View<ExploreMsg>) {
     if cols != x.s.cols || rows != x.s.rows { x.s.resize(x.d, cols, rows) }
     let computed: Option<Vec<Line>> = try screen(x.a, x.d, mut x.s)
     match move computed {
-        .Some(lines) => draw_lines(mut v, lines),
+        .Some(lines) => draw_lines(mut v, lines, x.depth, x.s.view),
         .None => {
             x.fault = true
             let fault: Vec<Line> = [Line { text: fit_line("bloodpipe: INTERNAL_ERROR: this screen could not be drawn; press any key to quit.", cols.to_u64()), style: .Bold }]
-            draw_lines(mut v, fault)
+            draw_lines(mut v, fault, x.depth, x.s.view)
         },
     }
 }
@@ -95,13 +164,14 @@ pub fn on_explore_event(mut x: ExploreSession, ev: terminal.Event) -> tui.Action
 /// R4): the key's (0, 4 or 130), or 1 with INTERNAL_ERROR on stderr when the
 /// terminal host or a frame failed. The terminal is restored before this
 /// returns; a fatal signal restores it and ends the process instead.
-pub fn explore_run(move a: Analysis, move d: ExploreData) -> u8 needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env, std.sys.Stdio } {
-    let term = std.sys.Env.var("TERM") ?? ""
-    let rt = explore_runtime(MIN_COLS, MIN_ROWS, explore_caps(term))
+pub fn explore_run(move a: Analysis, move d: ExploreData, no_color: bool) -> u8 needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env, std.sys.Stdio } {
+    let caps = explore_caps(no_color)
+    let depth = depth_of(caps)
+    let rt = explore_runtime(MIN_COLS, MIN_ROWS, caps)
     let wake = terminal.WakeChannel.open()
     let inbox = std.sync.Channel.new<ExploreMsg>(1)
     let s = ViewState.new(d)
-    let x = ExploreSession { a, d, s }
+    let x = ExploreSession { a, d, s, depth }
     let status = tui.run(
         mut rt, mut x, explore_config(), wake, inbox,
         { mut x, mut v => draw_explore(mut x, mut v) },
@@ -116,3 +186,32 @@ pub fn explore_run(move a: Analysis, move d: ExploreData) -> u8 needs { terminal
     }
     x.s.exit ?? 1
 }
+
+/// The terminal's size, or 80 x 24 when it cannot be read.
+pub fn explore_size() -> (u16, u16) needs { std.os.Libc } {
+    let got: Option<std.sys.Winsize> = try std.os.term_winsize(1)
+    match got {
+        .Some(ws) => if ws.cols > 0 && ws.rows > 0 { (ws.cols, ws.rows) } else { (MIN_COLS, MIN_ROWS) },
+        .None => (MIN_COLS, MIN_ROWS),
+    }
+}
+
+/// The bytes that switch to the alternate screen, hide the cursor and draw the
+/// loading screen (contracts/screens.md "Loading"), before the terminal host
+/// opens: the log is read under `analyse`'s signal watchers, so the host's
+/// handlers must not be installed yet (research R13). The frame is encoded by
+/// a headless `tui` runtime at the terminal's size and colour depth. The
+/// terminal is still in cooked mode, whose output processing turns a line
+/// feed into CR LF, so each line feed the encoder writes (meaning "down one
+/// row, same column", as in raw mode) is written as cursor down, ESC [ B.
+pub fn loading_enter(cols: u16, rows: u16, caps: terminal.Caps) -> str {
+    let depth = depth_of(caps)
+    let t = tui.TestApp<ExploreMsg> { rt: explore_runtime(cols, rows, caps), now_ns: 0 }
+    let lines = loading_lines(cols, rows)
+    let _ = t.draw { mut v => draw_lines(mut v, lines, depth, .Main) }
+    "\u{1b}[?1049h\u{1b}[?25l\u{1b}[H\u{1b}[2J${t.ansi_str().replace("\n", "\u{1b}[B")}"
+}
+
+/// The bytes that leave the loading screen: attributes reset, cursor shown,
+/// primary screen back, so an error line after them is left on the terminal.
+pub const LOADING_LEAVE: str = "\u{1b}[0m\u{1b}[?25h\u{1b}[?1049l"

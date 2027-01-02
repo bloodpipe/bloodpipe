@@ -68,25 +68,31 @@ pub const UNAVAILABLE_COMMANDS: [str; 0] = []
 pub enum TuiArgs {
     Help
     Usage
-    Run { path: str }
+    Run { path: str, no_color: bool = false }
 }
 
-/// Parses the arguments after `tui`: `--help` or `-h` alone, else one PATH,
-/// with `--` once before it.
+/// Parses the arguments after `tui`: `--help` or `-h` alone, else one PATH
+/// and at most one `--no-color`, with `--` once before the PATH.
 pub fn parse_tui_args(args: [str]) -> TuiArgs {
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") { return .Help }
     let paths: Vec<str> = []
     let options = true
+    let no_color = false
     for a in args {
         if options && a == "--" {
             options = false
+            continue
+        }
+        if options && a == "--no-color" {
+            if no_color { return .Usage }
+            no_color = true
             continue
         }
         if options && a.starts_with("-") && a.len() > 1 { return .Usage }
         paths.push(a.clone())
     }
     if paths.len() != 1 { return .Usage }
-    .Run { path: paths[0].clone() }
+    .Run { path: paths[0].clone(), no_color }
 }
 
 /// The `serve` synopsis (specs/001c-serve/contracts/cli.md).

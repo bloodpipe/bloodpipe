@@ -7,7 +7,7 @@ namespace bloodpipe
 priv fn ev_key(code: u32, mods: u8) -> terminal.Event { terminal.Event.Key { code, mods, kind: terminal.KEY_PRESS } }
 
 priv fn app() -> tui.TestApp<ExploreMsg> {
-    tui.TestApp<ExploreMsg> { rt: explore_runtime(80, 24, explore_caps("xterm-256color")), now_ns: 0 }
+    tui.TestApp<ExploreMsg> { rt: explore_runtime(80, 24, explore_caps_for("xterm-256color", "truecolor", false)), now_ns: 0 }
 }
 
 test "terminal key events map to the explorer's keys" {
@@ -48,29 +48,78 @@ test "the bytes a terminal sends decode to the explorer's keys" {
     for e in paste { assert key_of(e) == .Other }
 }
 
-test "drawing puts the screen's lines on the grid, in no colour" {
+test "drawing puts the screen's lines on the grid, with the palette's colours and no other" {
     provide { std.sys.Host } {
         let an = vector_analysis("baseline-b")?
         let d = ExploreData.of(an)?
         let x = ExploreSession { a: an, d, s: ViewState.new(d) }
         let t = app()
         let _ = t.draw { mut v => draw_explore(mut x, mut v) }
-        assert t.row(0).starts_with("Coverage: complete, 22 records")
+        assert t.row(0).starts_with(" bloodpipe   stage attempts")
+        assert t.row(1).starts_with("Coverage: complete, 22 records")
         assert t.row(6).starts_with(">     7   0  succeeded     9.00 s")
         assert t.row(23).starts_with("Enter open  s sort")
         let out = t.ansi_str()
-        assert !out.contains("[38;") && !out.contains("[48;") && !out.contains("[31m") && !out.contains("[40m")
+        // The list's bar is the brand crimson; succeeded is the good green.
+        assert out.contains("48;2;208;20;44") && out.contains("38;2;39;135;67")
         assert !out.contains("\u{1b}]")
     }
+}
+
+test "with no colour, no colour sequence is drawn and the bar is reverse video" {
+    provide { std.sys.Host } {
+        let an = vector_analysis("baseline-b")?
+        let d = ExploreData.of(an)?
+        let x = ExploreSession { a: an, d, s: ViewState.new(d), depth: .None }
+        let t = tui.TestApp<ExploreMsg> { rt: explore_runtime(80, 24, explore_caps_for("xterm-256color", "truecolor", true)), now_ns: 0 }
+        let _ = t.draw { mut v => draw_explore(mut x, mut v) }
+        let out = t.ansi_str()
+        assert !out.contains("38;") && !out.contains("48;") && !out.contains("[3") && !out.contains(";3")
+        assert t.row(1).starts_with("Coverage: complete")
+    }
+}
+
+test "16 colours use the ANSI stand-ins, never 24-bit or 256-colour values" {
+    provide { std.sys.Host } {
+        let an = vector_analysis("baseline-b")?
+        let d = ExploreData.of(an)?
+        let caps = explore_caps_for("xterm", "", false)
+        assert depth_of(caps) == .Ansi16
+        let x = ExploreSession { a: an, d, s: ViewState.new(d), depth: .Ansi16 }
+        let t = tui.TestApp<ExploreMsg> { rt: explore_runtime(80, 24, caps), now_ns: 0 }
+        let _ = t.draw { mut v => draw_explore(mut x, mut v) }
+        let out = t.ansi_str()
+        assert !out.contains("38;2;") && !out.contains("48;2;") && !out.contains("38;5;") && !out.contains("48;5;")
+        assert out.contains("32m") || out.contains(";32")
+    }
+}
+
+test "the colour depth follows the terminal" {
+    assert depth_of(explore_caps_for("xterm-256color", "truecolor", false)) == .Rich
+    assert depth_of(explore_caps_for("xterm-256color", "", false)) == .Rich
+    assert depth_of(explore_caps_for("xterm", "", false)) == .Ansi16
+    assert depth_of(explore_caps_for("xterm-256color", "truecolor", true)) == .None
+    assert depth_of(explore_caps_for("dumb", "", false)) == .None
+}
+
+test "the loading screen enters the alternate screen and draws the logo and notice" {
+    let s = loading_enter(80, 24, explore_caps_for("xterm-256color", "truecolor", false))
+    assert s.starts_with("\u{1b}[?1049h\u{1b}[?25l")
+    assert s.contains("Reading the input...") && s.contains(LOGO_BLOCK) && s.contains(TAGLINE)
+    assert !s.contains("\u{1b}[?1049l")
+    // No line feed: cooked mode would turn it into CR LF and break the layout.
+    assert !s.contains("\n")
+    assert LOADING_LEAVE.ends_with("\u{1b}[?1049l")
 }
 
 test "a line holding control bytes reaches the grid without them" {
     let t = app()
     let lines: Vec<Line> = [Line { text: "a\u{1b}[31mb\u{7}c\u{9b}2Jd", style: .Plain }]
-    let _ = t.draw { mut v => draw_lines(mut v, lines) }
+    let _ = t.draw { mut v => draw_lines(mut v, lines, .Rich, .Main) }
     let out = t.ansi_str()
-    assert !out.contains("[31m") && !out.contains("\u{7}") && !out.contains("\u{9b}") && !out.contains("[2J")
-    assert t.row(0).contains("a") && t.row(0).contains("d")
+    // Each control character is drawn as a visible `?`; none reaches the terminal.
+    assert !out.contains("\u{1b}[31m") && !out.contains("\u{7}") && !out.contains("\u{9b}") && !out.contains("\u{1b}[2J")
+    assert t.row(0).starts_with("a?[31mb?c?2Jd")
 }
 
 test "drawing follows the terminal's size into the view state" {

@@ -243,11 +243,11 @@ test "serve --help before -- is help" {
 // Slice 006 (tasks.md T006; TUI-01, TUI-02; contracts/cli.md).
 
 test "tui takes one PATH, with -- before it" {
-    assert parsed(["tui", "x.log"]) == .Tui(.Run { path: "x.log" })
-    assert parsed(["tui", "--", "x.log"]) == .Tui(.Run { path: "x.log" })
-    assert parsed(["tui", "--", "--help"]) == .Tui(.Run { path: "--help" })
-    assert parsed(["tui", "--", "-x"]) == .Tui(.Run { path: "-x" })
-    assert parsed(["tui", "-"]) == .Tui(.Run { path: "-" })
+    assert parsed(["tui", "x.log"]) == .Tui(.Run { path: "x.log", no_color: false })
+    assert parsed(["tui", "--", "x.log"]) == .Tui(.Run { path: "x.log", no_color: false })
+    assert parsed(["tui", "--", "--help"]) == .Tui(.Run { path: "--help", no_color: false })
+    assert parsed(["tui", "--", "-x"]) == .Tui(.Run { path: "-x", no_color: false })
+    assert parsed(["tui", "-"]) == .Tui(.Run { path: "-", no_color: false })
 }
 
 test "tui --help and -h stand alone; everything else is usage" {

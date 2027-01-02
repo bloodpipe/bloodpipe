@@ -8,8 +8,21 @@ namespace bloodpipe
 
 priv fn pad_to(s: str, w: u64) -> str {
     let out = s.clone()
-    while out.len() < w { out.push(" ") }
+    let n = columns(s)
+    while n < w {
+        out.push(" ")
+        n += 1
+    }
     out
+}
+
+/// The role of the first column of `needle` in a built line.
+priv fn build_role(b: Build, needle: str) -> Role {
+    let at = b.text.find(needle) ?? return .Plain
+    for sp in b.spans {
+        if sp.from <= at && at < sp.to { return sp.role }
+    }
+    .Plain
 }
 
 priv fn dashes(w: u64) -> str {
@@ -18,16 +31,32 @@ priv fn dashes(w: u64) -> str {
     out
 }
 
-/// Every line is exactly `w` characters of printable ASCII.
+/// Every line is exactly `w` columns of printable ASCII or the logo block,
+/// and every span lies within it.
 priv fn well_formed(lines: Vec<Line>, w: u64, h: u64) -> bool {
     if lines.len() != h { return false }
     for l in lines {
-        if l.text.len() != w { return false }
-        for c in std.bytes.of_str(l.text) {
-            if c < 0x20 || c >= 0x7F { return false }
+        if columns(l.text) != w { return false }
+        if fit_line(l.text, w) != l.text { return false }
+        for sp in l.spans {
+            if sp.from >= sp.to || sp.to > w { return false }
         }
     }
     true
+}
+
+/// The role of column `col` in `l`: its span's, or Plain.
+priv fn role_at(l: Line, col: u64) -> Role {
+    for sp in l.spans {
+        if sp.from <= col && col < sp.to { return sp.role }
+    }
+    .Plain
+}
+
+/// The role of the first column of `needle` in `l`.
+priv fn role_of(l: Line, needle: str) -> Role {
+    let at = l.text.find(needle) ?? return .Plain
+    role_at(l, at)
 }
 
 priv fn at(a: Analysis, d: ExploreData, s: ViewState) -> Vec<Line> fails { ArithOverflow, std.DivByZero } {
@@ -82,11 +111,11 @@ test "baseline B at 80 x 24: the header, the list and the footer" {
         let d = ExploreData.of(a)?
         let lines = at(a, d, ViewState.new(d))?
         assert well_formed(lines, 80, 24)
-        assert lines[0].text == pad_to("Coverage: complete, 22 records, 0 ignored, 0 invalid, 0 unknown", 80) && lines[0].style == .Bold
-        assert lines[1].text == pad_to("Wall time: 12.00 s   Jobs: 1 succeeded, 0 failed, 0 unresolved", 80)
-        assert lines[2].text == pad_to("Warnings: 0 occurrences of 0 codes (w)   Spark version n/a", 80)
-        assert lines[3].text == pad_to("Sort: duration (s)   Filter: all stage attempts (f)   Row 1 of 1", 80)
-        assert lines[4].text == dashes(80)
+        assert lines[0].text == pad_to(" bloodpipe   stage attempts", 80) && lines[0].style == .Bar
+        assert lines[1].text == pad_to("Coverage: complete, 22 records, 0 ignored, 0 invalid, 0 unknown", 80) && lines[1].style == .Bold
+        assert lines[2].text == pad_to("Wall time: 12.00 s   Jobs: 1 succeeded, 0 failed, 0 unresolved", 80)
+        assert lines[3].text == pad_to("Warnings: 0 occurrences of 0 codes (w)   Spark version n/a", 80)
+        assert lines[4].text == pad_to("Sort: duration (s)   Filter: all stage attempts (f)   Row 1 of 1", 80)
         assert lines[5].text == B_LIST_HEADER && lines[5].style == .Bold
         assert lines[6].text == ">     7   0  succeeded     9.00 s   8      0         800 B    4.00 KiB  DS LTT  "
         assert lines[6].style == .Reverse
@@ -125,7 +154,7 @@ test "candidate C's wall time, and variant R's killed speculative attempt" {
     provide { std.sys.Host } {
         let c = vector_analysis("candidate-c")?
         let dc = ExploreData.of(c)?
-        assert at(c, dc, ViewState.new(dc))?[1].text.starts_with("Wall time: 15.00 s   Jobs: 1 succeeded")
+        assert at(c, dc, ViewState.new(dc))?[2].text.starts_with("Wall time: 15.00 s   Jobs: 1 succeeded")
         let r = vector_analysis("variant-r")?
         let dr = ExploreData.of(r)?
         assert at(r, dr, ViewState.new(dr))?[6].text == ">     7   0  succeeded     9.00 s   8      0         900 B    4.00 KiB  DS LTT  "
@@ -150,11 +179,15 @@ test "a partial report: the header says so, and the warning view lists the group
         let d = ExploreData.of(a)?
         let s = ViewState.new(d)
         let lines = screen(a, d, mut s)?
-        assert lines[0].text == pad_to("Coverage: partial, 23 records, 0 ignored, 1 invalid, 0 unknown", 80)
-        assert lines[2].text == pad_to("Warnings: 1 occurrence of 1 code (w)   Spark version n/a", 80)
+        assert lines[1].text == pad_to("Coverage: partial, 23 records, 0 ignored, 1 invalid, 0 unknown", 80)
+        assert role_of(lines[1], "partial") == .Warn && role_of(lines[1], "1 invalid") == .Warn
+        assert lines[3].text == pad_to("Warnings: 1 occurrence of 1 code (w)   Spark version n/a", 80)
+        assert role_of(lines[3], "1 occurrence") == .Warn
         s.apply(d, .Partial, Key.Char { c: 'w' })
         let w = screen(a, d, mut s)?
-        assert w[0].text == lines[0].text
+        assert w[0].text == pad_to(" bloodpipe   warnings", 80)
+        assert w[1].text == lines[1].text
+        assert role_of(w[6], "INVALID_RECORD") == .Warn
         assert w[5].text == pad_to("Warnings: 1 code, 1 occurrence", 80)
         assert w[6].text == pad_to("  INVALID_RECORD: 1 occurrence (first at line 12)", 80)
         assert w[7].text == pad_to("", 80)
@@ -177,11 +210,12 @@ test "sort and filter are named in the header, with the row position" {
     let s = ViewState.new(d)
     s.apply(d, .Complete, .Down)
     s.apply(d, .Complete, Key.Char { c: 's' })
-    assert screen(a, d, mut s)?[3].text == pad_to("Sort: shuffle read (s)   Filter: all stage attempts (f)   Row 2 of 3", 80)
+    assert screen(a, d, mut s)?[4].text == pad_to("Sort: shuffle read (s)   Filter: all stage attempts (f)   Row 2 of 3", 80)
     s.apply(d, .Complete, Key.Char { c: 's' })
     s.apply(d, .Complete, Key.Char { c: 'f' })
     let lines = screen(a, d, mut s)?
-    assert lines[3].text == pad_to("Sort: disk spill (s)   Filter: with failures (f)   Row 1 of 1", 80)
+    assert lines[4].text == pad_to("Sort: disk spill (s)   Filter: with failures (f)   Row 1 of 1", 80)
+    assert role_of(lines[4], "s)") == .Key && role_of(lines[4], "f)") == .Key
     assert lines[6].text.starts_with(">     1   0  FAILED  ")
 }
 
@@ -189,7 +223,7 @@ test "an empty list and a filter that keeps nothing say so" {
     let a = analysis_of([], [], [])
     let d = ExploreData.of(a)?
     let lines = at(a, d, ViewState.new(d))?
-    assert lines[3].text == pad_to("Sort: duration (s)   Filter: all stage attempts (f)   Row 0 of 0", 80)
+    assert lines[4].text == pad_to("Sort: duration (s)   Filter: all stage attempts (f)   Row 0 of 0", 80)
     assert lines[6].text == pad_to("No stage attempts.", 80)
     let rows: Vec<StageRow> = [StageRow {
         stage_id: 1, attempt_id: 0, outcome: .Succeeded, duration: .None, tasks: TaskCounts {},
@@ -216,8 +250,16 @@ test "the help view lists every key" {
     let s = ViewState.new(d)
     s.apply(d, .Complete, Key.Char { c: '?' })
     let lines = screen(a, d, mut s)?
-    assert lines[5].text == pad_to("Keys", 80)
-    assert lines[6].text == pad_to("  Up, k          previous stage attempt (in a text view: scroll up)", 80)
+    assert lines[0].text == pad_to(" bloodpipe   help", 80)
+    // The logo, the tagline and a blank line come before the keys.
+    for r in 0..5 {
+        assert lines[5 + r].text == pad_to("  ${LOGO[r]}", 80)
+        assert role_at(lines[5 + r], 2) == .Brand
+    }
+    assert lines[10].text == pad_to("  $TAGLINE", 80)
+    assert lines[12].text == pad_to("Keys", 80)
+    assert lines[13].text == pad_to("  Up, k          previous stage attempt (in a text view: scroll up)", 80)
+    assert role_of(lines[13], "Up, k") == .Key && role_of(lines[13], "previous") == .Plain
     let h = help_lines()
     assert h.contains("  q              quit (exit 0 for a complete report, 4 for a partial one)")
     assert h.contains("  LTT  LONG_TASK_TAIL      DS   DISK_SPILL")
@@ -230,7 +272,7 @@ test "below 80 x 24 only the size message is drawn, at the terminal's size" {
     s.resize(d, 79, 24)
     let lines = screen(a, d, mut s)?
     assert well_formed(lines, 79, 24)
-    assert lines[0].text == pad_to("Terminal too small: 79 x 24.", 79) && lines[0].style == .Bold
+    assert lines[0].text == pad_to("Terminal too small: 79 x 24.", 79) && lines[0].style == .Bold && role_at(lines[0], 0) == .Warn
     assert lines[1].text == pad_to("bloodpipe tui needs at least 80 x 24.", 79)
     assert lines[2].text == pad_to("Enlarge the window, or press q to quit.", 79)
     s.resize(d, 30, 5)
@@ -270,5 +312,72 @@ test "nothing from the log but a validated version reaches a line, and a control
     let d = ExploreData.of(a)?
     let lines = at(a, d, ViewState.new(d))?
     assert well_formed(lines, 80, 24)
-    assert lines[2].text.contains("Spark version 4.1.4?[31m?")
+    assert lines[3].text.contains("Spark version 4.1.4?[31m?")
+    // The version's characters take no role: text from a log never chooses a style.
+    let at = lines[3].text.find("4.1.4") ?? 0
+    for k in at..at + 10 { assert role_at(lines[3], k) == .Plain }
+}
+
+test "the list's roles: outcome by status, zeros and units dimmed, finding codes in the accent" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let d = ExploreData.of(a)?
+        let s = ViewState.new(d)
+        s.apply(d, .Complete, .Down)
+        let lines = at(a, d, s)?
+        // One row, selected: reverse video; its spans stay for the role of each column.
+        let row = lines[6]
+        assert row.style == .Reverse
+        assert role_of(row, "succeeded") == .Good
+        assert role_at(row, row.text.find("9.00") ?? 0) == .Plain
+        assert role_at(row, (row.text.find("9.00") ?? 0) + 4) == .Dim
+        assert role_of(row, "DS LTT") == .Finding
+        assert role_of(lines[1], "complete") == .Good
+        assert role_of(lines[1], "0 ignored") == .Dim
+        assert role_of(lines[2], "1 succeeded") == .Good && role_of(lines[2], "0 failed") == .Dim
+        assert role_of(lines[23], "Enter") == .Key && role_of(lines[23], "open") == .Plain
+    }
+}
+
+test "the detail's roles: the outcome, dimmed counts, finding codes and their key figures" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let b = detail_builds(a, 0, 80)?
+        assert build_role(b[0], "succeeded") == .Good
+        assert build_role(b[1], "8 success") == .Good && build_role(b[1], "0 failed") == .Dim
+        assert build_role(b[2], "(8 samples)") == .Dim
+        assert build_role(b[5], "15.00") == .Plain && build_role(b[5], "8 samples") == .Dim
+        assert build_role(b[18], "DISK_SPILL") == .Finding && build_role(b[18], "4.00 KiB") == .Finding
+        assert build_role(b[20], "LONG_TASK_TAIL") == .Finding && build_role(b[20], "8.00 times") == .Finding
+        assert build_role(b[26], "no") == .Dim
+    }
+}
+
+test "a span follows its text across a wrap" {
+    let b = Build {}
+    b.add("aaaa ", .Plain)
+    b.add("bbbb cccc", .Finding)
+    let w = wrap_build(b, 9)
+    assert w.len() == 2 && w[0].text == "aaaa bbbb" && w[1].text == "    cccc"
+    assert w[0].spans == [Span { from: 5, to: 9, role: .Finding }]
+    assert w[1].spans == [Span { from: 4, to: 8, role: .Finding }]
+}
+
+test "the logo is five rows of 51 columns of the block glyph, and the fit keeps only it" {
+    for row in LOGO { assert columns(row) == 51 }
+    assert fit_line("${LOGO_BLOCK}\u{2580}\u{e9}x", 5) == "${LOGO_BLOCK}??x "
+}
+
+test "the loading screen centres the logo, the tagline and the notice" {
+    let l = loading_lines(80, 24)
+    assert l.len() == 24 && well_formed(l, 80, 24)
+    let top = (24 - 8) / 2
+    assert l[top].text == pad_to("${spaces(14)}${LOGO[0]}", 80)
+    assert role_at(l[top], 14) == .Brand
+    assert l[top + 6].text.trim() == TAGLINE && role_at(l[top + 6], 30) == .Dim
+    assert l[top + 7].text.trim() == "Reading the input..."
+    // Too small for the logo: the wordmark alone.
+    let small = loading_lines(40, 10)
+    assert well_formed(small, 40, 10)
+    assert small[3].text.trim() == "bloodpipe"
 }

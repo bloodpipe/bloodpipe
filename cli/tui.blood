@@ -17,9 +17,6 @@ pub fn tui_outcome(t: TuiArgs) -> Outcome {
     }
 }
 
-/// The one line `tui` writes before the log is read (contracts/cli.md).
-pub const TUI_READING: str = "bloodpipe: reading the input...\n"
-
 /// Whether the explorer can run: both streams are terminals and `TERM` names
 /// one that can address the screen (research R8).
 pub fn terminal_usable(stdin_tty: bool, stdout_tty: bool, term: Option<str>) -> bool {
@@ -34,7 +31,22 @@ pub fn terminal_usable(stdin_tty: bool, stdout_tty: bool, term: Option<str>) -> 
 /// the report and its orderings, ready for the screen.
 pub enum TuiReady {
     Done { code: u8 }
-    Ready { a: Analysis, d: ExploreData }
+    Ready { a: Analysis, d: ExploreData, no_color: bool }
+}
+
+priv fn tui_out(s: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out_no_sigpipe(std.bytes.of_str(s))
+}
+
+/// The watcher the log is read under: SIGINT and SIGTERM as for `analyse`,
+/// and SIGHUP and SIGQUIT too, because the loading screen is already on the
+/// alternate screen and must be left on every catchable signal (research R13).
+priv fn loading_signals() -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
+    let opened = try std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term, std.sys.Signal.Hup, std.sys.Signal.Quit])
+    match move opened {
+        .Ok(x) => .Some(x),
+        .Err(_) => .None,
+    }
 }
 
 priv fn tui_err_line(s: str) needs { std.sys.Stdio } {
@@ -42,13 +54,15 @@ priv fn tui_err_line(s: str) needs { std.sys.Stdio } {
 }
 
 /// Everything before the screen (contracts/cli.md "Order of work", steps 1
-/// to 5). Takes and closes both of main's watchers: one is handed to the
-/// reading pipeline, as `analyse` does, and both are closed before the
-/// terminal host installs its own handlers (research R4).
-pub fn tui_prepare(args: [str], limits: Limits, move w: Option<std.sys.SignalWatcher>, move spare: Option<std.sys.SignalWatcher>) -> TuiReady needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
+/// to 5). Takes and closes both of main's watchers, and reads the log under
+/// one of its own (`loading_signals`) while the loading screen shows; every
+/// watcher is closed before the terminal host installs its own handlers
+/// (research R4, R13). On every exit before the screen, the loading screen is
+/// left first, so an error line stays on the terminal and nothing else does.
+pub fn tui_prepare(args: [str], limits: Limits, move w: Option<std.sys.SignalWatcher>, move spare: Option<std.sys.SignalWatcher>) -> TuiReady needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.os.Libc } {
     close_watcher(move spare)
     let parsed = parse_tui_args(args)
-    let .Run { path } = parsed else {
+    let .Run { path, no_color } = parsed else {
         close_watcher(move w)
         return .Done { code: write_outcome(tui_outcome(parsed)) }
     }
@@ -57,23 +71,28 @@ pub fn tui_prepare(args: [str], limits: Limits, move w: Option<std.sys.SignalWat
         tui_err_line(error_line(.NotATerminal))
         return .Done { code: Code.NotATerminal.error_exit() }
     }
-    tui_err_line(TUI_READING)
-    let log: Vec<ScratchEvent> = []
-    let read = try run_side(path, false, limits, mut w, mut log)
+    let loading = loading_signals()
     close_watcher(move w)
+    let (cols, rows) = explore_size()
+    tui_out(loading_enter(cols, rows, explore_caps(no_color)))
+    let log: Vec<ScratchEvent> = []
+    let read = try run_side(path, false, limits, mut loading, mut log)
+    close_watcher(move loading)
     let a = match move read {
         .Ok(a) => a,
         .Err(f) => {
+            tui_out(LOADING_LEAVE)
             tui_err_line(error_line(f.code))
             return .Done { code: f.code.error_exit() }
         },
     }
     let built: Option<ExploreData> = try ExploreData.of(a)
     let .Some(d) = move built else {
+        tui_out(LOADING_LEAVE)
         tui_err_line(error_line(.ArithmeticOverflow))
         return .Done { code: Code.ArithmeticOverflow.error_exit() }
     }
-    .Ready { a, d }
+    .Ready { a, d, no_color }
 }
 
 /// Runs `tui` with the arguments after `tui`; writes stdout and stderr itself
@@ -82,6 +101,6 @@ pub fn tui_prepare(args: [str], limits: Limits, move w: Option<std.sys.SignalWat
 pub fn tui_main_watched(args: [str], limits: Limits, move w: Option<std.sys.SignalWatcher>, move spare: Option<std.sys.SignalWatcher>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
     match move tui_prepare(args, limits, move w, move spare) {
         .Done { code } => code,
-        .Ready { a, d } => explore_run(move a, move d),
+        .Ready { a, d, no_color } => explore_run(move a, move d, no_color),
     }
 }

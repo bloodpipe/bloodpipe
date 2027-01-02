@@ -17,7 +17,15 @@ allowlist of sequences is accepted, and anything else raises `Rejected`:
   delete (@ P L M), scroll region and scroll (r S T), SGR (m), modes (h l,
   plain and private), the Kitty keyboard protocol's push, pop and query
   (> u, < u, ? u), cursor shape (SP q), device status and attribute queries
-  (n, c) and DECRQM ($ p).
+  (n, c) and DECRQM ($ p);
+- SGR with only the codes the explorer emits: 0, 1, 2, 7, 22, 27, 39, 49,
+  the 16 colours (30 to 37, 40 to 47, 90 to 97, 100 to 107), and 256 and
+  24-bit colours (38;5;n, 48;5;n, 38;2;r;g;b, 48;2;r;g;b). Italic,
+  underline, blink, strike and every other SGR code are rejected.
+
+Each cell keeps its foreground, background, bold, dim and reverse, and
+`colours_used` collects every colour set, so a test can check that only the
+palette's colours appear.
 
 BEL, every other OSC, DCS, APC, PM, SOS, C1 controls, other C0 controls and any other
 escape sequence are rejected, so a log can never be shown to drive the
@@ -28,6 +36,12 @@ a test can check that every mode the explorer set was reset.
 
 class Rejected(Exception):
     pass
+
+
+# A cell: (character, bold, reverse, foreground, background, dim). A colour is
+# None (the terminal's default), ("rgb", r, g, b), ("256", n) or ("16", n),
+# n the ANSI index 0 to 15.
+BLANK = (" ", False, False, None, None, False)
 
 
 MOUSE_MODES = {9, 1000, 1001, 1002, 1003, 1005, 1006, 1015, 1016}
@@ -43,8 +57,10 @@ class Screen:
         self.x = self.y = 0
         self.saved = (0, 0)
         self.top, self.bottom = 0, rows - 1
-        self.bold = self.reverse = False
+        self.bold = self.reverse = self.dim = False
+        self.fg = self.bg = None
         self.colour = False
+        self.colours_used = set()
         self.pending_wrap = False
         self.modes = {}
         self.mode_log = []
@@ -56,12 +72,12 @@ class Screen:
         self._buf = b""
 
     def _blank(self):
-        return [[(" ", False, False) for _ in range(self.cols)] for _ in range(self.rows)]
+        return [[BLANK for _ in range(self.cols)] for _ in range(self.rows)]
 
     def resize(self, cols, rows):
         for name in ("primary", "alternate"):
             old = getattr(self, name)
-            new = [[(" ", False, False) for _ in range(cols)] for _ in range(rows)]
+            new = [[BLANK for _ in range(cols)] for _ in range(rows)]
             for y in range(min(rows, self.rows)):
                 for x in range(min(cols, self.cols)):
                     new[y][x] = old[y][x]
@@ -74,11 +90,11 @@ class Screen:
     # Reading
 
     def row(self, y):
-        return "".join(c for c, _, _ in self.grid[y]).rstrip()
+        return "".join(c[0] for c in self.grid[y]).rstrip()
 
     def reverse_at(self, y):
         """Whether every non-blank cell of row y is in reverse video, and one exists."""
-        cells = [r for c, _, r in self.grid[y] if c != " "]
+        cells = [c[2] for c in self.grid[y] if c[0] != " "]
         return bool(cells) and all(cells)
 
     def text(self):
@@ -145,7 +161,7 @@ class Screen:
             self.x = 0
             self._linefeed()
             self.pending_wrap = False
-        self.grid[self.y][self.x] = (ch, self.bold, self.reverse)
+        self.grid[self.y][self.x] = (ch, self.bold, self.reverse, self.fg, self.bg, self.dim)
         if self.x == self.cols - 1:
             self.pending_wrap = True
         else:
@@ -160,12 +176,12 @@ class Screen:
     def _scroll_up(self, k):
         for _ in range(k):
             del self.grid[self.top]
-            self.grid.insert(self.bottom, [(" ", False, False) for _ in range(self.cols)])
+            self.grid.insert(self.bottom, [BLANK for _ in range(self.cols)])
 
     def _scroll_down(self, k):
         for _ in range(k):
             del self.grid[self.bottom]
-            self.grid.insert(self.top, [(" ", False, False) for _ in range(self.cols)])
+            self.grid.insert(self.top, [BLANK for _ in range(self.cols)])
 
     def _escape(self, data, i):
         if i + 1 >= len(data):
@@ -301,7 +317,7 @@ class Screen:
             mode = self._nums(body, 0)[0]
             rows = range(self.y + 1, self.rows) if mode == 0 else range(0, self.y) if mode == 1 else range(self.rows)
             for y in rows:
-                self.grid[y] = [(" ", False, False) for _ in range(self.cols)]
+                self.grid[y] = [self._erased() for _ in range(self.cols)]
             if mode == 0:
                 self._erase_line(self.x, self.cols)
             elif mode == 1:
@@ -315,12 +331,12 @@ class Screen:
         elif final == "P":
             k = self._nums(body)[0]
             line = self.grid[self.y]
-            self.grid[self.y] = line[:self.x] + line[self.x + k:] + [(" ", False, False)] * min(k, self.cols - self.x)
+            self.grid[self.y] = line[:self.x] + line[self.x + k:] + [BLANK] * min(k, self.cols - self.x)
             self.grid[self.y] = self.grid[self.y][:self.cols]
         elif final == "@":
             k = self._nums(body)[0]
             line = self.grid[self.y]
-            self.grid[self.y] = (line[:self.x] + [(" ", False, False)] * k + line[self.x:])[:self.cols]
+            self.grid[self.y] = (line[:self.x] + [BLANK] * k + line[self.x:])[:self.cols]
         elif final in "LM":
             k = self._nums(body)[0]
             if self.top <= self.y <= self.bottom:
@@ -344,38 +360,74 @@ class Screen:
         else:
             raise Rejected(seq)
 
+    def _erased(self):
+        """An erased cell takes the current background (background colour erase)."""
+        return (" ", False, False, None, self.bg, False)
+
     def _erase_line(self, lo, hi):
         for x in range(lo, hi):
-            self.grid[self.y][x] = (" ", False, False)
+            self.grid[self.y][x] = self._erased()
 
     def _sgr(self, body):
-        codes = [int(p.split(":")[0]) if p.split(":")[0].isdigit() else 0 for p in body.split(";")] if body else [0]
+        codes = [p for p in body.split(";")] if body else ["0"]
+        if any(":" in p or (p and not p.isdigit()) for p in codes):
+            raise Rejected("SGR %r" % body)
+        codes = [int(p) if p else 0 for p in codes]
         i = 0
         while i < len(codes):
             c = codes[i]
             if c == 0:
-                self.bold = self.reverse = False
+                self.bold = self.reverse = self.dim = False
+                self.fg = self.bg = None
             elif c == 1:
                 self.bold = True
+            elif c == 2:
+                self.dim = True
             elif c == 22:
-                self.bold = False
+                self.bold = self.dim = False
             elif c == 7:
                 self.reverse = True
             elif c == 27:
                 self.reverse = False
-            elif c in (2, 3, 4, 5, 9, 23, 24, 25, 29):
-                pass
-            elif c in (39, 49):
-                pass
-            elif 30 <= c <= 37 or 40 <= c <= 47 or 90 <= c <= 97 or 100 <= c <= 107:
+            elif c == 39:
+                self.fg = None
+            elif c == 49:
+                self.bg = None
+            elif 30 <= c <= 37 or 90 <= c <= 97:
+                self.fg = ("16", c - 30 if c < 90 else c - 90 + 8)
+            elif 40 <= c <= 47 or 100 <= c <= 107:
+                self.bg = ("16", c - 40 if c < 100 else c - 100 + 8)
+            elif c in (38, 48) and i + 2 < len(codes) and codes[i + 1] == 5 and codes[i + 2] <= 255:
+                colour = ("256", codes[i + 2])
+                if c == 38:
+                    self.fg = colour
+                else:
+                    self.bg = colour
+                i += 2
+            elif c in (38, 48) and i + 4 < len(codes) and codes[i + 1] == 2 and max(codes[i + 2:i + 5]) <= 255:
+                colour = ("rgb",) + tuple(codes[i + 2:i + 5])
+                if c == 38:
+                    self.fg = colour
+                else:
+                    self.bg = colour
+                i += 4
+            else:
+                raise Rejected("SGR code %d in %r" % (c, body))
+            if self.fg is not None or self.bg is not None:
                 self.colour = True
-            elif c in (38, 48, 58):
-                self.colour = True
-                if i + 1 < len(codes) and codes[i + 1] == 5:
-                    i += 2
-                elif i + 1 < len(codes) and codes[i + 1] == 2:
-                    i += 4
+            for col in (self.fg, self.bg):
+                if col is not None:
+                    self.colours_used.add(col)
             i += 1
+
+    def fg_at(self, y, x):
+        return self.grid[y][x][3]
+
+    def bg_at(self, y, x):
+        return self.grid[y][x][4]
+
+    def dim_at(self, y, x):
+        return self.grid[y][x][5]
 
     def _alt(self, on):
         if on and not self.on_alt:

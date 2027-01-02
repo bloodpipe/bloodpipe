@@ -47,7 +47,7 @@ def main():
 
     b = harness.vector_input("baseline-b")
     r = run(["--version"])
-    suite.check("--version", (r.code, r.out, r.err) == (0, b"bloodpipe 0.1.1\n", b""), r)
+    suite.check("--version", (r.code, r.out, r.err) == (0, b"bloodpipe 0.2.0\n", b""), r)
     for args in (["--help"], ["-h"], ["analyse", "--help"]):
         r = run(args)
         suite.check("%s exits 0 on stdout" % args, r.code == 0 and r.out and not r.err, r)

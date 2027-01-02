@@ -47,7 +47,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import streams  # noqa: E402
 
 SCHEMA_VERSION = "1.4"
-TOOL_VERSION = "0.1.1"
+TOOL_VERSION = "0.2.0"
 
 # data-model.md Limits.
 MAX_LINE_BYTES = 16 * 1024 * 1024

@@ -23,7 +23,7 @@
   ],
   "expect": {
     "schema_version": "1.4",
-    "tool_version": "0.1.1",
+    "tool_version": "0.2.0",
     "command": "analyse",
     "status": "complete",
     "result": {
@@ -303,7 +303,7 @@
       "note": "Standout keeps only non-zero values: attempt 0 has failed 1 and no non-zero byte values; attempt 1 has none.",
       "expect": {
         "schema_version": "1.4",
-        "tool_version": "0.1.1",
+        "tool_version": "0.2.0",
         "command": "analyse",
         "status": "complete",
         "result": {

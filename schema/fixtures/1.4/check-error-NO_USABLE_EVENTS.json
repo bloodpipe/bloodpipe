@@ -1,1 +1,1 @@
-{"schema_version":"1.4","tool_version":"0.1.1","command":"check","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"NO_USABLE_EVENTS","message":"The input holds no usable Spark listener events.","side":"baseline"}}
+{"schema_version":"1.4","tool_version":"0.2.0","command":"check","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"NO_USABLE_EVENTS","message":"The input holds no usable Spark listener events.","side":"baseline"}}

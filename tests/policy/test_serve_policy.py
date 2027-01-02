@@ -19,7 +19,12 @@ provides around every command. This check keeps them the only way in:
    guards. The one FFI exception (slice 006, ADR 0014): `std.os.Libc` is named
    only where it is handed to the terminal host, on the lines of TUI_LIBC, all
    inside the guards; `extern service`, `@c_fn` and an `ffi` block stay
-   forbidden in every source. `tui.` and `terminal.` names appear only in
+   forbidden in every source, and so does naming any standard-library
+   `extern service` (raw libc bindings such as std.sys.ProcSys's `sigaction`
+   and `kill`), except std.os.Libc, std.os.ExitCleanup and std.sys.ProcSys
+   as capabilities on those lines, and std.sys.ProcSys on the lines of
+   TUI_PROCSYS, which re-set a signal inherited as SIG_DFL with SA_SIGINFO
+   before the terminal host starts (docs/blood-upstream.md; ADR 0014). `tui.` and `terminal.` names appear only in
    explore/host.blood and on those lines. serve/guard.blood may name what it refuses, in its `fn` lines and
    `fail` lines only.
 3. std.sys.Net only under serve/ and testhooks/.
@@ -60,7 +65,7 @@ DEPS = ["lz4", "snappy", "terminal", "tui", "ui.tokens", "uint"]
 FFI_DEPS = ["terminal", "tui"]
 # (file, the start of the one line) where std.os.Libc may be named (slice 006).
 TUI_LIBC = [
-    ("main.blood", "return provide { std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {"),
+    ("main.blood", "return provide { std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, std.sys.ProcSys } {"),
     ("cli/tui.blood", "pub fn tui_main_watched("),
     # The terminal's size for the loading screen, read before the host opens.
     ("cli/tui.blood", "pub fn tui_prepare("),
@@ -79,6 +84,11 @@ FORBIDDEN = [
     (r"std\.sys\.(run\w*|spawn\w*|command)\b|std\.sys\.Process\.", "running a program"),
     (r"std\.sys\.IoChild|std\.sys\.Command\b", "child processes"),
     (r"@c_fn|\bextern\s+service|\bffi\b", "FFI"),
+    # The standard library's raw libc bindings (`extern service` in Blood
+    # 0.0.26's std.sig), other than the two the terminal host is handed.
+    # std.sys.ProcSys has its own rule (TUI_PROCSYS).
+    (r"\bstd\.os\.(Argv|FdAtSys|KqueueSys|UnameSys|EpollSys|RandomSys)\b|\bstd\.sys\.(SleepSys|FsSys|EnvSys)\b|\bstd\.test\.TrapChild\b",
+     "FFI (a standard-library libc binding)"),
     (r"\bDns\b|from_dns|HostLookup|getaddrinfo|std\.sys\.resolve", "name resolution"),
     (r"\bhttp\.|\btls\.|ClientRequest|ClientFetch", "an HTTP or TLS client"),
     (r"unspecified(_v6)?\s*\(|ANY_ADDR|0\.0\.0\.0|Ipv4Addr\.UNSPECIFIED|Ipv6Addr\.UNSPECIFIED", "a wildcard address"),
@@ -151,6 +161,31 @@ def check_manifest(manifest):
     return problems
 
 
+# The only lines, whole, where std.sys.ProcSys (raw libc bindings) may be used:
+# clear_inherited_siginfo in cli/tui.blood reads each signal Blood's terminal
+# host handles and re-sets one inherited as SIG_DFL with SA_SIGINFO, because
+# Blood 0.0.26's host installs no handler for it and the signal then ends
+# bloodpipe without restoring the terminal (docs/blood-upstream.md; ADR 0014).
+# Each must appear exactly once. They go when Blood fixes the host.
+TUI_PROCSYS = [
+    ("cli/tui.blood", "priv fn clear_inherited_siginfo() needs { std.sys.ProcSys } {"),
+    ("cli/tui.blood", "let read = try std.sys.ProcSys.darwin_sigaction(sig, .None, mut cur)"),
+    ("cli/tui.blood", "let _ = try std.sys.ProcSys.darwin_sigaction(sig, .Some(plain), mut cur)"),
+]
+
+
+def procsys_problem(rel, line):
+    """Why this line's use of std.sys.ProcSys is not allowed, or None: as a
+    capability on a TUI_LIBC line, or on a TUI_PROCSYS line."""
+    if not re.search(r"\bstd\.sys\.ProcSys\b", line):
+        return None
+    if (rel, line.strip()) in TUI_PROCSYS:
+        return None
+    if tui_libc_line(rel, line) and not re.search(r"\bstd\.sys\.ProcSys\.", line):
+        return None
+    return "FFI (a standard-library libc binding: std.sys.ProcSys outside the terminal host's lines and TUI_PROCSYS)"
+
+
 def tui_libc_line(rel, line):
     """Whether this line is one of TUI_LIBC's (slice 006)."""
     s = line.strip()
@@ -187,6 +222,11 @@ def check_sources(sources):
                     problems.append("%s: %s: %s" % (where, why, line.strip()))
             if re.search(r"\bstd\.os\.Libc\b", line) and not tui_libc_line(rel, line):
                 problems.append("%s: FFI (std.os.Libc outside the terminal host's lines): %s" % (where, line.strip()))
+            why = procsys_problem(rel, line)
+            if why:
+                problems.append("%s: %s: %s" % (where, why, line.strip()))
+            if re.search(r"\bstd\.os\.ExitCleanup\b", line) and not tui_libc_line(rel, line):
+                problems.append("%s: FFI (std.os.ExitCleanup outside the terminal host's lines): %s" % (where, line.strip()))
             if re.search(r"(?<![\w.])(tui|terminal)\.[A-Za-z]", line) and rel not in TUI_FILES and not tui_libc_line(rel, line):
                 problems.append("%s: the terminal packages named outside explore/host.blood: %s" % (where, line.strip()))
             if re.search(r"\bprovide\s*\{", line) and rel not in ("main.blood", "testhooks/main.blood"):
@@ -195,6 +235,10 @@ def check_sources(sources):
                 problems.append("%s: names testhooks: %s" % (where, line.strip()))
             if re.search(r"(?<!struct )\bFaults\s*\{", line) and not rel.startswith("testhooks/") and not in_faults_none(text, n):
                 problems.append("%s: constructs Faults outside Faults.none(): %s" % (where, line.strip()))
+    for f, whole in TUI_PROCSYS:
+        count = sum(1 for l in code_lines(sources.get(f, "")) if l.strip() == whole)
+        if count != 1:
+            problems.append("%s: FFI (a TUI_PROCSYS line appears %d times, not once): %s" % (f, count, whole))
     problems += check_main(sources.get("main.blood", ""))
     if "testhooks/main.blood" in sources:
         problems += check_hooks(sources["testhooks/main.blood"])
@@ -346,6 +390,25 @@ def main():
                 bool(check_manifest(manifest.replace(", .Scheduler]", "]"))), "")
     caught("std.os.Libc outside the terminal host's lines", planted("report/planted.blood",
            "namespace bloodpipe\nfn x() needs { std.os.Libc } { y() }\n"), "std.os.Libc outside")
+    tui_src = sources["cli/tui.blood"]
+    read_line = TUI_PROCSYS[1][1]
+    set_line = TUI_PROCSYS[2][1]
+    caught("a second copy of the mitigation's write", planted("cli/tui.blood",
+           tui_src.replace(set_line, set_line + "\n            " + set_line)), "appears 2 times")
+    for label, other in (("ProcSys.signal in cli/tui.blood", "let read = std.sys.ProcSys.signal(std.os.SIGHUP, std.os.SIG_DFL)"),
+                         ("ProcSys.kill in cli/tui.blood", "let read = try std.sys.ProcSys.kill(0, std.os.SIGHUP)"),
+                         ("linux_sigaction in cli/tui.blood", "let read = try std.sys.ProcSys.linux_sigaction(sig, .None, mut cur)"),
+                         ("darwin_sigaction on another signal variable", "let read = try std.sys.ProcSys.darwin_sigaction(std.os.SIGPIPE, .None, mut cur)")):
+        caught(label, planted("cli/tui.blood", tui_src.replace(read_line, other)), "std.sys.ProcSys outside")
+    caught("the mitigation's call outside cli/tui.blood", planted("report/planted.blood",
+           "namespace bloodpipe\nfn x(sig: i32) needs { std.sys.ProcSys } {\n    let cur = std.os.DarwinSigaction { handler: 0u64, mask: 0u32, flags: 0 }\n"
+           "    let read = try std.sys.ProcSys.darwin_sigaction(sig, .None, mut cur)\n}\n"), "std.sys.ProcSys outside")
+    caught("std.sys.ProcSys on another function's needs row in cli/tui.blood", planted("cli/tui.blood",
+           tui_src + "\npriv fn other() needs { std.sys.ProcSys } { }\n"), "std.sys.ProcSys outside")
+    caught("std.sys.FsSys named", planted("report/planted.blood",
+           "namespace bloodpipe\nfn x() needs { std.sys.FsSys } { y() }\n"), "standard-library libc binding")
+    caught("std.os.ExitCleanup outside the terminal host's lines", planted("report/planted.blood",
+           "namespace bloodpipe\nfn x() needs { std.os.ExitCleanup } { y() }\n"), "ExitCleanup outside")
     caught("an extern service", planted("explore/planted.blood",
            "namespace bloodpipe\nextern service Evil { fn connect(fd: i32) -> i32 = \"connect\" }\n"), "FFI")
     caught("terminal named outside explore/host.blood", planted("report/planted.blood",

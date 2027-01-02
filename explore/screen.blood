@@ -1,0 +1,716 @@
+namespace bloodpipe
+
+// The explorer's screens as lines of text with coloured spans
+// (specs/006-tui contracts/screens.md; research R2, R12; TUI-03, TUI-04,
+// TUI-08, TUI-10, TUI-12, TUI-13, TRM-08, TSF-01, TSF-02, TSF-04). Pure: a
+// frame is computed from the frozen report, the orderings and the view state,
+// and every value uses `analyse`'s text forms (render/text.blood). Each line
+// is exactly the terminal's width in columns, and holds only printable ASCII
+// and the logo's three block characters: any other character becomes `?` before a line
+// leaves this module, so nothing a log holds can reach the terminal. A line's
+// spans give Bloodpipe's own labels a role (explore/palette.blood); a role is
+// chosen by this module from what the text means, never by the text itself.
+
+@derive(Copy, Eq, std.Show)
+pub enum LineStyle {
+    Plain
+    Bold
+    Reverse
+    /// The header bar: the open view's accent behind the wordmark.
+    Bar
+}
+
+/// Columns `from` to `to` (exclusive) of a line take `role`.
+@derive(Copy, Eq, std.Show)
+pub struct Span {
+    pub from: u64
+    pub to: u64
+    pub role: Role
+}
+
+@derive(Eq, std.Show)
+pub struct Line {
+    pub text: str
+    pub style: LineStyle
+    pub spans: Vec<Span> = []
+}
+
+/// The characters beyond printable ASCII a line may hold: the logo's full,
+/// upper half and lower half blocks, U+2588, U+2580 and U+2584.
+pub const LOGO_BLOCK: str = "\u{2588}"
+pub const LOGO_UPPER: str = "\u{2580}"
+pub const LOGO_LOWER: str = "\u{2584}"
+
+/// The byte length of the UTF-8 sequence that starts with `lead`.
+priv fn utf8_len(lead: u8) -> u64 {
+    if lead < 0x80 { 1 } else if lead >= 0xF0 { 4 } else if lead >= 0xE0 { 3 } else { 2 }
+}
+
+/// Columns of `s`: one per character.
+pub fn columns(s: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        i += utf8_len(s.byte(i))
+        n += 1
+    }
+    n
+}
+
+/// `s` as printable ASCII and the logo's three blocks, every other character
+/// `?`, cut or padded to `w` columns.
+pub fn fit_line(s: str, w: u64) -> str {
+    let out = ""
+    let cols: u64 = 0
+    let i: u64 = 0
+    while i < s.len() && cols < w {
+        let c = s.byte(i)
+        let n = utf8_len(c)
+        if n == 1 {
+            if c >= 0x20 && c < 0x7F { out.push(s[i..i + 1].clone()) } else { out.push("?") }
+        } else if s[i..i + n] == LOGO_BLOCK || s[i..i + n] == LOGO_UPPER || s[i..i + n] == LOGO_LOWER {
+            out.push(s[i..i + n].clone())
+        } else {
+            out.push("?")
+        }
+        i += n
+        cols += 1
+    }
+    while cols < w {
+        out.push(" ")
+        cols += 1
+    }
+    out
+}
+
+/// A line being built from pieces, each with a role.
+pub struct Build {
+    pub text: str = ""
+    pub spans: Vec<Span> = []
+    pub cols: u64 = 0
+}
+
+pub fn Build.add(mut b: Build, s: str, role: Role) {
+    let n = columns(s)
+    if !(role is .Plain) && n > 0 { b.spans.push(Span { from: b.cols, to: b.cols + n, role }) }
+    b.text.push(s)
+    b.cols += n
+}
+
+/// The finished line at `w` columns: spans are cut at the width.
+pub fn Build.line(move b: Build, w: u64, style: LineStyle) -> Line {
+    let spans: Vec<Span> = []
+    for sp in b.spans {
+        if sp.from < w { spans.push(Span { from: sp.from, to: if sp.to < w { sp.to } else { w }, role: sp.role }) }
+    }
+    Line { text: fit_line(b.text, w), style, spans }
+}
+
+priv fn line(s: str, w: u64, style: LineStyle) -> Line { Line { text: fit_line(s, w), style } }
+
+priv fn role_line(s: str, w: u64, style: LineStyle, role: Role) -> Line {
+    let b = Build {}
+    b.add(s, role)
+    b.line(w, style)
+}
+
+/// `s` right-aligned in `w` columns.
+priv fn right(s: str, w: u64) -> str {
+    let out = ""
+    let k = columns(s)
+    while k < w {
+        out.push(" ")
+        k += 1
+    }
+    out.push(s)
+    out
+}
+
+/// `s` left-aligned in `w` columns.
+priv fn left(s: str, w: u64) -> str {
+    let out = s.clone()
+    let k = columns(s)
+    while k < w {
+        out.push(" ")
+        k += 1
+    }
+    out
+}
+
+pub fn spaces(n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(" ") }
+    out
+}
+
+priv fn leading_spaces(s: str) -> u64 {
+    let k: u64 = 0
+    while k < s.len() && s.byte(k) == ' ' { k += 1 }
+    k
+}
+
+/// The pieces of one wrapped line (contracts/screens.md, the detail view):
+/// the source range `from` to `to` and the indent before it.
+@derive(Copy, Eq, std.Show)
+pub struct Piece {
+    pub from: u64
+    pub to: u64
+    pub indent: u64
+}
+
+/// How `s` (printable ASCII) wraps at `w` columns: a break at the last space
+/// at or before column `w` that is past the line's own indent, continuation
+/// lines indented by four, and a word longer than the room cut at the width.
+pub fn wrap_pieces(s: str, w: u64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let start: u64 = 0
+    let indent: u64 = 0
+    let n = s.len()
+    while n - start + indent > w && w > 4 {
+        // Columns in this output line: indent, then s[start..].
+        let room = w - indent
+        let lead = if indent == 0 { leading_spaces(s) } else { 0 }
+        let j = start + room
+        while j > start + lead && s.byte(j) != ' ' { j -= 1 }
+        let end = if j > start + lead { j } else { start + room }
+        let e = end
+        while e > start && s.byte(e - 1) == ' ' { e -= 1 }
+        out.push(Piece { from: start, to: e, indent })
+        let next = end
+        while next < n && s.byte(next) == ' ' { next += 1 }
+        start = next
+        indent = 4
+    }
+    out.push(Piece { from: start, to: n, indent })
+    out
+}
+
+/// A built line wrapped at `w`, its spans following the text.
+pub fn wrap_build(b: Build, w: u64) -> Vec<Build> {
+    let out: Vec<Build> = []
+    for p in wrap_pieces(b.text, w) {
+        let piece = Build { text: "${spaces(p.indent)}${b.text[p.from..p.to].clone()}", cols: p.indent + p.to - p.from }
+        for sp in b.spans {
+            let lo = if sp.from > p.from { sp.from } else { p.from }
+            let hi = if sp.to < p.to { sp.to } else { p.to }
+            if lo < hi { piece.spans.push(Span { from: lo - p.from + p.indent, to: hi - p.from + p.indent, role: sp.role }) }
+        }
+        out.push(piece)
+    }
+    out
+}
+
+/// The count of a `Sum` with its noun: `1 occurrence`, `7 occurrences`.
+priv fn plural_sum(n: Sum, word: str) -> str {
+    if n == Sum.of(1) { "1 $word" } else { "${n.to_dec()} ${word}s" }
+}
+
+priv fn opt_duration_u64(v: Option<u64>) -> str fails { ArithOverflow, std.DivByZero } {
+    match v {
+        .Some(ms) => duration_text_u64(ms)?,
+        .None => "n/a",
+    }
+}
+
+priv fn opt_u64(v: Option<u64>) -> str {
+    match v {
+        .Some(x) => "$x",
+        .None => "n/a",
+    }
+}
+
+/// A count, dimmed when zero, else in `role`.
+priv fn count_role(n: u64, role: Role) -> Role { if n == 0 { .Dim } else { role } }
+
+/// A value with a unit (`9.00 s`, `800 B`, `n/a`), right-aligned in `w`:
+/// the number plain, the unit dimmed; `n/a` and zero values dimmed whole.
+priv fn add_value(mut b: Build, v: str, w: u64) {
+    b.add(spaces(if columns(v) < w { w - columns(v) } else { 0 }), .Plain)
+    if v == "n/a" || v.starts_with("0 ") {
+        b.add(v, .Dim)
+        return
+    }
+    let cut = v.find(" ") ?? v.len()
+    b.add(v[0..cut].clone(), .Plain)
+    b.add(v[cut..v.len()].clone(), .Dim)
+}
+
+priv fn outcome_role(o: StageOutcome) -> Role {
+    match o {
+        .Succeeded => .Good,
+        .Failed => .Bad,
+        .Unresolved => .Warn,
+    }
+}
+
+/// The header bar's view name.
+pub fn view_label(v: ViewKind) -> str {
+    match v {
+        .Main => "stage attempts",
+        .Detail => "stage attempt",
+        .Warnings => "warnings",
+        .Help => "help",
+    }
+}
+
+/// The header bar: the wordmark and the view's name, the view's accent behind.
+priv fn bar(v: ViewKind, w: u64) -> Line {
+    let b = Build {}
+    b.add(" bloodpipe ", .Brand)
+    b.add("  ${view_label(v)}", .Plain)
+    b.line(w, .Bar)
+}
+
+/// The five header lines of every view but the too-small one.
+priv fn header(a: Analysis, d: ExploreData, s: ViewState, w: u64) -> Vec<Line> fails { ArithOverflow, std.DivByZero } {
+    let c = a.coverage
+    let version = a.spark_version.clone() ?? "n/a"
+    let filter = if s.failures_only { "with failures" } else { "all stage attempts" }
+    let position = match selected_position(d, s) {
+        .Some(p) => p + 1,
+        .None => 0,
+    }
+    let cov = Build {}
+    cov.add("Coverage: ", .Plain)
+    cov.add(a.status.name(), if a.status is .Complete { .Good } else { .Warn })
+    cov.add(", ", .Plain)
+    cov.add("${c.records} records", .Plain)
+    cov.add(", ", .Plain)
+    cov.add("${c.ignored} ignored", count_role(c.ignored, .Plain))
+    cov.add(", ", .Plain)
+    cov.add("${c.invalid} invalid", count_role(c.invalid, .Warn))
+    cov.add(", ", .Plain)
+    cov.add("${c.unknown} unknown", count_role(c.unknown, .Plain))
+    let jobs = Build {}
+    jobs.add("Wall time: ${opt_duration_u64(a.runtime)?}   Jobs: ", .Plain)
+    jobs.add("${a.jobs.succeeded} succeeded", count_role(a.jobs.succeeded, .Good))
+    jobs.add(", ", .Plain)
+    jobs.add("${a.jobs.failed} failed", count_role(a.jobs.failed, .Bad))
+    jobs.add(", ", .Plain)
+    jobs.add("${a.jobs.unresolved} unresolved", count_role(a.jobs.unresolved, .Warn))
+    let warned = !(d.occurrences == Sum.zero())
+    let warn = Build {}
+    warn.add("Warnings: ", .Plain)
+    warn.add("${plural_sum(d.occurrences, "occurrence")} of ${plural(a.warnings.len(), "code")}", if warned { .Warn } else { .Dim })
+    warn.add(" (", .Plain)
+    warn.add("w", .Key)
+    warn.add(")   Spark version ", .Plain)
+    // Text from the log (the validated version) takes no role of its own.
+    warn.add(version, .Plain)
+    let sort = Build {}
+    sort.add("Sort: ${SORT_NAMES[s.sort]} (", .Plain)
+    sort.add("s", .Key)
+    sort.add(")   Filter: $filter (", .Plain)
+    sort.add("f", .Key)
+    sort.add(")   Row $position of ${list_len(d, s)}", .Plain)
+    [bar(s.view, w), cov.line(w, .Bold), jobs.line(w, .Plain), warn.line(w, .Plain), sort.line(w, .Plain)]
+}
+
+/// The main view's column header (contracts/screens.md).
+priv fn column_header(x: Widths) -> str {
+    "  ${right("STAGE", x.stage)} ${right("ATT", x.attempt)}  ${left("OUTCOME", OUTCOME_WIDTH)}  ${right("DURATION", x.duration)}  ${right("OK", x.ok)} ${right("FAILED", x.failed)}  ${right("SHUFFLE READ", x.shuffle)}  ${right("DISK SPILL", x.spill)}  ${left("FINDINGS", x.findings)}"
+}
+
+/// One row of the main view, with its roles.
+pub fn stage_row(a: Analysis, x: Widths, i: u64, selected: bool) -> Build fails { ArithOverflow, std.DivByZero } {
+    let r = a.stages[i]
+    let b = Build {}
+    b.add(if selected { "> " } else { "  " }, .Plain)
+    b.add("${right("${r.stage_id}", x.stage)} ${right("${r.attempt_id}", x.attempt)}  ", .Plain)
+    b.add(left(outcome_label(r.outcome), OUTCOME_WIDTH), outcome_role(r.outcome))
+    b.add("  ", .Plain)
+    add_value(mut b, opt_duration_u64(r.duration)?, x.duration)
+    b.add("  ", .Plain)
+    b.add(right("${r.tasks.success}", x.ok), count_role(r.tasks.success, .Plain))
+    b.add(" ", .Plain)
+    b.add(right("${r.tasks.failed}", x.failed), count_role(r.tasks.failed, .Bad))
+    b.add("  ", .Plain)
+    add_value(mut b, metric_text(r.metrics, K_SHUFFLE_READ)?, x.shuffle)
+    b.add("  ", .Plain)
+    add_value(mut b, metric_text(r.metrics, K_DISK_SPILL)?, x.spill)
+    b.add("  ", .Plain)
+    b.add(left(finding_codes(a, r.stage_id, r.attempt_id), x.findings), .Finding)
+    b
+}
+
+/// One row of the main view as text (the tests' form).
+pub fn stage_row_line(a: Analysis, x: Widths, i: u64, selected: bool) -> str fails { ArithOverflow, std.DivByZero } {
+    stage_row(a, x, i, selected)?.text
+}
+
+/// Key hints: each key in the view's accent, then its action.
+priv fn hints(pairs: [(str, str)], w: u64) -> Line {
+    let b = Build {}
+    for k in 0..pairs.len() {
+        if k > 0 { b.add("  ", .Plain) }
+        b.add(pairs[k].0, .Key)
+        b.add(" ${pairs[k].1}", .Plain)
+    }
+    b.line(w, .Plain)
+}
+
+priv fn main_footer(w: u64) -> Line { hints([("Enter", "open"), ("s", "sort"), ("f", "filter"), ("w", "warnings"), ("?", "help"), ("q", "quit")], w) }
+
+priv fn text_footer(w: u64) -> Line { hints([("Up/Down", "scroll"), ("Esc", "back"), ("q", "quit")], w) }
+
+/// The detail lines of stage row `i`, with their roles, wrapped at `w`.
+pub fn detail_builds(a: Analysis, i: u64, w: u64) -> Vec<Build> fails { ArithOverflow, std.DivByZero } {
+    let r = a.stages[i]
+    let raw: Vec<Build> = []
+    let title = Build {}
+    title.add("Stage ${r.stage_id} attempt ${r.attempt_id}: ", .Plain)
+    title.add(outcome_label(r.outcome), outcome_role(r.outcome))
+    title.add(", ${opt_duration_u64(r.duration)?}", .Plain)
+    raw.push(title)
+    let t = r.tasks
+    let tasks = Build {}
+    tasks.add("Tasks: ", .Plain)
+    tasks.add("${t.success} success", count_role(t.success, .Good))
+    tasks.add(", ", .Plain)
+    tasks.add("${t.failed} failed", count_role(t.failed, .Bad))
+    tasks.add(", ", .Plain)
+    tasks.add("${t.killed} killed", count_role(t.killed, .Warn))
+    tasks.add(", ", .Plain)
+    tasks.add("${t.other} other", count_role(t.other, .Warn))
+    tasks.add("; ", .Plain)
+    tasks.add("${t.speculative} speculative", count_role(t.speculative, .Plain))
+    tasks.add("; ", .Plain)
+    tasks.add("${r.metrics.unmeasured} without metrics", count_role(r.metrics.unmeasured, .Warn))
+    raw.push(tasks)
+    let median = match r.median_twice {
+        .Some(m) => duration_text_twice(m)?,
+        .None => "n/a",
+    }
+    let dur = Build {}
+    dur.add("Durations: median $median, p95 ${opt_duration_u64(r.extra.p95)?}, max ${opt_duration_u64(r.max)?} ", .Plain)
+    dur.add("(${plural(r.duration_samples, "sample")})", .Dim)
+    raw.push(dur)
+    raw.push(Build {})
+    let head = Build {}
+    head.add("Metrics:", .Plain)
+    raw.push(head)
+    for k in 0..N_METRICS {
+        let m = Build {}
+        m.add("  ${left(METRIC_LABELS[k], 32)}", .Plain)
+        add_value(mut m, metric_text(r.metrics, k)?, 12)
+        m.add("  ", .Plain)
+        m.add(plural(r.metrics.samples[k], "sample"), .Dim)
+        raw.push(m)
+    }
+    raw.push(Build {})
+    let tt = Build {}
+    tt.add("Task time: ${task_time_text(r.extra.task_time)?}", .Plain)
+    raw.push(tt)
+    raw.push(Build {})
+    let (lo, hi) = finding_range(a, r.stage_id, r.attempt_id)
+    let fh = Build {}
+    if lo == hi { fh.add("Findings: none", .Dim) } else { fh.add("Findings: ${hi - lo}", .Plain) }
+    raw.push(fh)
+    for f in lo..hi {
+        let finding = a.findings[f]
+        let fl = Build {}
+        fl.add("  ", .Plain)
+        fl.add(finding.code.name(), .Finding)
+        fl.add(": ", .Plain)
+        let sentence = finding_sentence(finding)?
+        // The finding's key figure, in the accent: the ratio of a tail, the
+        // total of a spill, the count of failures (contracts/screens.md).
+        let key = key_figure(sentence, finding.code)
+        match key {
+            .Some((kfrom, kto)) => {
+                fl.add(sentence[0..kfrom].clone(), .Plain)
+                fl.add(sentence[kfrom..kto].clone(), .Finding)
+                fl.add(sentence[kto..sentence.len()].clone(), .Plain)
+            },
+            .None => fl.add(sentence, .Plain),
+        }
+        raw.push(fl)
+    }
+    raw.push(Build {})
+    if r.slowest.is_empty() {
+        let n = Build {}
+        n.add("Slowest retained tasks: none", .Dim)
+        raw.push(n)
+    } else {
+        let sh = Build {}
+        sh.add("Slowest retained tasks: ${r.slowest.len()}", .Plain)
+        raw.push(sh)
+        let cells: Vec<[str; 5]> = []
+        cells.push(["TASK", "INDEX", "ATTEMPT", "DURATION", "SPECULATIVE"])
+        for t in r.slowest {
+            let spec = match t.speculative {
+                .Some(true) => "yes",
+                .Some(false) => "no",
+                .None => "n/a",
+            }
+            cells.push(["${t.task_id}", opt_u64(t.index), opt_u64(t.attempt), duration_text_u64(t.duration)?, spec])
+        }
+        let widths: [u64; 5] = [0; 5]
+        for c in cells {
+            for k in 0..5 {
+                if c[k].len() > widths[k] { widths[k] = c[k].len() }
+            }
+        }
+        for row in 0..cells.len() {
+            let c = cells[row]
+            let l = Build {}
+            for k in 0..5 {
+                l.add("  ", .Plain)
+                if row > 0 && k == 3 {
+                    add_value(mut l, c[k], widths[k])
+                } else if row > 0 && k == 4 {
+                    l.add(right(c[k], widths[k]), if c[k] == "yes" { .Warn } else { .Dim })
+                } else {
+                    l.add(right(c[k], widths[k]), .Plain)
+                }
+            }
+            raw.push(l)
+        }
+    }
+    let out: Vec<Build> = []
+    for b in raw {
+        for piece in move wrap_build(b, w) { out.push(piece) }
+    }
+    out
+}
+
+/// Where a finding sentence's key figure is: the token before " times the
+/// median" for a tail, the size after "disk spill " for a spill, the count
+/// before " failed of" for failures.
+priv fn key_figure(s: str, code: Code) -> Option<(u64, u64)> {
+    if code is .LongTaskTail | .ShuffleReadTail {
+        let at = s.find(" times the median") ?? return .None
+        let b = at
+        while b > 0 && s.byte(b - 1) != ' ' { b -= 1 }
+        return .Some((b, at + 6))
+    }
+    if code is .DiskSpill {
+        if !s.starts_with("disk spill ") { return .None }
+        let e = s.find(" (") ?? return .None
+        return .Some((11, e))
+    }
+    if code is .FailedAttempts {
+        let at = s.find(" failed of") ?? return .None
+        return .Some((0, at + 7))
+    }
+    .None
+}
+
+/// The warning view's lines, with their roles (contracts/screens.md).
+pub fn warning_builds(a: Analysis, d: ExploreData) -> Vec<Build> {
+    let out: Vec<Build> = []
+    let head = Build {}
+    if a.warnings.is_empty() {
+        head.add("Warnings: none", .Dim)
+        out.push(head)
+        return out
+    }
+    head.add("Warnings: ${plural(a.warnings.len(), "code")}, ${plural_sum(d.occurrences, "occurrence")}", .Plain)
+    out.push(head)
+    for g in a.warnings {
+        let l = Build {}
+        l.add("  ", .Plain)
+        l.add(g.code.name(), if g.code.is_partial() { .Warn } else { .Plain })
+        l.add(": ${plural(g.count, "occurrence")}", .Plain)
+        l.add(warning_where(g.line), .Dim)
+        out.push(l)
+    }
+    out
+}
+
+/// The logo (contracts/screens.md "Logo"; brief accepted change of 2 January
+/// 2027): the banner's wordmark, heavy lowercase `bloodpipe` like Inter 800,
+/// with the blood drop as the dot of the i, in half blocks: six rows of 54
+/// columns, drawn with U+2580, U+2584 and U+2588 only.
+pub const LOGO: [str; 6] = [
+    "\u{2588}\u{2588}     \u{2588}\u{2588}                   \u{2588}\u{2588}        \u{2584}\u{2588}              ",
+    "\u{2588}\u{2588}\u{2584}\u{2584}\u{2584}  \u{2588}\u{2588}  \u{2584}\u{2584}\u{2584}\u{2584}   \u{2584}\u{2584}\u{2584}\u{2584}   \u{2584}\u{2584}\u{2584}\u{2588}\u{2588} \u{2584}\u{2584}\u{2584}\u{2584}\u{2584}  \u{2584}\u{2584} \u{2584}\u{2584}\u{2584}\u{2584}\u{2584}   \u{2584}\u{2584}\u{2584}\u{2584} ",
+    "\u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}\u{2584}\u{2584}\u{2588}\u{2588}",
+    "\u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588} \u{2588}\u{2588}  \u{2588}\u{2588} \u{2588}\u{2588}    ",
+    "\u{2580}\u{2580}\u{2580}\u{2580}\u{2580}  \u{2580}\u{2580}  \u{2580}\u{2580}\u{2580}\u{2580}   \u{2580}\u{2580}\u{2580}\u{2580}   \u{2580}\u{2580}\u{2580}\u{2580}\u{2580} \u{2588}\u{2588}\u{2580}\u{2580}\u{2580}  \u{2580}\u{2580} \u{2588}\u{2588}\u{2580}\u{2580}\u{2580}   \u{2580}\u{2580}\u{2580}\u{2580}\u{2580}",
+    "                               \u{2588}\u{2588}        \u{2588}\u{2588}           ",
+]
+
+/// Whether the locale's language is Chinese, Japanese or Korean, whose
+/// terminals commonly draw the logo's ambiguous-width block characters two
+/// columns wide (research R14): the first non-empty of LC_ALL, LC_CTYPE and
+/// LANG, as POSIX orders them, and its language before any `_`, `.` or `@`.
+pub fn locale_is_cjk(lc_all: Option<str>, lc_ctype: Option<str>, lang: Option<str>) -> bool {
+    let chosen = ""
+    for v in [lc_all.clone(), lc_ctype.clone(), lang.clone()] {
+        if v is .Some(x) && !x.is_empty() && chosen.is_empty() { chosen = x.clone() }
+    }
+    let end: u64 = 0
+    while end < chosen.len() && chosen.byte(end) != '_' && chosen.byte(end) != '.' && chosen.byte(end) != '@' { end += 1 }
+    let language = chosen[0..end].clone()
+    language == "zh" || language == "ja" || language == "ko"
+}
+
+/// The brand's tagline (docs/brand/README.md; brief accepted change of 2 January 2027).
+pub const TAGLINE: str = "Debug Spark jobs without standing up a History Server."
+
+/// The help view's lines, with their roles (contracts/screens.md); with
+/// `plain_logo`, the one-line wordmark instead of the logo.
+pub fn help_builds(plain_logo: bool) -> Vec<Build> {
+    let out: Vec<Build> = []
+    if plain_logo {
+        let b = Build {}
+        b.add("  ", .Plain)
+        b.add("bloodpipe", .Brand)
+        out.push(b)
+    } else {
+        for row in LOGO {
+            let b = Build {}
+            b.add("  ", .Plain)
+            b.add(row, .Brand)
+            out.push(b)
+        }
+    }
+    let tag = Build {}
+    tag.add("  $TAGLINE", .Dim)
+    out.push(tag)
+    out.push(Build {})
+    let keys: [(str, str); 13] = [
+        ("Up, k", "previous stage attempt (in a text view: scroll up)"),
+        ("Down, j", "next stage attempt (in a text view: scroll down)"),
+        ("Page Up/Down", "one screen"),
+        ("Home, g", "first"),
+        ("End, G", "last"),
+        ("Enter", "open the selected stage attempt"),
+        ("Esc", "back to the stage attempts"),
+        ("s", "sort by duration, shuffle read or disk spill, longest or largest first"),
+        ("f", "show all stage attempts, or only those with failures"),
+        ("w", "warnings"),
+        ("?", "this help"),
+        ("q", "quit (exit 0 for a complete report, 4 for a partial one)"),
+        ("Ctrl-C", "quit (exit 130)"),
+    ]
+    let kh = Build {}
+    kh.add("Keys", .Plain)
+    out.push(kh)
+    for (k, what) in keys {
+        let b = Build {}
+        b.add("  ", .Plain)
+        b.add(k, .Key)
+        b.add("${spaces(15 - columns(k))}$what", .Plain)
+        out.push(b)
+    }
+    out.push(Build {})
+    let fh = Build {}
+    fh.add("Findings in the list", .Plain)
+    out.push(fh)
+    let legend: [[(str, str); 2]; 2] = [[("LTT", "LONG_TASK_TAIL"), ("DS", "DISK_SPILL")], [("FA", "FAILED_ATTEMPTS"), ("SRT", "SHUFFLE_READ_TAIL")]]
+    for pair in legend {
+        let b = Build {}
+        b.add("  ", .Plain)
+        b.add(left(pair[0].0, 5), .Finding)
+        b.add(left(pair[0].1, 20), .Plain)
+        b.add(left(pair[1].0, 5), .Finding)
+        b.add(pair[1].1, .Plain)
+        out.push(b)
+    }
+    out.push(Build {})
+    let note1 = Build {}
+    note1.add("Values that are missing show n/a and sort last. Findings are observations,", .Dim)
+    out.push(note1)
+    let note2 = Build {}
+    note2.add("not causes.", .Dim)
+    out.push(note2)
+    out
+}
+
+/// The loading screen (contracts/screens.md "Loading"): the logo, the
+/// tagline and a notice, centred; the one-line wordmark instead when the logo
+/// does not fit or `plain_logo`.
+pub fn loading_lines(cols: u16, rows: u16, plain_logo: bool) -> Vec<Line> {
+    let w = cols.to_u64()
+    let h = rows.to_u64()
+    let body: Vec<Build> = []
+    let logo_w = columns(LOGO[0])
+    if !plain_logo && w >= logo_w + 2 && h >= LOGO.len() + 4 {
+        for row in LOGO {
+            let b = Build {}
+            b.add(spaces((w - logo_w) / 2), .Plain)
+            b.add(row, .Brand)
+            body.push(b)
+        }
+        body.push(Build {})
+    } else {
+        let b = Build {}
+        b.add(spaces(if w > 9 { (w - 9) / 2 } else { 0 }), .Plain)
+        b.add("bloodpipe", .Brand)
+        body.push(b)
+    }
+    for (text, role) in [(TAGLINE, Role.Dim), ("Reading the input...", Role.Plain)] {
+        let b = Build {}
+        b.add(spaces(if w > columns(text) { (w - columns(text)) / 2 } else { 0 }), .Plain)
+        b.add(text, role)
+        body.push(b)
+    }
+    let top = if h > body.len() { (h - body.len()) / 2 } else { 0 }
+    let out: Vec<Line> = []
+    while out.len() < top { out.push(line("", w, .Plain)) }
+    for b in move body {
+        if out.len() < h { out.push(b.line(w, .Plain)) }
+    }
+    while out.len() < h { out.push(line("", w, .Plain)) }
+    out
+}
+
+/// One frame (contracts/screens.md). Clamps the text views' scroll offset to
+/// the last screenful, so `s` may change; drawing the same state twice gives
+/// the same lines.
+pub fn screen(a: Analysis, d: ExploreData, mut s: ViewState) -> Vec<Line> fails { ArithOverflow, std.DivByZero } {
+    let w = s.cols.to_u64()
+    let h = s.rows.to_u64()
+    let out: Vec<Line> = []
+    if s.too_small() {
+        out.push(role_line("Terminal too small: ${s.cols} x ${s.rows}.", w, .Bold, .Warn))
+        out.push(line("bloodpipe tui needs at least $MIN_COLS x $MIN_ROWS.", w, .Plain))
+        out.push(line("Enlarge the window, or press q to quit.", w, .Plain))
+        while out.len() < h { out.push(line("", w, .Plain)) }
+        out.truncate(h)
+        return out
+    }
+    for l in move header(a, d, s, w)? { out.push(l) }
+    if s.view is .Main {
+        out.push(line(column_header(d.widths), w, .Bold))
+        let n = list_len(d, s)
+        let b = s.list_rows()
+        let sel = selected_position(d, s)
+        if a.stages.is_empty() {
+            out.push(role_line("No stage attempts.", w, .Plain, .Dim))
+        } else if n == 0 {
+            out.push(role_line("No stage attempts match the filter \"with failures\". Press f to show all.", w, .Plain, .Dim))
+        } else {
+            let p = s.top
+            while p < n && p < s.top + b {
+                let chosen = sel == .Some(p)
+                out.push(stage_row(a, d.widths, list_at(d, s, p).to_u64(), chosen)?.line(w, if chosen { .Reverse } else { .Plain }))
+                p += 1
+            }
+        }
+        while out.len() < h - 1 { out.push(line("", w, .Plain)) }
+        out.push(main_footer(w))
+        return out
+    }
+    let text: Vec<Build> = match s.view {
+        .Detail => match s.selected {
+            .Some(i) => detail_builds(a, i.to_u64(), w)?,
+            .None => [],
+        },
+        .Warnings => warning_builds(a, d),
+        _ => help_builds(s.plain_logo),
+    }
+    let b = s.text_rows()
+    let max_offset = if text.len() > b { text.len() - b } else { 0 }
+    if s.offset > max_offset { s.offset = max_offset }
+    let k = s.offset
+    while k < text.len() && k < s.offset + b {
+        out.push(text[k].clone().line(w, .Plain))
+        k += 1
+    }
+    while out.len() < h - 1 { out.push(line("", w, .Plain)) }
+    out.push(text_footer(w))
+    out
+}

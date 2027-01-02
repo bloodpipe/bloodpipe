@@ -1,0 +1,115 @@
+namespace bloodpipe
+
+// The explorer's colours (specs/006-tui contracts/screens.md "Colour";
+// research R12; brief accepted change of 2 January 2027, the TUI's look;
+// TUI-13). Screens name a role for each piece of text; this module maps a
+// role to colours for a colour depth and the open view. Foreground colours
+// come from the brand palette (docs/brand/README.md "Colours") with each hue's
+// lightness tuned so the text has a contrast of at least 4.5:1 on both a black
+// and a white background, because the explorer does not ask the terminal which
+// it has. The one background colour is the header bar's, each view's accent,
+// under white text at 4.5:1 or more. Pure: no terminal type appears here.
+
+@derive(Copy, Eq, std.Show)
+pub enum Role {
+    /// The terminal's own colours.
+    Plain
+    /// Secondary text: units, sample counts, zeros, n/a. The faint attribute.
+    Dim
+    /// A succeeded outcome or a non-zero success count.
+    Good
+    /// A failed outcome or a non-zero failure count.
+    Bad
+    /// A partial report, warnings, an unresolved outcome.
+    Warn
+    /// A finding code or its key figure.
+    Finding
+    /// A key in the footer, help or header hints: the open view's accent.
+    Key
+    /// The logo and the wordmark: the brand accent.
+    Brand
+}
+
+/// A colour in true colour and its 16-colour stand-in (an ANSI index).
+@derive(Copy, Eq, std.Show)
+pub struct Hue {
+    pub rgb: u32
+    pub ansi: u8
+}
+
+/// Text colours, tuned for 4.5:1 on black and on white (research R12).
+pub const HUE_BRAND: Hue = Hue { rgb: 0xe81631, ansi: 1 }
+pub const HUE_GOOD: Hue = Hue { rgb: 0x278743, ansi: 2 }
+pub const HUE_BAD: Hue = Hue { rgb: 0xe81631, ansi: 1 }
+pub const HUE_WARN: Hue = Hue { rgb: 0xa46900, ansi: 3 }
+pub const HUE_FINDING: Hue = Hue { rgb: 0x8a5cd6, ansi: 5 }
+
+/// Each view's accent: the header bar's background (white text) and the
+/// text colour of its keys.
+@derive(Copy, Eq, std.Show)
+pub struct Accent {
+    pub bar: Hue
+    pub bar_text: Hue
+    pub key: Hue
+}
+
+pub fn view_accent(v: ViewKind) -> Accent {
+    match v {
+        // The brand crimson.
+        .Main => Accent { bar: Hue { rgb: 0xd0142c, ansi: 1 }, bar_text: Hue { rgb: 0xffffff, ansi: 15 }, key: HUE_BRAND },
+        .Detail => Accent { bar: Hue { rgb: 0x6b3fb8, ansi: 5 }, bar_text: Hue { rgb: 0xffffff, ansi: 15 }, key: HUE_FINDING },
+        .Warnings => Accent { bar: Hue { rgb: 0x9a6700, ansi: 3 }, bar_text: Hue { rgb: 0xffffff, ansi: 0 }, key: HUE_WARN },
+        .Help => Accent { bar: Hue { rgb: 0x1f7a6c, ansi: 6 }, bar_text: Hue { rgb: 0xffffff, ansi: 0 }, key: Hue { rgb: 0x1a8474, ansi: 6 } },
+    }
+}
+
+/// How much colour the terminal takes.
+@derive(Copy, Eq, std.Show)
+pub enum Depth {
+    /// No colour: `NO_COLOR`, `--no-color` or a monochrome terminal.
+    None
+    /// The 16 ANSI colours.
+    Ansi16
+    /// 256 colours or true colour: the true-colour values, which the encoder
+    /// maps to the 256-colour cube when it must.
+    Rich
+}
+
+/// What the host draws a piece of text with.
+@derive(Copy, Eq, std.Show)
+pub struct Ink {
+    /// `.None` is the terminal's default colour.
+    pub fg: Option<Hue>
+    pub bg: Option<Hue>
+    pub bold: bool = false
+    pub dim: bool = false
+    pub reverse: bool = false
+}
+
+priv fn hue_for(r: Role) -> Option<Hue> {
+    match r {
+        .Good => .Some(HUE_GOOD),
+        .Bad => .Some(HUE_BAD),
+        .Warn => .Some(HUE_WARN),
+        .Finding => .Some(HUE_FINDING),
+        .Brand => .Some(HUE_BRAND),
+        _ => .None,
+    }
+}
+
+/// The ink of a role in a line of `style`, at `depth`, in view `v`. A
+/// selected (reverse) line keeps its text but drops colour, so the selection
+/// reads the same on every background; with no colour, the header bar is
+/// drawn in reverse video so it still stands out.
+pub fn ink_for(r: Role, style: LineStyle, depth: Depth, v: ViewKind) -> Ink {
+    let bold = style is .Bold || style is .Bar || r is .Brand
+    let dim = r is .Dim && !(style is .Reverse)
+    if style is .Reverse { return Ink { fg: .None, bg: .None, reverse: true, bold } }
+    if depth is .None {
+        return Ink { fg: .None, bg: .None, reverse: style is .Bar, bold, dim }
+    }
+    let a = view_accent(v)
+    if style is .Bar { return Ink { fg: .Some(a.bar_text), bg: .Some(a.bar), bold } }
+    let fg: Option<Hue> = if r is .Key { .Some(a.key) } else { hue_for(r) }
+    Ink { fg, bg: .None, bold, dim }
+}

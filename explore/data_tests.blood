@@ -1,0 +1,151 @@
+namespace bloodpipe
+
+// The explorer's orderings, filter and widths (specs/006-tui tasks.md T010;
+// data-model.md ExploreData; research R9; TUI-04 to TUI-06). Expected
+// orders follow the contract's rules by hand; B's widths are
+// contracts/screens.md's worked example.
+
+/// A stage row with the fields the orderings read; every other field empty.
+priv fn srow(stage: u64, attempt: u64, outcome: StageOutcome, duration: Option<u64>, shuffle: Option<u64>, spill: Option<u64>, failed: u64) -> StageRow {
+    let m = Metrics { measured: 1 }
+    if shuffle is .Some(x) {
+        m.totals[K_SHUFFLE_READ] = Sum.of(x)
+        m.samples[K_SHUFFLE_READ] = 1
+    }
+    if spill is .Some(x) {
+        m.totals[K_DISK_SPILL] = Sum.of(x)
+        m.samples[K_DISK_SPILL] = 1
+    }
+    StageRow {
+        stage_id: stage, attempt_id: attempt, outcome, duration, tasks: TaskCounts { success: 1, failed },
+        metrics: m, duration_samples: 0, median_twice: .None, max: .None, slowest: [],
+    }
+}
+
+/// An Analysis holding `rows` in the order given (already ranked by the caller).
+pub fn analysis_of(move rows: Vec<StageRow>, move findings: Vec<Finding>, move warnings: Vec<WarningGroup>) -> Analysis {
+    Analysis {
+        status: .Complete, spark_version: .None, settings: Settings.none(), coverage: Coverage {},
+        runtime: .Some(1000), jobs: JobCounts {}, tasks: TaskCounts {}, metrics: Metrics {}, stages: rows, findings, warnings,
+    }
+}
+
+/// The stage rows of `a` in ordering `o`, as (stage, attempt) pairs.
+priv fn ids(a: Analysis, o: [u32]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for i in o { out.push((a.stages[i.to_u64()].stage_id, a.stages[i.to_u64()].attempt_id)) }
+    out
+}
+
+/// Five rows, ranked by duration as report/rank.blood ranks them.
+priv fn five() -> Analysis {
+    let rows: Vec<StageRow> = [
+        srow(3, 0, .Succeeded, .Some(900), .Some(10), .None, 0),
+        srow(1, 0, .Failed, .Some(500), .None, .Some(7), 2),
+        srow(2, 1, .Succeeded, .Some(500), .Some(50), .Some(7), 1),
+        srow(4, 0, .Succeeded, .Some(100), .Some(50), .Some(0), 0),
+        srow(5, 0, .Unresolved, .None, .Some(10), .None, 0),
+    ]
+    analysis_of(move rows, [], [])
+}
+
+test "duration order is the report's own order" {
+    let a = five()
+    let d = ExploreData.of(a)?
+    assert d.orders[0].len() == 5
+    for i in 0..5 { assert d.orders[0][i].to_u64() == i }
+}
+
+test "shuffle read order: largest first, ties by stage and attempt, nulls last" {
+    let a = five()
+    let d = ExploreData.of(a)?
+    let want: Vec<(u64, u64)> = [(2, 1), (4, 0), (3, 0), (5, 0), (1, 0)]
+    assert ids(a, d.orders[1].view_of()) == want
+}
+
+test "disk spill order: largest first, a zero before every null" {
+    let a = five()
+    let d = ExploreData.of(a)?
+    let want: Vec<(u64, u64)> = [(1, 0), (2, 1), (4, 0), (3, 0), (5, 0)]
+    assert ids(a, d.orders[2].view_of()) == want
+}
+
+test "the failure filter keeps failed stage attempts and those with failed tasks, in each order" {
+    let a = five()
+    let d = ExploreData.of(a)?
+    let by_duration: Vec<(u64, u64)> = [(1, 0), (2, 1)]
+    let by_shuffle: Vec<(u64, u64)> = [(2, 1), (1, 0)]
+    assert ids(a, d.failing[0].view_of()) == by_duration
+    assert ids(a, d.failing[1].view_of()) == by_shuffle
+    assert ids(a, d.failing[2].view_of()) == by_duration
+}
+
+test "no stage rows gives empty orderings and the headers' widths" {
+    let a = analysis_of([], [], [])
+    let d = ExploreData.of(a)?
+    for k in 0..3 {
+        assert d.orders[k].is_empty()
+        assert d.failing[k].is_empty()
+    }
+    assert d.widths.stage == 5 && d.widths.attempt == 3 && d.widths.duration == 8
+    assert d.widths.ok == 2 && d.widths.failed == 6 && d.widths.shuffle == 12 && d.widths.spill == 10 && d.widths.findings == 8
+}
+
+test "widths grow to the longest value, u64 maxima included" {
+    let max = std.u64.MAX
+    let rows: Vec<StageRow> = [srow(max, max, .Succeeded, .Some(max), .Some(max), .Some(max), max)]
+    let a = analysis_of(move rows, [], [])
+    let d = ExploreData.of(a)?
+    assert d.widths.stage == 20 && d.widths.attempt == 20 && d.widths.failed == 20
+    // 18446744073709551615 ms is 18446744073709551.62 s; bytes are 16.00 EiB.
+    assert d.widths.duration == "18446744073709551.62 s".len()
+    assert d.widths.shuffle == 12 && d.widths.spill == 10
+}
+
+test "short finding codes and their lookup by stage attempt" {
+    let f: Vec<Finding> = [
+        Finding { code: .DiskSpill, stage_id: 2, attempt_id: 1, evidence: .DiskSpill { bytes: Sum.of(7), measured_attempts: 1 } },
+        Finding { code: .FailedAttempts, stage_id: 2, attempt_id: 1, evidence: .FailedAttempts { failed_count: 1, total_attempts: 2 } },
+        Finding { code: .ShuffleReadTail, stage_id: 4, attempt_id: 0, evidence: .ShuffleReadTail { readers: 10, median_twice: Sum.of(2), max: Sum.of(9), largest_task_id: 3 } },
+    ]
+    let a = analysis_of(five().stages.clone(), move f, [])
+    let d = ExploreData.of(a)?
+    assert finding_codes(a, 2, 1) == "DS FA"
+    assert finding_codes(a, 4, 0) == "SRT"
+    assert finding_codes(a, 3, 0) == ""
+    assert finding_range(a, 2, 1) == (0, 2)
+    assert finding_range(a, 4, 0) == (2, 3)
+    assert finding_range(a, 9, 0) == (3, 3)
+    assert d.widths.findings == 8
+    assert short_code(.LongTaskTail) == "LTT"
+}
+
+test "baseline B's widths are the worked example's" {
+    provide { std.sys.Host } {
+        let a = vector_analysis("baseline-b")?
+        let d = ExploreData.of(a)?
+        assert d.widths.stage == 5 && d.widths.attempt == 3 && d.widths.duration == 8 && d.widths.ok == 2
+        assert d.widths.failed == 6 && d.widths.shuffle == 12 && d.widths.spill == 10 && d.widths.findings == 8
+        assert finding_codes(a, 7, 0) == "DS LTT"
+    }
+}
+
+test "warning occurrences are summed over every group" {
+    let w: Vec<WarningGroup> = [WarningGroup { code: .DuplicateEvent, line: .Some(3), count: 2 }, WarningGroup { code: .InvalidRecord, line: .None, count: 5 }]
+    let a = analysis_of([], [], move w)
+    let d = ExploreData.of(a)?
+    assert d.occurrences == Sum.of(7)
+}
+
+/// The report of an oracle vector, read by `analyse`'s own pipeline.
+pub fn vector_analysis(name: str) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
+    let log: Vec<ScratchEvent> = []
+    let w: Option<std.sys.SignalWatcher> = .None
+    let pool = BufferPool {}
+    let a = try run_side("oracle/vectors/$name/events.jsonl", false, Limits.brief(), mut w, mut log, mut pool)
+    close_watcher(move w)
+    match a {
+        .Ok(x) => x,
+        .Err(f) => fail f,
+    }
+}

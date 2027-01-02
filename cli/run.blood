@@ -49,6 +49,9 @@ pub fn run_watched(args: Vec<str>, limits: Limits, move w: Option<std.sys.Signal
         // `api` streams its answer: main.blood runs it with api_main_watched; here
         // only the outcomes that end before any I/O are given.
         .Api(a) => api_outcome(a),
+        // `tui` runs on a terminal: main.blood runs it with tui_main_watched;
+        // here only the outcomes that end before any I/O are given.
+        .Tui(t) => tui_outcome(t),
         .Usage { reason, json, diff, check } => {
             if check {
                 if json { Outcome { code: 2, out: check_error_envelope(.Usage, .None), err: "" } } else {
@@ -76,10 +79,11 @@ pub fn run_watched(args: Vec<str>, limits: Limits, move w: Option<std.sys.Signal
 }
 
 /// Analyses one input to its frozen report, and always removes its scratch
-/// directory before returning; `log` gains the directory's events. The
+/// directory before returning; `log` gains the directory's events. `analyse`,
+/// `diff` and `tui` (specs/006-tui research R3) all read through it. The
 /// store's sorter buffers come from `pool` and go back to it on every path,
 /// so the next input reuses them (ADR 0004, amendment of 2 January 2027).
-priv fn run_side(path: str, strict: bool, limits: Limits, mut w: Option<std.sys.SignalWatcher>, mut log: Vec<ScratchEvent>, mut pool: BufferPool) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
+pub fn run_side(path: str, strict: bool, limits: Limits, mut w: Option<std.sys.SignalWatcher>, mut log: Vec<ScratchEvent>, mut pool: BufferPool) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let made = try Reducer.new(limits)
     let .Ok(r) = made else { fail Fatal { code: .InternalError, phase: .Source, line: 0 } }
     r.scratch.put_buffers(std.mem.replace(mut pool, BufferPool {}))

@@ -58,11 +58,10 @@ def main():
     suite.check("usage error before I/O, text", r.code == 2 and not r.out and r.err.startswith(b"bloodpipe: "), r)
     r = run(["analyse", "--json", "--top", "0", missing])
     suite.check("usage error before I/O, JSON", (r.code, r.out, r.err) == (2, USAGE, b""), r)
-    # Slice 005 made `check` available; only `tui` stays unavailable (CLI-04).
-    for name in ("tui",):
-        r = run([name, b])
-        want = ("bloodpipe: '%s' is not available in this build.\n" % name).encode()
-        suite.check("%s exits 2" % name, (r.code, r.out, r.err) == (2, b"", want), r)
+    # Slices 005 and 006 made `check` and `tui` available, so no command is
+    # unavailable and CLI-04's "not available" message has no case here.
+    r = run(["tui", "--help"])
+    suite.check("tui --help exits 0 with its usage on stdout", r.code == 0 and r.out.startswith(b"Usage: bloodpipe tui ") and not r.err, r)
     r = run(["analyse", "--json", b])
     suite.equal("complete exits 0", r.code, 0)
     r = run(["analyse", "--json", harness.vector_input("malformed-middle")])

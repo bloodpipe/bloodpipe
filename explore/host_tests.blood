@@ -1,0 +1,149 @@
+namespace bloodpipe
+
+// The explorer's adapter to Blood's `tui` (specs/006-tui tasks.md T016;
+// research R2, R7; TUI-13, TSF-02, TRM-04). Through `tui.TestApp`: no
+// terminal is touched.
+
+/// The same for given values: TERM, COLORTERM and whether colour is off.
+priv fn explore_caps_for(term: str, colorterm: str, no_color: bool) -> terminal.Caps { terminal.caps_for_env(term, colorterm, .None, .None, no_color) }
+
+priv fn ev_key(code: u32, mods: u8) -> terminal.Event { terminal.Event.Key { code, mods, kind: terminal.KEY_PRESS } }
+
+priv fn app() -> tui.TestApp<ExploreMsg> {
+    tui.TestApp<ExploreMsg> { rt: explore_runtime(80, 24, explore_caps_for("xterm-256color", "truecolor", false)), now_ns: 0 }
+}
+
+test "terminal key events map to the explorer's keys" {
+    assert key_of(ev_key(terminal.KEY_UP, 0)) == .Up
+    assert key_of(ev_key(terminal.KEY_DOWN, 0)) == .Down
+    assert key_of(ev_key(terminal.KEY_PAGE_UP, 0)) == .PageUp
+    assert key_of(ev_key(terminal.KEY_PAGE_DOWN, 0)) == .PageDown
+    assert key_of(ev_key(terminal.KEY_HOME, 0)) == .Home
+    assert key_of(ev_key(terminal.KEY_END, 0)) == .End
+    assert key_of(ev_key(terminal.KEY_ENTER, 0)) == .Enter
+    assert key_of(ev_key(terminal.KEY_ESCAPE, 0)) == .Esc
+    assert key_of(ev_key('j', 0)) == Key.Char { c: 'j' }
+    assert key_of(ev_key('G', 0)) == Key.Char { c: 'G' }
+    assert key_of(ev_key('G', terminal.MOD_SHIFT)) == Key.Char { c: 'G' }
+    assert key_of(ev_key('?', terminal.MOD_SHIFT)) == Key.Char { c: '?' }
+    assert key_of(ev_key('c', terminal.MOD_CTRL)) == .CtrlC
+    assert key_of(ev_key('C', terminal.MOD_CTRL | terminal.MOD_SHIFT)) == .CtrlC
+    assert key_of(ev_key('q', terminal.MOD_CTRL)) == .Other
+    assert key_of(ev_key('q', terminal.MOD_ALT)) == .Other
+    assert key_of(terminal.Event.Key { code: 'q', mods: 0, kind: terminal.KEY_RELEASE }) == .Other
+    assert key_of(ev_key('q', terminal.MOD_CAPS_LOCK)) == Key.Char { c: 'q' }
+    assert key_of(terminal.Event.Mouse { kind: 0, button: 0, col: 1, row: 1, mods: 0 }) == .Other
+    assert key_of(terminal.Event.Focus { gained: true }) == .Other
+}
+
+test "the bytes a terminal sends decode to the explorer's keys" {
+    let a = app()
+    let pairs: [(str, Key); 9] = [
+        ("\u{1b}[A", Key.Up), ("\u{1b}[B", Key.Down), ("\u{1b}[5~", Key.PageUp), ("\u{1b}[6~", Key.PageDown),
+        ("\u{1b}[H", Key.Home), ("\u{1b}[F", Key.End), ("\r", Key.Enter), ("\u{3}", Key.CtrlC), ("q", Key.Char { c: 'q' }),
+    ]
+    for (bytes, want) in pairs {
+        let evs = a.feed_bytes(std.bytes.of_str(bytes).view_of())
+        assert evs.len() == 1
+        assert key_of(evs[0]) == want
+    }
+    let paste = a.feed_bytes(std.bytes.of_str("\u{1b}[200~q\u{1b}[201~").view_of())
+    for e in paste { assert key_of(e) == .Other }
+}
+
+test "drawing puts the screen's lines on the grid, with the palette's colours and no other" {
+    provide { std.sys.Host } {
+        let an = vector_analysis("baseline-b")?
+        let d = ExploreData.of(an)?
+        let x = ExploreSession { a: an, d, s: ViewState.new(d) }
+        let t = app()
+        let _ = t.draw { mut v => draw_explore(mut x, mut v) }
+        assert t.row(0).starts_with(" bloodpipe   stage attempts")
+        assert t.row(1).starts_with("Coverage: complete, 22 records")
+        assert t.row(6).starts_with(">     7   0  succeeded     9.00 s")
+        assert t.row(23).starts_with("Enter open  s sort")
+        let out = t.ansi_str()
+        // The list's bar is the brand crimson; succeeded is the good green.
+        assert out.contains("48;2;208;20;44") && out.contains("38;2;39;135;67")
+        assert !out.contains("\u{1b}]")
+    }
+}
+
+test "with no colour, no colour sequence is drawn and the bar is reverse video" {
+    provide { std.sys.Host } {
+        let an = vector_analysis("baseline-b")?
+        let d = ExploreData.of(an)?
+        let x = ExploreSession { a: an, d, s: ViewState.new(d), depth: .None }
+        let t = tui.TestApp<ExploreMsg> { rt: explore_runtime(80, 24, explore_caps_for("xterm-256color", "truecolor", true)), now_ns: 0 }
+        let _ = t.draw { mut v => draw_explore(mut x, mut v) }
+        let out = t.ansi_str()
+        assert !out.contains("38;") && !out.contains("48;") && !out.contains("[3") && !out.contains(";3")
+        assert t.row(1).starts_with("Coverage: complete")
+    }
+}
+
+test "16 colours use the ANSI stand-ins, never 24-bit or 256-colour values" {
+    provide { std.sys.Host } {
+        let an = vector_analysis("baseline-b")?
+        let d = ExploreData.of(an)?
+        let caps = explore_caps_for("xterm", "", false)
+        assert depth_of(caps) == .Ansi16
+        let x = ExploreSession { a: an, d, s: ViewState.new(d), depth: .Ansi16 }
+        let t = tui.TestApp<ExploreMsg> { rt: explore_runtime(80, 24, caps), now_ns: 0 }
+        let _ = t.draw { mut v => draw_explore(mut x, mut v) }
+        let out = t.ansi_str()
+        assert !out.contains("38;2;") && !out.contains("48;2;") && !out.contains("38;5;") && !out.contains("48;5;")
+        assert out.contains("32m") || out.contains(";32")
+    }
+}
+
+test "the colour depth follows the terminal" {
+    assert depth_of(explore_caps_for("xterm-256color", "truecolor", false)) == .Rich
+    assert depth_of(explore_caps_for("xterm-256color", "", false)) == .Rich
+    assert depth_of(explore_caps_for("xterm", "", false)) == .Ansi16
+    assert depth_of(explore_caps_for("xterm-256color", "truecolor", true)) == .None
+    assert depth_of(explore_caps_for("dumb", "", false)) == .None
+}
+
+test "the loading screen enters the alternate screen and draws the logo and notice" {
+    let s = loading_enter(80, 24, explore_caps_for("xterm-256color", "truecolor", false), false)
+    assert s.starts_with("\u{1b}[?1049h\u{1b}[?25l")
+    assert s.contains("Reading the input...") && s.contains(LOGO_BLOCK) && s.contains(TAGLINE)
+    assert !s.contains("\u{1b}[?1049l")
+    // No line feed: cooked mode would turn it into CR LF and break the layout.
+    assert !s.contains("\n")
+    assert LOADING_LEAVE.ends_with("\u{1b}[?1049l")
+}
+
+test "a line holding control bytes reaches the grid without them" {
+    let t = app()
+    let lines: Vec<Line> = [Line { text: "a\u{1b}[31mb\u{7}c\u{9b}2Jd", style: .Plain }]
+    let _ = t.draw { mut v => draw_lines(mut v, lines, .Rich, .Main) }
+    let out = t.ansi_str()
+    // Each control character is drawn as a visible `?`; none reaches the terminal.
+    assert !out.contains("\u{1b}[31m") && !out.contains("\u{7}") && !out.contains("\u{9b}") && !out.contains("\u{1b}[2J")
+    assert t.row(0).starts_with("a?[31mb?c?2Jd")
+}
+
+test "drawing follows the terminal's size into the view state" {
+    let an = analysis_of([], [], [])
+    let d = ExploreData.of(an)?
+    let x = ExploreSession { a: an, d, s: ViewState.new(d) }
+    let t = app()
+    t.resize(60, 20)
+    let _ = t.draw { mut v => draw_explore(mut x, mut v) }
+    assert x.s.cols == 60 && x.s.rows == 20 && x.s.too_small()
+    assert t.row(0).starts_with("Terminal too small: 60 x 20.")
+}
+
+test "a key event updates the state and asks to quit on q" {
+    let an = analysis_of([], [], [])
+    let d = ExploreData.of(an)?
+    let x = ExploreSession { a: an, d, s: ViewState.new(d) }
+    assert on_explore_event(mut x, ev_key('w', 0)) == tui.Action.Redraw
+    assert x.s.view == .Warnings
+    assert on_explore_event(mut x, ev_key('z', 0)) == tui.Action.Redraw
+    assert on_explore_event(mut x, terminal.Event.Focus { gained: true }) == tui.Action.None
+    assert on_explore_event(mut x, ev_key('q', 0)) == tui.Action.Quit
+    assert x.s.exit == .Some(0)
+}

@@ -96,6 +96,8 @@ SERVE_SUITES = [
     ("serve/test_sockets.py", "python"),
     ("serve/test_privacy.py", "python"),
     ("serve/fuzz_wire.py", "python"),
+    # ADR 0009, amendment of 1 January 2027: one hot stage's scratch.
+    ("serve/test_hot_stage.py", "python"),
 ]
 SUITES = SUITES + SERVE_SUITES
 SERVE_PATHS = [p for p, _ in SERVE_SUITES]
@@ -106,6 +108,31 @@ S014_SUITES = [
     ("determinism/test_replay_workers.py", "python"),
 ]
 SUITES = SUITES + S014_SUITES
+# Slice 004's V07 gap tests (task T027; tests/privacy/v07-coverage.md).
+V07_SUITES = [
+    ("privacy/test_v07_forms.py", "python"),
+    ("inputs/test_v07_changes.py", "python"),
+    ("limits/test_v07_disk_full.py", "python"),
+    ("inputs/test_v07_interrupt.py", "python"),
+]
+SUITES = SUITES + V07_SUITES
+V07_PATHS = [p for p, _ in V07_SUITES]
+
+# The `tui` suites of slice 006 (task T031), which run the explorer under a
+# PTY; tests/tui/vt_selftest.py checks their screen oracle first. About 280 s
+# on a loaded macOS host, most of it tests/tui/test_memory.py.
+TUI_SUITES = [
+    ("tui/vt_selftest.py", "python"),
+    ("tui/test_cli.py", "python"),
+    ("tui/test_session.py", "python"),
+    ("tui/test_privacy.py", "python"),
+    ("tui/test_determinism.py", "python"),
+    ("tui/test_memory.py", "python"),
+    # The README's stills are current (docs/brand/tui-shots.py).
+    ("tui/test_shots.py", "python"),
+]
+SUITES = SUITES + TUI_SUITES
+TUI_PATHS = [p for p, _ in TUI_SUITES]
 HOOKS = os.path.join(TESTS, ".out", "bloodpipe-hooks")
 
 
@@ -203,8 +230,9 @@ SHARDS = {
             "api/test_cases.py 7/8",
             "api/test_cases.py 8/8",
         ],
-        # About 1,440 s, and slice 014's first two worker counts (about
-        # 150 s each, estimated from a local subset).
+        # About 1,440 s, slice 014's first two worker counts (about 150 s
+        # each, estimated from a local subset) and the tui suites (slice 006,
+        # about 280 s).
         [
             "determinism/run_api.sh",
             "policy/test_api_policy.py",
@@ -212,7 +240,9 @@ SHARDS = {
             "api/test_oracle_sensitivity.py",
             "determinism/test_replay_workers.py 1/3",
             "determinism/test_replay_workers.py 2/3",
-        ],
+            # Slice 004's V07 gap tests: about 3 minutes on the macOS reference host.
+            # The tui suites (slice 006): about 280 s.
+        ] + V07_PATHS + TUI_PATHS,
     ],
     2: [
         # Estimated Linux seconds per shard in the comments.
@@ -234,8 +264,9 @@ SHARDS = {
             "policy/test_exception_boundary.py",
             "determinism/test_replay_workers.py 1/3",
             "determinism/test_replay_workers.py 2/3",
-            # The serve suites (slice 001c): about 360 s in PR #4's CI runs.
-        ] + SERVE_PATHS,
+            # The serve suites (slice 001c): about 360 s in PR #4's CI runs;
+            # the tui suites (slice 006): about 280 s.
+        ] + SERVE_PATHS + V07_PATHS + TUI_PATHS,
         # About 1,530 s, with blood test (ci.yml runs it in this shard).
         [
             "inputs/test_damaged.py",

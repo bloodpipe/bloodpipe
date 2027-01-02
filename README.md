@@ -2,150 +2,152 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/bloodpipe-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/brand/bloodpipe-light.svg">
-    <img src="docs/brand/bloodpipe-light.svg" alt="Bloodpipe: where your Spark run spent its time. A stage timeline in which one long crimson task bar outlasts the rest while a heartbeat trace flatlines." width="1280">
+    <img src="docs/brand/bloodpipe-light.svg" alt="Bloodpipe: Debug Spark jobs without standing up a History Server. A stage timeline in which one long crimson task bar outlasts the rest while a heartbeat trace flatlines." width="1280">
   </picture>
 </p>
 
 # Bloodpipe
 
-Bloodpipe gives you the Spark History Server's answers for a Spark event log
-from one small native binary, with no Java and no server to keep running. It
-adds analysis the History Server lacks: findings with the counters behind them,
-a comparison of two runs, and a check that CI can fail on.
+**Your Spark job took 20 minutes yesterday. Today it took an hour. Find out
+what changed.**
 
-> **Release 0.1.1** is the first release. It has four commands: `analyse`,
-> `diff`, `api` and `serve`. `check` and `tui` follow in later releases.
+Bloodpipe is the `git diff` of Spark performance. Give it the event logs of two
+runs and it shows what changed between them, with the counters behind every
+number: where the wall time went, which resources grew, and whether the two
+runs are fairly comparable at all. It also explains a single run, and `check`
+turns a comparison into a pass or fail for CI.
 
-The specification is [`docs/brief.md`](docs/brief.md); read its accepted
-changes at the top first. Progress is tracked in [`docs/plan.md`](docs/plan.md),
-and each release's changes are in [`CHANGELOG.md`](CHANGELOG.md).
+It runs offline, as one small binary with no JVM and no server. It reads local
+files only, with no network access and no telemetry, so your logs never leave
+your machine.
 
-## Install
+> **Release 0.1.1** has `analyse`, `diff`, `api` and `serve`. `check` and `tui`
+> are on `main` and are first included in the release after 0.1.1.
 
-Bloodpipe runs on macOS on Apple silicon (macOS 15 or later) and on Linux on
-x86-64 (glibc 2.34 or later, with an AVX2 CPU). Each release is one binary,
-linked only against the system C library. You can install it in three ways:
+## See what changed
 
-- **Install script:** picks the binary for your machine, verifies its SHA-256
-  checksum (and its build attestation if the GitHub CLI is installed and
-  signed in), and installs it to `~/.local/bin` without `sudo`:
+This is `bloodpipe diff` on two of the project's hand-checked test logs, in
+which the second run took 3 seconds longer:
 
-  ```sh
-  curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/install.sh | sh
-  ```
+```text
+$ bloodpipe diff before.jsonl after.jsonl
+Comparison: complete, comparability unverified
+Reasons: VERSION_UNKNOWN, WORKLOAD_UNVERIFIED
+Settings changed: none
+Baseline: complete, 22 records, 0 ignored, 0 invalid, 0 unknown, Spark version n/a
+Candidate: complete, 22 records, 0 ignored, 0 invalid, 0 unknown, Spark version n/a
 
-  To choose the version or directory, add `-s -- --version X.Y.Z --prefix DIR`
-  after `sh`. To uninstall, delete the binary it names.
-- **Homebrew:** `brew install haemodynamics/tap/bloodpipe`. To uninstall, run
-  `brew uninstall bloodpipe`.
-- **GitHub Releases:** download `bloodpipe-<version>-<target>.tar.gz` for
-  `aarch64-apple-darwin` or `x86_64-unknown-linux-gnu` from the
-  [releases page](https://github.com/haemodynamics/bloodpipe/releases), with
-  `SHA256SUMS`. To check a download of version `X.Y.Z`, run these commands,
-  then copy `bloodpipe` anywhere on your `PATH`:
-
-  ```sh
-  shasum -a 256 -c SHA256SUMS --ignore-missing
-  gh attestation verify bloodpipe-X.Y.Z-<target>.tar.gz \
-    --repo haemodynamics/bloodpipe \
-    --signer-workflow haemodynamics/bloodpipe/.github/workflows/release.yml \
-    --source-ref refs/tags/vX.Y.Z
-  ```
-
-  The `--source-ref` option matters: it accepts only an attestation made while
-  the release workflow ran on that version's tag, not one from a test run.
-
-Release binaries are built by CI from the tagged commit, with full link-time
-optimisation, and CI checks that a second build from a fresh store gives the
-same bytes. Before anything is published, each target's full test suite runs
-on the packaged binary on a clean machine, macOS 15 for the macOS binary and
-Ubuntu 24.04 for the Linux one, and the Linux binary also runs smoke checks in
-a stock Ubuntu 22.04 (glibc 2.35).
-
-### Build from source
-
-To build Bloodpipe yourself, you need a C toolchain (`clang`), which Blood
-uses to link.
-
-To install the pinned Blood toolchain, run:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.26/tools/install/install.sh \
-  | sh -s -- --version "$(curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/BLOOD_VERSION)"
-export PATH="$HOME/.blood/bin:$PATH"
+Changes (candidate minus baseline):
+  wall time: 12.00 s -> 15.00 s, +3.00 s (+25.00%)
+  executor run time: 15.00 s -> 15.00 s, 0 ms (0.00%)
+  ...
+  stage-covered time: 9.00 s -> 9.00 s, 0 ms (0.00%)
+  outside all stages: 3.00 s -> 6.00 s, +3.00 s (+100.00%)
+  tasks running: 8.00 s -> 8.00 s, 0 ms (0.00%)
+  no task running: 4.00 s -> 7.00 s, +3.00 s (+75.00%)
+  in a job with no task: 1.00 s -> 1.00 s, 0 ms (0.00%)
+  no job: 3.00 s -> 6.00 s, +3.00 s (+100.00%)
+  ...
 ```
 
-To build and run Bloodpipe, run:
+The stages did no more work: executor run time and stage-covered time are
+unchanged. All 3 extra seconds fell outside every stage while no job was
+running, so the place to look is the driver, not the cluster. Bloodpipe
+reports that observation with its counters; it never guesses a root cause.
+
+Add `--json` for a machine-readable report, or `--summary --json` for about
+1 KB that an agent can read.
+
+## Or explore one run
+
+`bloodpipe tui` shows the same report as `analyse` in the terminal: every stage
+attempt, sortable by duration, shuffle read or disk spill, with each one's
+evidence and slowest tasks.
+
+<p align="center">
+  <a href="docs/brand/tui-stage-list-light.svg"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/tui-stage-list-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/tui-stage-list-light.svg">
+    <img src="docs/brand/tui-stage-list-light.svg" alt="bloodpipe tui showing a Spark 4.1.4 run: a crimson header bar, coverage complete with 658 records, 30 jobs succeeded and 1 failed, then 31 stage attempts sorted by duration, with stage 15 selected, stage 46 marked FAILED, and the finding codes LTT and FA in violet." width="32%">
+  </picture></a>
+  <a href="docs/brand/tui-stage-detail-light.svg"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/tui-stage-detail-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/tui-stage-detail-light.svg">
+    <img src="docs/brand/tui-stage-detail-light.svg" alt="bloodpipe tui showing stage 15's detail under a violet header bar: 8 successful tasks, a median duration of 903.5 ms against a maximum of 5.70 s, eight metrics with their sample counts, and a LONG_TASK_TAIL finding whose slowest task took 6.31 times the median." width="32%">
+  </picture></a>
+  <a href="docs/brand/tui-failures-light.svg"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/tui-failures-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/tui-failures-light.svg">
+    <img src="docs/brand/tui-failures-light.svg" alt="bloodpipe tui with the failures filter on: only stage 46 is listed and selected, its outcome FAILED with 3 successful and 2 failed tasks and the finding code FA, and the header reads Filter: with failures, Row 1 of 1." width="32%">
+  </picture></a>
+</p>
+<p align="center"><sub><code>bloodpipe tui</code> on a Spark 4.1.4 run: the stage attempts, one stage attempt's evidence, and only the failures. <code>tui</code> is first included in the release after 0.1.1.</sub></p>
+
+## What has been measured
+
+These results do not depend on the machine or its load:
+
+| Check | Result |
+| --- | --- |
+| Answers compared byte for byte with the pinned Spark History Server 4.1.4 | 91,712 responses across three parity records; 0 differ |
+| Expected outputs for `analyse`, `diff` and `check` | Hand-written vectors and an independent reference reducer in Python, never Bloodpipe itself |
+| Same input under a different locale, time zone or terminal width | Byte-identical output |
+| What you install | One binary, linked only against the system C library; no JVM |
+
+One early speed and memory comparison was measured on a busy machine, so treat
+it as preliminary. On a 100,000-task log, the History Server took 8.61 s to its
+first answer and used 480 to 583 MiB; `analyse` took 0.93 s and used 77 MiB.
+The full tables, with the build, host, protocol and load for every run, are
+under [Performance](#performance). Idle-machine figures replace them in a later
+release.
+
+## Quick start
+
+### macOS (Apple silicon, macOS 15 or later)
 
 ```sh
-git clone https://github.com/haemodynamics/bloodpipe.git
-cd bloodpipe
-blood pkg fetch
-blood build
-./bloodpipe --version
-./bloodpipe analyse path/to/eventlog
+brew install haemodynamics/tap/bloodpipe
+bloodpipe diff ./yesterday ./today
 ```
 
-The result is one binary, `bloodpipe`, linked only against the system C
-library. Copy it anywhere on your `PATH`; to uninstall, delete it. Blood is
-pre-alpha, so use the exact version in [`BLOOD_VERSION`](BLOOD_VERSION): other
-versions are not tested. On Linux, a default build needs glibc 2.36 wherever it
-runs; release binaries are linked to need only 2.34
-([ADR 0001](docs/decisions/0001-toolchain.md)).
+### Linux (x86-64, glibc 2.34 or later, AVX2)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/install.sh | sh
+bloodpipe diff ./yesterday ./today
+```
+
+Each PATH is one application's event log: a single file, plain or compressed,
+a Spark rolling directory, a Databricks rollover directory, or a ZIP of one of
+these. To find your platform's logs, see
+[Where event logs come from](#where-event-logs-come-from). Other install
+options are under [Install](#install).
 
 ## Commands
 
-Release 0.1.1 has these commands:
+Bloodpipe has these commands, comparison and analysis first:
 
 | Command | What it does |
 | --- | --- |
-| `analyse` | Reports where one run spent its time: wall time split into stage-covered, busy, idle and outside-stage time, job and task outcomes, resource totals, work per unit of input read (time, CPU, shuffle and spill per GB or per byte of input), the longest stage attempts, and findings with the counters behind them. |
 | `diff` | Compares two runs: directional deltas with both values, the change in work per unit of input, and the reasons the runs might not be comparable, such as a change in input bytes. Stage IDs are never matched across runs. |
+| `analyse` | Reports where one run spent its time: wall time split into stage-covered, busy, idle and outside-stage time, job and task outcomes, resource totals, work per unit of input read, the longest stage attempts, and findings with the counters behind them. |
+| `check` | Compares two runs as `diff` does, then gives a CI verdict against limits you set. Not in 0.1.1. |
+| `tui` | Explores one run in the terminal, read-only: the same report as `analyse`, sortable by duration, shuffle read or disk spill. Not in 0.1.1. |
 | `api` | Prints the History Server's `/api/v1` answer for one endpoint, the same bytes as the pinned Spark History Server 4.1.4, with no server and no Java. |
-| `serve` | Answers the same endpoints over HTTP on loopback, in the foreground, so existing History Server clients work unchanged. It loads each PATH once, listens on `127.0.0.1` and `::1` by default (port 18080) and refuses any non-loopback address. Stop it with Ctrl-C (exit 130) or SIGTERM (exit 143); open answers get 5 seconds. |
-
-`check`, a CI verdict against limits you set, is on `main` and not yet in a
-release (see [Gate a regression](#gate-a-regression-in-ci-or-an-agent)).
-`tui`, a read-only terminal browser, is planned, and exits 2 with
-`'tui' is not available in this build.`
+| `serve` | Answers the same endpoints over HTTP on loopback, so existing History Server clients work unchanged. It loads each PATH once, listens on `127.0.0.1` and `::1` by default (port 18080), and refuses any non-loopback address. Stop it with Ctrl-C (exit 130) or SIGTERM (exit 143). |
 
 Usage looks like this:
 
 ```sh
+bloodpipe diff ./before ./after --json
 bloodpipe analyse ./run                       # text report
 bloodpipe analyse ./run --summary --json      # about 1 KB, for agents
-bloodpipe diff ./before ./after --json
+bloodpipe tui ./run                           # explore in the terminal
 bloodpipe api ./run /applications             # History Server JSON, no server
 bloodpipe serve ./before ./after              # http://127.0.0.1:18080/api/v1
 ```
 
-Every command takes each PATH as one of these:
-
-* **A single event file**, plain or compressed with Zstandard, gzip, LZ4,
-  Snappy or LZF. Bloodpipe recognises the codec from the file's content, so a
-  renamed file still reads, and refuses a file whose name and content name
-  different codecs. LZ4, Snappy and LZF ship because each passed a gate
-  against Spark's own reader ([decision 0010](docs/decisions/0010-codecs.md)).
-* **A Spark rolling directory** (`eventlog_v2_<app>/`, with
-  `spark.eventLog.rolling.enabled=true`), read in index order, including one
-  that the History Server has compacted.
-* **A Databricks classic rollover directory**, read in the order its metadata
-  records number the parts, never by name or time.
-* **A ZIP holding one of these**, at its root or in one top-level folder, such
-  as a History Server `/logs` download.
-
-Give the log of one application attempt. A report is marked partial, not
-refused, when segments are missing from a rolling or rollover set, when it
-starts from a compacted file (whose finished jobs Spark has already dropped),
-when the input is one segment of a set, or when a compressed stream ends early
-or is damaged after usable events.
-
-`api` and `serve` answer as the History Server answers the same files. For an
-input it cannot load, such as gzip content or Databricks rollover parts, `api`
-refuses with `HISTORY_SERVER_CANNOT_LOAD` and the cause, and `serve` leaves the
-input out of its listing with a note. `analyse` and `diff` read those inputs.
-
-### Gate a regression in CI or an agent
+## Gate a regression in CI or an agent
 
 `check` compares two runs as `diff` does, then applies limits you choose
 before you see the candidate. It gives a verdict only when you assert, with
@@ -177,11 +179,66 @@ example [`recipes/github-actions-check.yml`](recipes/github-actions-check.yml)
 (advisory by default, one line to enforce), and
 [`recipes/opencode-check.md`](recipes/opencode-check.md) for a coding agent.
 
+## Explore a run in the terminal
+
+`bloodpipe tui PATH` reads the log as `analyse` does, then shows a fixed header
+(coverage, wall time, jobs, warnings, and the sort and filter in words) above
+the stage attempts. It needs a terminal of at least 80 × 24 on both standard
+input and output; otherwise it exits 2 with `NOT_A_TERMINAL` and suggests
+`analyse`.
+
+| Key | Action |
+| --- | --- |
+| Up and Down, `k` and `j`, Page Up and Page Down, Home and End, `g` and `G` | Move through the stage attempts, or scroll a text view. |
+| Enter | Open the selected stage attempt: its metrics with sample counts, durations, findings with their evidence, and its five slowest successful tasks. |
+| Esc | Return to the list, with the selection where you left it. |
+| `s` | Sort by duration, shuffle read or disk spill, largest first; missing values sort last. |
+| `f` | Show only the stage attempts with a failure, or all of them. |
+| `w`, `?` | The warnings, with counts and first locations; the keys. |
+| `q`, Ctrl-C | Quit: exit 0 for a complete report, 4 for a partial one, 130 for Ctrl-C. |
+
+Colour marks status, finding codes and their key figures, and each view's
+header bar; it follows your terminal (true colour, 256 or 16 colours), and
+`--no-color` or the `NO_COLOR` environment variable turns it off. Nothing
+depends on colour: every status and value is in the text. The explorer leaves
+mouse reporting off, so your terminal's own selection copies any value. It draws nothing from the log but numbers,
+registry codes and the validated Spark version, and it restores the terminal
+on every exit, including SIGINT, SIGTERM, SIGHUP and SIGQUIT
+([decision 0014](docs/decisions/0014-terminal-explorer.md)).
+
 The exact contracts (flags, JSON, exit codes) are in brief sections 5 to 7,
 and the API endpoint list and every documented difference from the History
 Server are in [`docs/shs-compatibility.md`](docs/shs-compatibility.md).
 
-## What has been checked
+## Inputs
+
+Every command takes each PATH as one of these:
+
+* **A single event file**, plain or compressed with Zstandard, gzip, LZ4,
+  Snappy or LZF. Bloodpipe recognises the codec from the file's content, so a
+  renamed file still reads, and refuses a file whose name and content name
+  different codecs. LZ4, Snappy and LZF ship because each passed a gate
+  against Spark's own reader ([decision 0010](docs/decisions/0010-codecs.md)).
+* **A Spark rolling directory** (`eventlog_v2_<app>/`, with
+  `spark.eventLog.rolling.enabled=true`), read in index order, including one
+  that the History Server has compacted.
+* **A Databricks classic rollover directory**, read in the order its metadata
+  records number the parts, never by name or time.
+* **A ZIP holding one of these**, at its root or in one top-level folder, such
+  as a History Server `/logs` download.
+
+Give the log of one application attempt. A report is marked partial, not
+refused, when segments are missing from a rolling or rollover set, when it
+starts from a compacted file (whose finished jobs Spark has already dropped),
+when the input is one segment of a set, or when a compressed stream ends early
+or is damaged after usable events.
+
+`api` and `serve` answer as the History Server answers the same files. For an
+input it cannot load, such as gzip content or Databricks rollover parts, `api`
+refuses with `HISTORY_SERVER_CANNOT_LOAD` and the cause, and `serve` leaves the
+input out of its listing with a note. `analyse` and `diff` read those inputs.
+
+## Correctness in detail
 
 These results do not depend on the machine or its load:
 
@@ -352,11 +409,91 @@ in full:
 - **Deterministic output:** the same input and flags give byte-identical JSON,
   whatever the locale, time zone or terminal width.
 
+## Install
+
+Bloodpipe runs on macOS on Apple silicon (macOS 15 or later) and on Linux on
+x86-64 (glibc 2.34 or later, with an AVX2 CPU). Each release is one binary,
+linked only against the system C library. You can install it in three ways:
+
+- **Install script:** picks the binary for your machine, verifies its SHA-256
+  checksum (and its build attestation if the GitHub CLI is installed and
+  signed in), and installs it to `~/.local/bin` without `sudo`:
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/install.sh | sh
+  ```
+
+  To choose the version or directory, add `-s -- --version X.Y.Z --prefix DIR`
+  after `sh`. To uninstall, delete the binary it names.
+- **Homebrew:** `brew install haemodynamics/tap/bloodpipe`. To uninstall, run
+  `brew uninstall bloodpipe`.
+- **GitHub Releases:** download `bloodpipe-<version>-<target>.tar.gz` for
+  `aarch64-apple-darwin` or `x86_64-unknown-linux-gnu` from the
+  [releases page](https://github.com/haemodynamics/bloodpipe/releases), with
+  `SHA256SUMS`. To check a download of version `X.Y.Z`, run these commands,
+  then copy `bloodpipe` anywhere on your `PATH`:
+
+  ```sh
+  shasum -a 256 -c SHA256SUMS --ignore-missing
+  gh attestation verify bloodpipe-X.Y.Z-<target>.tar.gz \
+    --repo haemodynamics/bloodpipe \
+    --signer-workflow haemodynamics/bloodpipe/.github/workflows/release.yml \
+    --source-ref refs/tags/vX.Y.Z
+  ```
+
+  The `--source-ref` option matters: it accepts only an attestation made while
+  the release workflow ran on that version's tag, not one from a test run.
+
+Release binaries are built by CI from the tagged commit, with full link-time
+optimisation, and CI checks that a second build from a fresh store gives the
+same bytes. Before anything is published, each target's full test suite runs
+on the packaged binary on a clean machine, macOS 15 for the macOS binary and
+Ubuntu 24.04 for the Linux one, and the Linux binary also runs smoke checks in
+a stock Ubuntu 22.04 (glibc 2.35).
+
+## Build from source
+
+Bloodpipe is written in [Blood](https://blood-lang.org/), a pre-alpha language. You need its toolchain only to build from source; release binaries
+do not depend on it.
+
+To build Bloodpipe yourself, you need a C toolchain (`clang`), which Blood
+uses to link.
+
+To install the pinned Blood toolchain, run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.26/tools/install/install.sh \
+  | sh -s -- --version "$(curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/BLOOD_VERSION)"
+export PATH="$HOME/.blood/bin:$PATH"
+```
+
+To build and run Bloodpipe, run:
+
+```sh
+git clone https://github.com/haemodynamics/bloodpipe.git
+cd bloodpipe
+blood pkg fetch
+blood build
+./bloodpipe --version
+./bloodpipe analyse path/to/eventlog
+```
+
+The result is one binary, `bloodpipe`, linked only against the system C
+library. Copy it anywhere on your `PATH`; to uninstall, delete it. Blood is
+pre-alpha, so use the exact version in [`BLOOD_VERSION`](BLOOD_VERSION): other
+versions are not tested. On Linux, a default build needs glibc 2.36 wherever it
+runs; release binaries are linked to need only 2.34
+([ADR 0001](docs/decisions/0001-toolchain.md)).
+
+## Specification and progress
+
+The specification is [`docs/brief.md`](docs/brief.md); read its accepted
+changes at the top first. Progress is tracked in [`docs/plan.md`](docs/plan.md),
+and each release's changes are in [`CHANGELOG.md`](CHANGELOG.md).
+
 ## How it is built
 
-Bloodpipe is written in [Blood](https://blood-lang.org/) with the toolchain
-pinned in [`BLOOD_VERSION`](BLOOD_VERSION). The rest of the process works as
-follows:
+The development process works as follows:
 
 - **Spec Kit:** every slice after the feasibility spike goes through
   [GitHub Spec Kit](https://github.com/github/spec-kit) under

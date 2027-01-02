@@ -1,5 +1,6 @@
 #!/bin/sh
-# Offline, read-only run (constitution I; PRV-03; 001b task T086 for `api`). Copies the golden vectors
+# Offline, read-only run (constitution I; PRV-03; 001b task T086 for `api`;
+# slice 006 task T027 for `tui`). Copies the golden vectors
 # and the FX1 plain captures into a temporary directory, makes it read-only
 # with chmod -w, writes each expected report outside the sandbox (from the
 # oracle), then runs Bloodpipe on every copy with the network denied
@@ -214,6 +215,42 @@ done
 exit $fail
 SH
 
+# Slice 006 (T027): `tui` under a PTY on read-only copies, with the network
+# denied: it must open, take keys, quit with the report's status and leave
+# the terminal as it found it.
+cat > "$work/check-tui.sh" <<'SH'
+#!/bin/sh
+bin="$1"; work="$2"; root="$3"; py="$4"
+exec "$py" -I - "$bin" "$work" "$root" <<'PY'
+import os, sys
+bin, work, root = sys.argv[1:4]
+sys.path.insert(0, os.path.join(root, "tests", "tui"))
+import ptysession
+env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC", "TMPDIR": os.path.join(work, "tmp"), "TERM": "xterm-256color"}
+n = bad = 0
+for name in ("baseline-b", "fx1-4.1.4", "fx1-4.1.4.zstd", "fx1-4.1.4-zstd-rolling"):
+    path = os.path.join(work, "inputs", name)
+    if not os.path.exists(path):
+        print("offline: tui input %s is missing" % name, file=sys.stderr)
+        bad += 1
+        continue
+    s = ptysession.Session([bin, "tui", "--", path], 80, 24, env=env)
+    drawn = s.wait_text("Coverage: ", 60)
+    s.press("enter")
+    s.settle(0.2)
+    s.press("esc")
+    s.settle(0.2)
+    s.press("q")
+    r = s.finish(60)
+    n += 1
+    if not drawn or r.get("exit") not in (0, 4) or not r.get("restored") or s.rejected or s.screen.on_alt:
+        print("offline: tui on %s: drawn %s, %r, rejected %r" % (name, drawn, r, s.rejected), file=sys.stderr)
+        bad += 1
+print("offline: tui opened %d read-only inputs with the network disabled" % n)
+sys.exit(1 if bad or n == 0 else 0)
+PY
+SH
+
 # The interpreter this script was started with, by absolute path, for the
 # sandboxes (PR #4's second Linux run: sudo's secure_path found the system
 # python3 instead).
@@ -231,6 +268,7 @@ status=0
 case "$(uname -s)" in
   Darwin)
     sandbox-exec -p '(version 1) (allow default) (deny network*)' sh "$work/check.sh" "$bin" "$work" || status=$?
+    sandbox-exec -p '(version 1) (allow default) (deny network*)' sh "$work/check-tui.sh" "$bin" "$work" "$root" "$py" || status=$?
     sandbox-exec -p '(version 1) (allow default) (deny network*) (allow network* (local ip "localhost:*")) (allow network* (remote ip "localhost:*"))' \
       sh "$work/check-serve.sh" "$bin" "$work" "$root" "$py" || status=$?
     ;;
@@ -240,9 +278,12 @@ case "$(uname -s)" in
     # are allowed, otherwise use sudo for the namespace and drop back.
     if unshare --net --map-current-user true 2>/dev/null; then
       unshare --net --map-current-user sh "$work/check.sh" "$bin" "$work" || status=$?
+      unshare --net --map-current-user sh "$work/check-tui.sh" "$bin" "$work" "$root" "$py" || status=$?
     else
       sudo -n unshare --net setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
         sh "$work/check.sh" "$bin" "$work" || status=$?
+      sudo -n unshare --net setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+        sh "$work/check-tui.sh" "$bin" "$work" "$root" "$py" || status=$?
     fi
     # `serve` needs the namespace's loopback up, which needs root in it; the
     # server and the suites then run as the calling user again.

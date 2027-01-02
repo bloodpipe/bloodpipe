@@ -85,6 +85,12 @@ pub linear struct Input {
     /// N11: what `/logs` writes, and the set's folder name.
     priv stored_files: Vec<StoredFile> = []
     priv folder: Option<str> = .None
+    /// A directory's real path, resolved once by `select` and checked to be
+    /// the opened directory: its listing, its segments and the end-of-input
+    /// re-list all use it, so a PATH that is a symbolic link retargeted during
+    /// the run cannot mix two directories. A retarget before replay refuses;
+    /// during replay, the PATH is checked at `finish`, as a file's is (IN-03).
+    priv dir_s: str = ""
 }
 
 /// One file `/logs` writes for an input (N11): its final name, stored size
@@ -413,7 +419,17 @@ priv fn open_segment(dir: str, s: Segment, limits: Limits) -> Option<OpenInput> 
 pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { OpenError } {
     if i.inp.is_dir() {
         i.container = .Directory
-        let inv = list_directory(i.path_s, i.limits)?
+        // Without an `openat` in std (docs/blood-upstream.md), the open
+        // directory is reached again by its real path, resolved once here. A
+        // partial report may hold only bytes of the input that was opened, so
+        // if the PATH no longer resolves to the opened directory, nothing has
+        // been read and the change is the refusal (as when the first segment
+        // changed). From here on `dir_s` is the opened directory.
+        let resolved = try std.sys.Fs.resolve(i.path_s)
+        let .Ok(real) = resolved else { fail OpenError { code: .InputChanged } }
+        if !same_directory(real, i.inp.snapshot) { fail OpenError { code: .InputChanged } }
+        i.dir_s = real
+        let inv = list_directory(i.dir_s, i.limits)?
         let n = inv.read.len()
         for k in 0..n {
             let e = inv.entries[inv.read[k]].clone()
@@ -421,8 +437,16 @@ pub fn Input.select(mut i: Input) needs { std.sys.Fs, std.sys.Signals } fails { 
                 ordinal: k + 1, name: e.name.clone(), codec: .Plain, size: e.size, mtime: e.mtime,
                 device: e.device, inode: e.inode, last: k + 1 == n,
             }
-            let opened = open_segment(i.path_s, seg, i.limits)?
-            let .Some(f) = opened else { fail OpenError { code: .InputChanged } }
+            let opened = open_segment(i.dir_s, seg, i.limits)?
+            // A segment that no longer matches its inventory record is not
+            // read, as during replay (INV-09): the segments before it are,
+            // and `finish` reports the change (IN-03). If it is the first,
+            // nothing is left to read, and the change is the refusal.
+            let .Some(f) = opened else {
+                if k == 0 { fail OpenError { code: .InputChanged } }
+                i.moved = true
+                break
+            }
             let chosen = try file_codec(f, seg.name, .Member, k == 0, i.limits)
             f.close()
             seg.codec = chosen?
@@ -579,7 +603,7 @@ priv fn Input.stored(mut i: Input, k: u64, on: ([u8]) -> () fails E) -> Option<(
         }
         return .Some((sent, crc))
     }
-    let opened = open_segment(i.path_s, i.segs[k], i.limits)?
+    let opened = open_segment(i.dir_s, i.segs[k], i.limits)?
     let .Some(f) = opened else { return .None }
     defer f.close()
     let at: u64 = 0
@@ -602,12 +626,33 @@ priv fn Input.stored(mut i: Input, k: u64, on: ([u8]) -> () fails E) -> Option<(
 pub fn Input.read(mut i: Input, on: (ReadEvent, [u8]) -> SegmentAnswer fails E) needs { std.sys.Fs, std.sys.Signals } fails { OpenError, E } {
     i.sent = 0
     i.crc = 0
+    // A directory whose PATH was retargeted after `select` and before any
+    // byte was replayed: nothing has been read, so the change is the refusal.
+    // Once replay has begun, it continues on `dir_s`, the opened directory,
+    // and `finish` reports the change.
+    if i.container is .Directory && !same_directory(i.path_s, i.inp.snapshot) { fail OpenError { code: .InputChanged } }
     let budget = i.limits.max_decoded_bytes
     let n = i.segs.len()
     for k in 0..n {
         let next = i.read_segment(k, budget, on)?
-        let .Some(left) = next else { return }
+        let .Some(left) = next else {
+            // The first segment changed before any byte of it was read:
+            // nothing is left to read, so the change is the refusal, as in
+            // `select`. A later one stops replay there (INV-09).
+            if k == 0 && i.moved && i.sent == 0 { fail OpenError { code: .InputChanged } }
+            return
+        }
         budget = left
+    }
+}
+
+/// Whether `path`, followed, is still the directory whose identity `snap`
+/// recorded at open.
+priv fn same_directory(path: str, snap: InputSnapshot) -> bool needs { std.sys.Fs } {
+    let looked = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    match looked {
+        .Ok(st) => st.dev == snap.device && st.inode == snap.inode,
+        .Err(_) => false,
     }
 }
 
@@ -666,7 +711,7 @@ priv fn Input.read_segment(mut i: Input, k: u64, budget: u64, on: (ReadEvent, [u
 /// Whether a directory's entries differ from the listing at open, or a read
 /// segment's record changed (INV-09).
 priv fn relisted_differs(i: Input) -> bool needs { std.sys.Fs } {
-    let again = try std.sys.Fs.list_lossless(i.path_s)
+    let again = try std.sys.Fs.list_lossless(i.dir_s)
     let .Ok(listing) = again else { return true }
     if !listing.invalid.is_empty() || listing.entries.len() != i.listing.len() { return true }
     // The listing at open is in byte order of name (list_directory), so the
@@ -679,7 +724,7 @@ priv fn relisted_differs(i: Input) -> bool needs { std.sys.Fs } {
         if names[k] != i.listing[k].name { return true }
     }
     for s in i.segs {
-        let looked = try std.sys.Fs.stat(std.path.join(i.path_s, s.name))
+        let looked = try std.sys.Fs.stat(std.path.join(i.dir_s, s.name))
         let .Ok(st) = looked else { return true }
         if st.dev != s.device || st.inode != s.inode || st.len != s.size || st.modified != s.mtime { return true }
     }

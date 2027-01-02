@@ -1,0 +1,272 @@
+namespace bloodpipe
+
+// The explorer's keys and view state (specs/006-tui tasks.md T012;
+// contracts/screens.md "Keys" and "Scrolling"; data-model.md ViewState;
+// TUI-05 to TUI-11, TRM-08, AC-08). Expected states follow the contract by
+// hand.
+
+/// n rows with stage IDs 0 to n-1, every third one with a failed task, ranked
+/// by duration (stage 0 longest).
+priv fn many(n: u64) -> Analysis {
+    let rows: Vec<StageRow> = []
+    for i in 0..n {
+        let m = Metrics { measured: 1 }
+        m.totals[K_SHUFFLE_READ] = Sum.of(i)
+        m.samples[K_SHUFFLE_READ] = 1
+        rows.push(StageRow {
+            stage_id: i, attempt_id: 0, outcome: .Succeeded, duration: .Some(1_000_000 - i),
+            tasks: TaskCounts { success: 1, failed: if i % 3 == 2 { 1 } else { 0 } },
+            metrics: m, duration_samples: 0, median_twice: .None, max: .None, slowest: [],
+        })
+    }
+    analysis_of(move rows, [], [])
+}
+
+/// The selected stage ID.
+priv fn sel(a: Analysis, s: ViewState) -> Option<u64> {
+    match s.selected {
+        .Some(i) => .Some(a.stages[i.to_u64()].stage_id),
+        .None => .None,
+    }
+}
+
+priv fn key(c: u32) -> Key { Key.Char { c } }
+
+priv fn press(mut s: ViewState, d: ExploreData, k: Key) { s.apply(d, .Complete, k) }
+
+test "a new state selects the first row of the duration order, all rows, no exit" {
+    let a = many(50)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    assert sel(a, s) == .Some(0)
+    assert s.view == .Main && s.sort == 0 && !s.failures_only && s.top == 0 && s.exit.is_none()
+    assert list_len(d, s) == 50
+}
+
+test "arrows and j/k move by one and stop at the ends" {
+    let a = many(50)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    press(mut s, d, .Up)
+    assert sel(a, s) == .Some(0)
+    press(mut s, d, .Down)
+    press(mut s, d, key('j'))
+    assert sel(a, s) == .Some(2)
+    press(mut s, d, key('k'))
+    assert sel(a, s) == .Some(1)
+    press(mut s, d, .End)
+    press(mut s, d, .Down)
+    assert sel(a, s) == .Some(49)
+}
+
+test "the window scrolls by the least amount to keep the selection visible" {
+    let a = many(50)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    // 80 x 24: B = 17 visible rows.
+    for _ in 0..16 { press(mut s, d, .Down) }
+    assert sel(a, s) == .Some(16) && s.top == 0
+    press(mut s, d, .Down)
+    assert sel(a, s) == .Some(17) && s.top == 1
+    for _ in 0..17 { press(mut s, d, .Up) }
+    assert sel(a, s) == .Some(0) && s.top == 0
+}
+
+test "Page Down and Page Up move by a screen; End, G, Home and g go to the ends" {
+    let a = many(50)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    press(mut s, d, .PageDown)
+    assert sel(a, s) == .Some(17) && s.top == 1
+    press(mut s, d, .PageUp)
+    assert sel(a, s) == .Some(0) && s.top == 0
+    press(mut s, d, .End)
+    assert sel(a, s) == .Some(49) && s.top == 33
+    press(mut s, d, .Home)
+    assert sel(a, s) == .Some(0) && s.top == 0
+    press(mut s, d, key('G'))
+    assert sel(a, s) == .Some(49)
+    press(mut s, d, key('g'))
+    assert sel(a, s) == .Some(0)
+    press(mut s, d, .PageUp)
+    assert sel(a, s) == .Some(0)
+    press(mut s, d, .End)
+    press(mut s, d, .PageDown)
+    assert sel(a, s) == .Some(49)
+}
+
+test "s cycles the sort and keeps the selected stage attempt in view" {
+    let a = many(50)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    press(mut s, d, .Down)
+    press(mut s, d, .Down)
+    assert sel(a, s) == .Some(2)
+    press(mut s, d, key('s'))
+    // Shuffle read is the stage ID here, so stage 2 is 48th of 50 (position 47).
+    assert s.sort == 1 && sel(a, s) == .Some(2)
+    assert s.top <= 47 && 47 < s.top + 17
+    press(mut s, d, key('s'))
+    assert s.sort == 2 && sel(a, s) == .Some(2)
+    press(mut s, d, key('s'))
+    // Disk spill is null everywhere, so stage 2 was at position 2 and the window moved to it.
+    assert s.sort == 0 && sel(a, s) == .Some(2) && s.top == 2
+}
+
+test "f keeps a selection the filter keeps, else selects the first kept row, and f again keeps it" {
+    let a = many(50)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    press(mut s, d, .Down)
+    press(mut s, d, .Down)
+    // Stage 2 has a failed task: kept.
+    press(mut s, d, key('f'))
+    assert s.failures_only && sel(a, s) == .Some(2) && list_len(d, s) == 16
+    press(mut s, d, key('f'))
+    assert !s.failures_only && sel(a, s) == .Some(2)
+    press(mut s, d, .Home)
+    // Stage 0 has none: the first kept row, stage 2, is selected.
+    press(mut s, d, key('f'))
+    assert sel(a, s) == .Some(2) && s.top == 0
+    press(mut s, d, key('f'))
+    assert sel(a, s) == .Some(2) && list_len(d, s) == 50
+}
+
+test "a filter that keeps no row leaves the selection for when it is lifted" {
+    let a = many(2)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    press(mut s, d, .Down)
+    press(mut s, d, key('f'))
+    assert list_len(d, s) == 0 && selected_position(d, s).is_none()
+    press(mut s, d, .Enter)
+    assert s.view == .Main
+    press(mut s, d, .Down)
+    press(mut s, d, key('f'))
+    assert sel(a, s) == .Some(1)
+}
+
+test "Enter opens the detail at its top and Esc returns with selection, window, sort and filter unchanged (AC-08)" {
+    let a = many(50)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    press(mut s, d, key('s'))
+    for _ in 0..20 { press(mut s, d, .Down) }
+    let (before_sel, before_top) = (s.selected, s.top)
+    press(mut s, d, .Enter)
+    assert s.view == .Detail && s.offset == 0
+    press(mut s, d, .Down)
+    press(mut s, d, .PageDown)
+    assert s.offset == 1 + 18
+    press(mut s, d, .Home)
+    assert s.offset == 0
+    press(mut s, d, key('G'))
+    assert s.offset == std.u64.MAX
+    press(mut s, d, .Up)
+    press(mut s, d, key('s'))
+    press(mut s, d, key('f'))
+    press(mut s, d, .Enter)
+    assert s.view == .Detail && s.sort == 1 && !s.failures_only
+    press(mut s, d, .Esc)
+    assert s.view == .Main && s.selected == before_sel && s.top == before_top && s.sort == 1 && !s.failures_only
+    press(mut s, d, .Esc)
+    assert s.view == .Main && s.selected == before_sel
+}
+
+test "w and ? open their views at the top from any view, and Esc returns" {
+    let a = many(5)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    press(mut s, d, key('w'))
+    assert s.view == .Warnings && s.offset == 0
+    press(mut s, d, .Down)
+    press(mut s, d, key('?'))
+    assert s.view == .Help && s.offset == 0
+    press(mut s, d, .Esc)
+    assert s.view == .Main
+    press(mut s, d, .Enter)
+    press(mut s, d, .Down)
+    press(mut s, d, key('w'))
+    assert s.view == .Warnings && s.offset == 0
+}
+
+test "q exits with the report's status code and Ctrl-C with 130, from every view" {
+    let a = many(5)
+    let d = ExploreData.of(a)?
+    let views: [Key; 4] = [.Esc, .Enter, key('w'), key('?')]
+    for v in views {
+        let s = ViewState.new(d)
+        press(mut s, d, v)
+        s.apply(d, .Complete, key('q'))
+        assert s.exit == .Some(0)
+        let p = ViewState.new(d)
+        press(mut p, d, v)
+        p.apply(d, .Partial, key('q'))
+        assert p.exit == .Some(4)
+        let c = ViewState.new(d)
+        press(mut c, d, v)
+        press(mut c, d, .CtrlC)
+        assert c.exit == .Some(130)
+    }
+}
+
+test "below 80 x 24 only q and Ctrl-C act, and the state is kept for when the terminal grows" {
+    let a = many(50)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    press(mut s, d, .Down)
+    press(mut s, d, .Enter)
+    s.resize(d, 79, 24)
+    assert s.too_small()
+    let ignored: [Key; 8] = [.Up, .Down, .Esc, .Enter, key('s'), key('f'), key('w'), key('?')]
+    for k in ignored { press(mut s, d, k) }
+    assert s.view == .Detail && sel(a, s) == .Some(1) && s.sort == 0 && !s.failures_only && s.exit.is_none()
+    s.resize(d, 80, 23)
+    assert s.too_small()
+    s.resize(d, 80, 24)
+    assert !s.too_small() && s.view == .Detail
+    s.resize(d, 60, 20)
+    press(mut s, d, key('q'))
+    assert s.exit == .Some(0)
+    let c = ViewState.new(d)
+    c.resize(d, 10, 5)
+    press(mut c, d, .CtrlC)
+    assert c.exit == .Some(130)
+}
+
+test "a resize keeps the selection visible and does not leave rows unused below the list" {
+    let a = many(50)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    press(mut s, d, .End)
+    assert s.top == 33
+    // 40 rows: B = 33, so the window starts at 17.
+    s.resize(d, 100, 40)
+    assert s.top == 17 && sel(a, s) == .Some(49)
+    // Back to 24 rows: the selection stays visible.
+    s.resize(d, 80, 24)
+    assert s.top == 33
+    press(mut s, d, .Home)
+    s.resize(d, 80, 30)
+    assert s.top == 0
+}
+
+test "other keys change nothing" {
+    let a = many(5)
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    press(mut s, d, .Other)
+    press(mut s, d, key('x'))
+    press(mut s, d, key('Q'))
+    assert s.view == .Main && sel(a, s) == .Some(0) && s.exit.is_none()
+}
+
+test "an empty report: every key works and Enter does nothing" {
+    let a = analysis_of([], [], [])
+    let d = ExploreData.of(a)?
+    let s = ViewState.new(d)
+    assert s.selected.is_none()
+    let keys: [Key; 9] = [.Up, .Down, .PageUp, .PageDown, .Home, .End, .Enter, key('s'), key('f')]
+    for k in keys { press(mut s, d, k) }
+    assert s.view == .Main && s.top == 0 && s.exit.is_none()
+}

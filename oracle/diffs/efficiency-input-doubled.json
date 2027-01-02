@@ -14,7 +14,7 @@
     "Disk spill: 4096/4000000000 - 4096/2000000000 = -0.000001024, which rounds to 0.00 with no sign; the percentage is 100 x (-2048/2000000000) / (4096/2000000000) = -50.00."
   ],
   "expect": {
-    "schema_version": "1.3",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "diff",
     "status": "complete",

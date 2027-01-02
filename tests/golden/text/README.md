@@ -64,3 +64,15 @@ six `n/a -> n/a` lines ending `MISSING_METRIC)`, or `PARTIAL_INPUT)` for
 | `efficiency-e.txt` | Written by `derive.py` from `oracle/vectors/efficiency-e/expected.json`; its block equals the contract's worked example. |
 | `diff-efficiency-input-doubled.txt` | By hand: B's layout with E's sizes (2,000,000,000 bytes is `1.86 GiB`, 4,000,000,000 is `3.73 GiB`, 1,200,000,000 is `1.12 GiB`, 400,000,000 is `381.47 MiB`), `INPUT_BYTES_CHANGED`, and the contract's worked example for the block. |
 | `diff-efficiency-partial.txt` | By hand: the candidate is E without its application end, `partial` with 21 records; every change line ends `PARTIAL_INPUT)`, with `n/a` for the candidate's wall time and six wall-time figures; its one warning group is `MISSING_APPLICATION_END: 1`, with no location. |
+## Slice 005: `check` goldens
+
+Each file is the text `bloodpipe check` prints for one pair, written by hand:
+the policy block of `specs/005-check/contracts/text-output.md`'s worked
+example, verbatim, then slice 003's `diff` golden for the same pair, verbatim
+(`check` prints `diff`'s text unchanged after its block, spec CHK-11). None
+was produced by Bloodpipe.
+
+| File | Command | Derivation |
+| --- | --- | --- |
+| `check-b-vs-c.txt` | `check --comparable --max-runtime-increase-pct 10 B C` | Worked example "B against C, runtime limit 10", then `diff-b-vs-c.txt`. |
+| `check-summary-not-asserted.txt` | `check --summary --max-runtime-increase-pct 10 --max-stage-covered-increase-pct 0 B C` | Worked example "B against C, summary, without `--comparable`, with a stage-covered limit", then `diff-summary-b-vs-c.txt`. |

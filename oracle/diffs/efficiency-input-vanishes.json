@@ -14,7 +14,7 @@
     "Efficiency: every candidate ratio is null (ZERO_INPUT), so MISSING_METRIC with before E's six values and after null."
   ],
   "expect": {
-    "schema_version": "1.3",
+    "schema_version": "1.4",
     "tool_version": "0.1.1",
     "command": "diff",
     "status": "complete",

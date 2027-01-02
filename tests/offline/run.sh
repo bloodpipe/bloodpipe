@@ -96,6 +96,19 @@ with open(os.path.join(work, "diffs", "pairs"), "w") as pairs:
         with open(os.path.join(work, "expected", "diff-" + name), "wb") as f:
             f.write(harness.compact(spec["expect"]))
         pairs.write("%s %d %s %s\n" % (name, spec["exit"], copied[0], copied[1]))
+
+# Slice 005 (T028): check pairs on the read-only copies of their diff pairs'
+# inputs: a breach (5), a pass (0) and an unasserted check (4).
+with open(os.path.join(work, "diffs", "checks"), "w") as checks:
+    for name in ("b-vs-c-10", "b-vs-c-25", "b-vs-c-not-asserted"):
+        spec = harness.check_runs(name)[0]
+        args = spec["args"]
+        cut = args.index("--")
+        diff_pair = harness.load_check_spec(name)["diff"]
+        with open(os.path.join(work, "expected", "check-" + name), "wb") as f:
+            f.write(harness.compact(spec["expect"]))
+        checks.write("%s %d %s %s %s\n" % (name, spec["exit"], os.path.join(work, "inputs", "diff-%s-0" % diff_pair),
+                                            os.path.join(work, "inputs", "diff-%s-1" % diff_pair), " ".join(args[1:cut])))
 PY
 chmod -R a-w "$work/inputs"
 
@@ -114,6 +127,13 @@ while read -r name code base cand; do
   if ! cmp -s "$work/expected/diff-$name" "$work/tmp/diff-$name.out"; then echo "offline: diff $name differs" >&2; fail=1; fi
   n=$((n + 1))
 done < "$work/diffs/pairs"
+while read -r name code base cand policy; do
+  TMPDIR="$work/tmp" "$bin" check --json $policy -- "$base" "$cand" > "$work/tmp/check-$name.out" 2>/dev/null
+  got=$?
+  if [ "$got" != "$code" ]; then echo "offline: check $name exited $got, not $code" >&2; fail=1; fi
+  if ! cmp -s "$work/expected/check-$name" "$work/tmp/check-$name.out"; then echo "offline: check $name differs" >&2; fail=1; fi
+  n=$((n + 1))
+done < "$work/diffs/checks"
 for input in "$work"/inputs/*; do
   name=$(basename "$input")
   case "$name" in diff-*) continue;; esac
@@ -129,7 +149,7 @@ while read -r name input target; do
   if ! cmp -s "$work/expected/$name" "$work/tmp/$name.out"; then echo "offline: api $name differs" >&2; fail=1; fi
   n=$((n + 1))
 done < "$work/api-requests"
-echo "offline: $n reports, diffs and api answers compared with the network disabled and read-only inputs"
+echo "offline: $n reports, diffs, checks and api answers compared with the network disabled and read-only inputs"
 exit $fail
 SH
 

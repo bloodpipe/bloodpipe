@@ -36,9 +36,16 @@ def line(ev):
     return json.dumps(ev, separators=(",", ":")).encode() + b"\n"
 
 
+# A route that loads in full scope (contracts/engine.md `load_scope`): since
+# slice 014, `/applications` replays only the listing's lines, so the faults
+# these cases carry on other lines would not refuse it. Every case here is
+# refused during the load, so which application it names does not matter.
+FULL = "/applications/any/environment"
+
+
 def refuse(path, want, tmp, failures, what):
     env = lib.base_env({"TMPDIR": tmp})
-    r = lib.api([path, "/applications"], env=env, timeout=7200)
+    r = lib.api([path, FULL], env=env, timeout=7200)
     if not (r.code == 6 and r.out == b"" and r.err == want):
         failures.append("%s: %r" % (what, r))
     left = os.listdir(tmp)

@@ -45,6 +45,9 @@ pub struct LoadedLog {
 pub enum AttemptBuild {
     Built { store: AttemptStore }
     CannotBuild { explanation: Explanation }
+    /// A `Listing` load replays no line but the listing's (API-16, "Session
+    /// 2027-01-01"): only the listing routes may be answered from it.
+    NotReplayed
 }
 
 pub struct AttemptEntry {
@@ -111,6 +114,17 @@ pub fn Catalogue.close(move c: Catalogue) needs { std.sys.Fs } {
 pub linear struct LoadOptions {
     pub limits: ShsLimits
     pub watcher: Option<std.sys.SignalWatcher>
+    /// What each line costs (contracts/engine.md `load_scope`).
+    pub scope: LoadScope = .Full
+}
+
+/// What a load replays (contracts/engine.md `load`, `load_scope`): `Full`
+/// replays every line into each attempt's store; `Listing` parses and
+/// decodes only the lines the listing reads and builds no store.
+@derive(Copy, Eq, std.Show)
+pub enum LoadScope {
+    Full
+    Listing
 }
 
 /// The signal that ended a load.
@@ -170,17 +184,37 @@ priv fn ld_one_watcher(sig: std.sys.Signal) -> Option<std.sys.SignalWatcher> nee
 
 /// Loads every PATH, in argument order, into one catalogue (contracts/engine.md
 /// `load`). Replay happens here, completely. On failure the scratch directory
-/// is removed and every descriptor closed.
-pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
-    ld_load(paths, move options, { _ => })?
+/// is removed and every descriptor closed. A full-scope load parses and
+/// decodes lines on `W` worker tasks (ADR 0012; slice 014 RPL-09), forked
+/// here once and joined before this returns, so the caller, `serve`
+/// included, continues on one thread.
+pub fn shs_load(paths: [str], move options: LoadOptions) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { LoadError } {
+    let workers = if options.scope is .Listing { 0 } else { pl_workers(options.limits.replay_workers, std.tasks.Tasks.width()) }
+    let pipe = Pipe.new(workers)
+    let r = scope {
+        let ts: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        for _ in 0..workers { ts.push_linear(fork { pl_work(pipe) }) }
+        let r = try ld_load(paths, move options, pipe, workers, { _ => }, { _ => })
+        std.sync.Channel.close(pipe.todo)
+        ts.drain_with { move t => std.tasks.Task.join_ok(move t) }
+        r
+    }
+    pipe.release()
+    r?
 }
 
-/// `shs_load`, with `after_path` called once each PATH has replayed and
-/// before the watcher is polled for the next: the hook a test uses to raise a
+/// `shs_load` with the pipeline and worker count given, and two
+/// test hooks: `after_path`, called once each PATH has replayed and before
+/// the watcher is polled for the next (the hook a test uses to raise a
 /// signal exactly between two PATHs, as slice 002's `diff_sides` does
-/// between its two sides.
-priv fn ld_load(paths: [str], move options: LoadOptions, after_path: (u64) -> ()) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
-    let LoadOptions { limits, watcher } = options
+/// between its two sides), and `on_line`, called on this thread with each
+/// line's number as the reader reads it (to raise one mid-replay). It needs
+/// no `std.tasks.Tasks`: channels need none, and a closure given to a
+/// function that needs it may capture only shareable services, which the
+/// test signal layer is not. A test that runs workers forks them itself, as
+/// `shs_load` does.
+priv fn ld_load(paths: [str], move options: LoadOptions, pipe: Pipe, workers: u64, after_path: (u64) -> (), on_line: (u64) -> ()) -> LoadResult needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { LoadError } {
+    let LoadOptions { limits, watcher, scope } = options
     // No PATH: an empty catalogue, without a scratch directory.
     if paths.is_empty() {
         close_watcher(move watcher)
@@ -213,7 +247,7 @@ priv fn ld_load(paths: [str], move options: LoadOptions, after_path: (u64) -> ()
             fault = .Some(LoadError { code: .Interrupted, input_index: .Some(i), signal: .Some(sig) })
             break
         }
-        let r = try replay_path(paths[i], i, limits, mut int_w, term, mut w)
+        let r = try replay_path(paths[i], i, limits, scope, mut int_w, term, pipe, workers, on_line, mut w)
         match r {
             .Ok(p) => {
                 loads.push(p)

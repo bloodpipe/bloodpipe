@@ -33,6 +33,11 @@ pub struct ShsLimits {
     pub max_producer_working_bytes: u64 = 4_194_304
     /// The producer step `api` uses; `serve` passes its own. Not a ceiling.
     pub step_budget_bytes: u64 = 65_536
+    /// The most worker threads a full load parses and decodes lines on
+    /// (ADR 0012): `min(replay_workers, Tasks.width() - 1)`, and 0 runs the
+    /// replay on the calling thread alone. A thread count, not a ceiling:
+    /// it changes timing only, never an answer.
+    pub replay_workers: u64 = 4
     /// The History Server's retention defaults: output semantics, never errors.
     pub retained_jobs: u64 = 1_000
     pub retained_stages: u64 = 1_000

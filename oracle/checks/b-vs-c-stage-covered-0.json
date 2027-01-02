@@ -1,0 +1,51 @@
+{
+ "name": "b-vs-c-stage-covered-0",
+ "diff": "b-vs-c",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10",
+  "--max-stage-covered-increase-pct",
+  "0"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Brief section 12: the extra 3000 ms falls outside the measured stage; do not blame the stage."
+ ],
+ "hand_derived": [
+  "stage_covered 9000 to 9000, 0: pass; runtime +25.00% over 10.00: breach; POL-13: breach, exit 5."
+ ],
+ "expect": {
+  "status": "breach",
+  "policy": {
+   "comparable": true,
+   "verdict": "breach",
+   "reasons": [],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "12000",
+     "after": "15000",
+     "absolute": "3000",
+     "percent": "25.00",
+     "verdict": "breach",
+     "reason": null
+    },
+    {
+     "name": "max_stage_covered_increase_pct",
+     "figure": "wall_time.stage_covered_ms",
+     "limit": "0.00",
+     "before": "9000",
+     "after": "9000",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "pass",
+     "reason": null
+    }
+   ]
+  }
+ }
+}

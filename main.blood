@@ -15,7 +15,7 @@ pub const EXIT_INTERNAL: u8 = 1
 // command does. tests/policy/test_serve_policy.py pins this nesting.
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        provide { InboundOnly, NoSpawn } {
+        provide { InboundOnly, NoSpawn, std.tasks.PoolTasks } {
             // The signal watchers come first, before the arguments are read or
             // any file is touched: until one exists, SIGINT and SIGTERM have
             // their default action and end the process with no exit status

@@ -85,6 +85,8 @@ priv const LE_ENV: u8 = 4
 priv const LE_STOP: u8 = 5
 /// A line that is not JSON.
 priv const LE_BAD_JSON: u8 = 6
+/// A listing line whose event the listing does not record.
+priv const LE_NONE: u8 = 0
 
 /// One line of the listing pass, decoded.
 @derive(Eq, std.Show)
@@ -128,47 +130,53 @@ priv fn start_missing(d: JDoc) -> MissingField {
     .AppId
 }
 
-/// Offers one line to the listing. `doc` is the parsed line, or None when the
-/// line is not JSON; `ev` its decoding.
-pub fn ListingCollector.offer(mut c: ListingCollector, file: u64, offset: u64, doc: Option<JDoc>, ev: Option<ShsEvent>, stopped: bool) {
-    let .Some(d) = doc else {
-        c.events.push(le(LE_BAD_JSON, file, offset))
-        return
-    }
-    if stopped {
-        if c.missing.is_none() && d.kind(0) == JN_OBJ {
-            let is_start = (d.get(0, "Event") ?? .None) is .Some(_)
-            let _ = is_start
-        }
-        c.events.push(le(LE_STOP, file, offset))
-        let mf = start_missing(d)
-        if c.missing.is_none() { c.missing = .Some(mf) }
-        return
-    }
+/// What the listing records for one line, computed from the line alone, so a
+/// worker thread can compute it (ADR 0012 item 5; slice 014 LSC-05): the
+/// event, whose `file` the calling thread fills in when it applies the note,
+/// and the missing field the line reports, if any.
+@derive(Eq, std.Show)
+pub struct ListingNote {
+    pub event: ListingEvent
+    pub missing: Option<MissingField>
+}
+
+/// The note for one listing line, from its outcome `code` (RP_NOT_JSON, when
+/// `doc` is not read; RP_STOP; or RP_OK, with `ev` its decoding).
+pub fn listing_note(offset: u64, doc: JDoc, code: u8, ev: Option<ShsEvent>) -> ListingNote {
+    if code == RP_NOT_JSON { return ListingNote { event: le(LE_BAD_JSON, 0, offset), missing: .None } }
+    if code == RP_STOP { return ListingNote { event: le(LE_STOP, 0, offset), missing: .Some(start_missing(doc)) } }
     match ev {
         .Some(.AppStart { name, id, time, user, attempt, .. }) => {
-            if id.is_none() && c.missing.is_none() { c.missing = .Some(.AppId) }
-            let e = le(LE_START, file, offset)
+            let e = le(LE_START, 0, offset)
             e.id = id.clone()
             e.name = name.clone()
             e.attempt = attempt.clone()
             e.user = user.clone()
             e.time = time
-            c.events.push(e)
+            ListingNote { event: e, missing: if id.is_none() { .Some(.AppId) } else { .None } }
         },
         .Some(.AppEnd { time }) => {
-            let e = le(LE_END, file, offset)
+            let e = le(LE_END, 0, offset)
             e.time = time
-            c.events.push(e)
+            ListingNote { event: e, missing: .None }
         },
         .Some(.LogStart { version }) => {
-            let e = le(LE_LOG_START, file, offset)
+            let e = le(LE_LOG_START, 0, offset)
             e.version = version.clone()
-            c.events.push(e)
+            ListingNote { event: e, missing: .None }
         },
-        .Some(.Env { .. }) => c.events.push(le(LE_ENV, file, offset)),
-        _ => {},
+        .Some(.Env { .. }) => ListingNote { event: le(LE_ENV, 0, offset), missing: .None },
+        _ => ListingNote { event: le(LE_NONE, 0, offset), missing: .None },
     }
+}
+
+/// Applies one line's note, in line order, on the calling thread.
+pub fn ListingCollector.apply(mut c: ListingCollector, move note: ListingNote, file: u64) {
+    let ListingNote { event, missing } = note
+    if c.missing.is_none() && missing.is_some() { c.missing = missing }
+    if event.kind == LE_NONE { return }
+    event.file = file
+    c.events.push(event)
 }
 
 /// AppListingListener's state.

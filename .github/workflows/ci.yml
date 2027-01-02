@@ -25,6 +25,7 @@ on:
       - "goldens/**"
       - "oracle/**"
       - "schema/**"
+      - "recipes/**"
       - "eval/results/002-v09.md"
   pull_request:
     branches: [main]

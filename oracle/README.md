@@ -73,6 +73,19 @@ uv run --no-project --with jsonschema python3 -I oracle/check.py --schema
 its whole expected envelope (None for a text-mode usage error) and its exit
 code.
 
+Slice 005 adds `check` pairs under `checks/`. Each names a hand-checked diff
+pair and the policy flags, and gives by hand only what `check` adds: the
+status and the `policy` object (spec POL-01 to POL-15). `check.py` builds the
+whole envelope from the diff pair's envelope, runs the reducer's `check` in
+tolerant mode, with `--strict` and in every listed view, compares envelopes,
+exit codes (0, 2, 3, 4 or 5) and, for the contract examples, bytes, checks
+every `--summary` size against 8,192 bytes, and runs deliberate-failure
+self-tests on the policy (equality treated as a breach, a comparison on the
+rounded percentage, an unasserted comparison that still gets a verdict, an
+inconclusive limit outranked by pass, `PARTIAL_INPUT` left out of the
+reasons). `tests/golden/test_checks.py` calls `check_names()` and
+`check_runs(name)`.
+
 To see the reducer's output for one log, use the same options as `bloodpipe
 analyse --json`:
 
@@ -82,6 +95,7 @@ python3 -I oracle/reduce.py analyse --summary oracle/vectors/baseline-b/events.j
 python3 -I oracle/reduce.py analyse --strict --fields tasks,runtime_ms oracle/vectors/variant-d/events.jsonl
 python3 -I oracle/reduce.py diff --json oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl
 python3 -I oracle/reduce.py diff --json --summary oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl
+python3 -I oracle/reduce.py check --json --comparable --max-runtime-increase-pct 10 oracle/vectors/baseline-b/events.jsonl oracle/vectors/candidate-c/events.jsonl
 ```
 
 To rebuild the inputs after changing a vector's design, run
@@ -100,6 +114,7 @@ The directory holds these files:
 | `vectors/generate.py` | Writes every input, including the ZIP archives; committed so its output can be reviewed. |
 | `vectors/README.md` | The vectors, what each one tests, and where each number comes from. |
 | `diffs/<name>.json` | A hand-written `diff` envelope for two vectors, with `--strict` and views (slice 003). |
+| `checks/<name>.json` | A hand-written `check` status and policy over a named diff pair, with `--strict` and views (slice 005). |
 | `reduce.py` | The reference reducer. |
 | `check.py` | Cross-checks the reducer against every expectation. |
 | `OPEN-QUESTIONS.md` | Questions the spec closed, readings still open, and observations. |

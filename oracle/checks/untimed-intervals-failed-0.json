@@ -1,0 +1,66 @@
+{
+ "name": "untimed-intervals-failed-0",
+ "diff": "untimed-intervals",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10",
+  "--max-stage-covered-increase-pct",
+  "0",
+  "--max-failed-attempts-increase",
+  "0"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Slice 005 spec US5 scenario 9: failed attempts retried inside a successful job may remain in evidence; the limit, not the finding, fails the build."
+ ],
+ "hand_derived": [
+  "runtime 12000 to 9000, -25.00: pass. stage_covered 9000 to 3000 with UNTIMED_INTERVALS: inconclusive.",
+  "tasks.failed 0 to 1: absolute 1, percent null, ZERO_BASELINE; an absolute limit is evaluated at a zero baseline: 1 > 0, breach.",
+  "Both jobs of the candidate succeeded; no global reason. POL-13: breach, exit 5."
+ ],
+ "expect": {
+  "status": "breach",
+  "policy": {
+   "comparable": true,
+   "verdict": "breach",
+   "reasons": [],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "12000",
+     "after": "9000",
+     "absolute": "-3000",
+     "percent": "-25.00",
+     "verdict": "pass",
+     "reason": null
+    },
+    {
+     "name": "max_stage_covered_increase_pct",
+     "figure": "wall_time.stage_covered_ms",
+     "limit": "0.00",
+     "before": "9000",
+     "after": "3000",
+     "absolute": "-6000",
+     "percent": "-66.67",
+     "verdict": "inconclusive",
+     "reason": "UNTIMED_INTERVALS"
+    },
+    {
+     "name": "max_failed_attempts_increase",
+     "figure": "tasks.failed",
+     "limit": "0",
+     "before": "0",
+     "after": "1",
+     "absolute": "1",
+     "percent": null,
+     "verdict": "breach",
+     "reason": "ZERO_BASELINE"
+    }
+   ]
+  }
+ }
+}

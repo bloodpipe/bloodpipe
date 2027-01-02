@@ -1,0 +1,38 @@
+{
+ "name": "version-unknown",
+ "diff": "version-unknown",
+ "args": [
+  "--comparable",
+  "--max-runtime-increase-pct",
+  "10"
+ ],
+ "oracle": "Hand calculation from brief section 7, slice 005's spec (POL-01 to POL-15) and data-model.md, over the named diff pair's hand-checked expectation.",
+ "brief_states": [
+  "Section 7: --comparable may cover unknown metadata."
+ ],
+ "hand_derived": [
+  "VERSION_UNKNOWN and WORKLOAD_UNVERIFIED do not block: reasons empty; runtime unchanged, 0 is not greater than any limit: pass, exit 0."
+ ],
+ "expect": {
+  "status": "complete",
+  "policy": {
+   "comparable": true,
+   "verdict": "pass",
+   "reasons": [],
+   "max_runtime_increase_pct": "10.00",
+   "limits": [
+    {
+     "name": "max_runtime_increase_pct",
+     "figure": "runtime_ms",
+     "limit": "10.00",
+     "before": "12000",
+     "after": "12000",
+     "absolute": "0",
+     "percent": "0.00",
+     "verdict": "pass",
+     "reason": null
+    }
+   ]
+  }
+ }
+}

@@ -237,7 +237,7 @@ pub fn gen_next(mut g: Gen, cat: Catalogue, at: AttemptRef, flags: RenderFlags, 
 }
 
 /// One task's TaskData: tokens from its head, the stored tail, then tokens
-/// from its head again (shs/status/live.blood `LiveTask.record`).
+/// from its head again (shs/status/live.blood `task_record`).
 priv fn rd_task_frames(cat: Catalogue, s: AttemptStore, e: TaskIndexEntry, mut buf: std.bytes.Bytes, mut out: Vec<Frame>) needs { std.sys.Fs } fails { StoreError } {
     let h = task_header(cat, e.rec, mut buf)?
     let head_len = 4 + tk_read_u32(buf.view_of(), 0).to_u64()

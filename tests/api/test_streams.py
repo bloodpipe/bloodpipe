@@ -30,13 +30,13 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import lib  # noqa: E402
 import gen_large  # noqa: E402
+import loadphase  # noqa: E402
 
 LINE_CHANGED = b"bloodpipe: INPUT_CHANGED: The input changed after it was loaded; the archive is incomplete.\n"
 LINE_CHANGED_LOAD = b"bloodpipe: INPUT_CHANGED: The input changed or disappeared while it was being read; no answer was given.\n"
@@ -116,13 +116,19 @@ def main():
         expect(head.startswith(b"PK"), "the archive started before the change: %r" % head[:8])
         expect(code == 3 and err == LINE_CHANGED and not readable, "replaced input: exit %s, %r, readable %s" % (code, err, readable))
 
-        # The input grows during the load (about 4 s for this log).
+        # The input grows during the load. The load is short (about half a
+        # second since slice 014), so the process is stopped at a moment it
+        # is provably loading (tests/api/loadphase.py), changed under, and
+        # resumed.
         log2 = os.path.join(d, "growing")
         shutil.copyfile(big, log2)
         p = spawn([log2, app + "/jobs"], env)
-        time.sleep(0.5)
+        caught = loadphase.stop_while_loading(p, log2, tmp)
+        expect(caught, "input changed during load: never caught loading")
         with open(log2, "ab") as f:
             f.write(b"\n")
+        if caught:
+            p.send_signal(signal.SIGCONT)
         out, err = p.communicate()
         expect(p.returncode == 3 and out == b"" and err == LINE_CHANGED_LOAD,
                "input changed during load: exit %s, %r" % (p.returncode, err))
@@ -133,9 +139,16 @@ def main():
         if os.geteuid() != 0:
             log3 = os.path.join(d, "unreadable")
             shutil.copyfile(big, log3)
+            # `/logs` loads in listing scope (API-16, "Session 2027-01-01"),
+            # in well under a tenth of a second, and opens the log again to
+            # answer: the permission is removed at a moment the process is
+            # provably loading, so the answer's reopen is what meets it.
             p = spawn([log3, app + "/logs"], env)
-            time.sleep(0.5)
+            caught = loadphase.stop_while_loading(p, log3, tmp)
+            expect(caught, "unreadable at reopen: never caught loading")
             os.chmod(log3, 0)
+            if caught:
+                p.send_signal(signal.SIGCONT)
             out, err = p.communicate()
             os.chmod(log3, 0o600)
             expect(p.returncode == 3 and out == b"" and err == LINE_UNREADABLE,
@@ -149,10 +162,15 @@ def main():
         code = p.wait()
         expect(code == 1 and err == LINE_OUTPUT, "closed pipe: exit %s, %r" % (code, err))
 
-        # SIGINT during load.
+        # SIGINT during load: sent while the process is stopped at a moment
+        # it is provably loading (the load takes about half a second since
+        # slice 014), and delivered when it resumes.
         p = spawn([big, app + "/jobs"], env)
-        time.sleep(0.3)
+        caught = loadphase.stop_while_loading(p, big, tmp)
+        expect(caught, "SIGINT at load: never caught loading")
         p.send_signal(signal.SIGINT)
+        if caught:
+            p.send_signal(signal.SIGCONT)
         out, err = p.communicate()
         code = p.wait()
         expect(code == 130 and out == b"" and err == LINE_INT_LOAD, "SIGINT at load: exit %s, %r" % (code, err))

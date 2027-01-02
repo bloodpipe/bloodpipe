@@ -742,20 +742,23 @@ priv fn sql_cmp(a: [u8], b: [u8]) -> Ordering {
     .Equal
 }
 
+/// `sql_cmp` as a radix key.
+priv const SQL_KEY: FixedKey = FixedKey { words: 3, signed: 0b111 }
+
 test "fixed-width records spill at 4, merge in order, and compact in passes" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("spill")?
         defer std.r#test.TempDir.close_quiet(move t)
         provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
             let sc = Scratch.new(small().max_scratch_bytes)
-            let s = FixedSorter.new(40, 4)
+            let s = FixedSorter.new(40, 4, SQL_KEY)
             let want: Vec<(i64, i64, i64)> = []
             // A deterministic shuffle with negative values and repeats.
             for i in 0i64..37 {
                 let exec = (i * 7) % 3
                 let acc = (i * 5) % 4
                 let value = ((i * 13) % 11) - 5
-                s.push(sql_rec(exec, acc, value, i, i).view_of(), sql_cmp, mut sc)?
+                s.push(sql_rec(exec, acc, value, i, i).view_of(), mut sc)?
                 want.push((exec, acc, value))
             }
             want.sort()
@@ -786,11 +789,11 @@ test "a merge refuses more runs than it may open, and discard removes the runs" 
         defer std.r#test.TempDir.close_quiet(move t)
         provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
             let sc = Scratch.new(small().max_scratch_bytes)
-            let s = FixedSorter.new(40, 4)
-            for i in 0i64..20 { s.push(sql_rec(0, 0, 20 - i, i, i).view_of(), sql_cmp, mut sc)? }
+            let s = FixedSorter.new(40, 4, SQL_KEY)
+            for i in 0i64..20 { s.push(sql_rec(0, 0, 20 - i, i, i).view_of(), mut sc)? }
             assert s.runs() == 4
-            let s2 = FixedSorter.new(40, 4)
-            for i in 0i64..9 { s2.push(sql_rec(0, 0, i, i, i).view_of(), sql_cmp, mut sc)? }
+            let s2 = FixedSorter.new(40, 4, SQL_KEY)
+            for i in 0i64..9 { s2.push(sql_rec(0, 0, i, i, i).view_of(), mut sc)? }
             let r = try s2.merge(sql_cmp, 1, mut sc)
             let refused = match move r {
                 .Ok(m) => {
@@ -908,6 +911,53 @@ test "a later-order merge holds at most MERGE_FAN_IN runs and the same blocks at
                     assert blocks[0] == runs - 1
                 }
                 assert blocks[1] == 0
+            }
+            assert leftover(t.path())? == 0
+        }
+    }
+}
+
+// Slice 014, story 4: the in-memory order is a radix sort on FixedKey, the
+// merge's is the comparator; the two must agree on every record, ties
+// included (equal keys keep their push order). Every combination of seven
+// extreme signed values in three fields, pushed in a shuffled order, once
+// without a spill and once spilled every 5 records and merged.
+test "the keyed radix order equals the comparator's order, ties kept in push order" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("spill")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        provide { std.sys.Env.Overlay(tmp_patch(t.path())?) } {
+            let vals: Vec<i64> = [std.i64.MIN, -5, -1, 0, 1, 7, std.i64.MAX]
+            for cap in [100_000u64, 5] {
+                let sc = Scratch.new(small().max_scratch_bytes)
+                let s = FixedSorter.new(40, cap, SQL_KEY)
+                let recs: Vec<Vec<u8>> = []
+                for i in 0u64..686 {
+                    // 686 = 2 × 343: every combination twice, so equal keys tie.
+                    let p = (i * 97) % 343
+                    let r = sql_rec(vals[p % 7], vals[(p / 7) % 7], vals[(p / 49) % 7], i.to_i64(), 0)
+                    s.push(r.view_of(), mut sc)?
+                    recs.push(r)
+                }
+                let want: Vec<u64> = []
+                for i in 0u64..686 { want.push(i) }
+                want.sort_by { a, b =>
+                    let c = sql_cmp(recs[a].view_of(), recs[b].view_of())
+                    if c == .Equal { a.cmp(b) } else { c }
+                }
+                let m = s.merge(sql_cmp, 256, mut sc)?
+                let got: Vec<u64> = []
+                let read = try {
+                    let out = std.bytes.Bytes.new()
+                    while m.next(sql_cmp, mut out)? {
+                        got.push(le_i64(out.view_of(), 24).to_u64())
+                        out.clear()
+                    }
+                }
+                m.close(mut sc)
+                read?
+                assert got == want
+                sc.cleanup()
             }
             assert leftover(t.path())? == 0
         }

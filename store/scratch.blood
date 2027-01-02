@@ -49,11 +49,129 @@ pub struct Scratch {
     priv open_max: u64
     /// Blocks of IO_BLOCK_BYTES no spill or merge holds now, kept for the next.
     priv pool: Vec<std.bytes.Bytes>
+    /// Sorter buffers no sorter holds now, kept for the next (BufferPool).
+    priv buffers: BufferPool = BufferPool {}
 }
 
 pub fn Scratch.new(budget: u64) -> Scratch {
     Scratch { events: [], budget, used_bytes: 0, high: 0, dir: .None, files: 0, live: [], open_now: 0, open_max: 0, pool: [] }
 }
+
+/// The task store's large buffers, each made once at a sorter's full capacity
+/// and then handed from sorter to sorter, and from one input to the next
+/// (ADR 0004, amendment of 2 January 2027). A sorter takes a buffer on its
+/// first record and its merge gives it back when closed, so a buffer is
+/// always reused by the next sorter of its kind: within one input, the task
+/// store's buffers go to finalisation's sorters; across a diff or check,
+/// the baseline's buffers go to the candidate's, pages already touched.
+/// Leaving reuse to the allocator did not work: macOS kept the baseline's
+/// freed buffers resident but gave the candidate new ones, so two inputs
+/// peaked about a third above one (docs/blood-upstream.md).
+pub struct BufferPool {
+    priv records: Vec<Vec<TaskRecord>> = []
+    priv record_caps: Vec<u64> = []
+    priv keys: Vec<Vec<OrderRec>> = []
+    priv key_caps: Vec<u64> = []
+    priv tails: Vec<std.bytes.Bytes> = []
+    priv tail_caps: Vec<u64> = []
+    /// Buffers made, and buffers handed out again from the pool.
+    pub made: u64 = 0
+    pub reused: u64 = 0
+    /// Buffers the pool holds now, of every kind.
+    pub held: u64 = 0
+}
+
+/// The pooled buffer whose capacity, among `caps`, is the first from the end
+/// at least `cap`.
+priv fn pooled_index(caps: Vec<u64>, cap: u64) -> Option<u64> {
+    let i = caps.len()
+    while i > 0 {
+        i -= 1
+        if caps[i] >= cap { return .Some(i) }
+    }
+    .None
+}
+
+/// An empty record buffer of at least `cap` records, from the pool when it holds one.
+pub fn Scratch.take_records(mut sc: Scratch, cap: u64) -> Vec<TaskRecord> {
+    if pooled_index(sc.buffers.record_caps, cap) is .Some(i) {
+        let cap_removed = try sc.buffers.record_caps.swap_remove(i)
+        let got = try sc.buffers.records.swap_remove(i)
+        if cap_removed.is_ok() && got is .Ok(v) {
+            sc.buffers.reused += 1
+            sc.buffers.held -= 1
+            return v
+        }
+    }
+    sc.buffers.made += 1
+    Vec.with_capacity(cap)
+}
+
+/// Returns a record buffer of `cap` records from `take_records`.
+pub fn Scratch.give_records(mut sc: Scratch, cap: u64, move v: Vec<TaskRecord>) {
+    let k = v
+    k.clear()
+    sc.buffers.records.push(k)
+    sc.buffers.record_caps.push(cap)
+    sc.buffers.held += 1
+}
+
+/// An empty key-record buffer of at least `cap` records, from the pool when it holds one.
+pub fn Scratch.take_keys(mut sc: Scratch, cap: u64) -> Vec<OrderRec> {
+    if pooled_index(sc.buffers.key_caps, cap) is .Some(i) {
+        let cap_removed = try sc.buffers.key_caps.swap_remove(i)
+        let got = try sc.buffers.keys.swap_remove(i)
+        if cap_removed.is_ok() && got is .Ok(v) {
+            sc.buffers.reused += 1
+            sc.buffers.held -= 1
+            return v
+        }
+    }
+    sc.buffers.made += 1
+    Vec.with_capacity(cap)
+}
+
+/// Returns a key-record buffer of `cap` records from `take_keys`.
+pub fn Scratch.give_keys(mut sc: Scratch, cap: u64, move v: Vec<OrderRec>) {
+    let k = v
+    k.clear()
+    sc.buffers.keys.push(k)
+    sc.buffers.key_caps.push(cap)
+    sc.buffers.held += 1
+}
+
+/// An empty tail buffer of at least `cap` bytes, from the pool when it holds one.
+pub fn Scratch.take_tails(mut sc: Scratch, cap: u64) -> std.bytes.Bytes {
+    if pooled_index(sc.buffers.tail_caps, cap) is .Some(i) {
+        let cap_removed = try sc.buffers.tail_caps.swap_remove(i)
+        let got = try sc.buffers.tails.swap_remove(i)
+        if cap_removed.is_ok() && got is .Ok(b) {
+            sc.buffers.reused += 1
+            sc.buffers.held -= 1
+            return b
+        }
+    }
+    sc.buffers.made += 1
+    std.bytes.Bytes.with_capacity(cap)
+}
+
+/// Returns a tail buffer of `cap` bytes from `take_tails`.
+pub fn Scratch.give_tails(mut sc: Scratch, cap: u64, move b: std.bytes.Bytes) {
+    let k = b
+    k.clear()
+    sc.buffers.tails.push(k)
+    sc.buffers.tail_caps.push(cap)
+    sc.buffers.held += 1
+}
+
+/// Takes the pool out of this scratch, to hand to the next input's.
+pub fn Scratch.take_buffers(mut sc: Scratch) -> BufferPool { std.mem.replace(mut sc.buffers, BufferPool {}) }
+
+/// Gives this scratch a pool from an earlier input's.
+pub fn Scratch.put_buffers(mut sc: Scratch, move p: BufferPool) {
+    let _ = std.mem.replace(mut sc.buffers, move p)
+}
+
 
 /// Bytes of every block the task store reads from or writes to a run (ADR
 /// 0004, amendment of 1 January 2027). One size for every block, recycled

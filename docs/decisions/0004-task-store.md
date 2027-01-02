@@ -245,3 +245,95 @@ The unit tests in `store/spill_tests.blood` merge 4, 16 and 64 runs. They
 check that at most `MERGE_FAN_IN` runs of a sorter are open at once, whatever
 the run count, and that every identity event, tail and later-order record is
 identical to the same input merged from memory.
+
+## Amendment, 2 January 2027: sorter buffers from a pool
+
+Approved by the owner on 2 January 2027, after slice 005's memory test (T036,
+SO-55) found two-sided commands above `analyse`. At 1,000,000 attempts on
+`a14428e`, `diff` peaked at 219.8 MiB and `check` at 220.7 MiB, against 206.3
+and 202.0 MiB for `analyse` of each side: above the relative limit of
+214.3 MiB.
+
+**Finding.** The excess was not live heap. Sampled with `footprint --sample`
+at 100,000 attempts, it sat in macOS's "Malloc Large" region, and with the
+large-block cache disabled (`MallocLargeCache=0`) `diff` peaked within
+0.3 MiB of `analyse` (56.9 against 56.6 MiB). Two behaviours produced it:
+
+- **Doubling.** A sorter's buffer started at 65,536 records and doubled to
+  262,144. Blood grows a buffer by allocating the larger one, copying, and
+  freeing the smaller (it imports no `realloc`), and libmalloc keeps each
+  freed large block resident for later reuse.
+- **No reuse across sides.** Buffers of the full capacity alone removed the
+  doubling but made two-sided commands worse. Each side still allocated its
+  own sorter buffers, and the candidate's requests were not served from the
+  baseline's freed blocks, which libmalloc's cache kept resident. `diff A A`,
+  on identical inputs, peaked at 93.9 MiB against `analyse`'s 62.2 MiB. A
+  probe freeing and refilling the same set of nine buffers outside Bloodpipe
+  reused them perfectly, so the miss depends on the order of a real side's
+  frees and requests, which Bloodpipe cannot see or control.
+
+**Decision.**
+
+1. **Full capacity, once.** Each `Sorter` and `KeySorter` buffer, and a
+   `Sorter`'s tail buffer, is made at its whole capacity (the tail limit plus
+   one widest tail, `MAX_TAIL_BYTES`) and never grows. A sorter takes its
+   buffers on its first record, so an order with no records holds none.
+2. **A pool in `Scratch`.** The buffers come from a `BufferPool` in the
+   scratch and go back to it when the sorter's merge closes, whether the merge
+   succeeded or failed to open. A task store that is never merged, because
+   replay stopped on a failure or an interrupt, gives its buffers back through
+   `TaskStore.release_buffers` in `cli/run.blood`'s `run_side`. Within one
+   input, finalisation's sorters reuse the task store's buffers.
+3. **One pool per command.** `run_side` moves the pool out of each side's
+   scratch before removing it, and `compare_pair` hands the same pool to the
+   candidate, so `diff` and `check` reuse the baseline's buffers, pages
+   already touched. Reuse no longer depends on the allocator, and it is the
+   same on Linux.
+
+This extends decision 4 of the amendment of 1 January 2027, which recycles the
+128 KiB merge blocks through a pool in `Scratch` for the same reason. `api`'s
+`FixedSorter`, the run format, and the merge order are unchanged.
+
+**Costs.**
+
+- A pooled buffer stays resident after its sorter finishes, until the next
+  sorter of its kind takes it. With the large-block cache disabled, the
+  allocator's floor for `analyse` at 100,000 attempts rose from 54.2 MiB
+  (full capacity, no pool) to 56.2 MiB. With the default allocator, which is
+  what users run, the pooled build is lower than either (table below).
+- A failure during finalisation drops the sorters it had not yet merged, so
+  their buffers are freed rather than pooled. The side then fails, and
+  `compare_pair` stops before a later side could reuse them.
+- Reserving the whole capacity costs macOS page-table and VM metadata for the
+  larger address ranges, though Blood does not touch the pages: ten
+  262,144-record buffers with one record each have a footprint 0.11 MiB above
+  ten 65,536-record buffers, with equal RSS (2.22 MiB). FX1 plain's
+  `analyse` footprint rose from 2.98 to 3.08 MiB and its RSS from 5.30 to
+  5.34 MiB.
+
+**Evidence.** The table shows peak physical footprint on the macOS reference
+host, under `nice`, at 100,000 attempts, as the median of three runs (spread
+under 1 MiB). "Full capacity" is decision 1 without the pool:
+
+| Run | `main` (`9e5dc28`) | Full capacity | Pool | Pool, `MallocLargeCache=0` |
+| --- | --- | --- | --- | --- |
+| `analyse A` | 84.1 MiB | 62.2 MiB | 57.3 MiB | 56.2 MiB |
+| `diff idle A` | 89.7 MiB | 57.6 MiB | 57.3 MiB | |
+| `diff A A` | | 93.9 MiB | | |
+| `diff A B` | 85.9 MiB | 94.8 MiB | 57.7 MiB | 56.5 MiB |
+| `check A B` | 85.9 MiB | | 57.7 MiB | |
+
+The pooled `diff` and `check` peak 0.4 MiB above `analyse`. T036 measures the
+1,000,000-attempt figures on the pooled build; ADR 0009's figures are measured
+again after this change and S014's hot-stage scratch change have both landed.
+
+Answers are byte-identical: `oracle/check.py` (652 runs across 226 vectors,
+36 diff pairs and 23 check pairs), the golden vectors, diffs, checks,
+captures and views, and `tests/determinism/run.sh` (15,384 runs) all pass on
+the pooled build. The unit tests in `store/buffers_tests.blood` check that a
+sorter takes one buffer of its whole capacity and never allocates after it,
+including after a spill and at the tail limit, and that a closed merge, a
+merge that fails to open, and `release_buffers` each give every buffer back.
+`cli/run_tests.blood` checks that a candidate makes no buffer of its own
+(`made` is unchanged and `reused` rises by at least as many), and that a side
+that fails leaves every buffer it made in the pool.

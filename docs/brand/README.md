@@ -23,6 +23,9 @@ variant, the repository's social preview, and the logo:
 | `tui-stage-detail-light.svg`, `tui-stage-detail-dark.svg` | README still: one stage attempt's evidence. |
 | `tui-failures-light.svg`, `tui-failures-dark.svg` | README still: only the stage attempts with a failure. |
 | `tui-shots.py` | Script that renders the `tui` stills from the built binary. |
+| `demo.gif`, `demo.mp4` | README clip: `bloodpipe diff --summary` on the two tracked test logs, then `bloodpipe tui` inspecting stage 7 (17 s). |
+| `demo.tape` | VHS script that records the clip. |
+| `record-demo.sh` | Script that renders the clip to GIF and MP4 with VHS and ffmpeg. |
 
 ## Concept
 
@@ -147,6 +150,19 @@ grounds, with the logo's block characters as solid rectangles.
 `tests/tui/test_shots.py` regenerates the stills in CI and fails when the
 committed files differ. `--all` also writes the help and loading screens
 for review.
+
+To regenerate the demo clip after a change to `diff` or `tui`, build the
+binary and run the script from the repository root; it needs `vhs` and
+`ffmpeg` on PATH, and writes `demo.mp4` and a 10 fps, 1200 px wide `demo.gif`:
+
+```sh
+blood --frozen build
+sh docs/brand/record-demo.sh
+```
+
+`demo.tape` copies the two tracked test logs to a temporary directory, so no
+paths appear on screen, and records at 1760 × 990 with font size 22 in the
+Catppuccin Mocha theme.
 
 To regenerate the logo and lockups, run `build_logo.py` from the same
 environment. It needs only Inter, imports its helpers and colours from

@@ -60,6 +60,14 @@ reports that observation with its counters; it never guesses a root cause.
 Add `--json` for a machine-readable report, or `--summary --json` for about
 1 KB that an agent can read.
 
+Watch the same comparison in 17 seconds: `bloodpipe diff --summary` shows the
+wall time rising from 12 to 15 seconds while stage-covered time stays at 9,
+then `bloodpipe tui` opens the candidate run and inspects stage 7.
+
+<p align="center">
+  <img src="docs/brand/demo.gif" alt="A terminal clip: bloodpipe diff --summary shows wall time rising from 12.00 s to 15.00 s while stage-covered time stays at 9.00 s; then bloodpipe tui opens the candidate run, selects stage 7, and shows its metrics and the DISK_SPILL and LONG_TASK_TAIL findings." width="100%">
+</p>
+
 ## Or explore one run
 
 `bloodpipe tui` shows the same report as `analyse` in the terminal: every stage

@@ -457,6 +457,21 @@
 >   the blood drop as the dot of the i, and a one-line wordmark fallback in
 >   Chinese, Japanese and Korean locales.
 
+> **Accepted change, 2 January 2027 (owner decision on positioning and product priorities):**
+>
+> * The README leads with "Your Spark job took 20 minutes yesterday. Today it
+>   took an hour. Find out what changed." and positions Bloodpipe as the
+>   `git diff` of Spark performance. `analyse` and `diff` come before History
+>   Server compatibility; Blood is mentioned only in the build-from-source
+>   instructions. Copy states only measured, reproducible benefits, with no
+>   superlatives. The banner tagline is unchanged.
+> * Product priorities, ahead of further terminal work: release `check`; a
+>   reusable GitHub Action; a `spark-performance` skill for AI coding agents;
+>   a `bloodpipe demo` command with bundled example logs; reproducible example
+>   workloads and datasets; a terminal recording of a real regression;
+>   reproducible comparative benchmarks against the Spark History Server and
+>   other relevant tools.
+
 **Decision** Build a native, offline CLI in Blood that tells a data engineer where a Spark run spent time and what changed between two runs. Give coding agents the same evidence in stable JSON. Ship an interactive terminal view once the command contracts are reliable.
 
 **First proof** Take two event logs from the same pipeline, identify a slower stage and show whether the increase coincides with more shuffle, spill, retries or uneven task durations. An engineer must be able to check the conclusion against the underlying counters. If the evidence is inadequate, say which measurement is missing.

@@ -22,9 +22,9 @@ files only, with no network access and no telemetry, so your logs never leave
 your machine.
 
 > **Release 0.2.0** has all six commands: `diff`, `analyse`, `check`, `tui`,
-> `api` and `serve`. `check` and `tui` are new in 0.2.0. `bloodpipe demo`, new
-> since, runs `diff` and `check` on two example logs built into the binary, with
-> no input.
+> `api` and `serve`. `check` and `tui` are new in 0.2.0. `bloodpipe demo`, on
+> `main` for the next release after 0.2.0, runs `diff` and `check` on two
+> example logs built into the binary, with no input.
 
 ## See what changed
 
@@ -117,14 +117,14 @@ release.
 
 ```sh
 brew install haemodynamics/tap/bloodpipe
-bloodpipe demo
+bloodpipe diff ./yesterday ./today
 ```
 
 ### Linux (x86-64, glibc 2.34 or later, AVX2)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/install.sh | sh
-bloodpipe demo
+bloodpipe diff ./yesterday ./today
 ```
 
 Each PATH is one application's event log: a single file, plain or compressed,
@@ -139,7 +139,7 @@ Bloodpipe has these commands, comparison and analysis first:
 
 | Command | What it does |
 | --- | --- |
-| `demo` | Runs `diff` and `check` on two example Spark event logs built into the binary, with no input, so you can see both reports on a real regression straight away. |
+| `demo` | Runs `diff` and `check` on two example Spark event logs built into the binary, with no input, so you can see both reports on a real regression straight away. On `main` for the next release after 0.2.0; not in 0.2.0. |
 | `diff` | Compares two runs: directional deltas with both values, the change in work per unit of input, and the reasons the runs might not be comparable, such as a change in input bytes. Stage IDs are never matched across runs. |
 | `analyse` | Reports where one run spent its time: wall time split into stage-covered, busy, idle and outside-stage time, job and task outcomes, resource totals, work per unit of input read, the longest stage attempts, and findings with the counters behind them. |
 | `check` | Compares two runs as `diff` does, then gives a CI verdict against limits you set. New in 0.2.0. |

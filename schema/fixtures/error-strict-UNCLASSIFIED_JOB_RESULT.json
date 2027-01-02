@@ -1,1 +1,1 @@
-{"schema_version":"1.0","tool_version":"0.2.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"UNCLASSIFIED_JOB_RESULT","message":"A job ended with an unrecognised result."}}
+{"schema_version":"1.0","tool_version":"0.2.1","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"UNCLASSIFIED_JOB_RESULT","message":"A job ended with an unrecognised result."}}

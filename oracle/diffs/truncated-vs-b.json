@@ -14,7 +14,7 @@
   ],
   "expect": {
     "schema_version": "1.4",
-    "tool_version": "0.2.0",
+    "tool_version": "0.2.1",
     "command": "diff",
     "status": "inconclusive",
     "result": {
@@ -163,7 +163,7 @@
       ],
       "expect": {
         "schema_version": "1.4",
-        "tool_version": "0.2.0",
+        "tool_version": "0.2.1",
         "command": "diff",
         "status": "inconclusive",
         "result": {

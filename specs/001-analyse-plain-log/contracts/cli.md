@@ -46,7 +46,7 @@ The table lists what each outcome writes:
 
 | Outcome | stdout | stderr | Exit |
 | --- | --- | --- | --- |
-| `--version` | `bloodpipe 0.2.0` and LF. | Nothing. | 0 |
+| `--version` | `bloodpipe 0.2.1` and LF. | Nothing. | 0 |
 | `--help` | Root help text. | Nothing. | 0 |
 | `analyse --help` | Command help, including the field dictionary below. | Nothing. | 0 |
 | No arguments | Nothing. | Root help. | 2 |

@@ -5,7 +5,7 @@ namespace bloodpipe
 // brief section 5 and contracts/cli.md.
 
 /// The version `bloodpipe --version` prints and JSON reports carry.
-pub const VERSION: str = "0.2.0"
+pub const VERSION: str = "0.2.1"
 
 /// Exit status for an unexpected internal failure or an output failure.
 pub const EXIT_INTERNAL: u8 = 1

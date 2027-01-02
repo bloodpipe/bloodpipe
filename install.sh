@@ -2,7 +2,7 @@
 # Installs a Bloodpipe release binary from GitHub Releases.
 #
 #   curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/install.sh | sh -s -- --version 0.2.0 --prefix ~/bin
+#   curl -fsSL https://raw.githubusercontent.com/haemodynamics/bloodpipe/main/install.sh | sh -s -- --version 0.2.1 --prefix ~/bin
 #
 # It picks the tarball for this machine, verifies it against the release's
 # SHA256SUMS, verifies its build provenance attestation when the GitHub CLI

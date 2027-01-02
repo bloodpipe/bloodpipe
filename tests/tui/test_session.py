@@ -31,6 +31,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import leader  # noqa: E402
 import tuilib  # noqa: E402
 from tuilib import harness  # noqa: E402
 
@@ -227,32 +228,13 @@ def exact_environment(suite):
     suite.equal("the program's environment is exactly the session's", (r.get("exit"), got), (0, want))
 
 
-def set_sighup_flags(flags):
-    """Sets this process's SIGHUP to SIG_DFL with `flags` through libc's
-    sigaction (Python's signal module cannot set flags); answers the old
-    flags. Darwin's and glibc's struct layouts."""
-    import ctypes
-    libc = ctypes.CDLL(None, use_errno=True)
-    if sys.platform == "darwin":
-        fields = [("handler", ctypes.c_void_p), ("mask", ctypes.c_uint32), ("flags", ctypes.c_int)]
-    else:
-        fields = [("handler", ctypes.c_void_p), ("mask", ctypes.c_ulong * 16), ("flags", ctypes.c_int), ("restorer", ctypes.c_void_p)]
-    sa = type("SigAction", (ctypes.Structure,), {"_fields_": fields})
-    new, old = sa(), sa()
-    new.flags = flags
-    if libc.sigaction(signal.SIGHUP, ctypes.byref(new), ctypes.byref(old)) != 0:
-        raise OSError(ctypes.get_errno(), "sigaction")
-    return old.flags
-
-
 def sighup_siginfo_inherited(suite):
     """SIGHUP on screen when the explorer's parent left SIGHUP at SIG_DFL with
     SA_SIGINFO, as the macOS 26 CI runner's processes do: Blood's terminal
     host reads that as another handler and installs none, so the harness
     leader must give the program a freshly defaulted SIGHUP, as a terminal's
     shell does (leader.py). Fails on macOS without that."""
-    siginfo = 0x40 if sys.platform == "darwin" else 0x4
-    before = set_sighup_flags(siginfo)
+    before = leader.set_default(signal.SIGHUP, leader.SA_SIGINFO)
     try:
         s = tuilib.session(tuilib.B)
         tuilib.drawn(s)
@@ -261,10 +243,51 @@ def sighup_siginfo_inherited(suite):
         s.signal(signal.SIGHUP)
         r = s.finish()
     finally:
-        set_sighup_flags(before)
+        leader.set_default(signal.SIGHUP, before)
     label = "SIGHUP on screen, SIG_DFL with SA_SIGINFO inherited"
     suite.equal("%s: ends by the signal" % label, r.get("signal"), int(signal.SIGHUP))
     tuilib.check_restored(suite, label, s, r)
+
+
+def siginfo_product(suite):
+    """bloodpipe itself copes when its parent passes the signals Blood's
+    terminal host handles on as SIG_DFL with SA_SIGINFO, as the macOS 26
+    runner passes SIGHUP: the leader deliberately keeps that state (unlike
+    sighup_siginfo_inherited, where the leader's own reset is what is under
+    test), and tui must re-set them before the host starts
+    (cli/tui.blood, clear_inherited_siginfo). SIGHUP, SIGINT, SIGQUIT and
+    SIGTERM on screen must restore the terminal and end by the signal;
+    SIGTSTP must restore it while stopped. Fails on macOS without that fix;
+    Linux clears the flags on exec, so there it passes either way."""
+    names = ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGTSTP")
+    for name in names[:4]:
+        sig = getattr(signal, name)
+        s = tuilib.ptysession.Session([harness.binary(), "tui", "--", tuilib.B], 80, 24, env=tuilib.env(), siginfo=names)
+        tuilib.drawn(s)
+        s.press("enter")
+        s.settle()
+        s.signal(sig)
+        r = s.finish()
+        label = "%s on screen, inherited SIG_DFL with SA_SIGINFO" % name
+        suite.equal("%s: ends by the signal" % label, r.get("signal"), int(sig))
+        tuilib.check_restored(suite, label, s, r)
+    s = tuilib.ptysession.Session([harness.binary(), "tui", "--", tuilib.B], 80, 24, env=tuilib.env(), siginfo=names)
+    tuilib.drawn(s)
+    s.signal(signal.SIGTSTP)
+    e = s.next_event(10)
+    label = "SIGTSTP, inherited SIG_DFL with SA_SIGINFO"
+    suite.check("%s: stopped with the terminal restored" % label, bool(e) and e.get("stopped") and e.get("restored"), e)
+    s.cont()
+    suite.check("%s: SIGCONT redraws" % label, s.wait_for(lambda x: x.on_alt and x.find("Coverage: complete") is not None), s.screen.text())
+    quit_ok(suite, "%s, then q" % label, s)
+    # An ignored SIGHUP (nohup) stays ignored: tui re-sets only SIG_DFL.
+    s = tuilib.ptysession.Session([harness.binary(), "tui", "--", tuilib.B], 80, 24, env=tuilib.env(),
+                                  siginfo=names[1:], ignore=("SIGHUP",))
+    tuilib.drawn(s)
+    s.signal(signal.SIGHUP)
+    e = s.next_event(1.0)
+    suite.check("SIGHUP inherited ignored: still ignored, the explorer keeps running", e is None, e)
+    quit_ok(suite, "SIGHUP inherited ignored, then q", s)
 
 
 def colours(suite):
@@ -330,6 +353,7 @@ def main():
     stop_continue(suite)
     exact_environment(suite)
     sighup_siginfo_inherited(suite)
+    siginfo_product(suite)
     colours(suite)
     interrupt_reading(suite)
     return suite.finish()

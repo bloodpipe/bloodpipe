@@ -1,6 +1,6 @@
 # Blood upstream issues and the workarounds they cause
 
-Bloodpipe works around two limitations in its pinned Blood toolchain (ADR 0001,
+Bloodpipe works around three limitations in its pinned Blood toolchain (ADR 0001,
 0.0.26). This page lists each limitation, the code and decisions that depend on
 it, and how to tell whether a new Blood release fixes it. An automated check on
 the coordinator's machine reads each new Blood release's notes
@@ -60,3 +60,54 @@ fail if the binary needs a glibc newer than 2.34 or has any `RELR` entry
 effect, or makes plain relocations the default.
 
 **Keywords:** `RELR`, `pack-relative-relocs`, `glibc`.
+
+## The terminal host skips a default signal that carries SA_SIGINFO
+
+**Limitation.** Blood's terminal host (`std/rt/term_exit/`, reached through
+the `terminal` and `tui` packages) installs its restore handler for SIGHUP,
+SIGINT, SIGQUIT, SIGTERM and SIGTSTP in `te_scope`
+(`std/rt/term_exit/signal.blood`) only when the saved disposition is SIG_DFL
+and its flags lack SA_SIGINFO: `(prev_fl & TE_SA_SIGINFO) == 0 && prev_h ==
+SIG_DFL`. A signal inherited as SIG_DFL with SA_SIGINFO is taken for another
+program's handler and left alone, so it ends the program (or stops it, for
+SIGTSTP) without restoring the terminal: raw line discipline, the alternate
+screen open, and the cursor, focus, bracketed-paste and in-band resize modes
+still set. SA_SIGINFO means nothing without a handler, so the host should
+install whenever the handler is SIG_DFL. `execve` resets a caught signal to
+SIG_DFL, and macOS keeps its flags, so any parent that once caught a signal
+with SA_SIGINFO can pass this state on; Linux clears the flags on exec.
+
+**Evidence.** On the macOS 26 CI runner (`macos-26-arm64` image, macOS
+26.7.3), SIGHUP reaches the job's processes as SIG_DFL with flags `0x42`
+(SA_SIGINFO and SA_RESTART); a fresh child sees the same. Run 53294156152
+(`diag-sighup`, three runs) showed the explorer ending by SIGHUP without a
+restore as inherited, and restoring when every disposition was reset before
+exec. Run 53299625856 (`diag-sighup-2`, three runs per variant) isolated the
+cause: as inherited, 0 of 3 restored; SIGHUP's flags cleared, 3 of 3; every
+other setting reset (SIGINT, SIGQUIT, SIGTERM, SIGPIPE and the signal mask)
+but SIGHUP as inherited, 0 of 3; SIG_DFL with SA_SIGINFO set by hand, 0 of 3.
+On macOS 27.2 the same state reproduces it for all five signals.
+
+**Workarounds that depend on it:**
+
+| Workaround | Where | Recorded in |
+| --- | --- | --- |
+| Before the host starts, `tui` re-sets each of the five signals that is SIG_DFL with SA_SIGINFO to SIG_DFL with no flags, reading and writing with `std.sys.ProcSys.darwin_sigaction`, the only raw libc calls the policy admits (`TUI_PROCSYS`). Ignored signals and real handlers are left alone. macOS only. | `cli/tui.blood`, `clear_inherited_siginfo`; `tests/policy/test_serve_policy.py`. | ADR 0014, "Widening, 2 January 2027". |
+| The PTY test leader starts the explorer with SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGPIPE and SIGXFSZ freshly defaulted, as a terminal's shell does, unless a session asks otherwise. | `tests/tui/leader.py`. | Commit `9ffe842` (PR #17). |
+
+**Test for a fix.** `siginfo_product` in `tests/tui/test_session.py`: the
+leader passes all five signals on as SIG_DFL with SA_SIGINFO, and the check
+requires the terminal restored on SIGHUP, SIGINT, SIGQUIT and SIGTERM and
+while stopped on SIGTSTP. Remove `clear_inherited_siginfo` and run it on
+macOS: if it passes, the host is fixed, and the function, its FFI lines and
+this entry go. `sighup_siginfo_inherited` tests the leader's own reset.
+
+**Keywords:** `SA_SIGINFO`, `SIGHUP`, `terminal restore`, `te_scope`,
+`signal disposition`, `sigaction`, `term_exit`.
+
+**Upstream so far:** 0.0.29 and 0.0.30 change the restore path (#13548:
+restore budget, `EINTR` and `errno` handling); neither changes `te_scope`'s
+condition. **Not fixed.** To report upstream: the symptom, the condition
+above, the evidence, and a reproduction (start any `terminal` host program
+with SIGHUP set to SIG_DFL with SA_SIGINFO and send SIGHUP).
+

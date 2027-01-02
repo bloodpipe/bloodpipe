@@ -487,31 +487,33 @@ test "an execution without a plan graph makes SqlResource answer no such app, fo
     // BaseAppResource.withUI turns its NoSuchElementException into
     // `no such app: KEY`; confirmed by the History Server golden of
     // sync-emr_missing_sql_events (execution 1 has no start event).
-    provide { std.sys.Host } {
-        let src = std.sys.Fs.read("fixtures/spark/4.1.4/plain/events/local-1798569272368")?
-        let t = std.r#test.TempDir.with_prefix("sqlgraph")?
-        defer std.r#test.TempDir.close_quiet(move t)
-        let p = std.path.join(t.path(), "local-1798569272368")
-        std.sys.Fs.write(p, et_without_sql_start(src.view_of(), "3"))?
-        let r = et_load([p]) catch { _ => fail NotFound {} }
-        let LoadResult { catalogue, .. } = r
-        let app = "/applications/local-1798569272368"
-        let missing = std.bytes.of_str("no such app: local-1798569272368")
-        for q in ["/sql", "/sql?details=false", "/sql?planDescription=false", "/sql?offset=3&length=1",
-            "/sql?offset=2&length=2", "/sql/3", "/sql/3?details=false&planDescription=false"] {
-            let (s, b, _, _) = et_run(catalogue, "${app}${q}", 64)
-            assert s == 404 && b == missing
+    provide { std.tasks.PoolTasks } {
+        provide { std.sys.Host } {
+            let src = std.sys.Fs.read("fixtures/spark/4.1.4/plain/events/local-1798569272368")?
+            let t = std.r#test.TempDir.with_prefix("sqlgraph")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let p = std.path.join(t.path(), "local-1798569272368")
+            std.sys.Fs.write(p, et_without_sql_start(src.view_of(), "3"))?
+            let r = et_load([p]) catch { _ => fail NotFound {} }
+            let LoadResult { catalogue, .. } = r
+            let app = "/applications/local-1798569272368"
+            let missing = std.bytes.of_str("no such app: local-1798569272368")
+            for q in ["/sql", "/sql?details=false", "/sql?planDescription=false", "/sql?offset=3&length=1",
+                "/sql?offset=2&length=2", "/sql/3", "/sql/3?details=false&planDescription=false"] {
+                let (s, b, _, _) = et_run(catalogue, "${app}${q}", 64)
+                assert s == 404 && b == missing
+            }
+            // A window that leaves execution 3 out is answered, and execution 3 is not in it.
+            for q in ["/sql?offset=0&length=3", "/sql?offset=4", "/sql/2"] {
+                let (s, b, _, f) = et_run(catalogue, "${app}${q}", 64)
+                assert s == 200 && !f && b.len() > 2
+                assert std.bytes.find(b.view_of(), 0, b.len(), std.bytes.of_str("\"id\" : 3,").view_of()) == b.len()
+                // Every execution in it has a plan description.
+                assert std.bytes.find(b.view_of(), 0, b.len(), std.bytes.of_str("\"planDescription\" : ,").view_of()) == b.len()
+            }
+            let (s9, b9, _, _) = et_run(catalogue, "${app}/sql/99", 64)
+            assert s9 == 404 && b9 == std.bytes.of_str("unknown query execution id: 99")
+            catalogue.close()
         }
-        // A window that leaves execution 3 out is answered, and execution 3 is not in it.
-        for q in ["/sql?offset=0&length=3", "/sql?offset=4", "/sql/2"] {
-            let (s, b, _, f) = et_run(catalogue, "${app}${q}", 64)
-            assert s == 200 && !f && b.len() > 2
-            assert std.bytes.find(b.view_of(), 0, b.len(), std.bytes.of_str("\"id\" : 3,").view_of()) == b.len()
-            // Every execution in it has a plan description.
-            assert std.bytes.find(b.view_of(), 0, b.len(), std.bytes.of_str("\"planDescription\" : ,").view_of()) == b.len()
-        }
-        let (s9, b9, _, _) = et_run(catalogue, "${app}/sql/99", 64)
-        assert s9 == 404 && b9 == std.bytes.of_str("unknown query execution id: 99")
-        catalogue.close()
     }
 }

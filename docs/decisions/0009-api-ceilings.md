@@ -326,10 +326,19 @@ ten queries equal slice 004's History Server reference answers.
 | hot1m | 719.3 MiB | 253.3 MiB | 62.0 MiB | 140.2 / 133.3 MiB |
 | n1m | 206.8 MiB | 198.9 MiB | 0.0 MiB | 127.9 / 109.8 MiB |
 
-Extrapolated, hot10m needs about 1.9 GiB of record log and 0.6 GiB of runs,
-about 2.5 GiB of the 4 GiB budget. The hot10m confirmation, and this ADR's
-figures at every ceiling, are measured once this and slice 005's buffer
-change have both merged.
+**hot10m confirmed** (2 January 2027, on AC, alone, `nice -n 10`): slice
+004's case, generated with its generator (`hot10m --one-variant --variants
+zstd`), file SHA-256 `27ef801a…c6b3ac32` as recorded, 2,199,571,267 bytes
+(45,434.6 MiB decoded); slice 004's command, `api … /applications/
+app-20261223061320-0006/jobs`. Release 0.1.1 ended with `RESOURCE_LIMIT` at
+4,096 MiB; with this amendment it exits 0 in 88.7 s with a peak scratch of
+2,600.4 MiB (record log 1,950.8 MiB, SQL runs 649.6 MiB), a margin of
+1,495.6 MiB (36.5%, above the 20% line), a peak footprint of 1,071.8 MiB
+(within the 1.5 GiB budget), and no scratch left. The answer agrees with the
+generator's counts (one job, `SUCCEEDED`, 9,708,394 completed, 194,582
+failed and 97,024 killed tasks); no History Server reference exists at this
+size. This ADR's figures at every ceiling are measured again once this and
+slice 005's buffer change have both merged.
 
 ## Rejected alternatives
 

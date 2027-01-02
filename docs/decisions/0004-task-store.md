@@ -309,7 +309,12 @@ This extends decision 4 of the amendment of 1 January 2027, which recycles the
   262,144-record buffers with one record each have a footprint 0.11 MiB above
   ten 65,536-record buffers, with equal RSS (2.22 MiB). FX1 plain's
   `analyse` footprint rose from 2.98 to 3.08 MiB and its RSS from 5.30 to
-  5.34 MiB.
+  5.34 MiB. The owner accepted this on 2 January 2027: it is a fixed cost of
+  about 11 KiB per buffer, whatever the input, and adds no touched pages. The
+  condition it was checked against was aimed at a cost that grows with the
+  input or that untouched pages would add.
+- The pooled buffers waiting between sorters, and finalisation failures
+  freeing buffers rather than pooling them, were accepted on the same date.
 
 **Evidence.** The table shows peak physical footprint on the macOS reference
 host, under `nice`, at 100,000 attempts, as the median of three runs (spread

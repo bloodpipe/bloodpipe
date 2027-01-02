@@ -86,10 +86,37 @@ pub struct Sorter {
     priv tails: std.bytes.Bytes
     /// Tail bytes held before the buffer is written; 0 when records carry no tail.
     priv tail_cap: u64
+    /// Whether `buf` (and `tails`) came from the scratch's BufferPool, which
+    /// happens on the first record; the merge gives them back when closed.
+    priv pooled: bool = false
 }
 
+/// A sorter holds no buffer until its first record, when it takes one of its
+/// whole capacity from the scratch's BufferPool (ADR 0004, amendment of 2
+/// January 2027); the buffer never grows and is reused after each spill.
 pub fn Sorter.new(order: SortOrder, cap: u64) -> Sorter {
-    Sorter { order, cap, buf: Vec.with_capacity(std.num.min(cap, 65_536)), run_files: [], total: 0, tails: std.bytes.Bytes.new(), tail_cap: 0 }
+    Sorter { order, cap, buf: [], run_files: [], total: 0, tails: std.bytes.Bytes.new(), tail_cap: 0 }
+}
+
+/// The tail buffer's capacity: the limit is checked before a tail is added,
+/// so the buffer holds up to one widest tail past it.
+priv fn tail_buffer_bytes(tail_cap: u64) -> u64 { tail_cap + MAX_TAIL_BYTES }
+
+/// Gives the sorter's pooled buffers back, with any records in them dropped:
+/// for a sorter that will not be merged, as when replay stops early.
+pub fn Sorter.release_buffers(mut s: Sorter, mut sc: Scratch) {
+    if !s.pooled { return }
+    sc.give_records(s.cap, std.mem.replace(mut s.buf, []))
+    if s.tail_cap > 0 { sc.give_tails(tail_buffer_bytes(s.tail_cap), std.mem.replace(mut s.tails, std.bytes.Bytes.new())) }
+    s.pooled = false
+}
+
+/// Takes the sorter's buffers from the pool, once.
+priv fn Sorter.hold_buffers(mut s: Sorter, mut sc: Scratch) {
+    if s.pooled { return }
+    s.buf = sc.take_records(s.cap)
+    if s.tail_cap > 0 { s.tails = sc.take_tails(tail_buffer_bytes(s.tail_cap)) }
+    s.pooled = true
 }
 
 /// A sorter whose records each carry a tail, written to a companion file
@@ -179,6 +206,7 @@ priv fn Sorter.spill(mut s: Sorter, mut sc: Scratch) needs { std.sys.Env, std.sy
 }
 
 pub fn Sorter.push(mut s: Sorter, r: TaskRecord, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    s.hold_buffers(mut sc)
     if s.buf.len() >= s.cap { s.spill(mut sc)? }
     s.buf.push(r)
     s.total += 1
@@ -186,6 +214,7 @@ pub fn Sorter.push(mut s: Sorter, r: TaskRecord, mut sc: Scratch) needs { std.sy
 
 /// Pushes a record and its tail (a sorter made by `with_tails`).
 pub fn Sorter.push_tail(mut s: Sorter, r: TaskRecord, t: Tail, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    s.hold_buffers(mut sc)
     if s.buf.len() >= s.cap || s.tails.len() >= s.tail_cap { s.spill(mut sc)? }
     let rec = r
     rec.tail_at = s.tails.len()
@@ -202,6 +231,11 @@ priv struct MergeSource {
     mem: Vec<TaskRecord> = []
     mem_pos: u64 = 0
     mem_tails: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// For the in-memory source: whether `mem` and `mem_tails` are pooled
+    /// buffers to give back on close, and their capacities.
+    mem_pooled: bool = false
+    mem_cap: u64 = 0
+    mem_tail_cap: u64 = 0
     path: str = ""
     len: u64 = 0
     fd_index: u64 = 0
@@ -394,7 +428,7 @@ priv fn open_merge(move sorters: Vec<Sorter>, order: SortOrder, max_open: u64, m
     let fds = Vec.new_linear<std.os.Fd>()
     let failed = false
     for s in move sorters {
-        let Sorter { order: so, buf, run_files, tails, tail_cap, .. } = s
+        let Sorter { order: so, cap, buf, run_files, tails, tail_cap, pooled, .. } = s
         for f in run_files {
             if !failed {
                 let opened = try std.sys.Fs.open_os(std.path.OsPath.from_str(f.path), .Read)
@@ -429,7 +463,10 @@ priv fn open_merge(move sorters: Vec<Sorter>, order: SortOrder, max_open: u64, m
         }
         let rest = buf
         sort_records(so, mut rest)
-        srcs.push(MergeSource { order: so, is_mem: true, mem: rest, mem_tails: tails, has_tails: tail_cap > 0 })
+        srcs.push(MergeSource {
+            order: so, is_mem: true, mem: rest, mem_tails: tails, has_tails: tail_cap > 0,
+            mem_pooled: pooled, mem_cap: cap, mem_tail_cap: if tail_cap > 0 { tail_buffer_bytes(tail_cap) } else { 0 },
+        })
     }
     sc.note_open(fds.len(), 0)
     let m = Merger { order, fds, srcs, heap: [], blocks: 0, opened: runs, cur_tail: Tail {} }
@@ -603,7 +640,12 @@ pub fn Merger.close(move m: Merger, mut sc: Scratch) needs { std.sys.Fs } {
     close_fds(move fds)
     sc.note_open(0, n)
     for s in move srcs {
-        let MergeSource { is_mem, path, len, has_tails, tail_path, tail_len, blk, tail_blk, tail_spare, .. } = s
+        let MergeSource { is_mem, path, len, has_tails, tail_path, tail_len, blk, tail_blk, tail_spare, mem, mem_tails, mem_pooled, mem_cap, mem_tail_cap, .. } = s
+        if is_mem && mem_pooled {
+            // The sorter's buffers go back to the pool for the next sorter.
+            sc.give_records(mem_cap, move mem)
+            if has_tails { sc.give_tails(mem_tail_cap, move mem_tails) }
+        }
         if !is_mem {
             sc.remove_run(path, len)
             sc.give_block(move blk)
@@ -628,6 +670,13 @@ pub struct TaskStore {
     priv ends_s: Sorter
     priv starts_s: Sorter
     priv limits: Limits
+}
+
+/// Gives back the buffers of a store that will not be merged, as when a
+/// failure or an interrupt stops replay (cli/run.blood run_side).
+pub fn TaskStore.release_buffers(mut st: TaskStore, mut sc: Scratch) {
+    st.ends_s.release_buffers(mut sc)
+    st.starts_s.release_buffers(mut sc)
 }
 
 pub fn TaskStore.new(limits: Limits) -> TaskStore {

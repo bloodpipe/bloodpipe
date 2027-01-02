@@ -6,16 +6,17 @@ Writes into tests/.out/ the two synthetic logs of slice 003's memory test
 reuses), then measures, three times each, the peak memory of `analyse --json`
 on each log and of `check --json --comparable` with every limit on the pair,
 and takes each command's median. The figure is the peak physical footprint on
-macOS and the maximum resident set on Linux (slice 003's method; Blood's
+macOS and the maximum resident set on Linux (slice 003's method; the system
 allocator keeps freed memory, docs/blood-upstream.md, so the footprint is what
 the process holds). The median `check` peak must be at most the larger median
 `analyse` peak plus 8 MiB, and within brief section 14's budget for the size,
 read as footprint: 192 MiB at 100,000 attempts, 256 MiB at 1,000,000. Every
 measurement is printed with the host; none is a performance claim.
 
-CI runs the 100,000-attempt pair. `--tasks 1000000` is the engineering
-measurement of research R9 (task T036), run once by hand on the macOS
-reference host with nothing else heavy running.
+CI runs the 100,000-attempt pair, three runs per command. `--tasks 1000000`
+is the engineering measurement of research R9 (task T036), run once by hand
+on the macOS reference host with nothing else heavy running, two runs per
+command (`--warm 2`).
 
 Usage:
     python3 -I tests/limits/test_check_memory.py [--tasks 100000|1000000]
@@ -49,6 +50,10 @@ def main(argv):
         print(__doc__.strip().splitlines()[-1], file=sys.stderr)
         return 2
     base.TASKS = tasks
+    if tasks == 1_000_000:
+        # `--warm 2` (AGENTS.md; spec SO-55): two runs per command; the median
+        # of two is the higher sample, so the figure errs on the high side.
+        base.REPEATS = 2
     suite = harness.Suite("test_check_memory")
     out = os.path.join(harness.OUT, "check-memory")
     tmp = os.path.join(out, "tmp")

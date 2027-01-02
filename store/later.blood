@@ -100,8 +100,12 @@ pub struct KeySorter {
     priv buf: Vec<OrderRec>
     priv run_files: Vec<RunFile>
     priv total: u64
+    /// Whether `buf` came from the scratch's BufferPool (on the first record).
+    priv pooled: bool = false
 }
 
+/// Like Sorter.new: no buffer until the first record, then one of the whole
+/// capacity from the scratch's BufferPool, given back when the merge closes.
 pub fn KeySorter.new(order: LaterOrder, cap: u64) -> KeySorter {
     KeySorter { order, cap, buf: [], run_files: [], total: 0 }
 }
@@ -148,6 +152,10 @@ priv fn KeySorter.spill(mut s: KeySorter, mut sc: Scratch) needs { std.sys.Env, 
 }
 
 pub fn KeySorter.push(mut s: KeySorter, r: OrderRec, mut sc: Scratch) needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { StoreError } {
+    if !s.pooled {
+        s.buf = sc.take_keys(s.cap)
+        s.pooled = true
+    }
     if s.buf.len() >= s.cap { s.spill(mut sc)? }
     s.buf.push(r)
     s.total += 1
@@ -175,6 +183,9 @@ pub linear struct KeyMerger {
     priv mem: Vec<OrderRec>
     priv heap: Vec<u64>
     priv blocks: u64
+    /// Whether `mem` is a pooled buffer to give back on close, and its capacity.
+    priv mem_pooled: bool = false
+    priv mem_cap: u64 = 0
 }
 
 /// Opens the merge over every run and the in-memory tail, after merging runs
@@ -255,7 +266,7 @@ priv fn key_merge_group(order: LaterOrder, cap: u64, move group: Vec<RunFile>, m
 
 /// Opens the merge over the runs as they are and the in-memory tail.
 priv fn KeySorter.open_merge(move s: KeySorter, max_open: u64, mut sc: Scratch) -> KeyMerger needs { std.sys.Fs } fails { StoreError } {
-    let KeySorter { order, buf, run_files, .. } = s
+    let KeySorter { order, cap, buf, run_files, pooled, .. } = s
     if run_files.len() > max_open { fail StoreError.Limit }
     let fds = Vec.new_linear<std.os.Fd>()
     let srcs: Vec<KeySource> = []
@@ -276,7 +287,7 @@ priv fn KeySorter.open_merge(move s: KeySorter, max_open: u64, mut sc: Scratch) 
     mem.sort_by { a, b => cmp_later(order, a, b) }
     srcs.push(KeySource { is_mem: true })
     sc.note_open(fds.len(), 0)
-    let m = KeyMerger { order, fds, srcs, mem, heap: [], blocks: 0 }
+    let m = KeyMerger { order, fds, srcs, mem, heap: [], blocks: 0, mem_pooled: pooled, mem_cap: cap }
     if failed {
         m.close(mut sc)
         fail StoreError.Io
@@ -396,7 +407,9 @@ pub fn KeyMerger.blocks_read(m: KeyMerger) -> u64 { m.blocks }
 
 /// Closes every descriptor and removes the merged run files.
 pub fn KeyMerger.close(move m: KeyMerger, mut sc: Scratch) needs { std.sys.Fs } {
-    let KeyMerger { fds, srcs, .. } = m
+    let KeyMerger { fds, srcs, mem, mem_pooled, mem_cap, .. } = m
+    // The sorter's buffer goes back to the pool for the next key sorter.
+    if mem_pooled { sc.give_keys(mem_cap, move mem) }
     let n = fds.len()
     close_fds(move fds)
     sc.note_open(0, n)

@@ -76,7 +76,8 @@ pub fn tui_prepare(args: [str], limits: Limits, move w: Option<std.sys.SignalWat
     let (cols, rows) = explore_size()
     tui_out(loading_enter(cols, rows, explore_caps(no_color), plain_logo_from_env()))
     let log: Vec<ScratchEvent> = []
-    let read = try run_side(path, false, limits, mut loading, mut log)
+    let pool = BufferPool {}
+    let read = try run_side(path, false, limits, mut loading, mut log, mut pool)
     close_watcher(move loading)
     let a = match move read {
         .Ok(a) => a,

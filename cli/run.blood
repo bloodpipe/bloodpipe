@@ -80,12 +80,19 @@ pub fn run_watched(args: Vec<str>, limits: Limits, move w: Option<std.sys.Signal
 
 /// Analyses one input to its frozen report, and always removes its scratch
 /// directory before returning; `log` gains the directory's events. `analyse`,
-/// `diff` and `tui` (specs/006-tui research R3) all read through it.
-pub fn run_side(path: str, strict: bool, limits: Limits, mut w: Option<std.sys.SignalWatcher>, mut log: Vec<ScratchEvent>) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
+/// `diff` and `tui` (specs/006-tui research R3) all read through it. The
+/// store's sorter buffers come from `pool` and go back to it on every path,
+/// so the next input reuses them (ADR 0004, amendment of 2 January 2027).
+pub fn run_side(path: str, strict: bool, limits: Limits, mut w: Option<std.sys.SignalWatcher>, mut log: Vec<ScratchEvent>, mut pool: BufferPool) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let made = try Reducer.new(limits)
     let .Ok(r) = made else { fail Fatal { code: .InternalError, phase: .Source, line: 0 } }
+    r.scratch.put_buffers(std.mem.replace(mut pool, BufferPool {}))
     let result = try side_into(path, strict, limits, mut r, mut w)
+    // After a failure or an interrupt during replay the store was never
+    // merged; its buffers go back too. After the identity pass it is empty.
+    r.store.release_buffers(mut r.scratch)
     r.scratch.cleanup()
+    pool = r.scratch.take_buffers()
     for e in move r.scratch.events() { log.push(e) }
     match result {
         .Ok(a) => a,
@@ -97,7 +104,8 @@ pub fn run_side(path: str, strict: bool, limits: Limits, mut w: Option<std.sys.S
 /// closes the caller's signal watcher.
 pub fn analyse_watched(cl: CommandLine, limits: Limits, move w: Option<std.sys.SignalWatcher>) -> Outcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
     let log: Vec<ScratchEvent> = []
-    let result = try run_side(cl.path, cl.strict, limits, mut w, mut log)
+    let pool = BufferPool {}
+    let result = try run_side(cl.path, cl.strict, limits, mut w, mut log, mut pool)
     close_watcher(move w)
     let a = match result {
         .Ok(a) => a,
@@ -143,13 +151,15 @@ pub enum PairOutcome {
 /// `log` gains both sides' scratch-directory events. Shared by `diff` and
 /// `check` (slice 005 spec CHK-08).
 priv fn compare_pair(cl: CommandLine, limits: Limits, mut w: Option<std.sys.SignalWatcher>, between: () -> (), mut log: Vec<ScratchEvent>) -> PairOutcome needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } {
-    let base = try run_side(cl.path, cl.strict, limits, mut w, mut log)
+    // One pool for both sides: the candidate's sorters reuse the baseline's buffers.
+    let pool = BufferPool {}
+    let base = try run_side(cl.path, cl.strict, limits, mut w, mut log, mut pool)
     let b = match base {
         .Ok(a) => freeze(a, .Baseline, limits),
         .Err(f) => return .Failed { code: f.code, side: side_of(f.code, .Baseline) },
     }
     between()
-    let cand = try run_side(cl.path2, cl.strict, limits, mut w, mut log)
+    let cand = try run_side(cl.path2, cl.strict, limits, mut w, mut log, mut pool)
     let c = match cand {
         .Ok(a) => freeze(a, .Candidate, limits),
         .Err(f) => return .Failed { code: f.code, side: side_of(f.code, .Candidate) },

@@ -141,7 +141,8 @@ test "warning occurrences are summed over every group" {
 pub fn vector_analysis(name: str) -> Analysis needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals } fails { Fatal } {
     let log: Vec<ScratchEvent> = []
     let w: Option<std.sys.SignalWatcher> = .None
-    let a = try run_side("oracle/vectors/$name/events.jsonl", false, Limits.brief(), mut w, mut log)
+    let pool = BufferPool {}
+    let a = try run_side("oracle/vectors/$name/events.jsonl", false, Limits.brief(), mut w, mut log, mut pool)
     close_watcher(move w)
     match a {
         .Ok(x) => x,

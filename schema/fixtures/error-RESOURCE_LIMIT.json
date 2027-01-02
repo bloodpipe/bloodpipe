@@ -1,1 +1,1 @@
-{"schema_version":"1.0","tool_version":"0.1.1","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"RESOURCE_LIMIT","message":"A resource limit was reached; reduce the input or change the documented build limits."}}
+{"schema_version":"1.0","tool_version":"0.2.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"RESOURCE_LIMIT","message":"A resource limit was reached; reduce the input or change the documented build limits."}}

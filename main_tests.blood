@@ -11,7 +11,7 @@ test "--version prints the name and version" {
     provide { std.sys.Host } {
         let r = call(["--version"])
         assert r.code == 0
-        assert r.out == "bloodpipe 0.1.1\n"
+        assert r.out == "bloodpipe 0.2.0\n"
         assert r.err == ""
     }
 }

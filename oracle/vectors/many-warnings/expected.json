@@ -178,7 +178,7 @@
       ],
       "expect": {
         "schema_version": "1.4",
-        "tool_version": "0.1.1",
+        "tool_version": "0.2.0",
         "command": "analyse",
         "status": "partial",
         "result": {

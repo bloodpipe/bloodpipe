@@ -1,1 +1,1 @@
-{"schema_version":"1.4","tool_version":"0.1.1","command":"check","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"USAGE","message":"The command line is not valid. Run 'bloodpipe check --help' for usage.","side":null}}
+{"schema_version":"1.4","tool_version":"0.2.0","command":"check","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"USAGE","message":"The command line is not valid. Run 'bloodpipe check --help' for usage.","side":null}}

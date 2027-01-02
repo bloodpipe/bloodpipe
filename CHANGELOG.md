@@ -7,19 +7,13 @@ release's notes on GitHub are its section here.
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-02
+
+Release 0.2.0 adds `check` and `tui`, work per unit of input, and a
+multi-threaded replay for `api` and `serve`.
+
 ### Added
 
-- Work per unit of input (slice 011): the full `analyse` report gains
-  `efficiency`, six ratios of the run's totals to the input bytes it read
-  (retries included, never a dataset size): wall, executor run and executor
-  CPU time in milliseconds per decimal GB, and shuffle read, shuffle write
-  and disk spill bytes per input byte. Each is exact to two places, or null
-  with a reason (`MISSING_INPUT`, `INCOMPLETE_INPUT`, `ZERO_INPUT`,
-  `MISSING_METRIC`, `INCOMPLETE_METRIC`). The full `diff` report gains
-  `efficiency_deltas`, computed from the exact ratios; it changes no
-  comparability reason, so `INPUT_BYTES_CHANGED` stays and a partial input
-  still makes the comparison inconclusive. Text mode shows both; the
-  `--summary` views are unchanged.
 - `bloodpipe check BASELINE CANDIDATE` applies an explicit regression policy
   to `diff`'s comparison: the required `--max-runtime-increase-pct` and the
   optional `--max-stage-covered-increase-pct`, `--max-disk-spill-increase-pct`,
@@ -30,9 +24,6 @@ release's notes on GitHub are its section here.
   one; otherwise it is inconclusive and lists every reason. Exit 0 pass,
   5 breach, 4 inconclusive. `--strict`, `--summary` and `--fields` work as for
   `diff`.
-- Recipes for CI and coding agents: `recipes/check-gate.sh` (advisory or
-  enforcing, no false pass on any exit code or a cut document), a GitHub
-  Actions example and an OpenCode recipe.
 - `bloodpipe tui PATH` explores one run in the terminal, read-only: a fixed
   header with coverage, wall time, jobs, warnings and the active sort and
   filter, then every stage attempt, sortable by duration, shuffle read or disk
@@ -50,13 +41,28 @@ release's notes on GitHub are its section here.
 - `NOT_A_TERMINAL` (exit 2): `tui` refuses when standard input or output is
   not a terminal, or `TERM` is unset or `dumb`, and suggests `analyse`.
 
+- Recipes for CI and coding agents: `recipes/check-gate.sh` (advisory or
+  enforcing, no false pass on any exit code or a cut document), a GitHub
+  Actions example and an OpenCode recipe.
+- Work per unit of input (slice 011): the full `analyse` report gains
+  `efficiency`, six ratios of the run's totals to the input bytes it read
+  (retries included, never a dataset size): wall, executor run and executor
+  CPU time in milliseconds per decimal GB, and shuffle read, shuffle write
+  and disk spill bytes per input byte. Each is exact to two places, or null
+  with a reason (`MISSING_INPUT`, `INCOMPLETE_INPUT`, `ZERO_INPUT`,
+  `MISSING_METRIC`, `INCOMPLETE_METRIC`). The full `diff` report gains
+  `efficiency_deltas`, computed from the exact ratios; it changes no
+  comparability reason, so `INPUT_BYTES_CHANGED` stays and a partial input
+  still makes the comparison inconclusive. Text mode shows both; the
+  `--summary` views are unchanged.
+
 ### Changed
 
-- JSON output moves to report schema 1.3, published in `schema/` beside
-  1.0 to 1.2: 1.2 plus `efficiency` and `efficiency_deltas`.
-- JSON output then moves to report schema 1.4 (slice 005): 1.3 plus command
-  `check`, status `breach`, the `policy` object, and the registry codes
-  `COMPARABLE_NOT_ASSERTED`, `NO_SUCCESSFUL_JOB` and `FAILED_JOB`.
+- JSON output moves to report schema 1.4, published in `schema/` beside 1.0
+  to 1.3. Schema 1.3 (slice 011) adds `efficiency` and `efficiency_deltas` to
+  1.2; schema 1.4 (slice 005) adds command `check`, status `breach`, the
+  `policy` object, and the registry codes `COMPARABLE_NOT_ASSERTED`,
+  `NO_SUCCESSFUL_JOB` and `FAILED_JOB`.
 - `bloodpipe api` and `bloodpipe serve` parse and decode a log's lines on up
   to four worker threads while one thread applies them in line order, so a
   large log's first full answer comes sooner. Every answer is byte for byte
@@ -172,5 +178,6 @@ The release workflow refuses a `v0.1.0` tag.
   128.1 MiB more memory for its decoder; such logs are still read.
 - `serve` loads at most 1,000,000 files across its PATHs.
 
-[Unreleased]: https://github.com/haemodynamics/bloodpipe/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/haemodynamics/bloodpipe/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/haemodynamics/bloodpipe/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/haemodynamics/bloodpipe/releases/tag/v0.1.1

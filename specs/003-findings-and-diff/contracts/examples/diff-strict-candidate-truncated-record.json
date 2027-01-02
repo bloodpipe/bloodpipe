@@ -1,1 +1,1 @@
-{"schema_version":"1.1","tool_version":"0.1.1","command":"diff","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"TRUNCATED_RECORD","message":"The last record is truncated.","side":"candidate"}}
+{"schema_version":"1.1","tool_version":"0.2.0","command":"diff","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"TRUNCATED_RECORD","message":"The last record is truncated.","side":"candidate"}}

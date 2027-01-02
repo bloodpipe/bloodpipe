@@ -121,14 +121,14 @@ CHECK_USAGE = check_usage_message()
 
 
 def error_expectation(code):
-    return {"schema_version": SCHEMA_VERSION, "tool_version": "0.1.1", "command": "analyse",
+    return {"schema_version": SCHEMA_VERSION, "tool_version": "0.2.0", "command": "analyse",
             "status": "error", "result": None, "warnings": [], "warnings_omitted": 0,
             "error": {"code": code, "message": MESSAGES[code]}}
 
 
 def diff_error_expectation(code, side):
     message = DIFF_USAGE if code == "USAGE" else MESSAGES[code]
-    return {"schema_version": SCHEMA_VERSION, "tool_version": "0.1.1", "command": "diff",
+    return {"schema_version": SCHEMA_VERSION, "tool_version": "0.2.0", "command": "diff",
             "status": "error", "result": None, "warnings": [], "warnings_omitted": 0,
             "error": {"code": code, "message": message, "side": side}}
 

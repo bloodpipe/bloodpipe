@@ -1,1 +1,1 @@
-{"schema_version":"1.2","tool_version":"0.1.1","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"UNSAFE_DIRECTORY_ENTRY","message":"The input directory holds a link or a special file; only regular files are read."}}
+{"schema_version":"1.2","tool_version":"0.2.0","command":"analyse","status":"error","result":null,"warnings":[],"warnings_omitted":0,"error":{"code":"UNSAFE_DIRECTORY_ENTRY","message":"The input directory holds a link or a special file; only regular files are read."}}

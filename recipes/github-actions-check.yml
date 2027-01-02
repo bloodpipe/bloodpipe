@@ -58,7 +58,7 @@ jobs:
       # release's tag: it verifies the SHA-256 checksum and, with
       # --require-attestation, the build attestation. This downloads only.
       # Set BLOODPIPE_VERSION to the release you tested; it must include
-      # `check` (release 0.1.1 does not).
+      # `check`, so 0.2.0 or later (release 0.1.1 does not).
       - name: Install Bloodpipe
         env:
           GH_TOKEN: ${{ github.token }}

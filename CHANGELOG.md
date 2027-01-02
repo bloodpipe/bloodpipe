@@ -56,6 +56,12 @@ release's notes on GitHub are its section here.
 
 ### Fixed
 
+- `bloodpipe api` and `bloodpipe serve` no longer run out of scratch space on
+  a log whose tasks are all in one stage of one SQL execution: 10 million
+  task attempts in one stage were refused with `RESOURCE_LIMIT` at the
+  4 GiB scratch budget. SQL metric updates are no longer copied just before
+  they are discarded, and the sorted runs they spill to are stored compactly;
+  answers are unchanged (ADR 0009, amendment of 1 January 2027).
 - A rolling directory whose segment changed after Bloodpipe listed the
   directory, but before it checked that segment's codec, was refused with
   `INPUT_CHANGED` and no report. Reading now stops before the changed

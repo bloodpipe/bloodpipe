@@ -96,6 +96,8 @@ SERVE_SUITES = [
     ("serve/test_sockets.py", "python"),
     ("serve/test_privacy.py", "python"),
     ("serve/fuzz_wire.py", "python"),
+    # ADR 0009, amendment of 1 January 2027: one hot stage's scratch.
+    ("serve/test_hot_stage.py", "python"),
 ]
 SUITES = SUITES + SERVE_SUITES
 SERVE_PATHS = [p for p, _ in SERVE_SUITES]

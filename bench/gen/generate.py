@@ -80,8 +80,14 @@ CASES = {
     "n1m": {"tasks": 1_000_000, "hot": False, "note": "brief section 14 row 3"},
     "n5m": {"tasks": 5_000_000, "hot": False, "note": "brief section 14 row 4 (stress)"},
     "hot1m": {"tasks": 1_000_000, "hot": True, "note": "single hot stage"},
+    # A test input for the hot-stage scratch fix (ADR 0009, amendment of
+    # 1 January 2027): one SQL execution's metric updates over one stage.
+    # tests/serve/test_hot_stage.py generates it in CI; not a benchmark case.
+    # "number" fixes its application ID's number: slice 004's branch numbers
+    # n10m, hot10m and hot10m-over 5 to 7, so this one takes 8 on any order.
+    "hot100k": {"tasks": 100_000, "hot": True, "number": 8, "note": "single hot stage, test input (ADR 0009 amendment)"},
 }
-CASE_NUMBERS = {name: i for i, name in enumerate(CASES)}
+CASE_NUMBERS = {name: cfg.get("number", i) for i, (name, cfg) in enumerate(CASES.items())}
 
 OK, RETRY, SPEC, ABORT, FETCHFAIL = 0, 1, 2, 3, 4
 COST = {OK: 1, RETRY: 2, SPEC: 2, ABORT: 4, FETCHFAIL: 1}

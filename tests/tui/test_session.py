@@ -146,28 +146,6 @@ def exits(suite):
     quit_ok(suite, "after Ctrl-Z, q", s)
 
 
-def sighup_probe():
-    """Diagnostics only, printed and never asserted: how SIGHUP on screen ends
-    under variations, with the signal state the program inherited. Kept while
-    "SIGHUP on screen" fails on the macOS 26 runner and never locally."""
-    import subprocess
-    import time
-    for label, signals, wait, group in (("as tested", "inherit", None, False), ("default dispositions", "default", None, False),
-                                        ("after 3 s", "inherit", 3.0, False), ("to the process group", "inherit", None, True)):
-        s = tuilib.ptysession.Session([harness.binary(), "tui", "--", tuilib.B], 80, 24, env=tuilib.env(), signals=signals)
-        tuilib.drawn(s)
-        s.press("enter")
-        s.settle() if wait is None else s.settle(wait)
-        masks = subprocess.run(["/bin/ps", "-o", "blocked=,pending=", "-p", str(s.pid)], capture_output=True, text=True).stdout.split()
-        if group:
-            os.killpg(s.pid, signal.SIGHUP)
-        else:
-            s.signal(signal.SIGHUP)
-        r = s.finish()
-        print("tui/test_session: SIGHUP probe, %s: result %r, inherited %r, blocked and pending before %r"
-              % (label, {k: r.get(k) for k in ("signal", "exit", "timeout", "restored")}, s.inherited, masks), flush=True)
-
-
 def signals(suite):
     for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"):
         sig = getattr(signal, name)
@@ -311,7 +289,6 @@ def main():
     resize(suite)
     stop_continue(suite)
     exact_environment(suite)
-    sighup_probe()
     colours(suite)
     interrupt_reading(suite)
     return suite.finish()

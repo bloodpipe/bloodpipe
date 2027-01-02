@@ -19,6 +19,14 @@ because CPython can change its own at startup: on Linux, C-locale coercion
 (PEP 538) sets LC_CTYPE=C.UTF-8 when LANG names a locale that is not
 installed, and the program would inherit a locale the test never set.
 
+For the same reason the program starts with SIGPIPE and SIGXFSZ at their
+default actions, as `subprocess` (restore_signals) and a shell started by a
+terminal give it: CPython ignores both for itself, and `execve` keeps an
+ignored signal ignored. On the macOS 26 CI runner, an inherited ignored
+SIGPIPE stopped Blood's terminal host from restoring the terminal on
+SIGHUP in three runs of three; with the default action, the terminal was
+restored in three of three.
+
 Termios is compared with PENDIN masked: the BSD tty driver sets it itself
 whenever ICANON is switched back on (research R1).
 
@@ -57,10 +65,7 @@ def main():
     ctl = int(sys.argv[1])
     cmd = os.fdopen(int(sys.argv[2]))
     argv = sys.argv[3:]
-    setup = json.loads(cmd.readline())
-    environment = setup["env"]
-    inherited = {name: repr(signal.getsignal(getattr(signal, name))) for name in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGPIPE")}
-    inherited["blocked"] = sorted(int(x) for x in signal.pthread_sigmask(signal.SIG_BLOCK, []))
+    environment = json.loads(cmd.readline())
 
     def say(obj):
         os.write(ctl, (json.dumps(obj) + "\n").encode())
@@ -75,10 +80,8 @@ def main():
         signal.signal(signal.SIGTTOU, signal.SIG_DFL)
         os.close(ctl)
         cmd.close()
-        if setup.get("signals") == "default":
-            for name in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGPIPE"):
-                signal.signal(getattr(signal, name), signal.SIG_DFL)
-            signal.pthread_sigmask(signal.SIG_SETMASK, [])
+        for name in ("SIGPIPE", "SIGXFSZ"):
+            signal.signal(getattr(signal, name), signal.SIG_DFL)
         try:
             os.execve(argv[0], argv, environment)
         finally:
@@ -88,7 +91,7 @@ def main():
     except OSError:
         pass
     os.tcsetpgrp(0, pid)
-    say({"pid": pid, "inherited": inherited})
+    say({"pid": pid})
     while True:
         _, st = os.waitpid(pid, os.WUNTRACED)
         if os.WIFSTOPPED(st):

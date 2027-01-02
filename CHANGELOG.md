@@ -62,6 +62,21 @@ release's notes on GitHub are its section here.
   4 GiB scratch budget. SQL metric updates are no longer copied just before
   they are discarded, and the sorted runs they spill to are stored compactly;
   answers are unchanged (ADR 0009, amendment of 1 January 2027).
+- A rolling directory whose segment changed after Bloodpipe listed the
+  directory, but before it checked that segment's codec, was refused with
+  `INPUT_CHANGED` and no report. Reading now stops before the changed
+  segment, as it does for a segment that changes later: the segments before
+  it are read, none after it, and the report is partial with
+  `INPUT_CHANGED` (exit 4 for `analyse` and `diff`).
+- If a rolling directory's first segment changed before any of it was read,
+  `analyse` and `diff` ended with `NO_USABLE_EVENTS`, which hid the cause.
+  They now end with the `INPUT_CHANGED` error.
+- A rolling directory given through a symbolic link that was retargeted
+  while Bloodpipe read it could be listed from one directory and read from
+  another. Bloodpipe now resolves the directory once and reads only the
+  directory it opened. A retarget before any event is read ends the run with
+  the `INPUT_CHANGED` error; one during reading lets the read finish on the
+  opened directory, and the report is partial with `INPUT_CHANGED`.
 
 ## [0.1.1] - 2027-01-01
 

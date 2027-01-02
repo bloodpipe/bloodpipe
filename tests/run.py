@@ -108,6 +108,15 @@ S014_SUITES = [
     ("determinism/test_replay_workers.py", "python"),
 ]
 SUITES = SUITES + S014_SUITES
+# Slice 004's V07 gap tests (task T027; tests/privacy/v07-coverage.md).
+V07_SUITES = [
+    ("privacy/test_v07_forms.py", "python"),
+    ("inputs/test_v07_changes.py", "python"),
+    ("limits/test_v07_disk_full.py", "python"),
+    ("inputs/test_v07_interrupt.py", "python"),
+]
+SUITES = SUITES + V07_SUITES
+V07_PATHS = [p for p, _ in V07_SUITES]
 HOOKS = os.path.join(TESTS, ".out", "bloodpipe-hooks")
 
 
@@ -214,7 +223,8 @@ SHARDS = {
             "api/test_oracle_sensitivity.py",
             "determinism/test_replay_workers.py 1/3",
             "determinism/test_replay_workers.py 2/3",
-        ],
+            # Slice 004's V07 gap tests: about 3 minutes on the macOS reference host.
+        ] + V07_PATHS,
     ],
     2: [
         # Estimated Linux seconds per shard in the comments.
@@ -237,7 +247,7 @@ SHARDS = {
             "determinism/test_replay_workers.py 1/3",
             "determinism/test_replay_workers.py 2/3",
             # The serve suites (slice 001c): about 360 s in PR #4's CI runs.
-        ] + SERVE_PATHS,
+        ] + SERVE_PATHS + V07_PATHS,
         # About 1,530 s, with blood test (ci.yml runs it in this shard).
         [
             "inputs/test_damaged.py",
